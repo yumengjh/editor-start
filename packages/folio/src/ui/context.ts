@@ -3,11 +3,13 @@ import {
 	useCallback,
 	useContext,
 	useRef,
+	useState,
 	useSyncExternalStore,
 } from "react";
 import type { Translate } from "../i18n";
 import type { LineRange } from "../markdown";
 import type { FolioAPI } from "../options";
+import { idleThrottle } from "../store/schedule";
 import type { EditorState, EditorStore } from "../store/store";
 import { createWatcher, type StateWatcher } from "../store/watch";
 
@@ -132,6 +134,49 @@ const readRanges = (store: EditorStore) => store.getRanges();
 export const useMarkdown = (): string => useDocValue(readMarkdown);
 /** Source line range of each block, aligned with `state.blocks`. */
 export const useLineRanges = (): LineRange[] => useDocValue(readRanges);
+
+/**
+ * A value derived from the document that may lag behind it, for views that
+ * are not worth updating on every keystroke (status bar, outline). Computed
+ * on mount, then again in idle time, at most every `interval` ms, after the
+ * blocks change. `compute` must depend on the store only; return the same
+ * value to skip re-rendering.
+ */
+export function useIdleValue<T>(
+	compute: (store: EditorStore) => T,
+	interval = 500,
+): T {
+	const store = useStore();
+	const computeRef = useRef(compute);
+	computeRef.current = compute;
+	const [cell] = useState(() => ({
+		value: compute(store),
+		blocks: store.state.blocks,
+	}));
+	const subscribe = useCallback(
+		(notify: () => void) => {
+			const task = idleThrottle(() => {
+				cell.blocks = store.state.blocks;
+				const value = computeRef.current(store);
+				if (Object.is(value, cell.value)) return;
+				cell.value = value;
+				notify();
+			}, interval);
+			const off = store.subscribe((changed) => {
+				if (changed.has("blocks")) task.schedule();
+			});
+			// Changed between the first render and this subscription.
+			if (store.state.blocks !== cell.blocks) task.schedule();
+			return () => {
+				off();
+				task.cancel();
+			};
+		},
+		[store, cell, interval],
+	);
+	const read = () => cell.value;
+	return useSyncExternalStore(subscribe, read, read);
+}
 
 /** Whether `node` belongs to this editor instance (its root or its layer). */
 export function owns(runtime: Runtime, node: Node | null | undefined): boolean {
