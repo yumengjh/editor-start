@@ -270,6 +270,8 @@ describe("incremental store", () => {
 	const check = (s: EditorStore) => {
 		const blocks = s.state.blocks;
 		const expected = serializeWithMap(blocks);
+		// Before getMarkdown(): counted without generating the Markdown.
+		expect(s.getLineCount()).toBe(lineCount(expected.markdown));
 		expect(s.getMarkdown()).toBe(expected.markdown);
 		expect(s.getRanges()).toEqual(expected.ranges);
 		expect(s.getLineCount()).toBe(lineCount(expected.markdown));

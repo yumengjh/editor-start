@@ -372,6 +372,13 @@ export function serializeWithMap(blocks: Block[]): SerializeResult {
 	return { markdown: joinLayout(layout), ranges: layout.ranges };
 }
 
+interface LineInfo {
+	schema: BlockSchema | undefined;
+	/** Lines of the block's own text (list items: of the body). */
+	lines: number;
+	list: boolean;
+}
+
 interface CacheEntry {
 	/** The schema the text was produced with (re-registering a type invalidates it). */
 	schema: BlockSchema | undefined;
@@ -419,16 +426,106 @@ export class MarkdownCache {
 		return layoutBlocks(blocks, this.render);
 	}
 
+	/** Line facts used by `lineCount`, per block object. */
+	private lineInfos = new WeakMap<Block, LineInfo>();
+	private counted: { blocks: readonly Block[]; total: number } | null = null;
+
+	/** The block's line facts, recomputed if its schema changed. */
+	private freshLines(block: Block): LineInfo {
+		const schema = getSchema(block.type);
+		let info = this.lineInfos.get(block);
+		if (info && info.schema === schema) return info;
+		let entry = this.entries.get(block);
+		if (!entry || entry.schema !== schema) {
+			entry = { schema };
+			this.entries.set(block, entry);
+		}
+		let lines: number;
+		if (schema?.list) {
+			// A list item has as many lines as its body, whatever its number.
+			entry.body ??= listBody(block, schema);
+			lines = entry.body.length;
+		} else {
+			entry.text ??= renderBlock(block, schema, 0, 0);
+			lines = entry.text.lines;
+		}
+		info = { schema, lines, list: Boolean(schema?.list) };
+		this.lineInfos.set(block, info);
+		return info;
+	}
+
+	/** The line facts last counted for the block. */
+	private countedLines(block: Block): LineInfo {
+		return this.lineInfos.get(block) ?? this.freshLines(block);
+	}
+
+	/**
+	 * Lines block `i` adds to the layout: its own lines after the first,
+	 * plus the separator before it. `fresh` re-checks the block's schema.
+	 */
+	private contribution(blocks: readonly Block[], i: number, fresh: boolean) {
+		const block = blocks[i];
+		const info = fresh ? this.freshLines(block) : this.countedLines(block);
+		if (i === 0) return info.lines - 1;
+		const prev = blocks[i - 1];
+		const tight = isTight(prev, block, this.countedLines(prev).list, info.list);
+		return info.lines - 1 + (tight ? 1 : 2);
+	}
+
+	/**
+	 * The number of lines of the Markdown (`layout(blocks).lines`) without
+	 * laying the document out: compared with the last counted array, only
+	 * the blocks between the common prefix and suffix are counted again.
+	 */
+	lineCount(blocks: Block[]): number {
+		const n = blocks.length;
+		// Zero or one block: the text may be empty (zero lines).
+		if (n <= 1) return layoutBlocks(blocks, this.render).lines;
+		const last = this.counted;
+		let total = 0;
+		if (last?.blocks === blocks) total = last.total;
+		else if (last && last.blocks.length > 1) {
+			const prev = last.blocks;
+			const m = prev.length;
+			let start = 0;
+			const shortest = Math.min(m, n);
+			while (start < shortest && prev[start] === blocks[start]) start++;
+			let endPrev = m;
+			let endNext = n;
+			while (
+				endPrev > start &&
+				endNext > start &&
+				prev[endPrev - 1] === blocks[endNext - 1]
+			) {
+				endPrev--;
+				endNext--;
+			}
+			total = last.total;
+			// The block after a changed range has a new neighbour: count it too.
+			for (let i = start; i <= Math.min(endPrev, m - 1); i++)
+				total -= this.contribution(prev, i, false);
+			for (let i = start; i <= Math.min(endNext, n - 1); i++)
+				total += this.contribution(blocks, i, i < endNext);
+		} else {
+			for (let i = 0; i < n; i++) total += this.contribution(blocks, i, true);
+		}
+		this.counted = { blocks, total };
+		return total + 1;
+	}
+
 	serialize(blocks: Block[]): SerializeResult {
 		const layout = this.layout(blocks);
 		return { markdown: joinLayout(layout), ranges: layout.ranges };
 	}
 }
 
-function isTight(a: Block, b: Block) {
-	const sa = getSchema(a.type);
-	const sb = getSchema(b.type);
-	if (!sa?.list || !sb?.list) return false;
+function isTight(
+	a: Block,
+	b: Block,
+	aList = Boolean(getSchema(a.type)?.list),
+	bList = Boolean(getSchema(b.type)?.list),
+) {
+	if (!aList || !bList) return false;
 	// Different list kinds at the root level need a blank line to separate.
 	if (a.type !== b.type && indentOf(b) === 0 && indentOf(a) === 0) {
 		const ordered = (t: string) => t === "numbered";

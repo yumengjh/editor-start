@@ -331,9 +331,14 @@ export class EditorStore {
 		return range?.id === id ? range : ranges.find((r) => r.id === id);
 	}
 
-	/** Number of lines in `getMarkdown()` (its count of "\n"). */
+	/**
+	 * Number of lines in `getMarkdown()` (its count of "\n"), counted
+	 * incrementally without generating the Markdown.
+	 */
 	getLineCount(): number {
-		const projection = this.project();
+		const blocks = this.state.blocks;
+		const projection = this.projection;
+		if (projection?.blocks !== blocks) return this.serializer.lineCount(blocks);
 		projection.lines ??= countNewlines(projection.markdown ?? "");
 		return projection.lines;
 	}
