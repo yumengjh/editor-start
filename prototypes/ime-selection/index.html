@@ -279,7 +279,7 @@
 					<label><input type="checkbox" data-cfg="logSelection" /> 日志里记录 selectionchange</label>
 					<div class="buttons">
 						<button type="button" id="reset">重置文档</button>
-						<button type="button" id="select-demo">选中 b1:5 → b3:4（API）</button>
+						<button type="button" id="select-demo">选中 b1:4 → b3:4（API）</button>
 						<button type="button" id="select-all">全选所有块</button>
 					</div>
 				</section>
@@ -938,7 +938,16 @@
 
 				// --------------------------------------------------------- keyboard
 
-				const isImeKey = (e) => e.keyCode === 229 || e.key === "Process" || e.key === "Dead";
+				// An IME may also report keys it takes without composing as keyCode 229 / "Process":
+				// Shift (Windows IMEs switch Chinese/English with it), Ctrl+Space, Esc, arrows… None of
+				// them starts a composition, so they must not delete; a real composition that somehow
+				// starts from one of them is still caught by the compositionstart fallback.
+				const NO_TEXT_CODE = /^(Shift|Control|Alt|Meta|OS|CapsLock|Escape|Tab|Arrow|Home$|End$|Page|F\d+$|Lang\d)/;
+				const isImeKey = (e) =>
+					(e.keyCode === 229 || e.key === "Process" || e.key === "Dead") &&
+					!e.metaKey &&
+					!(e.ctrlKey && !e.altKey) &&
+					!NO_TEXT_CODE.test(e.code);
 				function isPrintable(e) {
 					if (e.metaKey || (e.ctrlKey && !e.altKey)) return false; // Ctrl+Alt is AltGr on Windows
 					return [...e.key].length === 1;
@@ -1597,7 +1606,7 @@
 				}
 				$("reset").addEventListener("click", () => reset());
 				$("select-demo").addEventListener("click", () => {
-					if (blockOf("b1") && blockOf("b3")) setManaged({ id: "b1", offset: 5 }, { id: "b3", offset: 4 }, { via: "按钮" });
+					if (blockOf("b1") && blockOf("b3")) setManaged({ id: "b1", offset: 4 }, { id: "b3", offset: 4 }, { via: "按钮" });
 				});
 				$("select-all").addEventListener("click", selectAll);
 
