@@ -73,6 +73,20 @@ describe("StateWatchers", () => {
 		expect(calls.sort()).toEqual(["all", "both"]);
 	});
 
+	it("notifies a watcher added before its first read until it reads", () => {
+		const watchers = new StateWatchers();
+		let calls = 0;
+		const w = createWatcher(() => calls++);
+		watchers.add(w);
+		watchers.dispatch(new Set(["settings"]));
+		expect(calls).toBe(1);
+		watchers.read(state, (s: State) => s.mode, w);
+		watchers.dispatch(new Set(["settings"]));
+		expect(calls).toBe(1);
+		watchers.dispatch(new Set(["mode"]));
+		expect(calls).toBe(2);
+	});
+
 	it("subscribes to keys a watcher starts reading after it was added", () => {
 		const watchers = new StateWatchers();
 		let calls = 0;

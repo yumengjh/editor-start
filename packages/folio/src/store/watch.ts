@@ -105,10 +105,12 @@ export class StateWatchers {
 
 	private index(watcher: StateWatcher) {
 		if (!this.active.has(watcher)) return;
+		// Not read yet (or reads everything): notify on every change.
 		if (watcher.all || watcher.keys.size === 0) {
 			this.everything.add(watcher);
 			return;
 		}
+		this.everything.delete(watcher);
 		for (const key of watcher.keys) {
 			let watchers = this.byKey.get(key);
 			if (!watchers) {
