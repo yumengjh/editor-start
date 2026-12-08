@@ -4,9 +4,10 @@ import { defineConfig, devices } from "@playwright/test";
  * Large-document performance suite (e2e/perf.spec.ts), separate from the
  * regular e2e tests. It measures the production build: run `pnpm bench`, or
  * after a build, `playwright test -c playwright.perf.config.ts`. Its server
- * uses its own port, so it never collides with the regular suite on 4173.
+ * uses its own port (PERF_PORT, default 4273), so it never collides with the
+ * regular suite.
  */
-const PORT = 4273;
+const PORT = Number(process.env.PERF_PORT ?? 4273);
 
 // e2e/perf.spec.ts skips itself unless this config loaded it.
 process.env.FOLIO_PERF = "1";
