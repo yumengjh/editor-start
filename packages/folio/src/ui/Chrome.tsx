@@ -13,7 +13,7 @@ import { getSchema } from "../model/schema";
 import type { ViewMode } from "../model/types";
 import type { Theme } from "../options";
 import type { Settings } from "../store/store";
-import { useEditor, useRuntime, useStore, useT } from "./context";
+import { useEditor, useMarkdown, useRuntime, useStore, useT } from "./context";
 import { type Anchor, useDismiss, useFloating } from "./floating";
 import { type IconComponent, Icons } from "./icons";
 
@@ -264,7 +264,7 @@ export function Outline() {
 	const go = (id: string) => {
 		const state = store.state;
 		if (state.mode === "source") {
-			const range = state.ranges.find((r) => r.id === id);
+			const range = store.rangeOf(id);
 			const scroller = root.current?.querySelector<HTMLElement>(
 				".fo-source-scroller",
 			);
@@ -325,7 +325,7 @@ export function StatusBar({
 	saved: "saved" | "saving" | "error" | null;
 }) {
 	const blocks = useEditor((s) => s.blocks);
-	const markdown = useEditor((s) => s.markdown);
+	const markdown = useMarkdown();
 	const activeId = useEditor((s) => s.activeId);
 	const selected = useEditor((s) => s.selected.length);
 	const t = useT();

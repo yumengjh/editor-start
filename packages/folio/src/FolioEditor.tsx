@@ -254,7 +254,7 @@ function EditorRoot(props: FolioEditorProps & { apiRef: ApiRef }) {
 			get t() {
 				return tRef.current;
 			},
-			getMarkdown: () => store.state.markdown,
+			getMarkdown: () => store.getMarkdown(),
 			setMarkdown: (markdown, o) =>
 				handle.setBlocks(parseMarkdown(markdown), o),
 			getBlocks: () => store.state.blocks,
@@ -285,7 +285,7 @@ function EditorRoot(props: FolioEditorProps & { apiRef: ApiRef }) {
 				if (format === "md") {
 					download(
 						fileName("md"),
-						store.state.markdown,
+						store.getMarkdown(),
 						"text/markdown;charset=utf-8",
 					);
 					return;
@@ -304,7 +304,7 @@ function EditorRoot(props: FolioEditorProps & { apiRef: ApiRef }) {
 				return store.subscribe(() => {
 					if (store.state.revision === revision) return;
 					revision = store.state.revision;
-					listener(store.state.markdown);
+					listener(store.getMarkdown());
 				});
 			},
 		};
@@ -336,11 +336,12 @@ function EditorRoot(props: FolioEditorProps & { apiRef: ApiRef }) {
 	/* ---------------------- controlled props → store ---------------------- */
 	useEffect(() => {
 		const value = props.value;
-		if (value === undefined || value === store.state.markdown) return;
+		if (value === undefined) return;
+		const current = store.getMarkdown();
+		if (value === current) return;
 		// Ignore differences that are only Markdown normalization (e.g. on mount).
-		if (serializeMarkdown(parseMarkdown(value)) === store.state.markdown)
-			return;
-		store.setFromSource(value);
+		if (serializeMarkdown(parseMarkdown(value)) === current) return;
+		store.setFromSource(value, "load");
 	}, [props.value, store]);
 
 	useEffect(() => {
@@ -359,7 +360,7 @@ function EditorRoot(props: FolioEditorProps & { apiRef: ApiRef }) {
 			const s = store.state;
 			if (s.revision !== revision) {
 				revision = s.revision;
-				propsRef.current.onChange?.(s.markdown, api);
+				propsRef.current.onChange?.(store.getMarkdown(), api);
 				if (storage) {
 					setSaved("saving");
 					clearTimeout(timer);
@@ -392,7 +393,7 @@ function EditorRoot(props: FolioEditorProps & { apiRef: ApiRef }) {
 
 	const save = useCallback(() => {
 		const { onSave } = propsRef.current;
-		if (onSave) onSave(store.state.markdown, api);
+		if (onSave) onSave(store.getMarkdown(), api);
 		else if (storage)
 			setSaved(storage.saveDoc(store.state.blocks) ? "saved" : "error");
 	}, [store, api, storage]);
