@@ -1,0 +1,634 @@
+import {
+	type ClipboardEvent,
+	type KeyboardEvent,
+	memo,
+	useCallback,
+	useEffect,
+	useImperativeHandle,
+	useLayoutEffect,
+	useRef,
+} from "react";
+import { type PastePayload, readClipboard } from "../dom/paste";
+import {
+	getOffsets,
+	type Offsets,
+	placeCaretAtX,
+	setOffsets,
+} from "../dom/selection";
+import {
+	deleteRange,
+	domToRuns,
+	insertRuns,
+	insertText,
+	lengthOf,
+	linkAt,
+	marksAt,
+	marksEqual,
+	rangeHasMark,
+	runsEqual,
+	runsToHtml,
+	setMark,
+	sliceRuns,
+	textOf,
+	toggleMark,
+	typingMarksAt,
+} from "../model/inline";
+import {
+	type FocusPosition,
+	type MarkKey,
+	type Marks,
+	type Run,
+	STYLE_MARKS,
+	type StyleMark,
+	type ToggleMark,
+} from "../model/types";
+import { useRuntime } from "./context";
+
+export interface RichApi {
+	el: HTMLDivElement;
+	runs(): Run[];
+	offsets(): Offsets | null;
+	/** Replace the content and selection, notifying `onChange`. */
+	apply(runs: Run[], start: number, end?: number): void;
+}
+
+export interface RichTextHandle {
+	focus(position: FocusPosition): void;
+	el(): HTMLDivElement | null;
+}
+
+export interface RichController {
+	readOnly: boolean;
+	toggle(key: ToggleMark): void;
+	setLink(href: string | null): void;
+	/**
+	 * Set the inline marks of the selection in one undo step: `null` clears
+	 * every mark (including links), otherwise bold / italic / strike / code
+	 * become exactly as given (format painter).
+	 */
+	applyMarks(marks: Marks | null): void;
+	/** Set (or with `undefined`, remove) text color, background or font size on the selection. */
+	setStyle(key: StyleMark, value: string | undefined): void;
+	state(): {
+		marks: Partial<Record<MarkKey, boolean>>;
+		/** Color / background / size at the selection start. */
+		style: Partial<Record<StyleMark, string>>;
+		link?: string;
+		collapsed: boolean;
+	};
+}
+
+/** Lets the floating toolbar reach the editable that owns the selection. */
+export const richControllers = new WeakMap<HTMLElement, RichController>();
+
+export interface ChangeInfo {
+	caret: number;
+	inputType?: string;
+	data?: string | null;
+}
+
+interface RichTextProps {
+	value: Run[];
+	onChange(runs: Run[], info: ChangeInfo): void;
+	onKeyDown?(e: KeyboardEvent<HTMLDivElement>, api: RichApi): void;
+	/** Enter pressed without modifiers (also mobile "insertParagraph"). */
+	onEnter?(api: RichApi): void;
+	onPaste?(payload: PastePayload, api: RichApi): boolean;
+	onFocus?(): void;
+	onBlur?(): void;
+	readOnly?: boolean;
+	placeholder?: string;
+	className?: string;
+	/** Shift+Enter inserts a line break. */
+	multiline?: boolean;
+	handle?: React.Ref<RichTextHandle>;
+	ariaLabel?: string;
+	role?: string;
+	ariaLevel?: number;
+}
+
+const INLINE_SHORTCUTS: Array<{
+	re: RegExp;
+	mark: ToggleMark;
+	delim: number;
+}> = [
+	{ re: /(?:^|[^`])`([^`]+)`$/, mark: "code", delim: 1 },
+	{ re: /\*\*([^*\s](?:[^*]*[^*\s])?)\*\*$/, mark: "bold", delim: 2 },
+	{ re: /__([^_\s](?:[^_]*[^_\s])?)__$/, mark: "bold", delim: 2 },
+	{ re: /~~([^~\s](?:[^~]*[^~\s])?)~~$/, mark: "strike", delim: 2 },
+	{ re: /(?:^|[^*\w])\*([^*\s](?:[^*]*[^*\s])?)\*$/, mark: "italic", delim: 1 },
+	{ re: /(?:^|[^_\w])_([^_\s](?:[^_]*[^_\s])?)_$/, mark: "italic", delim: 1 },
+];
+
+/** Marks implied by the DOM ancestors of the caret's text node. */
+function domMarksAt(root: HTMLElement): Marks | null {
+	const sel = window.getSelection();
+	const node = sel?.anchorNode;
+	if (!node || node.nodeType !== Node.TEXT_NODE || !root.contains(node))
+		return null;
+	const marks: Marks = {};
+	let el = node.parentElement;
+	while (el && el !== root) {
+		const tag = el.tagName;
+		if (tag === "STRONG" || tag === "B") marks.bold = true;
+		if (tag === "EM" || tag === "I") marks.italic = true;
+		if (tag === "S" || tag === "DEL") marks.strike = true;
+		if (tag === "CODE") marks.code = true;
+		if (tag === "A") marks.link = el.getAttribute("href") ?? undefined;
+		el = el.parentElement;
+	}
+	return marks;
+}
+
+function RichTextImpl(props: RichTextProps) {
+	const runtime = useRuntime();
+	const ref = useRef<HTMLDivElement>(null);
+	const lastRuns = useRef<Run[] | null>(null);
+	const composing = useRef(false);
+	const pendingMarks = useRef<Marks | null>(null);
+	const propsRef = useRef(props);
+	propsRef.current = props;
+
+	const render = useCallback((runs: Run[]) => {
+		const el = ref.current;
+		if (!el) return;
+		el.innerHTML = runsToHtml(runs);
+		el.toggleAttribute("data-empty", lengthOf(runs) === 0);
+	}, []);
+
+	const emit = useCallback((runs: Run[], info: ChangeInfo) => {
+		lastRuns.current = runs;
+		ref.current?.toggleAttribute("data-empty", lengthOf(runs) === 0);
+		propsRef.current.onChange(runs, info);
+	}, []);
+
+	const api = useCallback((): RichApi => {
+		const el = ref.current as HTMLDivElement;
+		return {
+			el,
+			runs: () => lastRuns.current ?? propsRef.current.value,
+			offsets: () => getOffsets(el),
+			apply(runs, start, end = start) {
+				render(runs);
+				if (document.activeElement === el) setOffsets(el, start, end);
+				emit(runs, { caret: end });
+			},
+		};
+	}, [emit, render]);
+
+	// Sync external value changes into the DOM.
+	useLayoutEffect(() => {
+		const el = ref.current;
+		if (!el) return;
+		const value = props.value;
+		if (lastRuns.current === value) return;
+		if (lastRuns.current && runsEqual(lastRuns.current, value)) {
+			lastRuns.current = value;
+			return;
+		}
+		const focused = document.activeElement === el;
+		const sel = focused ? getOffsets(el) : null;
+		lastRuns.current = value;
+		render(value);
+		if (sel) {
+			const len = lengthOf(value);
+			setOffsets(el, Math.min(sel.start, len), Math.min(sel.end, len));
+		}
+	}, [props.value, render]);
+
+	/** Read the DOM back into runs after a native edit. */
+	const sync = useCallback(
+		(inputType?: string, data?: string | null) => {
+			const el = ref.current;
+			if (!el || composing.current) return;
+			const runs = domToRuns(el);
+			const sel = getOffsets(el);
+			const html = runsToHtml(runs);
+			if (el.innerHTML !== html) {
+				render(runs);
+				if (sel) setOffsets(el, sel.start, sel.end);
+			}
+			if (lastRuns.current && runsEqual(runs, lastRuns.current)) return;
+			const caret = sel?.end ?? lengthOf(runs);
+			// Inline Markdown: **bold**, *italic*, `code`, ~~strike~~
+			if (
+				inputType === "insertText" &&
+				data &&
+				/[*_~`]/.test(data) &&
+				sel &&
+				sel.start === sel.end
+			) {
+				const before = textOf(runs).slice(0, caret);
+				for (const { re, mark, delim } of INLINE_SHORTCUTS) {
+					const m = before.match(re);
+					if (!m) continue;
+					const inner = m[1];
+					const start = caret - inner.length - delim * 2;
+					if (rangeHasMark(runs, start, caret, "code") && mark !== "code")
+						continue;
+					let next = deleteRange(runs, caret - delim, caret);
+					next = deleteRange(next, start, start + delim);
+					next = setMark(next, start, start + inner.length, mark, true);
+					render(next);
+					setOffsets(el, start + inner.length);
+					pendingMarks.current = {};
+					emit(next, { caret: start + inner.length, inputType, data });
+					return;
+				}
+			}
+			emit(runs, { caret, inputType, data });
+		},
+		[emit, render],
+	);
+
+	const toggle = useCallback(
+		(key: ToggleMark) => {
+			const el = ref.current;
+			if (!el) return;
+			const sel = getOffsets(el);
+			const runs = lastRuns.current ?? [];
+			if (!sel) return;
+			if (sel.start === sel.end) {
+				const base =
+					pendingMarks.current ?? typingMarksAt(runs, sel.start) ?? {};
+				const next = { ...base };
+				if (next[key]) delete next[key];
+				else next[key] = true;
+				pendingMarks.current = next;
+				return;
+			}
+			api().apply(
+				toggleMark(runs, sel.start, sel.end, key),
+				sel.start,
+				sel.end,
+			);
+		},
+		[api],
+	);
+
+	const setLink = useCallback(
+		(href: string | null) => {
+			const el = ref.current;
+			if (!el) return;
+			const sel = getOffsets(el);
+			if (!sel || sel.start === sel.end) return;
+			const runs = lastRuns.current ?? [];
+			api().apply(
+				setMark(runs, sel.start, sel.end, "link", href || undefined),
+				sel.start,
+				sel.end,
+			);
+		},
+		[api],
+	);
+
+	const applyMarks = useCallback(
+		(marks: Marks | null) => {
+			const el = ref.current;
+			if (!el) return;
+			const sel = getOffsets(el);
+			if (!sel) return;
+			if (sel.start === sel.end) {
+				const { link: _link, ...rest } = marks ?? {};
+				pendingMarks.current = rest;
+				return;
+			}
+			let next = lastRuns.current ?? [];
+			const keys = ["bold", "italic", "strike", "code"] as const;
+			if (!marks) {
+				for (const key of [...keys, ...STYLE_MARKS, "link"] as const)
+					next = setMark(next, sel.start, sel.end, key, undefined);
+			} else {
+				// Code last: applying it strips the other marks.
+				for (const key of [...STYLE_MARKS, ...keys])
+					next = setMark(
+						next,
+						sel.start,
+						sel.end,
+						key,
+						marks[key] || undefined,
+					);
+			}
+			api().apply(next, sel.start, sel.end);
+		},
+		[api],
+	);
+
+	const setStyle = useCallback(
+		(key: StyleMark, value: string | undefined) => {
+			const el = ref.current;
+			if (!el) return;
+			const sel = getOffsets(el);
+			if (!sel) return;
+			const runs = lastRuns.current ?? [];
+			if (sel.start === sel.end) {
+				const base = {
+					...(pendingMarks.current ?? typingMarksAt(runs, sel.start) ?? {}),
+				};
+				if (value) base[key] = value;
+				else delete base[key];
+				pendingMarks.current = base;
+				return;
+			}
+			api().apply(
+				setMark(runs, sel.start, sel.end, key, value),
+				sel.start,
+				sel.end,
+			);
+		},
+		[api],
+	);
+
+	// Native listeners: beforeinput gives us inputType + preventDefault.
+	useEffect(() => {
+		const el = ref.current;
+		if (!el) return;
+		richControllers.set(el, {
+			get readOnly() {
+				return Boolean(propsRef.current.readOnly);
+			},
+			toggle,
+			setLink,
+			applyMarks,
+			setStyle,
+			state() {
+				const sel = getOffsets(el);
+				const runs = lastRuns.current ?? [];
+				const s = sel?.start ?? 0;
+				const e = sel?.end ?? 0;
+				const marks: Partial<Record<MarkKey, boolean>> = {};
+				for (const key of ["bold", "italic", "strike", "code"] as const) {
+					marks[key] = rangeHasMark(runs, s, e, key);
+				}
+				const at =
+					(e > s ? sliceRuns(runs, s, e)[0]?.marks : marksAt(runs, s)) ?? {};
+				const style: Partial<Record<StyleMark, string>> = {};
+				for (const key of STYLE_MARKS) {
+					const value = (pendingMarks.current ?? at)[key];
+					if (value) style[key] = value;
+				}
+				return { marks, style, link: linkAt(runs, s, e), collapsed: s === e };
+			},
+		});
+
+		const onBeforeInput = (e: InputEvent) => {
+			if (propsRef.current.readOnly) return;
+			const runs = lastRuns.current ?? [];
+			switch (e.inputType) {
+				case "historyUndo":
+				case "historyRedo":
+					e.preventDefault();
+					return;
+				case "formatBold":
+				case "formatItalic":
+				case "formatStrikeThrough": {
+					e.preventDefault();
+					toggle(
+						e.inputType === "formatBold"
+							? "bold"
+							: e.inputType === "formatItalic"
+								? "italic"
+								: "strike",
+					);
+					return;
+				}
+				case "insertParagraph": {
+					e.preventDefault();
+					propsRef.current.onEnter?.(api());
+					return;
+				}
+				case "insertLineBreak": {
+					e.preventDefault();
+					if (!propsRef.current.multiline) return;
+					const sel = getOffsets(el);
+					if (!sel) return;
+					const marks = typingMarksAt(runs, sel.start);
+					api().apply(
+						insertText(
+							deleteRange(runs, sel.start, sel.end),
+							sel.start,
+							"\n",
+							marks,
+						),
+						sel.start + 1,
+					);
+					return;
+				}
+				case "insertText": {
+					if (e.isComposing || composing.current || !e.data) return;
+					const sel = getOffsets(el);
+					if (!sel) return;
+					const wanted =
+						pendingMarks.current ??
+						(sel.start === sel.end
+							? typingMarksAt(runs, sel.start)
+							: marksAt(runs, sel.start + 1));
+					const actual = domMarksAt(el);
+					if (sel.start === sel.end && actual && marksEqual(actual, wanted))
+						return; // native fast path
+					e.preventDefault();
+					pendingMarks.current = null;
+					const next = insertText(
+						deleteRange(runs, sel.start, sel.end),
+						sel.start,
+						e.data,
+						wanted,
+					);
+					const caret = sel.start + e.data.length;
+					render(next);
+					setOffsets(el, caret);
+					// Re-read through sync() so inline shortcuts apply here too.
+					lastRuns.current = runs;
+					sync("insertText", e.data);
+					return;
+				}
+				default:
+					pendingMarks.current = null;
+			}
+		};
+
+		const onCompositionStart = () => {
+			composing.current = true;
+		};
+		const onCompositionEnd = () => {
+			composing.current = false;
+			sync("insertCompositionText");
+		};
+		el.addEventListener("beforeinput", onBeforeInput);
+		el.addEventListener("compositionstart", onCompositionStart);
+		el.addEventListener("compositionend", onCompositionEnd);
+		return () => {
+			el.removeEventListener("beforeinput", onBeforeInput);
+			el.removeEventListener("compositionstart", onCompositionStart);
+			el.removeEventListener("compositionend", onCompositionEnd);
+			richControllers.delete(el);
+		};
+	}, [api, render, setLink, sync, toggle, applyMarks, setStyle]);
+
+	useImperativeHandle(
+		props.handle,
+		() => ({
+			el: () => ref.current,
+			focus(position) {
+				const el = ref.current;
+				if (!el) return;
+				const len = lengthOf(lastRuns.current ?? []);
+				if (typeof position === "object" && "edge" in position) {
+					placeCaretAtX(el, position.x, position.edge);
+				} else {
+					el.focus({ preventScroll: true });
+					if (position === "start") setOffsets(el, 0);
+					else if (position === "end") setOffsets(el, len);
+					else if (typeof position === "number")
+						setOffsets(el, Math.min(position, len));
+					else
+						setOffsets(
+							el,
+							Math.min(position.start, len),
+							Math.min(position.end, len),
+						);
+				}
+				scrollCaretIntoView(el);
+			},
+		}),
+		[],
+	);
+
+	const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+		if (props.readOnly || e.nativeEvent.isComposing || composing.current)
+			return;
+		const mod = e.metaKey || e.ctrlKey;
+		const key = e.key.toLowerCase();
+		if (mod && !e.altKey) {
+			if (key === "b" && !e.shiftKey) {
+				e.preventDefault();
+				return toggle("bold");
+			}
+			if (key === "i" && !e.shiftKey) {
+				e.preventDefault();
+				return toggle("italic");
+			}
+			if (key === "e" && !e.shiftKey) {
+				e.preventDefault();
+				return toggle("code");
+			}
+			if ((key === "x" || key === "s") && e.shiftKey) {
+				e.preventDefault();
+				return toggle("strike");
+			}
+			if (key === "k" && !e.shiftKey) {
+				e.preventDefault();
+				runtime.requestLink();
+				return;
+			}
+		}
+		if (e.key === "Enter" && !mod && !e.altKey) {
+			if (e.shiftKey) {
+				// handled through beforeinput "insertLineBreak"
+				if (!props.multiline) e.preventDefault();
+			} else if (props.onEnter) {
+				e.preventDefault();
+				props.onEnter(api());
+				return;
+			}
+		}
+		props.onKeyDown?.(e, api());
+	};
+
+	const onPaste = (e: ClipboardEvent<HTMLDivElement>) => {
+		if (props.readOnly) return;
+		const payload = readClipboard(e.clipboardData);
+		e.preventDefault();
+		if (!payload) return;
+		const a = api();
+		if (props.onPaste?.(payload, a)) return;
+		const sel = a.offsets();
+		if (!sel) return;
+		const runs = a.runs();
+		if (payload.kind === "text") {
+			let text = payload.text;
+			if (!props.multiline) text = text.replace(/\n+/g, " ");
+			// Pasting a URL over a selection turns it into a link.
+			if (sel.start !== sel.end && /^https?:\/\/\S+$/.test(text.trim())) {
+				a.apply(
+					setMark(runs, sel.start, sel.end, "link", text.trim()),
+					sel.start,
+					sel.end,
+				);
+				return;
+			}
+			const next = insertText(
+				deleteRange(runs, sel.start, sel.end),
+				sel.start,
+				text,
+				typingMarksAt(runs, sel.start),
+			);
+			a.apply(next, sel.start + text.length);
+			return;
+		}
+		if (payload.kind === "blocks") {
+			const inserted: Run[] = [];
+			payload.blocks.forEach((b, i) => {
+				if (i > 0) inserted.push({ text: props.multiline ? "\n" : " " });
+				inserted.push(...(b.content ?? [{ text: String(b.props.code ?? "") }]));
+			});
+			const next = insertRuns(
+				deleteRange(runs, sel.start, sel.end),
+				sel.start,
+				inserted,
+			);
+			a.apply(next, sel.start + lengthOf(inserted));
+		}
+	};
+
+	const onInput = (e: React.FormEvent<HTMLDivElement>) => {
+		const native = e.nativeEvent as InputEvent;
+		if (native.isComposing) return;
+		sync(native.inputType, native.data);
+	};
+
+	return (
+		// biome-ignore lint/a11y/noStaticElementInteractions: contenteditable text box
+		// biome-ignore lint/a11y/useAriaPropsSupportedByRole: role (e.g. heading) is set by the block type
+		<div
+			ref={ref}
+			className={props.className ? `fo-rich ${props.className}` : "fo-rich"}
+			contentEditable={!props.readOnly}
+			suppressContentEditableWarning
+			spellCheck
+			role={props.role ?? "textbox"}
+			aria-level={props.ariaLevel}
+			aria-multiline={props.multiline ? true : undefined}
+			aria-label={props.ariaLabel}
+			data-placeholder={props.placeholder}
+			data-rich=""
+			onInput={onInput}
+			onKeyDown={onKeyDown}
+			onPaste={onPaste}
+			onFocus={props.onFocus}
+			onBlur={() => {
+				pendingMarks.current = null;
+				props.onBlur?.();
+			}}
+		/>
+	);
+}
+
+export function scrollCaretIntoView(el: HTMLElement) {
+	const scroller = el.closest<HTMLElement>("[data-scroller]");
+	if (!scroller) return;
+	const sel = window.getSelection();
+	const rect =
+		sel?.rangeCount && el.contains(sel.anchorNode)
+			? sel.getRangeAt(0).getBoundingClientRect()
+			: el.getBoundingClientRect();
+	const box = scroller.getBoundingClientRect();
+	const top = rect.top || el.getBoundingClientRect().top;
+	const bottom = rect.bottom || el.getBoundingClientRect().bottom;
+	const margin = 80;
+	if (top < box.top + margin) scroller.scrollTop -= box.top + margin - top;
+	else if (bottom > box.bottom - margin)
+		scroller.scrollTop += bottom - (box.bottom - margin);
+}
+
+export const RichText = memo(RichTextImpl);

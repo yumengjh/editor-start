@@ -1,0 +1,75 @@
+/**
+ * Framework-free core: document model, Markdown / HTML conversion, the
+ * editor store with undo history, and editing commands. No React, no DOM
+ * rendering — usable in Node, workers, or with your own view layer.
+ */
+import "./blocks/schemas";
+
+export {
+	type Align,
+	CALLOUT_VARIANTS,
+	type CalloutVariant,
+	emptyTable,
+	type TableProps,
+} from "./blocks/schemas";
+export {
+	createTranslator,
+	type DeepPartial,
+	en,
+	type Messages,
+	registerLocale,
+	resolveLocale,
+	type Translate,
+	type TranslatorOptions,
+	zh,
+} from "./i18n";
+export {
+	countWords,
+	type LineRange,
+	parseMarkdown,
+	parseWithMap,
+	plainTextOf,
+	serializeHtml,
+	serializeMarkdown,
+	serializeWithMap,
+	toFencedJson,
+} from "./markdown";
+export { parseInline, serializeInline } from "./markdown/inline";
+export {
+	concatRuns,
+	deleteRange,
+	escapeHtml,
+	fromText,
+	insertText,
+	lengthOf,
+	normalize,
+	runsToHtml,
+	setMark,
+	sliceRuns,
+	textOf,
+	toggleMark,
+} from "./model/inline";
+export {
+	allSchemas,
+	type BlockSchema,
+	createBlock,
+	getSchema,
+	hasContent,
+	indentOf,
+	listOrdinals,
+	type MarkdownBlockParser,
+	newId,
+	type ParseContext,
+	registerSchema,
+	type SerializeContext,
+} from "./model/schema";
+export * from "./model/types";
+export * as commands from "./store/commands";
+export { createStorage, type Storage } from "./store/persist";
+export {
+	type CommitOptions,
+	defaultSettings,
+	type EditorState,
+	EditorStore,
+	type Settings,
+} from "./store/store";

@@ -1,0 +1,258 @@
+import type { ReactNode } from "react";
+import type { DeepPartial, Messages, Translate } from "./i18n";
+import type { Block, BlockProps, ViewMode } from "./model/types";
+import type { EditorStore, Settings } from "./store/store";
+
+export type Theme = "light" | "dark" | "auto";
+
+/**
+ * An icon for a custom button: an SVG markup string (works everywhere) or,
+ * from React, any element.
+ */
+export type IconSource = string | ReactNode;
+
+/** A button you add to the header or the formatting toolbar. */
+export interface CustomItem {
+	key: string;
+	/** Tooltip / accessible name. A message key or literal text. */
+	title: string;
+	icon?: IconSource;
+	/** Optional text shown next to the icon. */
+	label?: string;
+	onClick(editor: FolioAPI, event: MouseEvent): void;
+	/** Highlighted state, re-evaluated on every editor update. */
+	active?(editor: FolioAPI): boolean;
+	disabled?(editor: FolioAPI): boolean;
+}
+
+/** Built-in formatting-toolbar items; "|" draws a separator. */
+export type ToolbarItemName =
+	| "insert"
+	| "painter"
+	| "clearFormat"
+	| "indent"
+	| "outdent"
+	| "blockType"
+	| "fontSize"
+	| "color"
+	| "highlight"
+	| "align"
+	| "lineHeight"
+	| "bold"
+	| "italic"
+	| "strike"
+	| "code"
+	| "link"
+	| "bulleted"
+	| "numbered"
+	| "todo"
+	| "quote"
+	| "callout"
+	| "codeBlock"
+	| "table"
+	| "image"
+	| "divider"
+	| "undo"
+	| "redo"
+	| "|";
+export type ToolbarItem = ToolbarItemName | CustomItem;
+
+/** Built-in header items; "|" draws a separator, "spacer" pushes the rest right. */
+export type HeaderItemName =
+	| "logo"
+	| "title"
+	| "mode"
+	| "undo"
+	| "redo"
+	| "toolbar"
+	| "outline"
+	| "focus"
+	| "file"
+	| "settings"
+	| "help"
+	| "theme"
+	| "|"
+	| "spacer";
+export type HeaderItem = HeaderItemName | CustomItem;
+
+export const DEFAULT_TOOLBAR: ToolbarItem[] = [
+	"insert",
+	"|",
+	"undo",
+	"redo",
+	"painter",
+	"clearFormat",
+	"|",
+	"blockType",
+	"fontSize",
+	"|",
+	"bold",
+	"italic",
+	"strike",
+	"code",
+	"|",
+	"color",
+	"highlight",
+	"|",
+	"align",
+	"bulleted",
+	"numbered",
+	"indent",
+	"lineHeight",
+	"|",
+	"todo",
+	"link",
+	"quote",
+	"divider",
+	"|",
+	"table",
+	"image",
+	"codeBlock",
+];
+
+export const DEFAULT_HEADER: HeaderItem[] = [
+	"logo",
+	"title",
+	"spacer",
+	"mode",
+	"spacer",
+	"toolbar",
+	"outline",
+	"focus",
+	"file",
+	"settings",
+	"help",
+	"|",
+	"theme",
+];
+
+export const ALL_MODES: ViewMode[] = ["wysiwyg", "split", "source", "preview"];
+
+export interface FolioOptions {
+	/* ------------------------------- content ------------------------------- */
+	/** Initial Markdown. */
+	defaultValue?: string;
+	/**
+	 * Controlled Markdown. When it changes and differs from the editor's
+	 * content the document is updated (undo history is kept).
+	 */
+	value?: string;
+	/** Initial document as blocks (wins over `defaultValue`). */
+	defaultBlocks?: Block[];
+	/** Called after every change with the serialized Markdown. */
+	onChange?(markdown: string, editor: FolioAPI): void;
+	/** Called once the editor is mounted. */
+	onReady?(editor: FolioAPI): void;
+
+	/* -------------------------------- modes -------------------------------- */
+	/** Controlled view mode. */
+	mode?: ViewMode;
+	defaultMode?: ViewMode;
+	/** Modes offered by the mode switch (default: all four). */
+	modes?: ViewMode[];
+	onModeChange?(mode: ViewMode): void;
+
+	/* ----------------------------- appearance ------------------------------ */
+	/** Controlled theme; "auto" follows the OS. */
+	theme?: Theme;
+	defaultTheme?: Theme;
+	onThemeChange?(theme: Theme): void;
+	/** Initial display settings (width, font, outline, focus mode…). */
+	settings?: Partial<Settings>;
+	/** Extra class on the root element. */
+	className?: string;
+
+	/* -------------------------------- text --------------------------------- */
+	/** "zh", "en" (default) or a locale added with `registerLocale`. */
+	locale?: string;
+	/** Override any built-in text, e.g. `{ blocks: { h1: "Title" } }`. */
+	messages?: DeepPartial<Messages>;
+	/** Plug in your own i18n; return undefined to keep the built-in text. */
+	translate?(
+		key: string,
+		vars?: Record<string, string | number>,
+	): string | undefined;
+	/** Placeholder of empty paragraphs. */
+	placeholder?: string;
+
+	/* -------------------------------- chrome ------------------------------- */
+	/** Top bar: true (default items), false, or your own item list. */
+	header?: boolean | HeaderItem[];
+	/** Formatting toolbar: true (default items), false, or your own item list. */
+	toolbar?: boolean | ToolbarItem[];
+	/** Word count / status line at the bottom. Default true. */
+	statusbar?: boolean;
+	/** Logo in the header: SVG markup / element, or false. */
+	logo?: IconSource | false;
+
+	/* ------------------------------- behaviour ----------------------------- */
+	readOnly?: boolean;
+	/** "/" block menu; pass item ids to offer only those blocks. Default true. */
+	slashMenu?: boolean | string[];
+	/** Floating toolbar on text selection. Default true. */
+	inlineToolbar?: boolean;
+	/** Drag handle and "+" button beside blocks. Default true. */
+	blockHandles?: boolean;
+	/** "# ", "- ", "> ", "```"… turn into blocks while typing. Default true. */
+	markdownShortcuts?: boolean;
+	/** Editor-wide shortcuts (Ctrl+S, Ctrl+/, Ctrl+Shift+1–4). Default true. */
+	shortcuts?: boolean;
+	/** Accept dropped .md files as a document import. Default true. */
+	dropImport?: boolean;
+
+	/* ----------------------------- integration ----------------------------- */
+	/**
+	 * Persist document, mode and settings in localStorage under this key and
+	 * autosave. Leave out to manage persistence yourself with `onChange`.
+	 */
+	storageKey?: string;
+	/** Ctrl/⌘+S. Defaults to saving to `storageKey` when set. */
+	onSave?(markdown: string, editor: FolioAPI): void;
+	/** Turn a pasted / dropped / picked image into a URL. Default: data URL. */
+	uploadImage?(file: File): Promise<string>;
+	/** Confirmation for destructive file actions. Default: window.confirm. */
+	confirm?(message: string): boolean | Promise<boolean>;
+}
+
+/** Imperative handle of an editor instance. */
+export interface FolioAPI {
+	readonly store: EditorStore;
+	/** The editor's root element (null before mount / after destroy). */
+	readonly root: HTMLElement | null;
+	readonly t: Translate;
+
+	getMarkdown(): string;
+	/** Replace the document. `history: false` also clears undo. */
+	setMarkdown(markdown: string, options?: { history?: boolean }): void;
+	getBlocks(): Block[];
+	setBlocks(blocks: Block[], options?: { history?: boolean }): void;
+	getHTML(): string;
+	/** Document title (first heading or first line). */
+	getTitle(): string;
+
+	getMode(): ViewMode;
+	setMode(mode: ViewMode): void;
+	getTheme(): Theme;
+	setTheme(theme: Theme): void;
+	getSettings(): Settings;
+	setSettings(patch: Partial<Settings>): void;
+
+	focus(position?: "start" | "end"): void;
+	undo(): void;
+	redo(): void;
+	/** Insert a block after the current one (or at the end). */
+	insertBlock(type: string, props?: BlockProps): void;
+	/** Convert the current / selected blocks; toggles back to text. */
+	setBlockType(type: string, props?: BlockProps): void;
+	/** Toggle an inline mark on the current text selection. */
+	toggleMark(mark: "bold" | "italic" | "strike" | "code"): void;
+
+	/** Download the document as .md or .html. */
+	download(format: "md" | "html"): void;
+	/** Open the file picker to import Markdown. */
+	openImport(): void;
+	openHelp(): void;
+
+	/** Listen to document changes; returns an unsubscribe function. */
+	subscribe(listener: (markdown: string) => void): () => void;
+}

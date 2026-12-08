@@ -1,0 +1,41 @@
+{
+  "name": "@folio/editor",
+  "version": "0.1.0",
+  "description": "A minimal, block-based Markdown editor: WYSIWYG, split, source and preview modes. Framework-free API plus a React component.",
+  "license": "MIT",
+  "type": "module",
+  "files": ["dist", "README.md"],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./react": {
+      "types": "./dist/types/react.d.ts",
+      "import": "./dist/react.js"
+    },
+    "./core": {
+      "types": "./dist/types/core.d.ts",
+      "import": "./dist/core.js"
+    },
+    "./style.css": "./dist/style.css",
+    "./standalone": "./dist/folio.standalone.js",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "vite build && vite build --mode standalone && tsc -p tsconfig.build.json",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "react": ">=18.2",
+    "react-dom": ">=18.2"
+  },
+  "peerDependenciesMeta": {
+    "react": { "optional": true },
+    "react-dom": { "optional": true }
+  },
+  "keywords": ["markdown", "editor", "block editor", "wysiwyg", "rich text", "react"]
+}
