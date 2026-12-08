@@ -23,6 +23,8 @@ export * from "./options";
 export {
 	type Runtime,
 	useEditor,
+	useIsActive,
+	useIsSelected,
 	useRuntime,
 	useStore,
 	useT,

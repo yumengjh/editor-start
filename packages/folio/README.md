@@ -39,7 +39,9 @@ import "@folio/editor/style.css";
 const editor = createEditor("#editor", {
 	defaultValue: "# 你好\n\n开始写作…",
 	locale: "zh",
-	onChange: (markdown) => save(markdown),
+	// change = { revision, origin, blockIds? }，不带全文；需要时再用 editor.getMarkdown() 读取
+	onChange: (change, editor) => markDirty(change.revision),
+	onSave: (editor) => save(editor.getMarkdown()),
 });
 
 editor.getMarkdown();
@@ -75,7 +77,8 @@ function PostEditor({ post }) {
 				locale="zh"
 				header={false}
 				statusbar={false}
-				onChange={(md) => setDraft(md)}
+				onChange={() => setDirty(true)}
+				onSave={(editor) => savePost(editor.getMarkdown())}
 			/>
 		</div>
 	);
@@ -88,9 +91,9 @@ function PostEditor({ post }) {
 
 | 配置 | 说明 | 默认 |
 | --- | --- | --- |
-| `defaultValue` / `value` | 初始 Markdown / 受控 Markdown（变化时会更新文档，保留撤销历史） | — |
+| `defaultValue` / `value` | 初始 Markdown / 受控 Markdown（变化时会更新文档，保留撤销历史；受控时每次修改都要生成整篇 Markdown，超大文档建议用 `defaultValue`） | — |
 | `defaultBlocks` | 用块数组作为初始文档 | — |
-| `onChange(md, editor)` | 每次修改后回调 | — |
+| `onChange(change, editor)` | 每次修改文档后回调。`change` 为 `{ revision, origin, blockIds? }`，不带 Markdown（见下文“文档变化”） | — |
 | `onReady(editor)` | 挂载完成 | — |
 | `mode` / `defaultMode` / `onModeChange` | 视图模式：`wysiwyg` `split` `source` `preview` | `wysiwyg` |
 | `modes` | 模式切换中提供哪些模式 | 全部四种 |
@@ -111,8 +114,8 @@ function PostEditor({ post }) {
 | `markdownShortcuts` | 行首 `# ` `- ` `> ` 等自动转换 | `true` |
 | `shortcuts` | 编辑器级快捷键（`Ctrl+S` `Ctrl+/` `Ctrl+Shift+1–4`），只在编辑器内生效 | `true` |
 | `dropImport` | 拖入 `.md` 文件导入 | `true` |
-| `storageKey` | 用 localStorage 自动保存文档、模式、设置和主题；不传则由你通过 `onChange` 自行保存 | — |
-| `onSave(md, editor)` | `Ctrl/⌘+S` | 有 `storageKey` 时保存到本地 |
+| `storageKey` | 用 localStorage 自动保存文档、模式、设置和主题（停止输入 0.5 秒后在浏览器空闲时保存，文档没变则跳过）；不传则由你通过 `onChange` 自行保存 | — |
+| `onSave(editor)` | `Ctrl/⌘+S`；用 `editor.getMarkdown()` 读取全文 | 有 `storageKey` 时保存到本地 |
 | `uploadImage(file)` | 粘贴、拖入、选择的图片如何变成 URL | 转为 data URL |
 | `confirm(message)` | 新建、导入前的确认，可返回 Promise | `window.confirm` |
 | `className` / `style` | 根元素的类名 / 样式（`style` 仅 React） | — |
@@ -123,15 +126,45 @@ React 中通过 `ref` 获取，原生用法由 `createEditor` 返回（另有 `u
 
 | 方法 | 说明 |
 | --- | --- |
-| `getMarkdown()` / `setMarkdown(md, { history? })` | 读写 Markdown；`history: false` 同时清空撤销栈 |
+| `getMarkdown()` / `setMarkdown(md, { history? })` | 读写 Markdown。`getMarkdown()` 按需生成（只重新序列化改过的块），缓存到下次修改；`history: false` 同时清空撤销栈 |
 | `getBlocks()` / `setBlocks(blocks)` | 读写块数组 |
 | `getHTML()` / `getTitle()` | 导出 HTML / 文档标题（第一个标题或第一行） |
 | `getMode()` / `setMode()`、`getTheme()` / `setTheme()`、`getSettings()` / `setSettings()` | 视图状态 |
 | `focus("start" \| "end")`、`undo()`、`redo()` | 编辑 |
 | `insertBlock(type, props?)`、`setBlockType(type, props?)`、`toggleMark("bold")` | 和工具栏按钮相同的操作 |
 | `download("md" \| "html")`、`openImport()`、`openHelp()` | 文件与帮助 |
-| `subscribe(listener)` | 监听文档变化，返回取消函数 |
+| `subscribe(listener)` | 监听文档变化，`listener(change)` 的参数与 `onChange` 相同；返回取消函数 |
 | `store` | 底层 `EditorStore`，需要更细的控制时使用 |
+
+### 文档变化
+
+`onChange(change, editor)` 和 `subscribe(listener)` 收到的 `change`：
+
+| 字段 | 说明 |
+| --- | --- |
+| `revision` | 修改后的版本号，每次修改加一 |
+| `origin` | `edit`：在编辑器里输入或执行命令；`undo` / `redo`；`source`：在源码模式里输入；`load`：文档被外部替换（`value`、`setMarkdown`、`setBlocks`、导入、新建） |
+| `blockIds` | 被修改、插入、删除或移动的块 id；只在能低成本得到时提供（撤销、重做、源码输入、整篇替换时为 `undefined`） |
+
+事件里不带 Markdown：编辑器不会在每次按键时生成全文。需要全文时调用 `editor.getMarkdown()`，在超大文档里最好防抖后再读取：
+
+```ts
+let timer;
+createEditor(el, {
+	onChange: (change, editor) => {
+		clearTimeout(timer);
+		timer = setTimeout(() => upload(editor.getMarkdown()), 1000);
+	},
+});
+```
+
+### 从旧版本升级
+
+- `onChange(markdown, editor)` 改为 `onChange(change, editor)`。原来的 `onChange={(md) => save(md)}` 改成 `onChange={(_, editor) => save(editor.getMarkdown())}`（大文档建议加防抖）；只用第二个参数的写法（`(_, editor) => …`）不受影响。
+- `onSave(markdown, editor)` 改为 `onSave(editor)`，用 `editor.getMarkdown()` 读取。
+- `subscribe((markdown) => …)` 改为 `subscribe((change) => …)`。
+- `EditorState` 去掉了 `markdown` 和 `ranges`，改用 `store.getMarkdown()`、`store.getRanges()`、`store.rangeOf(id)`、`store.getLineCount()`。
+- `useEditor(selector)` 现在只在选择器读到的状态字段（`blocks`、`mode`、`settings`…）变化时才重新执行，所以选择器要通过参数读取状态（`useEditor((s) => s.mode)`），不要在里面读 `store.state`。
 
 ## 自定义
 
@@ -189,7 +222,8 @@ createEditor(el, {
 			label: "发布",
 			icon: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
 			onClick: (editor) => publish(editor.getMarkdown()),
-			disabled: (editor) => editor.getMarkdown().trim() === "",
+			// 每次修改都会重新计算：用按块缓存的统计，不要在这里生成整篇 Markdown
+			disabled: (editor) => editor.store.getStats().chars === 0,
 		},
 	],
 });
@@ -227,7 +261,7 @@ defineBlock<{ src: string }>({
 });
 ```
 
-也可以用 React 组件（从 `@folio/editor/react` 引入）：`defineBlock({ type, component: MyBlock })`，组件接收 `{ block, readOnly }`，通过 `useStore().updateProps(block.id, …)` 修改数据。
+也可以用 React 组件（从 `@folio/editor/react` 引入）：`defineBlock({ type, component: MyBlock })`，组件接收 `{ block, readOnly }`，通过 `useStore().updateProps(block.id, …)` 修改数据。需要知道自己是否被选中或聚焦时用 `useIsSelected(block.id)`、`useIsActive(block.id)`：只有这个块的状态变化时才会重新渲染。
 
 Markdown 转换：不写 `schema.toMarkdown` 时，块会以 ```` ```block:video ```` 加 JSON 的形式无损保存；需要自定义语法时，提供 `schema.toMarkdown`、`schema.toHtml` 和 `schema.parsers`。含行内文本的块设 `schema.content: true`，再用 `registerTextBlock` 复用富文本编辑器。
 
@@ -238,6 +272,10 @@ import { EditorStore, parseMarkdown, serializeHtml } from "@folio/editor/core";
 
 const html = serializeHtml(parseMarkdown(markdown));   // 服务端渲染文章
 const store = new EditorStore(parseMarkdown(markdown)); // 带撤销栈的文档状态
+store.subscribeChanges((change) => console.log(change.origin)); // { revision, origin, blockIds? }
+store.getMarkdown();  // 按需生成，只重新序列化改过的块
+store.getStats();     // { words, chars, minutes }，按块缓存
+store.getOutline();   // 标题列表；没有标题变化时返回同一个数组
 ```
 
 ## 构建

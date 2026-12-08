@@ -70,7 +70,14 @@ export interface EditorState {
 	revision: number;
 }
 
-/** What caused a document change. */
+/**
+ * What caused a document change:
+ * - `edit`: typing and editing commands in the block editor;
+ * - `undo` / `redo`;
+ * - `source`: text typed in the Markdown source editor;
+ * - `load`: the document was replaced from outside (`value` prop,
+ *   `setMarkdown`, `setBlocks`, file import, new document, `store.load`).
+ */
 export type ChangeOrigin = "edit" | "undo" | "redo" | "load" | "source";
 
 /** A document change, as passed to `subscribeChanges` listeners and `onChange`. */
@@ -84,7 +91,7 @@ export interface EditorChange {
 	 * block may have changed (undo, redo, load, source edits, and `commit()`
 	 * of a whole new block array).
 	 */
-	blocks?: readonly string[];
+	blockIds?: readonly string[];
 }
 
 interface Snapshot {
@@ -400,7 +407,7 @@ export class EditorStore {
 		});
 		const origin = options.origin ?? (options.source ? "source" : "edit");
 		this.emit(
-			changed ? { revision, origin, blocks: changed } : { revision, origin },
+			changed ? { revision, origin, blockIds: changed } : { revision, origin },
 		);
 	}
 
