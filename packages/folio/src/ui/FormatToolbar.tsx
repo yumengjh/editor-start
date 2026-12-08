@@ -1,0 +1,848 @@
+import {
+	Fragment,
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useMemo,
+	useState,
+} from "react";
+import { getSlashItems, type SlashItem } from "../blocks/registry";
+import { emptyTable } from "../blocks/schemas";
+import { serializeMarkdown } from "../markdown";
+import { createBlock } from "../model/schema";
+import type {
+	BlockProps,
+	MarkKey,
+	Marks,
+	StyleMark,
+	ToggleMark,
+} from "../model/types";
+import type { CustomItem, ToolbarItem } from "../options";
+import {
+	indent,
+	insertBlock,
+	setBlockStyle,
+	setBlocksType,
+	targetBlockIds,
+} from "../store/commands";
+import { CustomButton } from "./CustomButton";
+import { owns, useEditor, useRuntime } from "./context";
+import { Dropdown, keepFocus, MenuItem } from "./Dropdown";
+import { type IconComponent, Icons } from "./icons";
+import { richControllers } from "./RichText";
+import {
+	type Align,
+	AlignSelect,
+	ColorControl,
+	FontSizeSelect,
+	LineHeightSelect,
+} from "./StyleControls";
+import {
+	clearInlineSyntax,
+	fenceSelection,
+	indentLines,
+	insertLink,
+	insertSnippet,
+	lineBlockType,
+	setLinePrefix,
+	setLineStyle,
+	tableSnippet,
+	wrapSelection,
+	wrapStyleSpan,
+} from "./sourceCommands";
+import { TableSizePicker } from "./TableSizePicker";
+
+type Target = "blocks" | "source";
+type InlineMark = ToggleMark;
+const DEFAULT_LINE_HEIGHT = 1.75;
+
+const TYPE_IDS = ["paragraph", "h1", "h2", "h3", "quote", "callout", "code"];
+const GROUPS: SlashItem["group"][] = ["basic", "list", "advanced", "media"];
+const DELIMS: Record<InlineMark, string> = {
+	bold: "**",
+	italic: "*",
+	strike: "~~",
+	code: "`",
+};
+const MARKS: Record<
+	InlineMark,
+	{ Icon: IconComponent; label: string; kbd: string }
+> = {
+	bold: { Icon: Icons.Bold, label: "format.bold", kbd: "B" },
+	italic: { Icon: Icons.Italic, label: "format.italic", kbd: "I" },
+	strike: { Icon: Icons.Strike, label: "format.strike", kbd: "⇧X" },
+	code: { Icon: Icons.CodeInline, label: "format.code", kbd: "E" },
+};
+const BLOCK_BUTTONS: Record<
+	string,
+	{ type: string; Icon: IconComponent; label: string; props?: BlockProps }
+> = {
+	bulleted: { type: "bulleted", Icon: Icons.Bullet, label: "blocks.bulleted" },
+	numbered: {
+		type: "numbered",
+		Icon: Icons.Numbered,
+		label: "blocks.numbered",
+	},
+	todo: { type: "todo", Icon: Icons.Todo, label: "blocks.todo" },
+	quote: { type: "quote", Icon: Icons.Quote, label: "blocks.quote" },
+	callout: { type: "callout", Icon: Icons.Info, label: "blocks.callout" },
+	codeBlock: { type: "code", Icon: Icons.Code, label: "blocks.code" },
+};
+
+/** Markdown typed into the source editor for "insert block". */
+const SOURCE_SNIPPETS: Record<string, string> = {
+	paragraph: "",
+	h1: "# ",
+	h2: "## ",
+	h3: "### ",
+	bulleted: "- ",
+	numbered: "1. ",
+	todo: "- [ ] ",
+	quote: "> ",
+	callout: "> [!NOTE]\n> ",
+	code: "```\n\n```",
+	image: "![](https://)",
+	divider: "---",
+};
+
+function activeRich() {
+	const el = document.activeElement as HTMLElement | null;
+	return el?.matches?.("[data-rich]") ? el : null;
+}
+
+export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
+	const runtime = useRuntime();
+	const { store, t, mac } = runtime;
+	const mode = useEditor((s) => s.mode);
+	const activeId = useEditor((s) => s.activeId);
+	const firstSelected = useEditor((s) => s.selected[0] ?? null);
+	const blocks = useEditor((s) => s.blocks);
+	const canUndo = useEditor((s) => s.canUndo);
+	const canRedo = useEditor((s) => s.canRedo);
+	const [target, setTarget] = useState<Target>(
+		mode === "source" ? "source" : "blocks",
+	);
+	const [marks, setMarks] = useState<Partial<Record<MarkKey, boolean>>>({});
+	const [style, setStyle] = useState<Partial<Record<StyleMark, string>>>({});
+	const [computedSize, setComputedSize] = useState<number | null>(null);
+	const [richState, setRichState] = useState({
+		focused: false,
+		collapsed: true,
+	});
+	const [lineType, setLineType] = useState<{ type: string; level?: number }>({
+		type: "paragraph",
+	});
+	const [painter, setPainter] = useState<Marks | null>(null);
+	const mod = mac ? "⌘" : "Ctrl+";
+	const readOnly = runtime.options.readOnly;
+
+	const sourceTextarea = useCallback(
+		() =>
+			runtime.root.current?.querySelector<HTMLTextAreaElement>(
+				".fo-md-source textarea",
+			) ?? null,
+		[runtime],
+	);
+	const controller = useCallback(() => {
+		const rich = activeRich();
+		return rich && owns(runtime, rich) ? richControllers.get(rich) : undefined;
+	}, [runtime]);
+
+	useEffect(() => {
+		if (mode === "source") setTarget("source");
+		else if (mode === "wysiwyg") setTarget("blocks");
+	}, [mode]);
+
+	const refresh = useCallback(() => {
+		const c = controller();
+		if (c) {
+			const state = c.state();
+			setMarks(state.marks);
+			setStyle(state.style);
+			setRichState({ focused: true, collapsed: state.collapsed });
+			const rich = activeRich();
+			setComputedSize(
+				rich
+					? Math.round(Number.parseFloat(getComputedStyle(rich).fontSize))
+					: null,
+			);
+		} else {
+			setMarks({});
+			setStyle({});
+			setRichState({ focused: false, collapsed: true });
+		}
+		const ta = sourceTextarea();
+		if (ta && document.activeElement === ta) setLineType(lineBlockType(ta));
+	}, [controller, sourceTextarea]);
+
+	useEffect(() => {
+		const onFocusIn = (e: FocusEvent) => {
+			const el = e.target as HTMLElement;
+			if (!owns(runtime, el)) return;
+			if (el.closest?.(".fo-md-source")) setTarget("source");
+			else if (el.closest?.(".fo-block-list")) setTarget("blocks");
+			refresh();
+		};
+		document.addEventListener("selectionchange", refresh);
+		document.addEventListener("focusin", onFocusIn);
+		document.addEventListener("focusout", refresh);
+		return () => {
+			document.removeEventListener("selectionchange", refresh);
+			document.removeEventListener("focusin", onFocusIn);
+			document.removeEventListener("focusout", refresh);
+		};
+	}, [refresh, runtime]);
+
+	/* ------------------------------ format painter ----------------------------- */
+
+	// Armed: the next text selection made in this editor receives the copied marks.
+	useEffect(() => {
+		if (!painter) return;
+		const root = runtime.root.current;
+		root?.setAttribute("data-painter", "");
+		const apply = () =>
+			setTimeout(() => {
+				const c = controller();
+				if (!c || c.state().collapsed) return;
+				c.applyMarks(painter);
+				setPainter(null);
+			}, 0);
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key === "Escape") setPainter(null);
+		};
+		document.addEventListener("mouseup", apply);
+		document.addEventListener("keydown", onKey);
+		return () => {
+			root?.removeAttribute("data-painter");
+			document.removeEventListener("mouseup", apply);
+			document.removeEventListener("keydown", onKey);
+		};
+	}, [painter, runtime, controller]);
+
+	const after = () => setTimeout(refresh, 0);
+
+	/* ------------------------------ current type ------------------------------ */
+
+	const current = useMemo(() => {
+		if (target === "source") return lineType;
+		const id = firstSelected ?? activeId ?? store.lastActiveId;
+		const block = id ? blocks.find((b) => b.id === id) : undefined;
+		return block
+			? { type: block.type, level: Number(block.props.level) || undefined }
+			: null;
+	}, [target, lineType, firstSelected, activeId, blocks, store]);
+
+	const allowed = runtime.options.slashItems;
+	const typeItems = useMemo(
+		() =>
+			TYPE_IDS.filter((id) => !allowed || allowed.includes(id))
+				.map((id) => getSlashItems().find((i) => i.id === id))
+				.filter(Boolean) as SlashItem[],
+		[allowed],
+	);
+	const currentItem = current
+		? typeItems.find(
+				(i) =>
+					i.type === current.type &&
+					(i.props?.level === undefined || i.props.level === current.level),
+			)
+		: undefined;
+
+	/* -------------------------------- actions -------------------------------- */
+
+	const toggleMark = (key: InlineMark) => {
+		if (target === "source") {
+			const ta = sourceTextarea();
+			if (ta) wrapSelection(ta, DELIMS[key], DELIMS[key], t("toolbar.text"));
+		} else controller()?.toggle(key);
+		after();
+	};
+
+	const link = () => {
+		if (target === "source") {
+			const ta = sourceTextarea();
+			if (ta) insertLink(ta, t("toolbar.linkText"));
+		} else runtime.requestLink();
+	};
+
+	const clearFormat = () => {
+		if (target === "source") {
+			const ta = sourceTextarea();
+			if (ta) clearInlineSyntax(ta);
+		} else controller()?.applyMarks(null);
+		after();
+	};
+
+	const togglePainter = () => {
+		if (painter) {
+			setPainter(null);
+			return;
+		}
+		const m = controller()?.state().marks;
+		if (!m) return;
+		setPainter({
+			bold: m.bold || undefined,
+			italic: m.italic || undefined,
+			strike: m.strike || undefined,
+			code: m.code || undefined,
+			...controller()?.state().style,
+		});
+	};
+
+	const shiftIndent = (delta: 1 | -1) => {
+		if (target === "source") {
+			const ta = sourceTextarea();
+			if (ta) indentLines(ta, delta);
+			return;
+		}
+		const id = targetBlockIds(store)[0];
+		if (id) indent(store, id, delta);
+	};
+
+	const setType = (type: string, props?: BlockProps) => {
+		if (target === "source") {
+			const ta = sourceTextarea();
+			if (!ta) return;
+			if (type === "code") fenceSelection(ta);
+			else if (type === "heading")
+				setLinePrefix(ta, `${"#".repeat(Number(props?.level) || 1)} `);
+			else if (type === "quote") setLinePrefix(ta, "> ");
+			else if (type === "callout")
+				setLinePrefix(ta, (i) => (i === 0 ? "> [!NOTE]\n> " : "> "));
+			else if (type === "bulleted") setLinePrefix(ta, "- ");
+			else if (type === "numbered") setLinePrefix(ta, (i) => `${i + 1}. `);
+			else if (type === "todo") setLinePrefix(ta, "- [ ] ");
+			else setLinePrefix(ta, "");
+		} else setBlocksType(store, type, props);
+		after();
+	};
+
+	/** Insert a new block (or its Markdown in the source editor). */
+	const insert = (type: string, props?: BlockProps, id = type) => {
+		if (target === "source") {
+			const ta = sourceTextarea();
+			if (!ta) return;
+			if (type === "table") {
+				const p = (props ?? emptyTable()) as ReturnType<typeof emptyTable>;
+				const col = t("toolbar.column");
+				insertSnippet(ta, tableSnippet(p.rows.length, p.align.length, col), [
+					2,
+					2 + col.length + 2,
+				]);
+			} else if (type === "image")
+				insertSnippet(ta, SOURCE_SNIPPETS.image, [4, 12]);
+			else
+				insertSnippet(
+					ta,
+					SOURCE_SNIPPETS[id] ??
+						serializeMarkdown([createBlock(type, props)]).trimEnd(),
+				);
+			return;
+		}
+		insertBlock(store, type, type === "table" && !props ? emptyTable() : props);
+	};
+
+	/** Text color / background / size: a mark in the editor, a `<span>` in source. */
+	const applyStyle = (key: StyleMark, value: string | undefined) => {
+		if (target === "source") {
+			const ta = sourceTextarea();
+			if (!ta || !value) return;
+			const prop =
+				key === "color"
+					? "color"
+					: key === "bg"
+						? "background-color"
+						: "font-size";
+			wrapStyleSpan(ta, `${prop}: ${value}`, t("toolbar.text"));
+		} else controller()?.setStyle(key, value);
+		after();
+	};
+
+	/** Alignment / line height of the target blocks (or source lines). */
+	const applyBlockStyle = (
+		key: "align" | "lineHeight",
+		value: string | number | undefined,
+	) => {
+		if (target === "source") {
+			const ta = sourceTextarea();
+			if (ta)
+				setLineStyle(
+					ta,
+					key === "align" ? "align" : "line-height",
+					value === undefined ? null : String(value),
+				);
+			return;
+		}
+		setBlockStyle(store, { [key]: value });
+	};
+
+	const currentBlock = (() => {
+		if (target === "source") return undefined;
+		const id = firstSelected ?? activeId ?? store.lastActiveId;
+		return id ? blocks.find((b) => b.id === id) : undefined;
+	})();
+	const rawAlign = currentBlock?.content ? currentBlock.props.align : undefined;
+	const currentAlign: Align =
+		rawAlign === "center" || rawAlign === "right" || rawAlign === "justify"
+			? rawAlign
+			: "left";
+	const currentLineHeight =
+		Number(currentBlock?.props.lineHeight) || DEFAULT_LINE_HEIGHT;
+
+	const sourceReady = Boolean(sourceTextarea());
+	const marksEnabled =
+		!readOnly && (target === "source" ? sourceReady : richState.focused);
+	const linkEnabled =
+		!readOnly &&
+		(target === "source"
+			? sourceReady
+			: richState.focused && !richState.collapsed);
+	const typeEnabled = !readOnly && (target === "source" || Boolean(current));
+	const is = (type: string) => current?.type === type;
+
+	/* -------------------------------- render --------------------------------- */
+
+	const renderItem = (item: ToolbarItem): ReactNode => {
+		if (typeof item === "object")
+			return <CustomButton item={item as CustomItem} keepFocus />;
+		if (item === "|") return <span className="fo-sep" />;
+		if (item in MARKS) {
+			const { Icon, label, kbd } = MARKS[item as InlineMark];
+			return (
+				<ToolButton
+					label={`${t(label)}  ${mod}${kbd}`}
+					on={Boolean(marks[item as InlineMark])}
+					disabled={!marksEnabled}
+					onClick={() => toggleMark(item as InlineMark)}
+				>
+					<Icon size={20} />
+				</ToolButton>
+			);
+		}
+		if (item in BLOCK_BUTTONS) {
+			const { type, Icon, label, props } = BLOCK_BUTTONS[item];
+			return (
+				<ToolButton
+					label={t(label)}
+					on={is(type)}
+					disabled={!typeEnabled}
+					onClick={() => setType(type, props)}
+				>
+					<Icon size={20} />
+				</ToolButton>
+			);
+		}
+		switch (item) {
+			case "insert":
+				return (
+					<InsertMenu
+						disabled={readOnly}
+						allowed={allowed}
+						onPick={(it) => insert(it.type, it.props, it.id)}
+					/>
+				);
+			case "undo":
+			case "redo": {
+				const undo = item === "undo";
+				return (
+					<ToolButton
+						label={`${t(`help.${item}`)}  ${mod}${undo ? "Z" : "⇧Z"}`}
+						disabled={readOnly || !(undo ? canUndo : canRedo)}
+						onClick={() => (undo ? store.undo() : store.redo())}
+					>
+						{undo ? <Icons.Undo size={20} /> : <Icons.Redo size={20} />}
+					</ToolButton>
+				);
+			}
+			case "painter":
+				return (
+					<ToolButton
+						label={t("toolbar.painter")}
+						on={Boolean(painter)}
+						disabled={
+							readOnly ||
+							target === "source" ||
+							(!richState.focused && !painter)
+						}
+						onClick={togglePainter}
+					>
+						<Icons.Painter size={20} />
+					</ToolButton>
+				);
+			case "clearFormat":
+				return (
+					<ToolButton
+						label={t("toolbar.clearFormat")}
+						disabled={!marksEnabled}
+						onClick={clearFormat}
+					>
+						<Icons.Eraser size={20} />
+					</ToolButton>
+				);
+			case "fontSize":
+				return (
+					<FontSizeSelect
+						current={style.size ? Number.parseFloat(style.size) : computedSize}
+						disabled={!marksEnabled}
+						onPick={(s) => applyStyle("size", s ? `${s}px` : undefined)}
+					/>
+				);
+			case "color":
+			case "highlight": {
+				const key = item === "color" ? "color" : "bg";
+				return (
+					<ColorControl
+						kind={key}
+						current={style[key]}
+						disabled={!marksEnabled}
+						onPick={(c) => applyStyle(key, c)}
+					/>
+				);
+			}
+			case "align":
+				return (
+					<AlignSelect
+						current={currentAlign}
+						disabled={!typeEnabled}
+						onPick={(a) =>
+							applyBlockStyle("align", a === "left" ? undefined : a)
+						}
+					/>
+				);
+			case "lineHeight":
+				return (
+					<LineHeightSelect
+						current={currentLineHeight}
+						disabled={!typeEnabled}
+						onPick={(v) =>
+							applyBlockStyle(
+								"lineHeight",
+								v === DEFAULT_LINE_HEIGHT ? undefined : v,
+							)
+						}
+					/>
+				);
+			case "blockType":
+				return (
+					<TypeSelect
+						items={typeItems}
+						current={currentItem}
+						disabled={!typeEnabled}
+						onPick={(it) => setType(it.type, it.props)}
+					/>
+				);
+			case "link":
+				return (
+					<ToolButton
+						label={`${t("format.link")}  ${mod}K`}
+						on={Boolean(marks.link)}
+						disabled={!linkEnabled}
+						onClick={link}
+					>
+						<Icons.Link size={20} />
+					</ToolButton>
+				);
+			case "indent":
+				return (
+					<SplitButton
+						label={t("toolbar.indent")}
+						menuLabel={t("toolbar.indentMenu")}
+						disabled={!typeEnabled}
+						onClick={() => shiftIndent(1)}
+						icon={<Icons.Indent size={20} />}
+					>
+						{(close) => (
+							<>
+								<MenuItem
+									icon={<Icons.Indent size={16} />}
+									label={t("toolbar.indent")}
+									hint={<kbd>Tab</kbd>}
+									onClick={() => {
+										close();
+										shiftIndent(1);
+									}}
+								/>
+								<MenuItem
+									icon={<Icons.Outdent size={16} />}
+									label={t("toolbar.outdent")}
+									hint={<kbd>⇧ Tab</kbd>}
+									onClick={() => {
+										close();
+										shiftIndent(-1);
+									}}
+								/>
+							</>
+						)}
+					</SplitButton>
+				);
+			case "outdent":
+				return (
+					<ToolButton
+						label={t("toolbar.outdent")}
+						disabled={!typeEnabled}
+						onClick={() => shiftIndent(-1)}
+					>
+						<Icons.Outdent size={20} />
+					</ToolButton>
+				);
+			case "table":
+				return (
+					<Dropdown
+						className="fo-table-menu"
+						trigger={({ ref, open, toggle }) => (
+							<button
+								ref={ref}
+								type="button"
+								className={`fo-icon-btn${open ? " on" : ""}`}
+								title={t("blocks.table")}
+								aria-label={t("blocks.table")}
+								aria-haspopup="menu"
+								aria-expanded={open}
+								disabled={readOnly}
+								onMouseDown={keepFocus}
+								onClick={toggle}
+							>
+								<Icons.Table size={20} />
+							</button>
+						)}
+					>
+						{(close) => (
+							<TableSizePicker
+								onPick={(rows, cols) => {
+									close();
+									insert("table", emptyTable(rows, cols));
+								}}
+							/>
+						)}
+					</Dropdown>
+				);
+			case "image":
+			case "divider":
+				return (
+					<ToolButton
+						label={t(`blocks.${item}`)}
+						disabled={readOnly}
+						onClick={() => insert(item)}
+					>
+						{item === "image" ? (
+							<Icons.Image size={20} />
+						) : (
+							<Icons.Divider size={20} />
+						)}
+					</ToolButton>
+				);
+			default:
+				return null;
+		}
+	};
+
+	return (
+		<div
+			className="fo-format-toolbar"
+			role="toolbar"
+			aria-label={t("toolbar.label")}
+		>
+			<div className="fo-format-toolbar-inner">
+				{items.map((item, i) => (
+					<Fragment key={typeof item === "object" ? item.key : `${item}${i}`}>
+						{renderItem(item)}
+					</Fragment>
+				))}
+			</div>
+		</div>
+	);
+}
+
+function ToolButton(props: {
+	label: string;
+	on?: boolean;
+	disabled?: boolean;
+	onClick(): void;
+	children: ReactNode;
+}) {
+	return (
+		<button
+			type="button"
+			className={`fo-icon-btn${props.on ? " on" : ""}`}
+			title={props.label}
+			aria-label={props.label}
+			aria-pressed={props.on === undefined ? undefined : props.on}
+			disabled={props.disabled}
+			onMouseDown={keepFocus}
+			onClick={props.onClick}
+		>
+			{props.children}
+		</button>
+	);
+}
+
+/** Main action plus a chevron that opens related options. */
+function SplitButton(props: {
+	label: string;
+	menuLabel: string;
+	icon: ReactNode;
+	disabled?: boolean;
+	onClick(): void;
+	children(close: () => void): ReactNode;
+}) {
+	return (
+		<span className={`fo-split-btn${props.disabled ? " disabled" : ""}`}>
+			<button
+				type="button"
+				className="fo-icon-btn"
+				title={props.label}
+				aria-label={props.label}
+				disabled={props.disabled}
+				onMouseDown={keepFocus}
+				onClick={props.onClick}
+			>
+				{props.icon}
+			</button>
+			<Dropdown
+				trigger={({ ref, open, toggle }) => (
+					<button
+						ref={ref}
+						type="button"
+						className={`fo-chevron-btn${open ? " on" : ""}`}
+						title={props.menuLabel}
+						aria-label={props.menuLabel}
+						aria-haspopup="menu"
+						aria-expanded={open}
+						disabled={props.disabled}
+						onMouseDown={keepFocus}
+						onClick={toggle}
+					>
+						<Icons.ChevronDown size={12} />
+					</button>
+				)}
+			>
+				{props.children}
+			</Dropdown>
+		</span>
+	);
+}
+
+/** The green "+" button: insert any block type. */
+function InsertMenu({
+	disabled,
+	allowed,
+	onPick,
+}: {
+	disabled: boolean;
+	allowed: string[] | null;
+	onPick(item: SlashItem): void;
+}) {
+	const { t } = useRuntime();
+	const items = getSlashItems()
+		.filter((i) => !allowed || allowed.includes(i.id))
+		.sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group));
+	return (
+		<Dropdown
+			className="fo-insert-menu"
+			trigger={({ ref, open, toggle }) => (
+				<button
+					ref={ref}
+					type="button"
+					className={`fo-insert-btn${open ? " open" : ""}`}
+					title={t("toolbar.insert")}
+					aria-label={t("toolbar.insert")}
+					aria-haspopup="menu"
+					aria-expanded={open}
+					disabled={disabled}
+					onMouseDown={keepFocus}
+					onClick={toggle}
+				>
+					<Icons.Plus size={16} strokeWidth={2.2} />
+				</button>
+			)}
+		>
+			{(close) =>
+				items.map((item, i) => {
+					const Icon = item.icon;
+					return (
+						<Fragment key={item.id}>
+							{item.group !== items[i - 1]?.group ? (
+								<div className="fo-menu-group">
+									{t(`slash.groups.${item.group}`)}
+								</div>
+							) : null}
+							<MenuItem
+								icon={<Icon size={16} />}
+								label={t(item.label)}
+								hint={item.hint ? <kbd>{item.hint}</kbd> : undefined}
+								onClick={() => {
+									close();
+									onPick(item);
+								}}
+							/>
+						</Fragment>
+					);
+				})
+			}
+		</Dropdown>
+	);
+}
+
+function TypeSelect({
+	items,
+	current,
+	disabled,
+	onPick,
+}: {
+	items: SlashItem[];
+	current?: SlashItem;
+	disabled: boolean;
+	onPick(item: SlashItem): void;
+}) {
+	const { t } = useRuntime();
+	return (
+		<Dropdown
+			className="fo-type-menu"
+			role="listbox"
+			trigger={({ ref, open, toggle }) => (
+				<button
+					ref={ref}
+					type="button"
+					className={`fo-type-select${open ? " open" : ""}`}
+					disabled={disabled}
+					aria-haspopup="listbox"
+					aria-expanded={open}
+					title={t("menu.turnInto")}
+					onMouseDown={keepFocus}
+					onClick={toggle}
+				>
+					<span className="fo-type-label">
+						{current ? t(current.label) : t("toolbar.mixed")}
+					</span>
+					<Icons.ChevronDown size={12} />
+				</button>
+			)}
+		>
+			{(close) =>
+				items.map((item) => {
+					const ItemIcon = item.icon;
+					const on = item === current;
+					return (
+						<MenuItem
+							key={item.id}
+							icon={<ItemIcon size={16} />}
+							label={t(item.label)}
+							on={on}
+							hint={
+								on ? (
+									<Icons.Check size={14} />
+								) : item.hint ? (
+									<kbd>{item.hint}</kbd>
+								) : undefined
+							}
+							onClick={() => {
+								close();
+								onPick(item);
+							}}
+						/>
+					);
+				})
+			}
+		</Dropdown>
+	);
+}

@@ -1,0 +1,76 @@
+import type { ComponentType, ReactNode } from "react";
+import type { Block, BlockProps } from "../model/types";
+import type { IconComponent } from "../ui/icons";
+
+export interface BlockViewProps<P extends BlockProps = BlockProps> {
+	block: Block<P>;
+	index: number;
+	/** Position among sibling list items (list blocks only). */
+	ordinal: number;
+	readOnly: boolean;
+}
+
+export interface TextBlockDecoration<P extends BlockProps = BlockProps> {
+	/** Extra class names for the text block wrapper. */
+	className?(block: Block<P>): string;
+	/** Content rendered before the editable text (bullet, checkbox, icon…). */
+	Prefix?: ComponentType<BlockViewProps<P>>;
+	/** i18n key of the placeholder. */
+	placeholder?(block: Block<P>): string;
+	/** ARIA role for the editable. */
+	role?(block: Block<P>): { role?: string; level?: number };
+	multiline?: boolean;
+}
+
+const views = new Map<string, ComponentType<BlockViewProps>>();
+const decorations = new Map<string, TextBlockDecoration>();
+
+/** Custom (non-text) block: fully rendered by `View`. */
+export function registerBlockView<P extends BlockProps>(
+	type: string,
+	View: ComponentType<BlockViewProps<P>>,
+) {
+	views.set(type, View as unknown as ComponentType<BlockViewProps>);
+}
+
+/** Text block: rendered by the shared rich-text editor plus a decoration. */
+export function registerTextBlock<P extends BlockProps>(
+	type: string,
+	decoration: TextBlockDecoration<P>,
+) {
+	decorations.set(type, decoration as unknown as TextBlockDecoration);
+}
+
+export const getBlockView = (type: string) => views.get(type);
+export const getDecoration = (type: string) => decorations.get(type);
+
+/* ------------------------------------------------------------------ */
+/* Slash menu / "turn into" items                                      */
+/* ------------------------------------------------------------------ */
+
+export interface SlashItem {
+	id: string;
+	/** i18n key of the label. */
+	label: string;
+	icon: IconComponent;
+	/** Extra search terms (both languages are fine). */
+	keywords: string[];
+	group: "basic" | "list" | "media" | "advanced";
+	type: string;
+	props?: BlockProps;
+	/** Markdown hint shown on the right, e.g. "#". */
+	hint?: string;
+	/** Whether text content can be converted into this item in place. */
+	turnInto?: boolean;
+	render?: () => ReactNode;
+}
+
+const slashItems: SlashItem[] = [];
+
+export function registerSlashItem(item: SlashItem) {
+	const existing = slashItems.findIndex((i) => i.id === item.id);
+	if (existing >= 0) slashItems.splice(existing, 1, item);
+	else slashItems.push(item);
+}
+
+export const getSlashItems = () => slashItems;

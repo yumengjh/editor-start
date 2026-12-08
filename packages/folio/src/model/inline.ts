@@ -1,0 +1,366 @@
+import type { MarkKey, Marks, Run, ToggleMark } from "./types";
+
+/** Canonical render/serialize order of marks, outermost first. */
+export const MARK_ORDER: MarkKey[] = [
+	"color",
+	"bg",
+	"size",
+	"link",
+	"bold",
+	"italic",
+	"strike",
+	"code",
+];
+
+export function marksEqual(a?: Marks, b?: Marks): boolean {
+	for (const key of MARK_ORDER) {
+		if ((a?.[key] ?? undefined) !== (b?.[key] ?? undefined)) return false;
+	}
+	return true;
+}
+
+function cleanMarks(marks?: Marks): Marks | undefined {
+	if (!marks) return undefined;
+	const out: Marks = {};
+	let any = false;
+	for (const key of MARK_ORDER) {
+		const value = marks[key];
+		if (value) {
+			(out as Record<string, unknown>)[key] = value;
+			any = true;
+		}
+	}
+	return any ? out : undefined;
+}
+
+/** Merge adjacent runs with equal marks and drop empty runs. */
+export function normalize(runs: Run[]): Run[] {
+	const out: Run[] = [];
+	for (const run of runs) {
+		if (!run.text) continue;
+		const marks = cleanMarks(run.marks);
+		const last = out[out.length - 1];
+		if (last && marksEqual(last.marks, marks)) {
+			out[out.length - 1] = { ...last, text: last.text + run.text };
+		} else {
+			out.push(marks ? { text: run.text, marks } : { text: run.text });
+		}
+	}
+	return out;
+}
+
+export function runsEqual(a: Run[] = [], b: Run[] = []): boolean {
+	if (a === b) return true;
+	if (a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i++) {
+		if (a[i].text !== b[i].text || !marksEqual(a[i].marks, b[i].marks)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+export function textOf(runs: Run[] = []): string {
+	let s = "";
+	for (const run of runs) s += run.text;
+	return s;
+}
+
+export function lengthOf(runs: Run[] = []): number {
+	let n = 0;
+	for (const run of runs) n += run.text.length;
+	return n;
+}
+
+export function fromText(text: string, marks?: Marks): Run[] {
+	return normalize([{ text, marks }]);
+}
+
+export function sliceRuns(runs: Run[], start: number, end = Infinity): Run[] {
+	const out: Run[] = [];
+	let pos = 0;
+	for (const run of runs) {
+		const runStart = pos;
+		const runEnd = pos + run.text.length;
+		pos = runEnd;
+		if (runEnd <= start) continue;
+		if (runStart >= end) break;
+		const from = Math.max(0, start - runStart);
+		const to = Math.min(run.text.length, end - runStart);
+		if (to > from) out.push({ ...run, text: run.text.slice(from, to) });
+	}
+	return normalize(out);
+}
+
+export function concatRuns(...parts: Run[][]): Run[] {
+	return normalize(parts.flat());
+}
+
+export function deleteRange(runs: Run[], start: number, end: number): Run[] {
+	if (end <= start) return runs;
+	return concatRuns(sliceRuns(runs, 0, start), sliceRuns(runs, end));
+}
+
+export function insertRuns(runs: Run[], offset: number, inserted: Run[]) {
+	return concatRuns(
+		sliceRuns(runs, 0, offset),
+		inserted,
+		sliceRuns(runs, offset),
+	);
+}
+
+export function insertText(
+	runs: Run[],
+	offset: number,
+	text: string,
+	marks?: Marks,
+): Run[] {
+	return insertRuns(runs, offset, [{ text, marks }]);
+}
+
+/** Marks of the character just before `offset` (or after it at offset 0). */
+export function marksAt(runs: Run[], offset: number): Marks | undefined {
+	let pos = 0;
+	for (let i = 0; i < runs.length; i++) {
+		const run = runs[i];
+		const end = pos + run.text.length;
+		if (offset > pos && offset <= end) return run.marks;
+		if (offset === 0 && pos === 0) return run.marks;
+		pos = end;
+	}
+	return undefined;
+}
+
+/**
+ * Marks that newly typed text should carry at `offset`: inherit the
+ * previous character, but don't extend inline code or links past their end.
+ */
+export function typingMarksAt(runs: Run[], offset: number): Marks | undefined {
+	if (offset === 0) return undefined;
+	const before = marksAt(runs, offset);
+	if (!before) return undefined;
+	const after = offset < lengthOf(runs) ? marksAt(runs, offset + 1) : undefined;
+	const out: Marks = { ...before };
+	if (out.code && !after?.code) delete out.code;
+	if (out.link && after?.link !== out.link) delete out.link;
+	return cleanMarks(out);
+}
+
+/** True when every character in [start, end) carries `key`. */
+export function rangeHasMark(
+	runs: Run[],
+	start: number,
+	end: number,
+	key: MarkKey,
+): boolean {
+	if (end <= start) return Boolean(marksAt(runs, start)?.[key]);
+	const part = sliceRuns(runs, start, end);
+	return part.length > 0 && part.every((run) => Boolean(run.marks?.[key]));
+}
+
+export function setMark(
+	runs: Run[],
+	start: number,
+	end: number,
+	key: MarkKey,
+	value: Marks[MarkKey] | undefined,
+): Run[] {
+	if (end <= start) return runs;
+	const middle = sliceRuns(runs, start, end).map((run) => {
+		const marks: Marks = { ...run.marks };
+		if (value) (marks as Record<string, unknown>)[key] = value;
+		else delete marks[key];
+		// Inline code holds raw text only.
+		if (key === "code" && value) {
+			delete marks.bold;
+			delete marks.italic;
+			delete marks.strike;
+		}
+		return { text: run.text, marks };
+	});
+	return concatRuns(sliceRuns(runs, 0, start), middle, sliceRuns(runs, end));
+}
+
+export function toggleMark(
+	runs: Run[],
+	start: number,
+	end: number,
+	key: ToggleMark,
+): Run[] {
+	const has = rangeHasMark(runs, start, end, key);
+	return setMark(runs, start, end, key, has ? undefined : true);
+}
+
+/** The link href covering [start, end), if the whole range is one link. */
+export function linkAt(runs: Run[], start: number, end: number) {
+	const part = end > start ? sliceRuns(runs, start, end) : [];
+	if (end <= start) return marksAt(runs, start)?.link;
+	const href = part[0]?.marks?.link;
+	return href && part.every((r) => r.marks?.link === href) ? href : undefined;
+}
+
+/* ------------------------------------------------------------------ */
+/* DOM conversion                                                      */
+/* ------------------------------------------------------------------ */
+
+export function escapeHtml(text: string): string {
+	return text
+		.replace(/&/g, "&amp;")
+		.replace(/</g, "&lt;")
+		.replace(/>/g, "&gt;")
+		.replace(/"/g, "&quot;");
+}
+
+/** Escape text content the same way `innerHTML` serializes it. */
+function escapeTextHtml(text: string): string {
+	return text
+		.replace(/&/g, "&amp;")
+		.replace(/</g, "&lt;")
+		.replace(/>/g, "&gt;");
+}
+
+export function safeHref(href: string): string {
+	const trimmed = href.trim();
+	if (/^(javascript|vbscript|data):/i.test(trimmed)) return "#";
+	return trimmed;
+}
+
+const SAFE_CSS_VALUE = /^[#\w\s.,%()-]{1,40}$/;
+
+/** `color: …; background-color: …; font-size: …` for the style marks, or "". */
+export function styleCss(m?: Marks): string {
+	if (!m) return "";
+	const parts: string[] = [];
+	if (m.color && SAFE_CSS_VALUE.test(m.color)) parts.push(`color: ${m.color}`);
+	if (m.bg && SAFE_CSS_VALUE.test(m.bg))
+		parts.push(`background-color: ${m.bg}`);
+	if (m.size && SAFE_CSS_VALUE.test(m.size)) parts.push(`font-size: ${m.size}`);
+	return parts.join("; ");
+}
+
+/** Read the style marks back from a CSS declaration list. */
+export function parseStyleCss(
+	css: string,
+): Pick<Marks, "color" | "bg" | "size"> {
+	const out: Pick<Marks, "color" | "bg" | "size"> = {};
+	for (const decl of css.split(";")) {
+		const i = decl.indexOf(":");
+		if (i < 0) continue;
+		const prop = decl.slice(0, i).trim().toLowerCase();
+		const value = decl.slice(i + 1).trim();
+		if (!value || !SAFE_CSS_VALUE.test(value)) continue;
+		if (prop === "color") out.color = value;
+		else if (prop === "background-color" || prop === "background")
+			out.bg = value;
+		else if (prop === "font-size") out.size = value;
+	}
+	return out;
+}
+
+/** Render runs to the canonical inline HTML used inside editable blocks. */
+export function runsToHtml(runs: Run[] = []): string {
+	let html = "";
+	for (const run of runs) {
+		let inner = escapeTextHtml(run.text);
+		const m = run.marks;
+		if (m?.code) inner = `<code>${inner}</code>`;
+		if (m?.strike) inner = `<s>${inner}</s>`;
+		if (m?.italic) inner = `<em>${inner}</em>`;
+		if (m?.bold) inner = `<strong>${inner}</strong>`;
+		const css = styleCss(m);
+		if (css)
+			inner = `<span data-fo="" style="${escapeHtml(css)}">${inner}</span>`;
+		if (m?.link) {
+			const href = escapeHtml(safeHref(m.link));
+			inner = `<a href="${href}" title="${href}">${inner}</a>`;
+		}
+		html += inner;
+	}
+	// A trailing newline needs a sentinel <br> to be visible.
+	if (html.endsWith("\n")) html += '<br data-trailing="">';
+	return html;
+}
+
+const BLOCK_TAGS = new Set([
+	"DIV",
+	"P",
+	"LI",
+	"H1",
+	"H2",
+	"H3",
+	"H4",
+	"H5",
+	"H6",
+	"BLOCKQUOTE",
+	"PRE",
+	"TR",
+]);
+
+function isLastNode(node: Node, root: Node): boolean {
+	let current: Node | null = node;
+	while (current && current !== root) {
+		let next = current.nextSibling;
+		while (next && next.nodeType === Node.TEXT_NODE && !next.nodeValue)
+			next = next.nextSibling;
+		if (next) return false;
+		current = current.parentNode;
+	}
+	return true;
+}
+
+/** Parse inline DOM (an editable block, or pasted HTML) back into runs. */
+export function domToRuns(root: Node): Run[] {
+	const out: Run[] = [];
+	const walk = (node: Node, marks: Marks) => {
+		if (node.nodeType === Node.TEXT_NODE) {
+			const text = node.nodeValue ?? "";
+			if (text) out.push({ text: text.replace(/ /g, " "), marks });
+			return;
+		}
+		if (node.nodeType !== Node.ELEMENT_NODE) return;
+		const el = node as HTMLElement;
+		const tag = el.tagName;
+		if (tag === "BR") {
+			// Browsers park a placeholder <br> at the end of editables; it is not content.
+			if (!el.hasAttribute("data-trailing") && !isLastNode(el, root)) {
+				out.push({ text: "\n", marks });
+			}
+			return;
+		}
+		if (tag === "STYLE" || tag === "SCRIPT" || tag === "META") return;
+		const next: Marks = { ...marks };
+		if (tag === "STRONG" || tag === "B") next.bold = true;
+		if (tag === "EM" || tag === "I") next.italic = true;
+		if (tag === "S" || tag === "DEL" || tag === "STRIKE") next.strike = true;
+		if (tag === "CODE" || tag === "KBD" || tag === "SAMP") next.code = true;
+		if (tag === "A" && el.getAttribute("href")) {
+			next.link = el.getAttribute("href") ?? undefined;
+		}
+		// Only our own spans carry colors/sizes: pasted pages style everything.
+		if (tag === "SPAN" && el.hasAttribute("data-fo")) {
+			delete next.color;
+			delete next.bg;
+			delete next.size;
+			Object.assign(next, parseStyleCss(el.getAttribute("style") ?? ""));
+		}
+		const style = el.style;
+		if (style) {
+			const weight = style.fontWeight;
+			if (weight === "bold" || Number(weight) >= 600) next.bold = true;
+			if (weight === "normal" || (weight && Number(weight) < 600)) {
+				delete next.bold;
+			}
+			if (style.fontStyle === "italic") next.italic = true;
+			if (style.textDecoration?.includes("line-through")) next.strike = true;
+		}
+		const isBlock = BLOCK_TAGS.has(tag) && el !== root;
+		if (isBlock && out.length > 0 && !textOf(out).endsWith("\n")) {
+			out.push({ text: "\n" });
+		}
+		for (const child of Array.from(el.childNodes)) walk(child, next);
+	};
+	walk(root, {});
+	const runs = normalize(out);
+	// Drop a single trailing newline introduced by block wrappers.
+	return runs;
+}

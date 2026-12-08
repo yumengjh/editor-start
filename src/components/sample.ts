@@ -1,0 +1,99 @@
+import type { Locale } from "../i18n/routing";
+
+const zh = `# 欢迎使用 Folio
+
+Folio 是一个基于**块**的 Markdown 编辑器。每一段、每个列表项、每张表格都是一个独立的块，可以拖动、转换和扩展。
+
+## 快速上手
+
+- 输入 \`/\` 唤出块菜单，插入标题、列表、代码、表格、图片……
+- 选中文字，使用浮动工具栏设置 **粗体**、*斜体*、~~删除线~~、\`行内代码\` 和 [链接](https://commonmark.org)
+- 直接书写 Markdown：行首输入 \`# \`、\`- \`、\`1. \`、\`[] \`、\`> \` 会自动转换
+- 拖动左侧的 ⋮⋮ 手柄调整顺序，点击它打开块菜单
+- 按 \`Esc\` 选中当前块，\`Shift + ↑/↓\` 扩选，\`Ctrl/⌘ + C\` 复制为 Markdown
+
+## 多种模式
+
+1. **所见即所得**：像写文档一样写 Markdown
+2. **双栏对照**：左侧源码、右侧渲染，滚动与光标同步
+3. **源码**：带高亮与行号的纯 Markdown
+4. **预览**：干净的阅读视图
+
+> [!TIP]
+> 点击提示框左侧的图标可以切换类型；行首输入 \`!> \` 可以快速创建提示框。
+
+## 待办
+
+- [x] 块文档架构
+- [x] Markdown 双向转换
+- [ ] 写下你的第一篇文档
+
+## 代码与表格
+
+\`\`\`ts
+// 注册一个自定义块，只需描述它的 schema 与视图
+registerSchema({ type: "kanban", content: false, ... });
+registerBlockView("kanban", KanbanBlock);
+\`\`\`
+
+| 快捷键 | 作用 |
+| --- | --- |
+| Ctrl/⌘ + B | 粗体 |
+| Ctrl/⌘ + Z | 撤销 |
+| Ctrl/⌘ + / | 快捷键帮助 |
+
+---
+
+文档会自动保存在浏览器本地。随时可以导出为 Markdown 或 HTML。
+`;
+
+const en = `# Welcome to Folio
+
+Folio is a **block-based** Markdown editor. Every paragraph, list item and table is its own block that you can drag, convert and extend.
+
+## Getting started
+
+- Type \`/\` to open the block menu and insert headings, lists, code, tables, images…
+- Select text to format it as **bold**, *italic*, ~~strikethrough~~, \`inline code\` or a [link](https://commonmark.org)
+- Just write Markdown: \`# \`, \`- \`, \`1. \`, \`[] \` and \`> \` at the start of a line convert automatically
+- Drag the ⋮⋮ handle to reorder blocks, click it for the block menu
+- Press \`Esc\` to select a block, \`Shift + ↑/↓\` to extend, \`Ctrl/⌘ + C\` to copy as Markdown
+
+## Modes
+
+1. **WYSIWYG** — write Markdown like a document
+2. **Split** — source on the left, rendered on the right, scroll and caret in sync
+3. **Source** — plain Markdown with highlighting and line numbers
+4. **Preview** — a clean reading view
+
+> [!TIP]
+> Click the icon of a callout to change its type; type \`!> \` at the start of a line to create one.
+
+## To do
+
+- [x] Block document model
+- [x] Two-way Markdown conversion
+- [ ] Write your first document
+
+## Code and tables
+
+\`\`\`ts
+// A custom block is just a schema plus a view
+registerSchema({ type: "kanban", content: false, ... });
+registerBlockView("kanban", KanbanBlock);
+\`\`\`
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl/⌘ + B | Bold |
+| Ctrl/⌘ + Z | Undo |
+| Ctrl/⌘ + / | Shortcut help |
+
+---
+
+Your document is saved locally in the browser. Export it as Markdown or HTML at any time.
+`;
+
+export function sampleMarkdown(locale: Locale) {
+	return locale === "en" ? en : zh;
+}

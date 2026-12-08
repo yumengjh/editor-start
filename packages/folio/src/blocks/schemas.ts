@@ -1,0 +1,499 @@
+import { escapeLineStarts } from "../markdown/inline";
+import { escapeHtml, safeHref, textOf } from "../model/inline";
+import {
+	createBlock,
+	type MarkdownBlockParser,
+	registerSchema,
+} from "../model/schema";
+import type { Block, Run } from "../model/types";
+
+/* ------------------------------------------------------------------ */
+/* Text blocks                                                         */
+/* ------------------------------------------------------------------ */
+
+registerSchema({
+	type: "paragraph",
+	content: true,
+	indentable: true,
+	defaults: () => ({}),
+	toMarkdown: (b, ctx) => escapeLineStarts(ctx.inline(b.content)),
+	toHtml: (b, ctx) => `<p>${ctx.inlineHtml(b.content)}</p>`,
+});
+
+const headingParser: MarkdownBlockParser = {
+	priority: 90,
+	interruptsParagraph: true,
+	parse(lines, index, ctx) {
+		const m = lines[index].match(
+			/^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/,
+		);
+		if (!m) return null;
+		const block = ctx.createBlock(
+			"heading",
+			{ level: m[1].length },
+			ctx.parseInline(m[2] ?? ""),
+		);
+		return { blocks: [block], next: index + 1 };
+	},
+};
+
+registerSchema<{ level: number }>({
+	type: "heading",
+	content: true,
+	indentable: true,
+	defaults: () => ({ level: 1 }),
+	parsers: [headingParser],
+	toMarkdown: (b, ctx) =>
+		`${"#".repeat(b.props.level)} ${ctx.inline(b.content).replace(/\n/g, " ")}`,
+	toHtml: (b, ctx) =>
+		`<h${b.props.level}>${ctx.inlineHtml(b.content)}</h${b.props.level}>`,
+});
+
+function quoteLines(lines: string[], index: number) {
+	const out: string[] = [];
+	let i = index;
+	while (i < lines.length && /^ {0,3}>/.test(lines[i])) {
+		out.push(lines[i].replace(/^ {0,3}> ?/, ""));
+		i++;
+	}
+	return { inner: out, next: i };
+}
+
+function prefixQuote(text: string) {
+	return text
+		.split("\n")
+		.map((l) => (l ? `> ${l}` : ">"))
+		.join("\n");
+}
+
+registerSchema({
+	type: "quote",
+	content: true,
+	indentable: true,
+	defaults: () => ({}),
+	parsers: [
+		{
+			priority: 80,
+			interruptsParagraph: true,
+			parse(lines, index, ctx) {
+				if (!/^ {0,3}>/.test(lines[index])) return null;
+				const { inner, next } = quoteLines(lines, index);
+				const block = ctx.createBlock(
+					"quote",
+					{},
+					ctx.parseInline(inner.join("\n")),
+				);
+				return { blocks: [block], next };
+			},
+		},
+	],
+	toMarkdown: (b, ctx) => prefixQuote(escapeLineStarts(ctx.inline(b.content))),
+	toHtml: (b, ctx) =>
+		`<blockquote><p>${ctx.inlineHtml(b.content)}</p></blockquote>`,
+});
+
+export const CALLOUT_VARIANTS = ["note", "tip", "warning", "danger"] as const;
+export type CalloutVariant = (typeof CALLOUT_VARIANTS)[number];
+
+const GFM_ALERT: Record<string, CalloutVariant> = {
+	NOTE: "note",
+	IMPORTANT: "note",
+	TIP: "tip",
+	WARNING: "warning",
+	CAUTION: "danger",
+};
+const ALERT_OF: Record<CalloutVariant, string> = {
+	note: "NOTE",
+	tip: "TIP",
+	warning: "WARNING",
+	danger: "CAUTION",
+};
+
+registerSchema<{ variant: CalloutVariant }>({
+	type: "callout",
+	content: true,
+	defaults: () => ({ variant: "note" }),
+	parsers: [
+		{
+			priority: 85,
+			interruptsParagraph: true,
+			parse(lines, index, ctx) {
+				if (!/^ {0,3}>/.test(lines[index])) return null;
+				const { inner, next } = quoteLines(lines, index);
+				const m = inner[0]?.match(/^\[!(\w+)\][ \t]*(.*)$/);
+				const variant = m && GFM_ALERT[m[1].toUpperCase()];
+				if (!m || !variant) return null;
+				const body = [m[2], ...inner.slice(1)].filter(
+					(l, i) => i > 0 || l.trim(),
+				);
+				const block = ctx.createBlock(
+					"callout",
+					{ variant },
+					ctx.parseInline(body.join("\n")),
+				);
+				return { blocks: [block], next };
+			},
+		},
+	],
+	toMarkdown: (b, ctx) => {
+		const body = escapeLineStarts(ctx.inline(b.content));
+		return prefixQuote(`[!${ALERT_OF[b.props.variant] ?? "NOTE"}]\n${body}`);
+	},
+	toHtml: (b, ctx) =>
+		`<div class="callout callout-${b.props.variant}"><p>${ctx.inlineHtml(
+			b.content,
+		)}</p></div>`,
+});
+
+/* ------------------------------------------------------------------ */
+/* Lists                                                               */
+/* ------------------------------------------------------------------ */
+
+const ITEM = /^( *)([-*+]|\d{1,9}[.)])(?:[ \t]+(.*))?$/;
+
+const listParser: MarkdownBlockParser = {
+	priority: 70,
+	interruptsParagraph: true,
+	parse(lines, index, ctx) {
+		if (!ITEM.test(lines[index])) return null;
+		const blocks: Block[] = [];
+		const texts: string[] = [];
+		const spans: number[] = [];
+		const stack: Array<{ marker: number; content: number; type: string }> = [];
+		let i = index;
+		while (i < lines.length) {
+			const line = lines[i];
+			if (!line.trim()) {
+				// A blank line continues the list only if more items follow.
+				let j = i + 1;
+				while (j < lines.length && !lines[j].trim()) j++;
+				if (
+					j < lines.length &&
+					(ITEM.test(lines[j]) || /^ {2,}\S/.test(lines[j]))
+				) {
+					i = j;
+					continue;
+				}
+				break;
+			}
+			const m = line.match(ITEM);
+			if (m && !/^ {0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) {
+				const spaces = m[1].length;
+				let level = 0;
+				while (stack.length) {
+					const top = stack[stack.length - 1];
+					if (spaces >= top.marker + 2) {
+						level = stack.length;
+						break;
+					}
+					if (spaces >= top.marker) {
+						stack.pop();
+						level = stack.length;
+						break;
+					}
+					stack.pop();
+				}
+				let text = m[3] ?? "";
+				const ordered = /\d/.test(m[2]);
+				let type = ordered ? "numbered" : "bulleted";
+				const props: Record<string, unknown> = { indent: level };
+				const task = !ordered && text.match(/^\[([ xX])\](?:[ \t]+(.*)|$)/);
+				if (task) {
+					type = "todo";
+					props.checked = task[1] !== " ";
+					text = task[2] ?? "";
+				}
+				if (ordered) {
+					const n = Number.parseInt(m[2], 10);
+					const prevSameLevel = [...blocks]
+						.reverse()
+						.find((b) => (b.props.indent as number) <= level);
+					const continues =
+						prevSameLevel &&
+						prevSameLevel.props.indent === level &&
+						prevSameLevel.type === "numbered";
+					if (!continues && n !== 1) props.start = n;
+				}
+				stack.push({ marker: spaces, content: spaces + m[2].length + 1, type });
+				blocks.push(ctx.createBlock(type, props));
+				texts.push(text);
+				spans.push(i);
+				i++;
+				continue;
+			}
+			// Indented continuation line of the previous item.
+			if (blocks.length && /^ {2,}\S/.test(line)) {
+				texts[texts.length - 1] += `\n${line.trim()}`;
+				i++;
+				continue;
+			}
+			break;
+		}
+		blocks.forEach((b, n) => {
+			b.content = ctx.parseInline(texts[n]);
+		});
+		return { blocks, next: i, spans };
+	},
+};
+
+const listHtml = (b: Block, inline: (r?: Run[]) => string) => inline(b.content);
+
+registerSchema<{ indent: number }>({
+	type: "bulleted",
+	content: true,
+	defaults: () => ({ indent: 0 }),
+	continueOnEnter: true,
+	exitOnEmptyEnter: true,
+	indentable: true,
+	list: { marker: () => "-" },
+	parsers: [listParser],
+	toMarkdown: (b, ctx) => ctx.inline(b.content),
+	toHtml: (b, ctx) => listHtml(b, ctx.inlineHtml),
+});
+
+registerSchema<{ indent: number; start?: number }>({
+	type: "numbered",
+	content: true,
+	defaults: () => ({ indent: 0 }),
+	continueOnEnter: true,
+	exitOnEmptyEnter: true,
+	indentable: true,
+	list: { marker: (_b, n) => `${n}.` },
+	toMarkdown: (b, ctx) => ctx.inline(b.content),
+	toHtml: (b, ctx) => listHtml(b, ctx.inlineHtml),
+});
+
+registerSchema<{ indent: number; checked: boolean }>({
+	type: "todo",
+	content: true,
+	defaults: () => ({ indent: 0, checked: false }),
+	continueOnEnter: true,
+	exitOnEmptyEnter: true,
+	indentable: true,
+	list: { marker: () => "-" },
+	toMarkdown: (b, ctx) =>
+		`[${b.props.checked ? "x" : " "}] ${ctx.inline(b.content)}`,
+	toHtml: (b, ctx) =>
+		`<input type="checkbox" disabled${b.props.checked ? " checked" : ""}> ${ctx.inlineHtml(b.content)}`,
+});
+
+/* ------------------------------------------------------------------ */
+/* Code                                                                */
+/* ------------------------------------------------------------------ */
+
+registerSchema<{ language: string; code: string }>({
+	type: "code",
+	content: false,
+	defaults: () => ({ language: "", code: "" }),
+	parsers: [
+		{
+			priority: 100,
+			interruptsParagraph: true,
+			parse(lines, index, ctx) {
+				const m = lines[index].match(
+					/^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`]*)[^`]*$/,
+				);
+				if (!m) return null;
+				const fence = m[1];
+				const close = new RegExp(
+					`^ {0,3}${fence[0]}{${fence.length},}[ \\t]*$`,
+				);
+				let end = index + 1;
+				while (end < lines.length && !close.test(lines[end])) end++;
+				const code = lines.slice(index + 1, end).join("\n");
+				const block = ctx.createBlock("code", { language: m[2] ?? "", code });
+				return { blocks: [block], next: Math.min(end + 1, lines.length) };
+			},
+		},
+	],
+	plainText: (b) => b.props.code,
+	toMarkdown: (b) => {
+		let fence = "```";
+		while (b.props.code.includes(fence)) fence += "`";
+		return `${fence}${b.props.language}\n${b.props.code}\n${fence}`;
+	},
+	toHtml: (b) =>
+		`<pre><code${
+			b.props.language
+				? ` class="language-${escapeHtml(b.props.language)}"`
+				: ""
+		}>${escapeHtml(b.props.code)}</code></pre>`,
+});
+
+/* ------------------------------------------------------------------ */
+/* Divider                                                             */
+/* ------------------------------------------------------------------ */
+
+registerSchema({
+	type: "divider",
+	content: false,
+	defaults: () => ({}),
+	parsers: [
+		{
+			priority: 95,
+			interruptsParagraph: true,
+			parse(lines, index, ctx) {
+				if (!/^ {0,3}([-*_])([ \t]*\1){2,}[ \t]*$/.test(lines[index]))
+					return null;
+				return { blocks: [ctx.createBlock("divider")], next: index + 1 };
+			},
+		},
+	],
+	plainText: () => "",
+	toMarkdown: () => "---",
+	toHtml: () => "<hr>",
+});
+
+/* ------------------------------------------------------------------ */
+/* Image                                                               */
+/* ------------------------------------------------------------------ */
+
+registerSchema<{ src: string; alt: string; width?: number }>({
+	type: "image",
+	content: false,
+	defaults: () => ({ src: "", alt: "" }),
+	parsers: [
+		{
+			priority: 50,
+			interruptsParagraph: true,
+			parse(lines, index, ctx) {
+				const m = lines[index].match(
+					/^ {0,3}!\[((?:\\.|[^\]])*)\]\(\s*<?([^\s)>]+)>?(?:\s+"[^"]*")?\s*\)[ \t]*$/,
+				);
+				if (!m) return null;
+				const alt = m[1].replace(/\\(.)/g, "$1");
+				return {
+					blocks: [ctx.createBlock("image", { src: m[2], alt })],
+					next: index + 1,
+				};
+			},
+		},
+	],
+	plainText: (b) => b.props.alt,
+	toMarkdown: (b) =>
+		`![${b.props.alt.replace(/([\\[\]])/g, "\\$1")}](${
+			/[\s()]/.test(b.props.src) ? `<${b.props.src}>` : b.props.src
+		})`,
+	toHtml: (b) =>
+		`<figure><img src="${escapeHtml(safeHref(b.props.src))}" alt="${escapeHtml(
+			b.props.alt,
+		)}">${b.props.alt ? `<figcaption>${escapeHtml(b.props.alt)}</figcaption>` : ""}</figure>`,
+});
+
+/* ------------------------------------------------------------------ */
+/* Table                                                               */
+/* ------------------------------------------------------------------ */
+
+export type Align = "left" | "center" | "right" | null;
+export interface TableProps {
+	[key: string]: unknown;
+	rows: Run[][][];
+	align: Align[];
+}
+
+const SEPARATOR = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+
+function splitRow(line: string): string[] {
+	let s = line.trim();
+	if (s.startsWith("|")) s = s.slice(1);
+	if (s.endsWith("|") && !s.endsWith("\\|")) s = s.slice(0, -1);
+	const cells: string[] = [];
+	let cur = "";
+	for (let i = 0; i < s.length; i++) {
+		if (s[i] === "\\" && s[i + 1] === "|") {
+			cur += "|";
+			i++;
+		} else if (s[i] === "|") {
+			cells.push(cur.trim());
+			cur = "";
+		} else cur += s[i];
+	}
+	cells.push(cur.trim());
+	return cells;
+}
+
+export function emptyTable(rows = 3, cols = 3): TableProps {
+	return {
+		rows: Array.from({ length: rows }, () =>
+			Array.from({ length: cols }, () => []),
+		),
+		align: Array.from({ length: cols }, () => null),
+	};
+}
+
+registerSchema<TableProps>({
+	type: "table",
+	content: false,
+	defaults: () => emptyTable(),
+	parsers: [
+		{
+			priority: 60,
+			interruptsParagraph: true,
+			parse(lines, index, ctx) {
+				const head = lines[index];
+				const sep = lines[index + 1];
+				if (!head?.includes("|") || !sep || !SEPARATOR.test(sep)) return null;
+				const header = splitRow(head);
+				const align: Align[] = splitRow(sep).map((c) =>
+					c.startsWith(":") && c.endsWith(":")
+						? "center"
+						: c.endsWith(":")
+							? "right"
+							: c.startsWith(":")
+								? "left"
+								: null,
+				);
+				if (align.length !== header.length) return null;
+				const rows: string[][] = [header];
+				let i = index + 2;
+				while (i < lines.length && lines[i].trim() && lines[i].includes("|")) {
+					rows.push(splitRow(lines[i]));
+					i++;
+				}
+				const cols = header.length;
+				const cellRuns = rows.map((r) =>
+					Array.from({ length: cols }, (_, c) =>
+						ctx.parseInline((r[c] ?? "").replace(/<br\s*\/?>/gi, "\n")),
+					),
+				);
+				return {
+					blocks: [ctx.createBlock("table", { rows: cellRuns, align })],
+					next: i,
+				};
+			},
+		},
+	],
+	plainText: (b) =>
+		b.props.rows.map((r) => r.map((c) => textOf(c)).join(" ")).join(" "),
+	toMarkdown: (b, ctx) => {
+		const cell = (runs: Run[]) =>
+			ctx.inline(runs).replace(/\|/g, "\\|").replace(/\n/g, "<br>") || " ";
+		const lines = b.props.rows.map((row) => `| ${row.map(cell).join(" | ")} |`);
+		const sep = b.props.align.map((a) =>
+			a === "center"
+				? ":---:"
+				: a === "right"
+					? "---:"
+					: a === "left"
+						? ":---"
+						: "---",
+		);
+		lines.splice(1, 0, `| ${sep.join(" | ")} |`);
+		return lines.join("\n");
+	},
+	toHtml: (b, ctx) => {
+		const style = (c: number) =>
+			b.props.align[c] ? ` style="text-align:${b.props.align[c]}"` : "";
+		const [head, ...body] = b.props.rows;
+		return `<table><thead><tr>${(head ?? [])
+			.map((c, i) => `<th${style(i)}>${ctx.inlineHtml(c)}</th>`)
+			.join("")}</tr></thead><tbody>${body
+			.map(
+				(r) =>
+					`<tr>${r.map((c, i) => `<td${style(i)}>${ctx.inlineHtml(c)}</td>`).join("")}</tr>`,
+			)
+			.join("")}</tbody></table>`;
+	},
+});
+
+export { createBlock };

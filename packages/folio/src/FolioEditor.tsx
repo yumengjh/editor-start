@@ -1,0 +1,853 @@
+import "./blocks";
+import {
+	type CSSProperties,
+	forwardRef,
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useId,
+	useImperativeHandle,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import { LanguageList } from "./blocks/CodeBlock";
+import { readImageFile } from "./dom/paste";
+import { createTranslator, type Translate } from "./i18n";
+import { parseMarkdown, serializeHtml, serializeMarkdown } from "./markdown";
+import { textOf } from "./model/inline";
+import { createBlock, hasContent } from "./model/schema";
+import type { Block, ViewMode } from "./model/types";
+import {
+	ALL_MODES,
+	DEFAULT_HEADER,
+	DEFAULT_TOOLBAR,
+	type FolioAPI,
+	type FolioOptions,
+	type HeaderItem,
+	type Theme,
+	type ToolbarItem,
+} from "./options";
+import { focusEnd, insertBlock, setBlocksType } from "./store/commands";
+import { createStorage, type Storage } from "./store/persist";
+import { defaultSettings, EditorStore } from "./store/store";
+import {
+	MODES,
+	ModeSwitch,
+	Outline,
+	Popover,
+	SettingsPanel,
+	ShortcutsDialog,
+	StatusBar,
+	ThemeButton,
+} from "./ui/Chrome";
+import { CustomButton, IconSlot } from "./ui/CustomButton";
+import {
+	type Runtime,
+	RuntimeContext,
+	useEditor,
+	useRuntime,
+	type ViewOptions,
+} from "./ui/context";
+import { FormatToolbar } from "./ui/FormatToolbar";
+import { InlineToolbar } from "./ui/InlineToolbar";
+import { Icons } from "./ui/icons";
+import { richControllers } from "./ui/RichText";
+import { SlashMenu } from "./ui/SlashMenu";
+import { PreviewView, SourceView, SplitView, WysiwygView } from "./ui/Views";
+
+export interface FolioEditorProps extends FolioOptions {
+	style?: CSSProperties;
+	/** Rendered until the editor mounts on the client (SSR / first paint). */
+	fallback?: ReactNode;
+	/** Mount on the first render (client-only hosts; no SSR placeholder). */
+	immediate?: boolean;
+}
+
+const isMac = () =>
+	typeof navigator !== "undefined" &&
+	/Mac|iPhone|iPad/.test(navigator.platform);
+const keyOf = (value: unknown) =>
+	value === undefined ? "" : JSON.stringify(value);
+
+export function docTitle(blocks: Block[], fallback: string) {
+	const heading = blocks.find(
+		(b) => b.type === "heading" && textOf(b.content).trim(),
+	);
+	const first = heading ?? blocks.find((b) => textOf(b.content).trim());
+	return (
+		(first ? textOf(first.content).trim().split("\n")[0] : "").slice(0, 80) ||
+		fallback
+	);
+}
+
+function download(name: string, content: string, type: string) {
+	const url = URL.createObjectURL(new Blob([content], { type }));
+	const a = document.createElement("a");
+	a.href = url;
+	a.download = name;
+	document.body.appendChild(a);
+	a.click();
+	a.remove();
+	setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+const EXPORT_CSS = `body{max-width:46rem;margin:3rem auto;padding:0 1.25rem;font:16px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;color:#1d1d1f}h1,h2,h3{line-height:1.25;letter-spacing:-.02em}pre{background:#f5f5f7;padding:1rem;border-radius:10px;overflow:auto}code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em}:not(pre)>code{background:#f2f2f4;padding:.1em .35em;border-radius:5px}blockquote{margin:0;padding-left:1rem;border-left:3px solid #d2d2d7;color:#6e6e73}table{border-collapse:collapse}th,td{border:1px solid #e3e3e8;padding:.4rem .7rem}img{max-width:100%;border-radius:8px}figure{margin:1.5rem 0}figcaption{color:#6e6e73;font-size:.875rem;text-align:center}.callout{padding:.75rem 1rem;border-radius:10px;background:#f2f6ff}.callout-tip{background:#effaf3}.callout-warning{background:#fff8e6}.callout-danger{background:#fff0f0}.callout p{margin:0}.task-list{list-style:none;padding-left:1.2rem}hr{border:0;border-top:1px solid #e3e3e8;margin:2rem 0}`;
+
+function initialBlocks(props: FolioOptions, storage: Storage | null): Block[] {
+	// A controlled value always wins; otherwise the saved draft, then the defaults.
+	if (props.value !== undefined) return parseMarkdown(props.value);
+	const saved = storage?.loadDoc();
+	if (saved?.length) return saved;
+	if (props.defaultBlocks?.length) return props.defaultBlocks;
+	const md = props.value ?? props.defaultValue;
+	return md ? parseMarkdown(md) : [createBlock("paragraph")];
+}
+
+/**
+ * The Folio editor. Renders nothing but a fallback on the server and mounts
+ * on the client; size it with CSS (it fills its parent's height).
+ */
+export const FolioEditor = forwardRef<FolioAPI, FolioEditorProps>(
+	function FolioEditor(props, ref) {
+		const [mounted, setMounted] = useState(Boolean(props.immediate));
+		useEffect(() => setMounted(true), []);
+		const theme = props.theme ?? props.defaultTheme ?? "auto";
+		if (!mounted) {
+			return (
+				<div
+					className={`folio folio-loading ${props.className ?? ""}`}
+					data-theme={theme}
+					style={props.style}
+				>
+					{props.fallback ?? null}
+				</div>
+			);
+		}
+		return <EditorRoot {...props} apiRef={ref} />;
+	},
+);
+
+type ApiRef = React.ForwardedRef<FolioAPI>;
+
+function EditorRoot(props: FolioEditorProps & { apiRef: ApiRef }) {
+	const propsRef = useRef(props);
+	propsRef.current = props;
+	const instanceId = useId().replace(/[^\w-]/g, "");
+
+	/* ------------------------------- store -------------------------------- */
+	const [storage] = useState(() =>
+		props.storageKey ? createStorage(props.storageKey) : null,
+	);
+	const [store] = useState(() => {
+		const settings = {
+			...defaultSettings,
+			...props.settings,
+			...storage?.loadSettings(),
+		};
+		const s = new EditorStore(initialBlocks(props, storage), settings);
+		const modes = props.modes?.length ? props.modes : ALL_MODES;
+		const mode = props.mode ?? storage?.loadMode() ?? props.defaultMode;
+		if (mode && modes.includes(mode)) s.setMode(mode);
+		else if (!modes.includes(s.state.mode)) s.setMode(modes[0]);
+		return s;
+	});
+
+	/* ------------------------------- theme -------------------------------- */
+	const [themeState, setThemeState] = useState<Theme>(
+		() => storage?.loadTheme() ?? props.defaultTheme ?? "auto",
+	);
+	const theme = props.theme ?? themeState;
+	const setTheme = useCallback(
+		(next: Theme) => {
+			setThemeState(next);
+			storage?.saveTheme(next);
+			propsRef.current.onThemeChange?.(next);
+		},
+		[storage],
+	);
+
+	/* -------------------------------- text -------------------------------- */
+	const messagesKey = keyOf(props.messages);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: messages are tracked by value through messagesKey
+	const t = useMemo<Translate>(() => {
+		const translator = createTranslator({
+			locale: props.locale,
+			messages: props.messages,
+			translate: (key, vars) => propsRef.current.translate?.(key, vars),
+		});
+		return translator;
+	}, [props.locale, messagesKey]);
+
+	/* ------------------------------ runtime ------------------------------- */
+	const rootRef = useRef<HTMLDivElement | null>(null);
+	const [layer] = useState(() => {
+		const el = document.createElement("div");
+		el.className = "folio-layer";
+		return el;
+	});
+	useLayoutEffect(() => {
+		document.body.appendChild(layer);
+		return () => layer.remove();
+	}, [layer]);
+
+	const slashKey = keyOf(props.slashMenu);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: slashMenu is tracked by value through slashKey
+	const viewOptions = useMemo<ViewOptions>(
+		() => ({
+			readOnly: Boolean(props.readOnly),
+			slashMenu: props.slashMenu !== false && !props.readOnly,
+			slashItems: Array.isArray(props.slashMenu) ? props.slashMenu : null,
+			inlineToolbar: props.inlineToolbar !== false && !props.readOnly,
+			blockHandles: props.blockHandles !== false,
+			markdownShortcuts: props.markdownShortcuts !== false,
+			placeholder: props.placeholder,
+			uploadImage: (file) =>
+				(propsRef.current.uploadImage ?? readImageFile)(file),
+		}),
+		[
+			props.readOnly,
+			slashKey,
+			props.inlineToolbar,
+			props.blockHandles,
+			props.markdownShortcuts,
+			props.placeholder,
+		],
+	);
+
+	const [help, setHelp] = useState(false);
+	const fileInput = useRef<HTMLInputElement>(null);
+	const tRef = useRef(t);
+	tRef.current = t;
+	const themeRef = useRef(theme);
+	themeRef.current = theme;
+
+	const title = useCallback(
+		() => docTitle(store.state.blocks, tRef.current("untitled")),
+		[store],
+	);
+
+	const confirmAction = useCallback(async (message: string) => {
+		const ask = propsRef.current.confirm ?? ((m: string) => window.confirm(m));
+		return Boolean(await ask(message));
+	}, []);
+
+	const [api] = useState<FolioAPI>(() => {
+		const fileName = (ext: string) =>
+			`${
+				title()
+					.replace(/[\\/:*?"<>|]+/g, " ")
+					.trim() || "untitled"
+			}.${ext}`;
+		const activeController = () => {
+			const el = document.activeElement as HTMLElement | null;
+			return el && rootRef.current?.contains(el)
+				? richControllers.get(el)
+				: undefined;
+		};
+		const handle: FolioAPI = {
+			store,
+			get root() {
+				return rootRef.current;
+			},
+			get t() {
+				return tRef.current;
+			},
+			getMarkdown: () => store.state.markdown,
+			setMarkdown: (markdown, o) =>
+				handle.setBlocks(parseMarkdown(markdown), o),
+			getBlocks: () => store.state.blocks,
+			setBlocks: (blocks, o) =>
+				o?.history === false
+					? store.load(blocks)
+					: store.commit(blocks, { focus: null }),
+			getHTML: () => serializeHtml(store.state.blocks),
+			getTitle: title,
+			getMode: () => store.state.mode,
+			setMode: (mode) => store.setMode(mode),
+			getTheme: () => themeRef.current,
+			setTheme: (next) => setTheme(next),
+			getSettings: () => store.state.settings,
+			setSettings: (patch) => store.setSettings(patch),
+			focus: (position = "end") => {
+				if (position === "end") return focusEnd(store);
+				const first = store.state.blocks.find(hasContent);
+				if (first) store.focus(first.id, "start");
+			},
+			undo: () => store.undo(),
+			redo: () => store.redo(),
+			insertBlock: (type, blockProps) => insertBlock(store, type, blockProps),
+			setBlockType: (type, blockProps) =>
+				setBlocksType(store, type, blockProps),
+			toggleMark: (mark) => activeController()?.toggle(mark),
+			download: (format) => {
+				if (format === "md") {
+					download(
+						fileName("md"),
+						store.state.markdown,
+						"text/markdown;charset=utf-8",
+					);
+					return;
+				}
+				const body = serializeHtml(store.state.blocks);
+				const name = title().replace(/</g, "&lt;");
+				const lang =
+					rootRef.current?.closest("[lang]")?.getAttribute("lang") ?? "en";
+				const html = `<!DOCTYPE html>\n<html lang="${lang}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${name}</title>\n<style>${EXPORT_CSS}</style>\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
+				download(fileName("html"), html, "text/html;charset=utf-8");
+			},
+			openImport: () => fileInput.current?.click(),
+			openHelp: () => setHelp(true),
+			subscribe: (listener) => {
+				let revision = store.state.revision;
+				return store.subscribe(() => {
+					if (store.state.revision === revision) return;
+					revision = store.state.revision;
+					listener(store.state.markdown);
+				});
+			},
+		};
+		return handle;
+	});
+	useImperativeHandle(props.apiRef, () => api, [api]);
+
+	const [slash] = useState<Runtime["slash"]>(() => ({ current: null }));
+	const [linkListeners] = useState(() => new Set<() => void>());
+	const runtime = useMemo<Runtime>(
+		() => ({
+			id: `folio${instanceId}`,
+			store,
+			api,
+			t,
+			options: viewOptions,
+			root: rootRef,
+			layer,
+			slash,
+			linkListeners,
+			requestLink: () => {
+				for (const l of linkListeners) l();
+			},
+			mac: isMac(),
+		}),
+		[instanceId, store, api, t, viewOptions, layer, slash, linkListeners],
+	);
+
+	/* ---------------------- controlled props → store ---------------------- */
+	useEffect(() => {
+		const value = props.value;
+		if (value === undefined || value === store.state.markdown) return;
+		// Ignore differences that are only Markdown normalization (e.g. on mount).
+		if (serializeMarkdown(parseMarkdown(value)) === store.state.markdown)
+			return;
+		store.setFromSource(value);
+	}, [props.value, store]);
+
+	useEffect(() => {
+		if (props.mode && props.mode !== store.state.mode)
+			store.setMode(props.mode);
+	}, [props.mode, store]);
+
+	/* ----------------------------- store → host ---------------------------- */
+	const [saved, setSaved] = useState<"saved" | "saving" | "error">("saved");
+	useEffect(() => {
+		let revision = store.state.revision;
+		let mode = store.state.mode;
+		let settings = store.state.settings;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const unsubscribe = store.subscribe(() => {
+			const s = store.state;
+			if (s.revision !== revision) {
+				revision = s.revision;
+				propsRef.current.onChange?.(s.markdown, api);
+				if (storage) {
+					setSaved("saving");
+					clearTimeout(timer);
+					timer = setTimeout(
+						() =>
+							setSaved(storage.saveDoc(store.state.blocks) ? "saved" : "error"),
+						500,
+					);
+				}
+			}
+			if (s.mode !== mode) {
+				mode = s.mode;
+				storage?.saveMode(mode);
+				propsRef.current.onModeChange?.(mode);
+			}
+			if (s.settings !== settings) {
+				settings = s.settings;
+				storage?.saveSettings(settings);
+			}
+		});
+		propsRef.current.onReady?.(api);
+		return () => {
+			unsubscribe();
+			if (timer) {
+				clearTimeout(timer);
+				storage?.saveDoc(store.state.blocks);
+			}
+		};
+	}, [store, api, storage]);
+
+	const save = useCallback(() => {
+		const { onSave } = propsRef.current;
+		if (onSave) onSave(store.state.markdown, api);
+		else if (storage)
+			setSaved(storage.saveDoc(store.state.blocks) ? "saved" : "error");
+	}, [store, api, storage]);
+
+	/* ---------------------------- file actions ---------------------------- */
+	const importFile = async (file?: File | null) => {
+		if (!file) return;
+		const text = await file.text();
+		if (!(await confirmAction(t("file.confirmReplace")))) return;
+		store.load(parseMarkdown(text));
+	};
+
+	const newDoc = async () => {
+		if (!(await confirmAction(t("file.confirmNew")))) return;
+		const first = createBlock("heading", { level: 1 });
+		store.load([first]);
+		store.focus(first.id, "start");
+	};
+
+	/* ------------------------------ shortcuts ------------------------------ */
+	const modes = props.modes?.length ? props.modes : ALL_MODES;
+	const onKeyDown = (e: React.KeyboardEvent) => {
+		if (e.defaultPrevented || !(e.metaKey || e.ctrlKey)) return;
+		const key = e.key.toLowerCase();
+		if (props.shortcuts !== false) {
+			if (key === "s" && (props.onSave || storage)) {
+				e.preventDefault();
+				save();
+				return;
+			}
+			if (key === "/" || key === "?") {
+				e.preventDefault();
+				setHelp((v) => !v);
+				return;
+			}
+			if (e.shiftKey && /^Digit[1-4]$/.test(e.code)) {
+				const next = MODES[Number(e.code.slice(5)) - 1].mode;
+				if (modes.includes(next)) {
+					e.preventDefault();
+					store.setMode(next);
+				}
+				return;
+			}
+		}
+		// Undo from a focused button (e.g. after clicking a toolbar control).
+		const target = e.target as HTMLElement;
+		if (
+			key === "z" &&
+			!props.readOnly &&
+			!target.closest("input, textarea, [contenteditable='true']")
+		) {
+			e.preventDefault();
+			if (e.shiftKey) store.redo();
+			else store.undo();
+		}
+	};
+
+	/* ------------------------------- render -------------------------------- */
+	const [dragFile, setDragFile] = useState(false);
+	const dropImport = props.dropImport !== false && !props.readOnly;
+	const toolbarItems: ToolbarItem[] =
+		props.toolbar === false || props.readOnly
+			? []
+			: Array.isArray(props.toolbar)
+				? props.toolbar
+				: DEFAULT_TOOLBAR;
+	const headerItems: HeaderItem[] =
+		props.header === false
+			? []
+			: Array.isArray(props.header)
+				? props.header
+				: DEFAULT_HEADER;
+
+	return (
+		<RuntimeContext.Provider value={runtime}>
+			<Frame
+				rootRef={rootRef}
+				className={props.className}
+				style={props.style}
+				theme={theme}
+				onKeyDown={onKeyDown}
+				onDragOver={(e) => {
+					if (!dropImport) return;
+					if (
+						Array.from(e.dataTransfer.items).some(
+							(i) => i.kind === "file" && !i.type.startsWith("image/"),
+						)
+					) {
+						e.preventDefault();
+						setDragFile(true);
+					}
+				}}
+				onDragLeave={(e) => {
+					if (e.currentTarget === e.target) setDragFile(false);
+				}}
+				onDrop={(e) => {
+					setDragFile(false);
+					if (!dropImport) return;
+					const file = Array.from(e.dataTransfer.files).find((f) =>
+						/\.(md|markdown|txt)$/i.test(f.name),
+					);
+					if (file) {
+						e.preventDefault();
+						void importFile(file);
+					}
+				}}
+			>
+				{headerItems.length ? (
+					<Header
+						items={headerItems}
+						modes={modes}
+						hasToolbar={toolbarItems.length > 0}
+						theme={theme}
+						onTheme={setTheme}
+						logo={props.logo}
+						onNew={newDoc}
+						onHelp={() => setHelp(true)}
+					/>
+				) : null}
+				<Body toolbarItems={toolbarItems} />
+				{props.statusbar !== false ? (
+					<StatusBar saved={storage ? saved : null} />
+				) : null}
+				<SlashMenu />
+				<InlineToolbar />
+				<LanguageList />
+				{help ? <ShortcutsDialog onClose={() => setHelp(false)} /> : null}
+				{dragFile ? (
+					<div className="fo-drop-overlay">{t("file.drop")}</div>
+				) : null}
+				<input
+					ref={fileInput}
+					type="file"
+					accept=".md,.markdown,.txt,text/markdown,text/plain"
+					hidden
+					onChange={(e) => {
+						void importFile(e.target.files?.[0]);
+						e.target.value = "";
+					}}
+				/>
+			</Frame>
+		</RuntimeContext.Provider>
+	);
+}
+
+/* ------------------------------------------------------------------ */
+/* Pieces                                                              */
+/* ------------------------------------------------------------------ */
+
+function Frame({
+	rootRef,
+	className,
+	style,
+	theme,
+	children,
+	...handlers
+}: {
+	rootRef: React.RefObject<HTMLDivElement | null>;
+	className?: string;
+	style?: CSSProperties;
+	theme: Theme;
+	children: ReactNode;
+	onKeyDown(e: React.KeyboardEvent): void;
+	onDragOver(e: React.DragEvent): void;
+	onDragLeave(e: React.DragEvent): void;
+	onDrop(e: React.DragEvent): void;
+}) {
+	const mode = useEditor((s) => s.mode);
+	const settings = useEditor((s) => s.settings);
+	const { layer } = useRuntime();
+	// Menus render into the layer: keep its theme / font in step with the root.
+	useLayoutEffect(() => {
+		layer.dataset.theme = theme;
+		layer.dataset.font = settings.font;
+	}, [layer, theme, settings.font]);
+	return (
+		<div
+			ref={rootRef}
+			className={`folio ${className ?? ""}`}
+			style={style}
+			data-theme={theme}
+			data-mode={mode}
+			data-width={settings.width}
+			data-font={settings.font}
+			data-focus={settings.focusMode ? "" : undefined}
+			{...handlers}
+		>
+			{children}
+		</div>
+	);
+}
+
+function Body({ toolbarItems }: { toolbarItems: ToolbarItem[] }) {
+	const mode = useEditor((s) => s.mode);
+	const settings = useEditor((s) => s.settings);
+	const showOutline = settings.outline && mode !== "split";
+	return (
+		<>
+			{toolbarItems.length && settings.toolbar && mode !== "preview" ? (
+				<FormatToolbar items={toolbarItems} />
+			) : null}
+			<div className="fo-workspace">
+				{showOutline ? <Outline /> : null}
+				<main className="fo-stage">
+					{mode === "wysiwyg" ? <WysiwygView /> : null}
+					{mode === "split" ? <SplitView /> : null}
+					{mode === "source" ? <SourceView /> : null}
+					{mode === "preview" ? <PreviewView /> : null}
+				</main>
+			</div>
+		</>
+	);
+}
+
+function splitGroups(items: HeaderItem[]) {
+	const groups: HeaderItem[][] = [[]];
+	for (const item of items) {
+		if (item === "spacer") groups.push([]);
+		else groups[groups.length - 1].push(item);
+	}
+	return groups;
+}
+
+function Header(props: {
+	items: HeaderItem[];
+	modes: ViewMode[];
+	hasToolbar: boolean;
+	theme: Theme;
+	onTheme(theme: Theme): void;
+	logo?: FolioOptions["logo"];
+	onNew(): void;
+	onHelp(): void;
+}) {
+	const { store, t, api, mac, options } = useRuntime();
+	const settings = useEditor((s) => s.settings);
+	const canUndo = useEditor((s) => s.canUndo);
+	const canRedo = useEditor((s) => s.canRedo);
+	const blocks = useEditor((s) => s.blocks);
+	const title = useMemo(() => docTitle(blocks, t("untitled")), [blocks, t]);
+	const mod = mac ? "⌘" : "Ctrl+";
+	const groups = splitGroups(props.items);
+
+	const toggle = (
+		key: "toolbar" | "outline" | "focusMode",
+		label: string,
+		Icon: typeof Icons.Toolbar,
+	) => (
+		<button
+			key={key}
+			type="button"
+			className={`fo-icon-btn fo-hide-sm${settings[key] ? " on" : ""}`}
+			title={t(label)}
+			aria-label={t(label)}
+			aria-pressed={settings[key]}
+			onClick={() => store.setSettings({ [key]: !settings[key] })}
+		>
+			<Icon size={17} />
+		</button>
+	);
+
+	const render = (item: HeaderItem, i: number): ReactNode => {
+		if (typeof item === "object")
+			return <CustomButton key={item.key} item={item} />;
+		switch (item) {
+			case "|":
+				return <span key={`sep${i}`} className="fo-sep" />;
+			case "logo":
+				if (props.logo === false) return null;
+				return props.logo === undefined ? (
+					<Icons.Logo key={item} size={20} className="fo-logo" />
+				) : (
+					<IconSlot key={item} icon={props.logo} className="fo-logo" />
+				);
+			case "title":
+				return (
+					<span key={item} className="fo-doc-title" title={title}>
+						{title}
+					</span>
+				);
+			case "mode":
+				return props.modes.length > 1 ? (
+					<ModeSwitch key={item} modes={props.modes} />
+				) : null;
+			case "undo":
+				return options.readOnly ? null : (
+					<button
+						key={item}
+						type="button"
+						className="fo-icon-btn"
+						title={`${t("help.undo")}  ${mod}Z`}
+						aria-label={t("help.undo")}
+						disabled={!canUndo}
+						onClick={() => store.undo()}
+					>
+						<Icons.Undo size={17} />
+					</button>
+				);
+			case "redo":
+				return options.readOnly ? null : (
+					<button
+						key={item}
+						type="button"
+						className="fo-icon-btn"
+						title={`${t("help.redo")}  ${mod}⇧Z`}
+						aria-label={t("help.redo")}
+						disabled={!canRedo}
+						onClick={() => store.redo()}
+					>
+						<Icons.Redo size={17} />
+					</button>
+				);
+			case "toolbar":
+				return props.hasToolbar
+					? toggle("toolbar", "settings.toolbar", Icons.Toolbar)
+					: null;
+			case "outline":
+				return toggle("outline", "outline.toggle", Icons.Outline);
+			case "focus":
+				return toggle("focusMode", "settings.focusMode", Icons.Focus);
+			case "settings":
+				return (
+					<Popover
+						key={item}
+						button={<Icons.Sliders size={17} />}
+						title={t("settings.title")}
+					>
+						{() => <SettingsPanel toolbar={props.hasToolbar} />}
+					</Popover>
+				);
+			case "help":
+				return (
+					<button
+						key={item}
+						type="button"
+						className="fo-icon-btn fo-hide-sm"
+						title={`${t("help.title")}  ${mod}/`}
+						aria-label={t("help.title")}
+						onClick={props.onHelp}
+					>
+						<Icons.Keyboard size={17} />
+					</button>
+				);
+			case "theme":
+				return (
+					<ThemeButton
+						key={item}
+						theme={props.theme}
+						onChange={props.onTheme}
+					/>
+				);
+			case "file":
+				return (
+					<FileMenu
+						key={item}
+						onNew={props.onNew}
+						api={api}
+						readOnly={options.readOnly}
+					/>
+				);
+			default:
+				return null;
+		}
+	};
+
+	return (
+		<header className="fo-topbar" data-groups={groups.length}>
+			{groups.map((group, g) => (
+				<div
+					// biome-ignore lint/suspicious/noArrayIndexKey: groups are positional
+					key={g}
+					className={`fo-topbar-group${g === 0 ? " start" : g === groups.length - 1 ? " end" : " middle"}`}
+				>
+					{group.map(render)}
+				</div>
+			))}
+		</header>
+	);
+}
+
+function FileMenu({
+	onNew,
+	api,
+	readOnly,
+}: {
+	onNew(): void;
+	api: FolioAPI;
+	readOnly: boolean;
+}) {
+	const { t } = useRuntime();
+	const entry = (
+		key: string,
+		icon: ReactNode,
+		label: string,
+		run: () => void,
+		close: () => void,
+	) => (
+		<button
+			key={key}
+			type="button"
+			className="fo-menu-item"
+			onClick={() => {
+				close();
+				run();
+			}}
+		>
+			<span className="fo-menu-icon">{icon}</span>
+			<span className="fo-menu-label">{t(label)}</span>
+		</button>
+	);
+	return (
+		<Popover button={<Icons.Download size={17} />} title={t("file.title")}>
+			{(close) => (
+				<div className="fo-menu">
+					{readOnly ? null : (
+						<>
+							{entry(
+								"new",
+								<Icons.FilePlus size={16} />,
+								"file.new",
+								onNew,
+								close,
+							)}
+							{entry(
+								"import",
+								<Icons.Upload size={16} />,
+								"file.import",
+								api.openImport,
+								close,
+							)}
+							<div className="fo-menu-sep" />
+						</>
+					)}
+					{entry(
+						"md",
+						<Icons.Markdown size={16} />,
+						"file.exportMd",
+						() => api.download("md"),
+						close,
+					)}
+					{entry(
+						"html",
+						<Icons.Code size={16} />,
+						"file.exportHtml",
+						() => api.download("html"),
+						close,
+					)}
+					{entry(
+						"copy",
+						<Icons.Copy size={16} />,
+						"file.copyMd",
+						() => void navigator.clipboard?.writeText(api.getMarkdown()),
+						close,
+					)}
+				</div>
+			)}
+		</Popover>
+	);
+}

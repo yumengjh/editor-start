@@ -1,0 +1,221 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { getOffsets, type Offsets, setOffsets } from "../dom/selection";
+import type { MarkKey } from "../model/types";
+import { owns, type Runtime, useRuntime } from "./context";
+import { type Anchor, useFloating } from "./floating";
+import { Icons } from "./icons";
+import { type RichController, richControllers } from "./RichText";
+
+interface ToolbarState {
+	el: HTMLElement;
+	controller: RichController;
+	anchor: Anchor;
+	marks: Partial<Record<MarkKey, boolean>>;
+	link?: string;
+}
+
+const BUTTONS = [
+	{ key: "bold", Icon: Icons.Bold, label: "format.bold", kbd: "B" },
+	{ key: "italic", Icon: Icons.Italic, label: "format.italic", kbd: "I" },
+	{ key: "strike", Icon: Icons.Strike, label: "format.strike", kbd: "⇧X" },
+	{ key: "code", Icon: Icons.CodeInline, label: "format.code", kbd: "E" },
+] as const;
+
+function currentSelection(runtime: Runtime): ToolbarState | null {
+	const sel = window.getSelection();
+	if (!sel || sel.rangeCount === 0) return null;
+	const node = sel.anchorNode;
+	const host = (
+		node?.nodeType === Node.ELEMENT_NODE
+			? (node as Element)
+			: node?.parentElement
+	)?.closest<HTMLElement>("[data-rich]");
+	if (!host || !owns(runtime, host)) return null;
+	const controller = richControllers.get(host);
+	if (!controller || controller.readOnly) return null;
+	const range = sel.getRangeAt(0);
+	if (!host.contains(range.endContainer)) return null;
+	const state = controller.state();
+	if (state.collapsed) return null;
+	const rect = range.getBoundingClientRect();
+	return {
+		el: host,
+		controller,
+		anchor: {
+			left: rect.left,
+			top: rect.top,
+			bottom: rect.bottom,
+			width: rect.width,
+		},
+		marks: state.marks,
+		link: state.link,
+	};
+}
+
+export function InlineToolbar() {
+	const runtime = useRuntime();
+	const { t, layer, mac } = runtime;
+	const [state, setState] = useState<ToolbarState | null>(null);
+	const [linking, setLinking] = useState<{
+		el: HTMLElement;
+		offsets: Offsets;
+		anchor: Anchor;
+	} | null>(null);
+	const [href, setHref] = useState("");
+	const pointerDown = useRef(false);
+	const ref = useRef<HTMLDivElement>(null);
+	const input = useRef<HTMLInputElement>(null);
+
+	const refresh = useCallback(() => {
+		if (pointerDown.current) return;
+		setState(
+			runtime.options.inlineToolbar &&
+				runtime.store.state.settings.inlineToolbar
+				? currentSelection(runtime)
+				: null,
+		);
+	}, [runtime]);
+
+	useEffect(() => {
+		const onSel = () => refresh();
+		const onDown = (e: PointerEvent) => {
+			if (ref.current?.contains(e.target as Node)) return;
+			pointerDown.current = true;
+			setState(null);
+		};
+		const onUp = () => {
+			pointerDown.current = false;
+			setTimeout(refresh, 0);
+		};
+		const onScroll = () => setState(null);
+		document.addEventListener("selectionchange", onSel);
+		document.addEventListener("pointerdown", onDown, true);
+		document.addEventListener("pointerup", onUp, true);
+		document.addEventListener("scroll", onScroll, true);
+		return () => {
+			document.removeEventListener("selectionchange", onSel);
+			document.removeEventListener("pointerdown", onDown, true);
+			document.removeEventListener("pointerup", onUp, true);
+			document.removeEventListener("scroll", onScroll, true);
+		};
+	}, [refresh]);
+
+	const openLink = useCallback((s: ToolbarState | null) => {
+		if (!s) return;
+		const offsets = getOffsets(s.el);
+		if (!offsets) return;
+		setHref(s.link ?? "");
+		setLinking({ el: s.el, offsets, anchor: s.anchor });
+		setTimeout(() => input.current?.focus(), 0);
+	}, []);
+
+	useEffect(() => {
+		const onLink = () => openLink(currentSelection(runtime));
+		runtime.linkListeners.add(onLink);
+		return () => {
+			runtime.linkListeners.delete(onLink);
+		};
+	}, [openLink, runtime]);
+
+	const applyLink = (value: string | null) => {
+		if (!linking) return;
+		const { el, offsets } = linking;
+		el.focus({ preventScroll: true });
+		setOffsets(el, offsets.start, offsets.end);
+		const controller = richControllers.get(el);
+		let url = value?.trim() ?? "";
+		if (url && !/^([a-z][\w+.-]*:|#|\/|\.)/i.test(url)) url = `https://${url}`;
+		controller?.setLink(url || null);
+		setLinking(null);
+		setTimeout(refresh, 0);
+	};
+
+	const shown = linking ?? state;
+	const pos = useFloating(ref, shown?.anchor ?? null, {
+		placement: "above",
+		align: "center",
+		offset: 8,
+	});
+	if (!shown || typeof document === "undefined") return null;
+
+	return createPortal(
+		// biome-ignore lint/a11y/noStaticElementInteractions: keeps the text selection while clicking toolbar buttons
+		<div
+			ref={ref}
+			className="fo-floating fo-inline-toolbar"
+			style={pos ? { left: pos.left, top: pos.top } : { visibility: "hidden" }}
+			onMouseDown={(e) => {
+				if (!(e.target as HTMLElement).closest("input")) e.preventDefault();
+			}}
+		>
+			{linking ? (
+				<form
+					className="fo-link-form"
+					onSubmit={(e) => {
+						e.preventDefault();
+						applyLink(href);
+					}}
+				>
+					<Icons.Link size={15} />
+					<input
+						ref={input}
+						value={href}
+						placeholder={t("format.linkPlaceholder")}
+						onChange={(e) => setHref(e.target.value)}
+						onKeyDown={(e) => {
+							if (e.key === "Escape") {
+								e.preventDefault();
+								applyLink(linking ? (state?.link ?? null) : null);
+							}
+						}}
+					/>
+					<button
+						type="submit"
+						className="fo-icon-btn sm"
+						title={t("format.apply")}
+					>
+						<Icons.Check size={15} />
+					</button>
+					{href ? (
+						<button
+							type="button"
+							className="fo-icon-btn sm"
+							title={t("format.unlink")}
+							onClick={() => applyLink(null)}
+						>
+							<Icons.Unlink size={15} />
+						</button>
+					) : null}
+				</form>
+			) : state ? (
+				<>
+					{BUTTONS.map(({ key, Icon, label, kbd }) => (
+						<button
+							key={key}
+							type="button"
+							className={`fo-icon-btn${state.marks[key] ? " on" : ""}`}
+							title={`${t(label)}  ${mac ? "⌘" : "Ctrl+"}${kbd}`}
+							onClick={() => {
+								state.controller.toggle(key);
+								setTimeout(refresh, 0);
+							}}
+						>
+							<Icon size={16} />
+						</button>
+					))}
+					<span className="fo-sep" />
+					<button
+						type="button"
+						className={`fo-icon-btn${state.link ? " on" : ""}`}
+						title={`${t("format.link")}  ${mac ? "⌘" : "Ctrl+"}K`}
+						onClick={() => openLink(state)}
+					>
+						<Icons.Link size={16} />
+					</button>
+				</>
+			) : null}
+		</div>,
+		layer,
+	);
+}
