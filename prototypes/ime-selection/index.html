@@ -41,6 +41,9 @@
 				padding: 16px 20px;
 				align-items: start;
 			}
+			main > * {
+				min-width: 0;
+			}
 			@media (max-width: 960px) {
 				main {
 					grid-template-columns: 1fr;
@@ -52,8 +55,9 @@
 				border-radius: 8px;
 				padding: 12px 14px;
 			}
-			aside {
+			.column {
 				display: grid;
+				grid-template-columns: minmax(0, 1fr);
 				gap: 12px;
 			}
 			h2 {
@@ -228,18 +232,30 @@
 				CSS Custom Highlight API 绘制。然后直接用输入法打字：第一个按键时选区被同步删除，组合在起点所在的块里继续。
 			</p>
 			<p>
-				右侧可以切换删除路径、模拟远程修改、查看事件日志。手工测试步骤见
+				编辑区下方是事件日志，右侧可以切换删除路径、模拟远程修改。手工测试步骤见
 				<a href="../../docs/design/ime-spike.md">docs/design/ime-spike.md</a>。URL 参数：<code>?keydown=0</code>
 				关闭 keydown 删除，<code>?fallback=0</code> 关闭 compositionstart 兜底，<code>?defer=0</code> 关闭远程修改推迟，<code>?dom=minimal</code>
 				起点块只做最小 DOM 修改，<code>?overlay=1</code> 用覆盖层绘制。
 			</p>
 		</header>
 		<main>
-			<section class="card" id="editor-wrap" aria-label="原型编辑器">
-				<div id="editor"></div>
-				<div id="overlay" aria-hidden="true"></div>
-			</section>
-			<aside>
+			<div class="column">
+				<section class="card" id="editor-wrap" aria-label="原型编辑器">
+					<div id="editor"></div>
+					<div id="overlay" aria-hidden="true"></div>
+				</section>
+				<section class="card">
+					<h2>
+						事件日志
+						<span class="buttons">
+							<button type="button" id="log-copy">复制日志</button>
+							<button type="button" id="log-clear">清空</button>
+						</span>
+					</h2>
+					<div id="log" role="log"></div>
+				</section>
+			</div>
+			<aside class="column">
 				<section class="card">
 					<h2>状态 <span id="mode" class="badge" data-mode="native">原生选区</span></h2>
 					<pre id="state"></pre>
@@ -289,16 +305,6 @@
 						<button type="button" id="remote-stream">开始连续远程输入</button>
 						<label>每 <input id="remote-interval" type="number" value="800" min="100" step="100" /> ms 在目标块开头插入一个数字</label>
 					</div>
-				</section>
-				<section class="card">
-					<h2>
-						事件日志
-						<span class="buttons">
-							<button type="button" id="log-copy">复制日志</button>
-							<button type="button" id="log-clear">清空</button>
-						</span>
-					</h2>
-					<div id="log" role="log"></div>
 				</section>
 			</aside>
 		</main>
@@ -1586,7 +1592,7 @@
 				}
 
 				// Panel buttons must not take focus from the editor.
-				for (const button of document.querySelectorAll("aside button")) {
+				for (const button of document.querySelectorAll("button")) {
 					button.addEventListener("mousedown", (e) => e.preventDefault());
 				}
 				$("reset").addEventListener("click", () => reset());
