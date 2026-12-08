@@ -998,7 +998,30 @@ function time(fn: () => void): number {
 }
 
 describe("BlockTree performance", () => {
-	it("builds and edits a 1,000,000-block tree within budget", () => {
+	it("builds and edits a 10,000-block tree quickly", () => {
+		const size = 10_000;
+		const ids = makeIds(size, 5);
+		let tree = new BlockTree();
+		const elapsed = time(() => {
+			tree = BlockTree.from(ids, () => ({ height: 24 }));
+			for (let i = 0; i < 2_000; i++) {
+				const index = (i * 7_919) % size;
+				const id = ids[index];
+				const at = tree.indexOf(id);
+				tree.setMetrics(id, { height: 25 });
+				if (at !== index || tree.indexAtOffset(tree.offsetOf(at)) !== at) {
+					throw new Error(`Block lookup disagreed at ${index}`);
+				}
+				tree.insert(at, ["transient"]);
+				tree.remove(at, 1);
+			}
+		});
+		expect(tree.size).toBe(size);
+		expect(tree.totalHeight()).toBe(size * 24 + 2_000);
+		expect(elapsed).toBeLessThan(500);
+	});
+
+	function benchmarkMillionBlocks() {
 		const N = 1_000_000;
 		// The budget comes from the design doc and is defined on the Mac dev
 		// machine; elsewhere (CI) the bounds only catch complexity regressions.
@@ -1127,5 +1150,11 @@ describe("BlockTree performance", () => {
 		for (const [name, us] of results) {
 			if (required[name]) expect(us, name).toBeLessThan(strict ? 10 : 100);
 		}
-	}, 120_000);
+	}
+
+	it.runIf(process.env.FOLIO_BENCH === "1")(
+		"builds and edits a 1,000,000-block tree",
+		benchmarkMillionBlocks,
+		120_000,
+	);
 });
