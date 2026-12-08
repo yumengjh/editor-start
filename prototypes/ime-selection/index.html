@@ -1,0 +1,1778 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>输入法与跨块选区原型（T6）</title>
+		<style>
+			:root {
+				--sel: #b4d5fe;
+				--sel-whole: rgba(180, 213, 254, 0.45);
+				--border: #e1e4e8;
+				--muted: #57606a;
+				color: #1f2328;
+				font-family:
+					-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+					"Microsoft YaHei", "Segoe UI", sans-serif;
+			}
+			body {
+				margin: 0;
+				background: #f6f7f9;
+			}
+			header {
+				padding: 12px 20px;
+				background: #fff;
+				border-bottom: 1px solid var(--border);
+			}
+			header h1 {
+				margin: 0 0 6px;
+				font-size: 17px;
+			}
+			header p {
+				margin: 2px 0;
+				font-size: 13px;
+				line-height: 1.6;
+				color: var(--muted);
+			}
+			main {
+				display: grid;
+				grid-template-columns: minmax(380px, 1fr) minmax(380px, 560px);
+				gap: 16px;
+				padding: 16px 20px;
+				align-items: start;
+			}
+			main > * {
+				min-width: 0;
+			}
+			@media (max-width: 960px) {
+				main {
+					grid-template-columns: 1fr;
+				}
+			}
+			.card {
+				background: #fff;
+				border: 1px solid var(--border);
+				border-radius: 8px;
+				padding: 12px 14px;
+			}
+			.column {
+				display: grid;
+				grid-template-columns: minmax(0, 1fr);
+				gap: 12px;
+			}
+			h2 {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				gap: 8px;
+				margin: 0 0 8px;
+				font-size: 14px;
+			}
+			#editor-wrap {
+				position: relative;
+				padding: 18px 20px 18px 8px;
+			}
+			#editor {
+				position: relative;
+			}
+			.row {
+				display: flex;
+				align-items: flex-start;
+				gap: 6px;
+			}
+			.gutter {
+				flex: none;
+				width: 2.6em;
+				padding-top: 10px;
+				font: 11px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+				color: #8c959f;
+				text-align: right;
+				user-select: none;
+				-webkit-user-select: none;
+			}
+			.blk {
+				flex: 1;
+				min-width: 0;
+				min-height: 1.6em;
+				margin: 2px 0;
+				padding: 4px 8px;
+				font-size: 17px;
+				line-height: 1.6;
+				white-space: pre-wrap;
+				overflow-wrap: anywhere;
+				border-radius: 4px;
+				outline: none;
+			}
+			.blk:focus {
+				background: #f2f6fc;
+			}
+			/* Managed mode: the native caret stays collapsed at the range start, hidden. */
+			#editor.managed .blk {
+				caret-color: transparent;
+			}
+			#editor.managed .blk::selection {
+				background: transparent;
+			}
+			.blk.sel-whole {
+				background: var(--sel-whole);
+			}
+			::highlight(spike-selection) {
+				background-color: var(--sel);
+				color: inherit;
+			}
+			#overlay {
+				position: absolute;
+				inset: 0;
+				pointer-events: none;
+			}
+			#overlay div {
+				position: absolute;
+				background: var(--sel);
+				opacity: 0.55;
+			}
+			.badge {
+				display: inline-block;
+				padding: 2px 8px;
+				border-radius: 10px;
+				font-size: 12px;
+				font-weight: 600;
+				background: #eaeef2;
+			}
+			.badge[data-mode="managed"] {
+				background: #ddf4ff;
+				color: #0969da;
+			}
+			.badge[data-mode="composing"] {
+				background: #fff8c5;
+				color: #9a6700;
+			}
+			#state {
+				margin: 8px 0 0;
+				font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+				white-space: pre-wrap;
+				overflow-wrap: anywhere;
+			}
+			#env {
+				margin: 6px 0 0;
+				font-size: 12px;
+				color: var(--muted);
+				overflow-wrap: anywhere;
+			}
+			.controls label {
+				display: block;
+				margin: 4px 0;
+				font-size: 13px;
+			}
+			.buttons {
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				gap: 6px;
+				margin: 6px 0;
+				font-size: 13px;
+			}
+			button {
+				font: inherit;
+				font-size: 12px;
+				padding: 3px 8px;
+				border: 1px solid #d0d7de;
+				border-radius: 6px;
+				background: #f6f8fa;
+				cursor: pointer;
+			}
+			button:hover {
+				background: #eef1f4;
+			}
+			input[type="number"] {
+				width: 4.5em;
+			}
+			#log {
+				height: 420px;
+				overflow: auto;
+				padding: 8px;
+				border-radius: 6px;
+				background: #0d1117;
+				color: #c9d1d9;
+				font: 11.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+				white-space: pre;
+			}
+			.log-key {
+				color: #8b949e;
+			}
+			.log-comp {
+				color: #79c0ff;
+			}
+			.log-input {
+				color: #a5d6ff;
+			}
+			.log-delete,
+			.log-tx {
+				color: #ffa657;
+			}
+			.log-commit {
+				color: #7ee787;
+			}
+			.log-remote {
+				color: #d2a8ff;
+			}
+			.log-managed {
+				color: #f0f6fc;
+			}
+			.log-warn {
+				color: #ff7b72;
+				font-weight: 600;
+			}
+		</style>
+	</head>
+	<body>
+		<header>
+			<h1>输入法 × 编辑器管理的跨块选区（P0 风险原型）</h1>
+			<p>
+				按住鼠标从一个块拖到另一个块，或在块的首行、末行按 Shift + ↑/↓（在块首、块尾按 Shift + ←/→），就进入编辑器管理的跨块选区，蓝色高亮由
+				CSS Custom Highlight API 绘制。然后直接用输入法打字：第一个按键时选区被同步删除，组合在起点所在的块里继续。
+			</p>
+			<p>
+				编辑区下方是事件日志，右侧可以切换删除路径、模拟远程修改。手工测试步骤见
+				<a href="../../docs/design/ime-spike.md">docs/design/ime-spike.md</a>。URL 参数：<code>?keydown=0</code>
+				关闭 keydown 删除，<code>?fallback=0</code> 关闭 compositionstart 兜底，<code>?defer=0</code> 关闭远程修改推迟，<code>?dom=minimal</code>
+				起点块只做最小 DOM 修改，<code>?overlay=1</code> 用覆盖层绘制。
+			</p>
+		</header>
+		<main>
+			<div class="column">
+				<section class="card" id="editor-wrap" aria-label="原型编辑器">
+					<div id="editor"></div>
+					<div id="overlay" aria-hidden="true"></div>
+				</section>
+				<section class="card">
+					<h2>
+						事件日志
+						<span class="buttons">
+							<button type="button" id="log-copy">复制日志</button>
+							<button type="button" id="log-clear">清空</button>
+						</span>
+					</h2>
+					<div id="log" role="log"></div>
+				</section>
+			</div>
+			<aside class="column">
+				<section class="card">
+					<h2>状态 <span id="mode" class="badge" data-mode="native">原生选区</span></h2>
+					<pre id="state"></pre>
+					<p id="env"></p>
+				</section>
+				<section class="card controls">
+					<h2>开关</h2>
+					<label><input type="checkbox" data-cfg="keydownIme" /> keydown 时删除选区：输入法首键（keyCode 229 / Process / Dead）</label>
+					<label><input type="checkbox" data-cfg="keydownPrintable" /> keydown 时删除选区：可打印字符</label>
+					<label><input type="checkbox" data-cfg="compositionstartFallback" /> compositionstart 兜底删除</label>
+					<label><input type="checkbox" data-cfg="beforeinputFallback" /> beforeinput 兜底删除（表情面板、听写等没有按键的输入）</label>
+					<label><input type="checkbox" data-cfg="deferRemote" /> 组合期间推迟远程修改的 DOM 更新</label>
+					<label><input type="checkbox" data-cfg="overlay" /> 用覆盖层代替 Highlight API 绘制选区</label>
+					<label
+						>删除时起点块的 DOM 更新：
+						<select data-cfg="domUpdate">
+							<option value="rerender">整块重画</option>
+							<option value="minimal">最小修改</option>
+						</select>
+					</label>
+					<label><input type="checkbox" data-cfg="logSelection" /> 日志里记录 selectionchange</label>
+					<div class="buttons">
+						<button type="button" id="reset">重置文档</button>
+						<button type="button" id="select-demo">选中 b1:4 → b3:4（API）</button>
+						<button type="button" id="select-all">全选所有块</button>
+					</div>
+				</section>
+				<section class="card">
+					<h2>模拟远程修改</h2>
+					<div class="buttons">
+						<label
+							>目标块
+							<select id="remote-target">
+								<option value="">最近聚焦的块</option>
+							</select></label
+						>
+						<label>延迟 <input id="remote-delay" type="number" value="3" min="0" max="30" step="1" /> 秒</label>
+					</div>
+					<div class="buttons">
+						<button type="button" data-remote="insert-start">开头插入「远」</button>
+						<button type="button" data-remote="insert-end">末尾插入「端」</button>
+						<button type="button" data-remote="delete-start">删除开头 2 个字</button>
+						<button type="button" data-remote="block-before">在它前面插入新块</button>
+						<button type="button" data-remote="delete-block">删除这个块</button>
+					</div>
+					<div class="buttons">
+						<button type="button" id="remote-stream">开始连续远程输入</button>
+						<label>每 <input id="remote-interval" type="number" value="800" min="100" step="100" /> ms 在目标块开头插入一个数字</label>
+					</div>
+				</section>
+			</aside>
+		</main>
+		<script>
+			(() => {
+				"use strict";
+
+				/** Name of the CSS highlight that paints the managed selection. */
+				const HL = "spike-selection";
+				/** Internal clipboard format named in the design doc. */
+				const FOLIO_MIME = "application/x-folio-blocks";
+				const INITIAL = [
+					"第一段：The quick brown fox 跳过了懒狗。",
+					"第二段：在跨块选区上直接用输入法打字，第一个按键时就要删掉选中的内容。",
+					"第三段：Third block, English only.",
+					"第四段：组合期间收到的远程修改，推迟到组合结束再画到页面上。",
+					"第五段：最后一块。The end.",
+				];
+
+				const params = new URLSearchParams(location.search);
+				const flag = (name, fallback) => (params.has(name) ? params.get(name) !== "0" : fallback);
+				/** Switches; each one can also be set from the URL (see the page header). */
+				const cfg = {
+					keydownIme: flag("keydown", true),
+					keydownPrintable: flag("printable", true),
+					compositionstartFallback: flag("fallback", true),
+					beforeinputFallback: flag("beforeinput", true),
+					deferRemote: flag("defer", true),
+					overlay: flag("overlay", false),
+					domUpdate: params.get("dom") === "minimal" ? "minimal" : "rerender",
+					logSelection: flag("logsel", false),
+				};
+
+				const $ = (id) => document.getElementById(id);
+				const editor = $("editor");
+				const wrap = $("editor-wrap");
+				const overlay = $("overlay");
+				const supportsHighlight =
+					typeof Highlight === "function" && typeof CSS !== "undefined" && "highlights" in CSS;
+				const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+
+				/** The model: an ordered list of plain-text blocks `{ id, text }`. */
+				let blocks = [];
+				/** Block id → its contenteditable element. */
+				const els = new Map();
+				let seq = 0;
+				/** Editor-managed cross-block selection `{ anchor, focus }`; null while the native selection is in charge. */
+				let managed = null;
+				/** Pointer drag in progress. */
+				let drag = null;
+				/** Composition in progress: where it started (DOM and model coordinates) and the remote edits held back meanwhile. */
+				let comp = null;
+				/** Composition that ended but has not been folded into the model yet. */
+				let pendingCommit = null;
+				/** Remembered x for consecutive Shift + ↑/↓ in managed mode. */
+				let goalX = null;
+				let lastFocusedId = null;
+				let lastRanges = [];
+				const stats = { lastDelete: null, lastCommit: null, lastClipboard: null };
+
+				// ---------------------------------------------------------------- log
+
+				const logEl = $("log");
+				const entries = [];
+				const t0 = performance.now();
+				let logQueue = [];
+				let logScheduled = false;
+
+				function log(kind, msg, detail = "") {
+					const entry = { t: Math.round((performance.now() - t0) * 10) / 10, kind, msg, detail };
+					entries.push(entry);
+					if (entries.length > 5000) entries.splice(0, entries.length - 5000);
+					logQueue.push(entry);
+					// Paint later: no DOM writes while the browser is in the middle of a key or IME event.
+					if (!logScheduled) {
+						logScheduled = true;
+						requestAnimationFrame(paintLog);
+					}
+					return entry;
+				}
+
+				const formatEntry = (e) =>
+					`${e.t.toFixed(1).padStart(9)}  ${e.kind.padEnd(7)} ${e.msg}${e.detail ? `  ${e.detail}` : ""}`;
+
+				function paintLog() {
+					logScheduled = false;
+					const stick = logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 4;
+					const frag = document.createDocumentFragment();
+					for (const e of logQueue) {
+						const line = document.createElement("div");
+						line.className = `log-${e.kind}`;
+						line.textContent = formatEntry(e);
+						frag.append(line);
+					}
+					logQueue = [];
+					logEl.append(frag);
+					while (logEl.childElementCount > 800) logEl.firstElementChild.remove();
+					if (stick) logEl.scrollTop = logEl.scrollHeight;
+				}
+
+				const mods = (e) =>
+					["ctrlKey", "altKey", "shiftKey", "metaKey"]
+						.filter((k) => e[k])
+						.map((k) => ` ${k.replace("Key", "")}`)
+						.join("");
+				const q = (s) => JSON.stringify(s);
+
+				// ------------------------------------------------------- text and offsets
+
+				function readText(el) {
+					let text = "";
+					const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+					while (walker.nextNode()) text += walker.currentNode.data;
+					return text.replace(/ /g, " ");
+				}
+
+				/** Whether the element holds exactly one text node with `text` (nothing for ""). */
+				function isClean(el, text) {
+					const nodes = el.childNodes;
+					if (text === "") return nodes.length === 0;
+					return nodes.length === 1 && nodes[0].nodeType === Node.TEXT_NODE && nodes[0].data === text;
+				}
+
+				function offsetIn(el, node, offset) {
+					const range = document.createRange();
+					range.selectNodeContents(el);
+					try {
+						range.setEnd(node, offset);
+					} catch {
+						return 0;
+					}
+					return range.toString().length;
+				}
+
+				function pointAt(el, target) {
+					const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+					let pos = 0;
+					let last = null;
+					while (walker.nextNode()) {
+						const node = walker.currentNode;
+						const len = node.data.length;
+						if (target <= pos + len) return [node, target - pos];
+						pos += len;
+						last = node;
+					}
+					return last ? [last, last.data.length] : [el, 0];
+				}
+
+				function rangeIn(el, from, to) {
+					const range = document.createRange();
+					const [sn, so] = pointAt(el, from);
+					const [en, eo] = pointAt(el, to);
+					range.setStart(sn, so);
+					range.setEnd(en, eo);
+					return range;
+				}
+
+				/** Native selection inside `el` as text offsets, or null when it is elsewhere. */
+				function nativeOffsets(el) {
+					const sel = window.getSelection();
+					if (!sel || sel.rangeCount === 0) return null;
+					if (!el.contains(sel.anchorNode) || !el.contains(sel.focusNode)) return null;
+					const anchor = offsetIn(el, sel.anchorNode, sel.anchorOffset);
+					const focus = offsetIn(el, sel.focusNode, sel.focusOffset);
+					return { anchor, focus, start: Math.min(anchor, focus), end: Math.max(anchor, focus) };
+				}
+
+				function setNative(el, anchor, focus = anchor) {
+					const [an, ao] = pointAt(el, anchor);
+					const [fn, fo] = pointAt(el, focus);
+					window.getSelection().setBaseAndExtent(an, ao, fn, fo);
+				}
+
+				/** Focus `el` unless it already has focus; returns whether focus moved. */
+				function focusBlock(el) {
+					if (document.activeElement === el) return false;
+					el.focus({ preventScroll: true });
+					return true;
+				}
+
+				// ------------------------------------------------------------ model
+
+				const indexOf = (id) => blocks.findIndex((b) => b.id === id);
+				const blockOf = (id) => blocks.find((b) => b.id === id) ?? null;
+				function blockEl(node) {
+					const el = node && (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
+					const blk = el?.closest?.(".blk");
+					return blk && editor.contains(blk) ? blk : null;
+				}
+				const activeBlock = () => blockEl(document.activeElement);
+				const comparePoints = (p, q2) => indexOf(p.id) - indexOf(q2.id) || p.offset - q2.offset;
+				const ordered = (s) =>
+					comparePoints(s.anchor, s.focus) <= 0
+						? { start: s.anchor, end: s.focus }
+						: { start: s.focus, end: s.anchor };
+				const fmt = (p) => `${p.id}:${p.offset}`;
+				function describe(s) {
+					const { start, end } = ordered(s);
+					return `锚点 ${fmt(s.anchor)} → 焦点 ${fmt(s.focus)}（范围 ${fmt(start)}–${fmt(end)}）`;
+				}
+				const clamp = (n, lo, hi) => Math.min(Math.max(n, lo), hi);
+
+				// ------------------------------------------------------------ DOM
+
+				function makeRow(block) {
+					const row = document.createElement("div");
+					row.className = "row";
+					const gutter = document.createElement("span");
+					gutter.className = "gutter";
+					gutter.textContent = block.id;
+					gutter.setAttribute("aria-hidden", "true");
+					const el = document.createElement("div");
+					el.className = "blk";
+					el.contentEditable = "true";
+					el.dataset.id = block.id;
+					el.setAttribute("role", "textbox");
+					el.setAttribute("aria-label", `块 ${block.id}`);
+					el.textContent = block.text;
+					row.append(gutter, el);
+					els.set(block.id, el);
+					return row;
+				}
+
+				const rowOf = (id) => els.get(id)?.closest(".row") ?? null;
+				function removeBlockDom(id) {
+					rowOf(id)?.remove();
+					els.delete(id);
+				}
+				function renderText(el, text) {
+					el.textContent = text;
+				}
+
+				function reset(texts = INITIAL) {
+					seq = 0;
+					managed = null;
+					drag = null;
+					comp = null;
+					pendingCommit = null;
+					goalX = null;
+					editor.classList.remove("managed");
+					blocks = texts.map((text, i) => ({ id: `b${i + 1}`, text }));
+					els.clear();
+					editor.replaceChildren(...blocks.map(makeRow));
+					stats.lastDelete = null;
+					stats.lastCommit = null;
+					stats.lastClipboard = null;
+					draw();
+					log("info", "文档已重置", blocks.map((b) => b.id).join(","));
+					renderState();
+				}
+
+				// -------------------------------------------------------- geometry
+
+				function lineHeight(el) {
+					return Number.parseFloat(getComputedStyle(el).lineHeight) || 24;
+				}
+
+				function contentBox(el) {
+					const r = el.getBoundingClientRect();
+					const cs = getComputedStyle(el);
+					return {
+						left: r.left + Number.parseFloat(cs.paddingLeft),
+						right: r.right - Number.parseFloat(cs.paddingRight),
+						top: r.top + Number.parseFloat(cs.paddingTop),
+						bottom: r.bottom - Number.parseFloat(cs.paddingBottom),
+					};
+				}
+
+				/** Client rect of a caret at `offset` inside `el`, with fallbacks for empty blocks. */
+				function caretRectAt(el, offset) {
+					const len = readText(el).length;
+					let rect = rangeIn(el, offset, offset).getClientRects()[0];
+					if (!rect && offset > 0) {
+						const rects = rangeIn(el, offset - 1, offset).getClientRects();
+						const last = rects[rects.length - 1];
+						if (last) rect = new DOMRect(last.right, last.top, 0, last.height);
+					}
+					if (!rect && offset < len) {
+						const first = rangeIn(el, offset, offset + 1).getClientRects()[0];
+						if (first) rect = new DOMRect(first.left, first.top, 0, first.height);
+					}
+					if (!rect) {
+						const box = contentBox(el);
+						rect = new DOMRect(box.left, box.top, 0, lineHeight(el));
+					}
+					return rect;
+				}
+
+				const onFirstLine = (el, offset) =>
+					caretRectAt(el, offset).top - contentBox(el).top < lineHeight(el) * 0.6;
+				const onLastLine = (el, offset) =>
+					contentBox(el).bottom - caretRectAt(el, offset).bottom < lineHeight(el) * 0.6;
+
+				/** Text offset inside `el` closest to the viewport point, like dom/selection.ts offsetFromPoint. */
+				function offsetFromPoint(el, x, y) {
+					let node = null;
+					let offset = 0;
+					if (document.caretPositionFromPoint) {
+						const pos = document.caretPositionFromPoint(x, y);
+						if (pos) {
+							node = pos.offsetNode;
+							offset = pos.offset;
+						}
+					} else if (document.caretRangeFromPoint) {
+						const range = document.caretRangeFromPoint(x, y);
+						if (range) {
+							node = range.startContainer;
+							offset = range.startOffset;
+						}
+					}
+					if (!node || !el.contains(node)) return null;
+					return offsetIn(el, node, offset);
+				}
+
+				/** Offset at horizontal position `x` on the first (`top`) or last (`bottom`) line of `el`. */
+				function offsetAtX(el, x, edge) {
+					const box = contentBox(el);
+					const lh = lineHeight(el);
+					const y = edge === "top" ? box.top + lh / 2 : box.bottom - lh / 2;
+					const off = offsetFromPoint(el, clamp(x, box.left + 1, box.right - 1), y);
+					return off ?? (edge === "top" ? 0 : readText(el).length);
+				}
+
+				/**
+				 * Block and offset under a pointer. Between blocks the nearest block wins; above or
+				 * below a block the point clamps to its start or end. (The real editor asks the
+				 * BlockTree instead of scanning the DOM.)
+				 */
+				function hitTest(x, y) {
+					let best = null;
+					let bestDist = Number.POSITIVE_INFINITY;
+					for (const el of editor.querySelectorAll(".blk")) {
+						if (indexOf(el.dataset.id) < 0) continue;
+						const r = el.getBoundingClientRect();
+						const d = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+						if (d < bestDist) {
+							best = el;
+							bestDist = d;
+						}
+						if (d === 0) break;
+					}
+					if (!best) return null;
+					const id = best.dataset.id;
+					const r = best.getBoundingClientRect();
+					const len = readText(best).length;
+					if (y < r.top) return { id, offset: 0 };
+					if (y > r.bottom) return { id, offset: len };
+					const box = contentBox(best);
+					const off = offsetFromPoint(
+						best,
+						clamp(x, box.left + 1, box.right - 1),
+						clamp(y, box.top + 1, box.bottom - 1),
+					);
+					return { id, offset: off ?? (x < box.left ? 0 : len) };
+				}
+
+				// ------------------------------------------------- managed selection
+
+				/** Paint the managed selection: one DOM Range per block, registered as one highlight. */
+				function draw() {
+					for (const el of editor.querySelectorAll(".sel-whole")) el.classList.remove("sel-whole");
+					if (supportsHighlight) CSS.highlights.delete(HL);
+					overlay.replaceChildren();
+					lastRanges = [];
+					if (!managed) return;
+					const { start, end } = ordered(managed);
+					const si = indexOf(start.id);
+					const ei = indexOf(end.id);
+					for (let i = si; i <= ei; i++) {
+						const b = blocks[i];
+						const el = els.get(b.id);
+						if (!el) continue;
+						const from = i === si ? start.offset : 0;
+						const to = i === ei ? end.offset : b.text.length;
+						if (i > si && i < ei) el.classList.add("sel-whole");
+						if (to > from) lastRanges.push(rangeIn(el, from, to));
+					}
+					if (supportsHighlight && !cfg.overlay) CSS.highlights.set(HL, new Highlight(...lastRanges));
+					else drawOverlay(lastRanges);
+				}
+
+				/** Fallback for browsers without the Highlight API: rectangles from Range#getClientRects. */
+				function drawOverlay(ranges) {
+					const base = wrap.getBoundingClientRect();
+					const left = base.left + wrap.clientLeft;
+					const top = base.top + wrap.clientTop;
+					const frag = document.createDocumentFragment();
+					for (const range of ranges) {
+						for (const r of range.getClientRects()) {
+							const div = document.createElement("div");
+							div.style.cssText = `left:${r.left - left}px;top:${r.top - top}px;width:${r.width}px;height:${r.height}px`;
+							frag.append(div);
+						}
+					}
+					overlay.append(frag);
+				}
+
+				function setManaged(anchor, focus, opts = {}) {
+					const via = opts.via ?? "?";
+					if (anchor.id === focus.id) {
+						// Both ends in one block: the browser's own selection takes over again.
+						const was = Boolean(managed);
+						managed = null;
+						editor.classList.remove("managed");
+						draw();
+						const el = els.get(anchor.id);
+						if (!opts.duringDrag) focusBlock(el);
+						setNative(el, anchor.offset, focus.offset);
+						if (was) log("managed", `回到原生选区（${via}）`, `${anchor.id}:${anchor.offset}–${focus.offset}`);
+						renderState();
+						return;
+					}
+					const entering = !managed;
+					managed = { anchor: { ...anchor }, focus: { ...focus } };
+					editor.classList.add("managed");
+					draw();
+					if (opts.duringDrag) {
+						// Focus stays in the block where the drag began; the caret moves to the range start on mouseup.
+						setNative(els.get(anchor.id), anchor.offset);
+					} else {
+						placeNativeCaret();
+					}
+					if (entering) log("managed", `进入编辑器管理的跨块选区（${via}）`, describe(managed));
+					else if (opts.logUpdate) log("managed", `选区更新（${via}）`, describe(managed));
+					renderState();
+				}
+
+				function clearManaged(reason) {
+					if (!managed) return;
+					managed = null;
+					editor.classList.remove("managed");
+					draw();
+					log("managed", `退出跨块选区：${reason}`);
+					renderState();
+				}
+
+				/** Keyboard focus goes to the block holding the range start, with the native caret collapsed there. */
+				function placeNativeCaret() {
+					if (!managed) return false;
+					const { start } = ordered(managed);
+					const el = els.get(start.id);
+					const moved = focusBlock(el);
+					setNative(el, start.offset);
+					return moved;
+				}
+
+				function collapseManaged(which) {
+					const { start, end } = ordered(managed);
+					const p = which === "start" ? start : end;
+					clearManaged(which === "start" ? "折叠到起点" : "折叠到终点");
+					const el = els.get(p.id);
+					el.focus({ preventScroll: true });
+					setNative(el, p.offset);
+				}
+
+				function selectAll() {
+					if (blocks.length < 2) return;
+					const last = blocks[blocks.length - 1];
+					setManaged({ id: blocks[0].id, offset: 0 }, { id: last.id, offset: last.text.length }, { via: "全选" });
+				}
+
+				/**
+				 * Delete the managed range synchronously, in the order of the design doc: the start
+				 * block's tail, the middle blocks, the end block's head, then the end remainder is
+				 * merged into the start block (which keeps its id) and the end block is removed.
+				 * The caret is left at the start point, in the start block.
+				 */
+				function deleteSelection(path) {
+					if (!managed) return false;
+					const started = performance.now();
+					const { start, end } = ordered(managed);
+					const si = indexOf(start.id);
+					const ei = indexOf(end.id);
+					const first = blocks[si];
+					const last = blocks[ei];
+					const middle = blocks.slice(si + 1, ei).map((b) => b.id);
+					const removed = ei > si ? [...middle, last.id] : [];
+					const remainder = last.text.slice(end.offset);
+					const tx = [
+						`deleteText(${first.id}, ${start.offset}, ${first.text.length})`,
+						...(middle.length ? [`deleteBlocks([${middle.join(", ")}])`] : []),
+						`deleteText(${last.id}, 0, ${end.offset})`,
+						`insertText(${first.id}, ${start.offset}, ${q(remainder)})`,
+						`deleteBlocks([${last.id}])`,
+					];
+					first.text = first.text.slice(0, start.offset) + remainder;
+					blocks.splice(si + 1, ei - si);
+					const el = els.get(first.id);
+					for (const id of removed) removeBlockDom(id);
+					if (cfg.domUpdate === "minimal") replaceTail(el, start.offset, remainder);
+					else renderText(el, first.text);
+					managed = null;
+					editor.classList.remove("managed");
+					draw();
+					const focusMoved = focusBlock(el);
+					setNative(el, start.offset);
+					stats.lastDelete = {
+						path,
+						id: first.id,
+						offset: start.offset,
+						removed,
+						focusMoved,
+						dom: cfg.domUpdate,
+						ms: Math.round((performance.now() - started) * 100) / 100,
+						tx,
+					};
+					log(
+						"delete",
+						`同步删除选区（路径 ${path}）`,
+						`保留 ${first.id}，删除 ${removed.join(",")}，光标 ${first.id}:${start.offset}，DOM ${cfg.domUpdate}，${stats.lastDelete.ms}ms`,
+					);
+					log("tx", tx.join("; "));
+					if (focusMoved) log("warn", "删除时焦点不在起点块，只好移动焦点（输入法按键期间移动焦点有风险）");
+					renderState();
+					return true;
+				}
+
+				/** Minimal DOM edit of the start block: cut the tail, append the remainder, keep the text node. */
+				function replaceTail(el, from, text) {
+					const len = readText(el).length;
+					if (from < len) rangeIn(el, from, len).deleteContents();
+					if (!text) return;
+					const [node, offset] = pointAt(el, from);
+					if (node.nodeType === Node.TEXT_NODE) node.insertData(offset, text);
+					else el.append(document.createTextNode(text));
+				}
+
+				function selectionParts() {
+					const { start, end } = ordered(managed);
+					const si = indexOf(start.id);
+					const ei = indexOf(end.id);
+					const parts = [];
+					for (let i = si; i <= ei; i++) {
+						const b = blocks[i];
+						const from = i === si ? start.offset : 0;
+						const to = i === ei ? end.offset : b.text.length;
+						parts.push({ id: b.id, text: b.text.slice(from, to), partial: from > 0 || to < b.text.length });
+					}
+					return parts;
+				}
+
+				// ------------------------------------------------------------ edits
+
+				function syncBlock(el) {
+					const block = blockOf(el.dataset.id);
+					if (!block) return;
+					const text = readText(el);
+					if (!isClean(el, text)) {
+						const s = nativeOffsets(el);
+						renderText(el, text);
+						if (s && document.activeElement === el) setNative(el, s.anchor, s.focus);
+					}
+					if (block.text !== text) {
+						block.text = text;
+						renderState();
+					}
+				}
+
+				function splitAtCaret() {
+					const el = activeBlock();
+					const block = el && blockOf(el.dataset.id);
+					if (!block) return;
+					const s = nativeOffsets(el) ?? { start: block.text.length, end: block.text.length };
+					const tail = block.text.slice(s.end);
+					block.text = block.text.slice(0, s.start);
+					const next = { id: `n${++seq}`, text: tail };
+					blocks.splice(indexOf(block.id) + 1, 0, next);
+					renderText(el, block.text);
+					rowOf(block.id).after(makeRow(next));
+					const nextEl = els.get(next.id);
+					nextEl.focus({ preventScroll: true });
+					setNative(nextEl, 0);
+					log("edit", `拆块：${block.id} → ${block.id} + ${next.id}`);
+					renderState();
+				}
+
+				/** Merge block i + 1 into block i. */
+				function mergeBlocks(i) {
+					if (i < 0 || i >= blocks.length - 1) return false;
+					const a = blocks[i];
+					const b = blocks[i + 1];
+					const at = a.text.length;
+					a.text += b.text;
+					blocks.splice(i + 1, 1);
+					removeBlockDom(b.id);
+					const el = els.get(a.id);
+					renderText(el, a.text);
+					el.focus({ preventScroll: true });
+					setNative(el, at);
+					log("edit", `合并块：${b.id} 并入 ${a.id}`);
+					renderState();
+					return true;
+				}
+
+				/** Insert paragraphs at the caret of the focused block; extra paragraphs become new blocks. */
+				function insertParagraphs(paragraphs) {
+					const el = activeBlock();
+					const block = el && blockOf(el.dataset.id);
+					if (!block || paragraphs.length === 0) return;
+					const s = nativeOffsets(el) ?? { start: block.text.length, end: block.text.length };
+					const head = block.text.slice(0, s.start);
+					const tail = block.text.slice(s.end);
+					if (paragraphs.length === 1) {
+						block.text = head + paragraphs[0] + tail;
+						renderText(el, block.text);
+						setNative(el, s.start + paragraphs[0].length);
+						renderState();
+						return;
+					}
+					block.text = head + paragraphs[0];
+					renderText(el, block.text);
+					let row = rowOf(block.id);
+					let index = indexOf(block.id);
+					let lastEl = el;
+					let caret = 0;
+					paragraphs.slice(1).forEach((p, k, rest) => {
+						const isLast = k === rest.length - 1;
+						const next = { id: `n${++seq}`, text: isLast ? p + tail : p };
+						blocks.splice(++index, 0, next);
+						const nextRow = makeRow(next);
+						row.after(nextRow);
+						row = nextRow;
+						lastEl = els.get(next.id);
+						caret = p.length;
+					});
+					lastEl.focus({ preventScroll: true });
+					setNative(lastEl, caret);
+					log("edit", `插入 ${paragraphs.length} 段`);
+					renderState();
+				}
+
+				// --------------------------------------------------------- keyboard
+
+				// An IME may also report keys it takes without composing as keyCode 229 / "Process":
+				// Shift (Windows IMEs switch Chinese/English with it), Ctrl+Space, Esc, arrows… None of
+				// them starts a composition, so they must not delete; a real composition that somehow
+				// starts from one of them is still caught by the compositionstart fallback.
+				const NO_TEXT_CODE = /^(Shift|Control|Alt|Meta|OS|CapsLock|Escape|Tab|Arrow|Home$|End$|Page|F\d+$|Lang\d)/;
+				const isImeKey = (e) =>
+					(e.keyCode === 229 || e.key === "Process" || e.key === "Dead") &&
+					!e.metaKey &&
+					!(e.ctrlKey && !e.altKey) &&
+					!NO_TEXT_CODE.test(e.code);
+				function isPrintable(e) {
+					if (e.metaKey || (e.ctrlKey && !e.altKey)) return false; // Ctrl+Alt is AltGr on Windows
+					return [...e.key].length === 1;
+				}
+
+				function onKeyDown(e) {
+					log("key", "keydown", `key=${q(e.key)} code=${e.code} keyCode=${e.keyCode} isComposing=${e.isComposing}${mods(e)}`);
+					flushCommit("keydown");
+					if (comp || e.isComposing) return;
+					if (managed) onManagedKey(e);
+					else onNativeKey(e);
+				}
+
+				function onManagedKey(e) {
+					const mod = isMac ? e.metaKey : e.ctrlKey;
+					const key = e.key;
+					if (isImeKey(e)) {
+						// Never preventDefault here: the IME has already taken this key.
+						if (cfg.keydownIme) deleteSelection("keydown-ime");
+						else log("info", "输入法首键：keydown 删除已关闭，交给 compositionstart 兜底");
+						return;
+					}
+					if (key === "Backspace" || key === "Delete") {
+						e.preventDefault();
+						deleteSelection(key === "Backspace" ? "backspace" : "delete");
+						return;
+					}
+					if (key === "Enter") {
+						e.preventDefault();
+						deleteSelection("enter");
+						splitAtCaret();
+						return;
+					}
+					if (key.startsWith("Arrow")) {
+						e.preventDefault();
+						if (e.shiftKey && !mod && !e.altKey) extendManaged(key);
+						else collapseManaged(key === "ArrowLeft" || key === "ArrowUp" ? "start" : "end");
+						return;
+					}
+					if (key === "Escape") {
+						e.preventDefault();
+						collapseManaged("start");
+						return;
+					}
+					if (mod && !e.altKey) {
+						const k = key.toLowerCase();
+						if (k === "a") {
+							e.preventDefault();
+							selectAll();
+							return;
+						}
+						if (k === "c" || k === "x" || k === "v") return; // the clipboard events follow
+						e.preventDefault(); // undo, formatting, …: out of scope for this spike
+						log("info", `快捷键 ${key} 在原型里不处理`);
+						return;
+					}
+					if (isPrintable(e)) {
+						// Delete now, then let the browser insert the character natively at the start point.
+						if (cfg.keydownPrintable) deleteSelection("keydown-printable");
+						return;
+					}
+					if (key === "Tab") e.preventDefault();
+					// Anything else (modifiers, F-keys, "Unidentified", …) leaves the selection alone.
+				}
+
+				/** Shift + Arrow while managed: move the focus end, crossing block boundaries. */
+				function extendManaged(key) {
+					const f = managed.focus;
+					const i = indexOf(f.id);
+					const b = blocks[i];
+					const el = els.get(f.id);
+					let next = f;
+					if (key === "ArrowLeft" || key === "ArrowRight") {
+						goalX = null;
+						if (key === "ArrowLeft") {
+							if (f.offset > 0) next = { id: f.id, offset: stepBack(b.text, f.offset) };
+							else if (i > 0) next = { id: blocks[i - 1].id, offset: blocks[i - 1].text.length };
+						} else if (f.offset < b.text.length) {
+							next = { id: f.id, offset: stepForward(b.text, f.offset) };
+						} else if (i < blocks.length - 1) {
+							next = { id: blocks[i + 1].id, offset: 0 };
+						}
+					} else {
+						const rect = caretRectAt(el, f.offset);
+						const x = goalX ?? rect.left;
+						goalX = x;
+						const lh = lineHeight(el);
+						const y = key === "ArrowUp" ? rect.top - lh / 2 : rect.bottom + lh / 2;
+						const box = contentBox(el);
+						if (y >= box.top && y <= box.bottom) {
+							const off = offsetFromPoint(el, clamp(x, box.left + 1, box.right - 1), y);
+							if (off !== null) next = { id: f.id, offset: off };
+						} else if (key === "ArrowUp") {
+							next = i > 0 ? { id: blocks[i - 1].id, offset: offsetAtX(els.get(blocks[i - 1].id), x, "bottom") } : { id: f.id, offset: 0 };
+						} else {
+							next = i < blocks.length - 1 ? { id: blocks[i + 1].id, offset: offsetAtX(els.get(blocks[i + 1].id), x, "top") } : { id: f.id, offset: b.text.length };
+						}
+					}
+					const keepGoal = goalX;
+					setManaged(managed.anchor, next, { via: `Shift+${key}`, logUpdate: true });
+					goalX = keepGoal;
+				}
+
+				const isLow = (c) => c >= 0xdc00 && c <= 0xdfff;
+				const stepBack = (text, offset) => (offset >= 2 && isLow(text.charCodeAt(offset - 1)) ? offset - 2 : offset - 1);
+				const stepForward = (text, offset) =>
+					offset + 2 <= text.length && isLow(text.charCodeAt(offset + 1)) ? offset + 2 : offset + 1;
+
+				function onNativeKey(e) {
+					if (e.keyCode === 229) return; // IME keys, including Safari's keydown after compositionend
+					const el = blockEl(e.target);
+					if (!el) return;
+					const mod = isMac ? e.metaKey : e.ctrlKey;
+					const key = e.key;
+					if (key.startsWith("Arrow") && !mod && !e.altKey) {
+						if (e.shiftKey) crossWithShift(e, el);
+						else crossCaret(e, el);
+						return;
+					}
+					if (key === "Enter" && !mod && !e.altKey) {
+						e.preventDefault();
+						splitAtCaret();
+						return;
+					}
+					if ((key === "Backspace" || key === "Delete") && !mod && !e.altKey) {
+						const s = nativeOffsets(el);
+						if (!s || s.start !== s.end) return;
+						const i = indexOf(el.dataset.id);
+						if (key === "Backspace" && s.start === 0 && mergeBlocks(i - 1)) e.preventDefault();
+						else if (key === "Delete" && s.start === readText(el).length && mergeBlocks(i)) e.preventDefault();
+						return;
+					}
+					if (mod && !e.altKey && key.toLowerCase() === "a") {
+						// Second Cmd/Ctrl+A (block already fully selected) selects every block.
+						const s = nativeOffsets(el);
+						const len = readText(el).length;
+						if (blocks.length > 1 && (len === 0 || (s && s.start === 0 && s.end === len))) {
+							e.preventDefault();
+							selectAll();
+						}
+					}
+				}
+
+				/** Shift + Arrow at a block edge leaves the block: switch to the managed selection. */
+				function crossWithShift(e, el) {
+					const s = nativeOffsets(el);
+					if (!s) return;
+					const id = el.dataset.id;
+					const i = indexOf(id);
+					const len = readText(el).length;
+					let target = null;
+					if (e.key === "ArrowRight" && s.focus === len && i < blocks.length - 1) {
+						target = { id: blocks[i + 1].id, offset: 0 };
+					} else if (e.key === "ArrowLeft" && s.focus === 0 && i > 0) {
+						target = { id: blocks[i - 1].id, offset: blocks[i - 1].text.length };
+					} else if (e.key === "ArrowDown" && i < blocks.length - 1 && onLastLine(el, s.focus)) {
+						goalX = caretRectAt(el, s.focus).left;
+						target = { id: blocks[i + 1].id, offset: offsetAtX(els.get(blocks[i + 1].id), goalX, "top") };
+					} else if (e.key === "ArrowUp" && i > 0 && onFirstLine(el, s.focus)) {
+						goalX = caretRectAt(el, s.focus).left;
+						target = { id: blocks[i - 1].id, offset: offsetAtX(els.get(blocks[i - 1].id), goalX, "bottom") };
+					}
+					if (!target) return;
+					e.preventDefault();
+					const keepGoal = goalX;
+					setManaged({ id, offset: s.anchor }, target, { via: `Shift+${e.key}` });
+					goalX = keepGoal;
+				}
+
+				/** Plain arrows at a block edge move the caret into the neighbouring block. */
+				function crossCaret(e, el) {
+					const s = nativeOffsets(el);
+					if (!s) return;
+					const i = indexOf(el.dataset.id);
+					const len = readText(el).length;
+					let target = null;
+					if (e.key === "ArrowLeft" && s.start === s.end && s.start === 0 && i > 0) {
+						target = { id: blocks[i - 1].id, offset: blocks[i - 1].text.length };
+					} else if (e.key === "ArrowRight" && s.start === s.end && s.end === len && i < blocks.length - 1) {
+						target = { id: blocks[i + 1].id, offset: 0 };
+					} else if (e.key === "ArrowUp" && i > 0 && onFirstLine(el, s.focus)) {
+						const x = caretRectAt(el, s.focus).left;
+						target = { id: blocks[i - 1].id, offset: offsetAtX(els.get(blocks[i - 1].id), x, "bottom") };
+					} else if (e.key === "ArrowDown" && i < blocks.length - 1 && onLastLine(el, s.focus)) {
+						const x = caretRectAt(el, s.focus).left;
+						target = { id: blocks[i + 1].id, offset: offsetAtX(els.get(blocks[i + 1].id), x, "top") };
+					}
+					if (!target) return;
+					e.preventDefault();
+					const targetEl = els.get(target.id);
+					targetEl.focus({ preventScroll: true });
+					setNative(targetEl, target.offset);
+				}
+
+				// ---------------------------------------------------- input events
+
+				function onBeforeInput(e) {
+					log("input", "beforeinput", `${e.inputType} data=${q(e.data)} isComposing=${e.isComposing}`);
+					const t = e.inputType;
+					if (t === "historyUndo" || t === "historyRedo" || t.startsWith("format")) {
+						e.preventDefault(); // no undo or formatting in this spike
+						return;
+					}
+					if (managed) {
+						if (t === "insertCompositionText") return; // handled (or deliberately not) at compositionstart
+						if (!cfg.beforeinputFallback) {
+							log("warn", `跨块选区仍在时收到 ${t}（beforeinput 兜底已关闭）`);
+							return;
+						}
+						// Input without a keydown first (emoji picker, dictation, OS menus): delete, then insert ourselves.
+						e.preventDefault();
+						const data = e.data ?? e.dataTransfer?.getData("text/plain") ?? "";
+						deleteSelection("beforeinput");
+						if (t === "insertParagraph" || t === "insertLineBreak") splitAtCaret();
+						else if (t.startsWith("insert") && data) insertParagraphs(data.split(/\r?\n/));
+						return;
+					}
+					if (t === "insertParagraph" || t === "insertLineBreak") {
+						e.preventDefault();
+						splitAtCaret();
+					}
+				}
+
+				function onInput(e) {
+					log("input", "input", `${e.inputType} data=${q(e.data)} isComposing=${e.isComposing}`);
+					const el = blockEl(e.target);
+					if (!el || comp) return;
+					if (pendingCommit) {
+						flushCommit("input");
+						return;
+					}
+					if (e.isComposing) return;
+					syncBlock(el);
+				}
+
+				function onCompositionStart(e) {
+					const el = blockEl(e.target);
+					log("comp", "compositionstart", `data=${q(e.data)} 块=${el?.dataset.id ?? "?"}`);
+					flushCommit("compositionstart");
+					if (managed) {
+						// Fallback: the IME started without a keydown we could act on (CDP, mouse-driven input, …).
+						if (cfg.compositionstartFallback) deleteSelection("compositionstart");
+						else log("warn", "组合开始时跨块选区仍在（compositionstart 兜底已关闭）");
+					}
+					if (!el) return;
+					if (comp) log("warn", "组合还没结束又收到 compositionstart：浏览器重新开始了组合", `原组合在 ${comp.id}`);
+					const id = el.dataset.id;
+					const pre = readText(el);
+					const block = blockOf(id);
+					if (block && block.text !== pre) {
+						log("warn", "组合开始时模型与 DOM 不一致，先按 DOM 同步", `${id} ${q(pre)}`);
+						block.text = pre;
+					}
+					const s = nativeOffsets(el);
+					const from = s ? s.start : pre.length;
+					const to = s ? s.end : pre.length;
+					// The model is not touched until the composition ends (as in RichText today).
+					comp = { id, pre, domFrom: from, domTo: to, from, to, deferred: [], deleted: false };
+					renderState();
+				}
+
+				function onCompositionEnd(e) {
+					log("comp", "compositionend", `data=${q(e.data)}`);
+					if (!comp) return;
+					pendingCommit = comp;
+					comp = null;
+					// Do not read the DOM yet: Safari dispatches compositionend before it writes the
+					// committed text. Fold it in on the next input event, keydown, or task.
+					setTimeout(() => flushCommit("timeout"), 0);
+					renderState();
+				}
+
+				/**
+				 * Fold an ended composition into the model. The composed text is what the DOM gained
+				 * between the recorded head and tail; it goes in at the composition start, mapped
+				 * through any remote edits that arrived meanwhile. Deferred remote edits are painted now.
+				 */
+				function flushCommit(trigger) {
+					const c = pendingCommit;
+					if (!c) return;
+					pendingCommit = null;
+					const el = els.get(c.id);
+					if (!el) {
+						log("warn", `组合所在的块 ${c.id} 已不在页面上`);
+						renderState();
+						return;
+					}
+					const dom = readText(el);
+					const head = c.pre.slice(0, c.domFrom);
+					const tail = c.pre.slice(c.domTo);
+					const consistent = dom.length >= head.length + tail.length && dom.startsWith(head) && dom.endsWith(tail);
+					const text = consistent ? dom.slice(head.length, dom.length - tail.length) : null;
+					if (c.deleted) {
+						// Deleted remotely while composing: the design accepts losing this text.
+						const row = rowOf(c.id);
+						const neighbour = row?.nextElementSibling ?? row?.previousElementSibling;
+						const wasFocused = document.activeElement === el;
+						removeBlockDom(c.id);
+						const next = neighbour?.querySelector(".blk");
+						if (wasFocused && next) {
+							next.focus({ preventScroll: true });
+							setNative(next, 0);
+						}
+						stats.lastCommit = { id: c.id, text: null, lost: text ?? dom, trigger, deferred: c.deferred.length };
+						log("warn", `块 ${c.id} 在组合期间被远程删除，组合出的文字丢失`, q(text ?? dom));
+						renderState();
+						return;
+					}
+					const block = blockOf(c.id);
+					if (consistent) {
+						block.text = block.text.slice(0, c.from) + text + block.text.slice(c.to);
+					} else {
+						log("warn", "组合期间 DOM 被意外修改，按 DOM 内容同步", q(dom));
+						block.text = dom;
+					}
+					let rendered = false;
+					if (!isClean(el, block.text)) {
+						const focused = document.activeElement === el;
+						renderText(el, block.text);
+						rendered = true;
+						if (focused) setNative(el, consistent ? c.from + text.length : block.text.length);
+					}
+					stats.lastCommit = { id: c.id, text, from: c.from, deferred: c.deferred.length, rendered, trigger };
+					log(
+						"commit",
+						`组合结果写入模型（触发 ${trigger}）`,
+						`${c.id}:${c.from} ${q(text)}${c.deferred.length ? `，补画 ${c.deferred.length} 个推迟的远程修改` : ""}`,
+					);
+					renderState();
+				}
+
+				// ---------------------------------------------------------- remote
+
+				/** Map a text offset through a remote edit. A position at an insertion point stays before it. */
+				function mapOffset(p, op) {
+					if (op.type === "insert") return p > op.at ? p + op.text.length : p;
+					if (op.type === "delete") return p <= op.from ? p : p >= op.to ? p - (op.to - op.from) : op.from;
+					return Math.min(p, op.length);
+				}
+
+				function describeOp(id, op) {
+					if (op.type === "insert") return `insertText(${id}, ${op.at}, ${q(op.text)})`;
+					if (op.type === "delete") return `deleteText(${id}, ${op.from}, ${op.to})`;
+					return `setText(${id}, ${q(op.text)})`;
+				}
+
+				/** Apply a remote text edit to the model; repaint the block unless it is composing. */
+				function remoteText(id, op) {
+					flushCommit("remote");
+					const block = blockOf(id);
+					if (!block) {
+						log("warn", `远程修改的块 ${id} 不存在`);
+						return false;
+					}
+					const len = block.text.length;
+					if (op.type === "insert") {
+						op.at = clamp(op.at, 0, len);
+						block.text = block.text.slice(0, op.at) + op.text + block.text.slice(op.at);
+					} else if (op.type === "delete") {
+						op.from = clamp(op.from, 0, len);
+						op.to = clamp(op.to, op.from, len);
+						block.text = block.text.slice(0, op.from) + block.text.slice(op.to);
+					} else {
+						block.text = op.text;
+						op.length = op.text.length;
+					}
+					const desc = describeOp(id, op);
+					if (managed) {
+						for (const k of ["anchor", "focus"]) {
+							if (managed[k].id === id) managed[k].offset = mapOffset(managed[k].offset, op);
+						}
+					}
+					const el = els.get(id);
+					if (comp && comp.id === id) {
+						comp.from = mapOffset(comp.from, op);
+						comp.to = Math.max(comp.from, mapOffset(comp.to, op));
+						if (cfg.deferRemote) {
+							comp.deferred.push(desc);
+							log("remote", `远程修改已进模型，DOM 推迟（${id} 正在组合）`, desc);
+							renderState();
+							return true;
+						}
+						// Deferral off: repaint the composing block from the model (drops the composition text).
+						renderText(el, block.text);
+						setNative(el, comp.from);
+						comp.pre = block.text;
+						comp.domFrom = comp.from;
+						comp.domTo = comp.from;
+						comp.to = comp.from;
+						log("warn", `推迟已关闭：远程修改直接重画了正在组合的块 ${id}`, desc);
+						renderState();
+						return true;
+					}
+					const focused = document.activeElement === el && !managed;
+					const s = focused ? nativeOffsets(el) : null;
+					renderText(el, block.text);
+					if (s) setNative(el, mapOffset(s.anchor, op), mapOffset(s.focus, op));
+					if (managed) {
+						draw();
+						const { start } = ordered(managed);
+						if (start.id === id && document.activeElement === el) setNative(el, start.offset);
+					}
+					log("remote", "远程修改（已应用）", desc);
+					renderState();
+					return true;
+				}
+
+				function remoteInsertBlock(refId, where, text) {
+					flushCommit("remote");
+					const i = indexOf(refId);
+					if (i < 0) return null;
+					const block = { id: `r${++seq}`, text };
+					blocks.splice(where === "after" ? i + 1 : i, 0, block);
+					const row = makeRow(block);
+					if (where === "after") rowOf(refId).after(row);
+					else rowOf(refId).before(row);
+					if (managed) draw();
+					log("remote", "远程插入块（已应用）", `${block.id} ${where === "after" ? "在后" : "在前"} ${refId}`);
+					renderState();
+					return block.id;
+				}
+
+				function remoteDeleteBlock(id) {
+					flushCommit("remote");
+					const i = indexOf(id);
+					if (i < 0) return false;
+					if (managed && (managed.anchor.id === id || managed.focus.id === id)) {
+						clearManaged("端点所在的块被远程删除");
+					}
+					blocks.splice(i, 1);
+					if (comp && comp.id === id && cfg.deferRemote) {
+						// Keep the element mounted (pinned) until the composition ends.
+						comp.deleted = true;
+						comp.deferred.push(`deleteBlocks([${id}])`);
+						log("remote", `远程删除块已进模型，DOM 推迟（${id} 正在组合）`);
+						renderState();
+						return true;
+					}
+					const wasFocused = document.activeElement === els.get(id);
+					removeBlockDom(id);
+					if (managed) draw();
+					if (wasFocused && blocks.length) {
+						const el = els.get(blocks[Math.min(i, blocks.length - 1)].id);
+						el.focus({ preventScroll: true });
+						setNative(el, 0);
+					}
+					log("remote", "远程删除块（已应用）", id);
+					renderState();
+					return true;
+				}
+
+				// ----------------------------------------------------------- pointer
+
+				function nativeAnchor() {
+					const el = activeBlock();
+					const s = el && nativeOffsets(el);
+					return s ? { id: el.dataset.id, offset: s.anchor } : null;
+				}
+
+				function onMouseDown(e) {
+					if (e.button !== 0 || !editor.contains(e.target)) return;
+					flushCommit("mousedown");
+					const el = blockEl(e.target);
+					if (e.shiftKey) {
+						const hit = hitTest(e.clientX, e.clientY);
+						const anchor = managed ? managed.anchor : nativeAnchor();
+						if (hit && anchor) {
+							e.preventDefault();
+							setManaged(anchor, hit, { via: "Shift+点击", logUpdate: true });
+							return;
+						}
+					}
+					if (managed) clearManaged("鼠标按下");
+					if (el) {
+						drag = { startId: el.dataset.id, anchor: null, managed: false, own: false };
+						return;
+					}
+					// Pressed between blocks: place the caret at the nearest point ourselves.
+					const hit = hitTest(e.clientX, e.clientY);
+					if (!hit) return;
+					e.preventDefault();
+					const hitEl = els.get(hit.id);
+					hitEl.focus({ preventScroll: true });
+					setNative(hitEl, hit.offset);
+					drag = { startId: hit.id, anchor: hit, managed: false, own: true };
+				}
+
+				function onMouseMove(e) {
+					if (!drag) return;
+					if (!(e.buttons & 1)) {
+						endDrag();
+						return;
+					}
+					const startEl = els.get(drag.startId);
+					const hit = startEl && hitTest(e.clientX, e.clientY);
+					if (!hit) return;
+					if (hit.id === drag.startId) {
+						if (!drag.own) return; // plain native drag inside the start block
+						e.preventDefault();
+						if (drag.managed) {
+							drag.managed = false;
+							managed = null;
+							editor.classList.remove("managed");
+							draw();
+							log("managed", "指针回到起始块，退回原生选区");
+							renderState();
+						}
+						setNative(startEl, drag.anchor.offset, hit.offset);
+						return;
+					}
+					// Left the start block: from now on this drag is ours. preventDefault stops the
+					// browser from extending its own (block-confined) selection.
+					e.preventDefault();
+					if (!drag.anchor) {
+						const s = nativeOffsets(startEl);
+						drag.anchor = { id: drag.startId, offset: s ? s.anchor : 0 };
+					}
+					drag.own = true;
+					drag.managed = true;
+					setManaged(drag.anchor, hit, { via: "拖选", duringDrag: true });
+				}
+
+				function endDrag() {
+					const d = drag;
+					drag = null;
+					if (d?.managed && managed) {
+						placeNativeCaret();
+						log("managed", "拖选结束", describe(managed));
+					}
+				}
+
+				function onMouseUp(e) {
+					if (drag && e.button === 0) endDrag();
+				}
+
+				// --------------------------------------------------------- clipboard
+
+				const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+				function onBeforeClipboard(e) {
+					// Tells WebKit/Blink that copy/cut are available although the native selection is collapsed.
+					if (managed) e.preventDefault();
+				}
+
+				function clipboardOut(e, cut) {
+					if (!managed) return;
+					e.preventDefault();
+					const parts = selectionParts();
+					const markdown = parts.map((p) => p.text).join("\n\n");
+					const html = parts.map((p) => `<p>${escapeHtml(p.text)}</p>`).join("");
+					const json = JSON.stringify({
+						version: 1,
+						blocks: parts.map((p) => ({ type: "paragraph", text: p.text, partial: p.partial })),
+					});
+					let custom = false;
+					if (e.clipboardData) {
+						e.clipboardData.setData("text/plain", markdown);
+						e.clipboardData.setData("text/html", html);
+						try {
+							e.clipboardData.setData(FOLIO_MIME, json);
+							custom = true;
+						} catch {
+							custom = false;
+						}
+					}
+					stats.lastClipboard = { kind: cut ? "cut" : "copy", text: markdown, html, json, custom };
+					log("clip", cut ? "剪切" : "复制", `${parts.length} 块，${markdown.length} 个字符，自定义格式 ${custom ? "已写入" : "失败"}`);
+					if (cut) deleteSelection("cut");
+				}
+
+				function onPaste(e) {
+					const el = blockEl(e.target);
+					if (!el && !managed) return;
+					e.preventDefault();
+					const dt = e.clipboardData;
+					let paragraphs = null;
+					const json = dt?.getData(FOLIO_MIME);
+					if (json) {
+						try {
+							paragraphs = JSON.parse(json).blocks.map((b) => String(b.text));
+						} catch {
+							paragraphs = null;
+						}
+					}
+					if (!paragraphs) {
+						const lines = (dt?.getData("text/plain") ?? "").split(/\r?\n/);
+						paragraphs = lines.length === 1 ? lines : lines.filter((l) => l !== "");
+					}
+					log("clip", "粘贴", `${paragraphs.length} 段${json ? "（内部格式）" : ""}`);
+					if (managed) deleteSelection("paste");
+					insertParagraphs(paragraphs);
+				}
+
+				// ------------------------------------------------------------ panel
+
+				const modeEl = $("mode");
+				const stateEl = $("state");
+				const remoteTarget = $("remote-target");
+				let stateScheduled = false;
+
+				function renderState() {
+					if (stateScheduled) return;
+					stateScheduled = true;
+					requestAnimationFrame(paintState);
+				}
+
+				function paintState() {
+					stateScheduled = false;
+					const mode = comp ? "composing" : managed ? "managed" : "native";
+					modeEl.dataset.mode = mode;
+					modeEl.textContent =
+						mode === "composing" ? `组合输入中（${comp.id}）` : mode === "managed" ? "编辑器管理的跨块选区" : "原生选区";
+					const lines = [`选区：${managed ? describe(managed) : "原生"}`];
+					if (comp) {
+						lines.push(
+							`组合：${comp.id}，起点 ${comp.from}${comp.deferred.length ? `，已推迟 ${comp.deferred.length} 个远程修改` : ""}${comp.deleted ? "，块已被远程删除" : ""}`,
+						);
+					}
+					const d = stats.lastDelete;
+					if (d) lines.push(`最近一次删除：路径 ${d.path}，保留 ${d.id}，删除 ${d.removed.join(",")}，${d.ms}ms`);
+					const c = stats.lastCommit;
+					if (c) lines.push(`最近一次组合提交：${q(c.text)}（触发 ${c.trigger}${c.deferred ? `，补画 ${c.deferred} 个远程修改` : ""}）`);
+					lines.push("", "模型（与 DOM 对照）：");
+					for (const b of blocks) {
+						const el = els.get(b.id);
+						const dom = el ? readText(el) : null;
+						const note = dom === b.text ? "" : comp?.id === b.id ? "   ← DOM 正在组合" : `   ← DOM 不一致：${q(dom)}`;
+						lines.push(`${b.id.padEnd(4)} ${q(b.text)}${note}`);
+					}
+					stateEl.textContent = lines.join("\n");
+					const ids = blocks.map((b) => b.id).join(",");
+					if (remoteTarget.dataset.ids !== ids) {
+						const keep = remoteTarget.value;
+						remoteTarget.replaceChildren(new Option("最近聚焦的块", ""), ...blocks.map((b) => new Option(b.id, b.id)));
+						remoteTarget.value = blockOf(keep) ? keep : "";
+						remoteTarget.dataset.ids = ids;
+					}
+				}
+
+				$("env").textContent = `${navigator.userAgent} · Highlight API：${supportsHighlight ? "支持" : "不支持（使用覆盖层）"}`;
+
+				for (const input of document.querySelectorAll("[data-cfg]")) {
+					const key = input.dataset.cfg;
+					if (input.type === "checkbox") input.checked = Boolean(cfg[key]);
+					else input.value = cfg[key];
+					input.addEventListener("change", () => {
+						cfg[key] = input.type === "checkbox" ? input.checked : input.value;
+						log("info", `开关 ${key} = ${cfg[key]}`);
+						if (key === "overlay") draw();
+					});
+				}
+
+				// Panel buttons must not take focus from the editor.
+				for (const button of document.querySelectorAll("button")) {
+					button.addEventListener("mousedown", (e) => e.preventDefault());
+				}
+				$("reset").addEventListener("click", () => reset());
+				$("select-demo").addEventListener("click", () => {
+					if (blockOf("b1") && blockOf("b3")) setManaged({ id: "b1", offset: 4 }, { id: "b3", offset: 4 }, { via: "按钮" });
+				});
+				$("select-all").addEventListener("click", selectAll);
+
+				const remoteTargetId = () => remoteTarget.value || lastFocusedId || blocks[0]?.id;
+				function runRemote(action) {
+					const id = remoteTargetId();
+					const block = blockOf(id);
+					if (!block) {
+						log("warn", "没有可用的目标块");
+						return;
+					}
+					if (action === "insert-start") remoteText(id, { type: "insert", at: 0, text: "远" });
+					else if (action === "insert-end") remoteText(id, { type: "insert", at: block.text.length, text: "端" });
+					else if (action === "delete-start") remoteText(id, { type: "delete", from: 0, to: 2 });
+					else if (action === "block-before") remoteInsertBlock(id, "before", "远程插入的新块");
+					else if (action === "delete-block") remoteDeleteBlock(id);
+				}
+				for (const button of document.querySelectorAll("[data-remote]")) {
+					button.addEventListener("click", () => {
+						const delay = Math.max(0, Number($("remote-delay").value) || 0);
+						log("remote", `${delay} 秒后执行：${button.textContent}`, `目标 ${remoteTarget.value || "执行时最近聚焦的块"}`);
+						setTimeout(() => runRemote(button.dataset.remote), delay * 1000);
+					});
+				}
+				let streamTimer = null;
+				let streamCount = 0;
+				$("remote-stream").addEventListener("click", (e) => {
+					if (streamTimer) {
+						clearInterval(streamTimer);
+						streamTimer = null;
+						e.currentTarget.textContent = "开始连续远程输入";
+						log("remote", "停止连续远程输入");
+						return;
+					}
+					const ms = Math.max(100, Number($("remote-interval").value) || 800);
+					streamTimer = setInterval(() => {
+						const id = remoteTargetId();
+						if (blockOf(id)) remoteText(id, { type: "insert", at: 0, text: String(++streamCount % 10) });
+					}, ms);
+					e.currentTarget.textContent = "停止连续远程输入";
+					log("remote", `开始连续远程输入：每 ${ms}ms 一个字`);
+				});
+
+				$("log-clear").addEventListener("click", () => {
+					entries.length = 0;
+					logQueue = [];
+					logEl.replaceChildren();
+				});
+				$("log-copy").addEventListener("click", async () => {
+					const text = [`# ${navigator.userAgent}`, ...entries.map(formatEntry)].join("\n");
+					try {
+						await navigator.clipboard.writeText(text);
+						log("info", `日志已复制（${entries.length} 行）`);
+					} catch {
+						const area = document.createElement("textarea");
+						area.value = text;
+						document.body.append(area);
+						area.select();
+						document.execCommand("copy");
+						area.remove();
+						log("info", `日志已复制（execCommand，${entries.length} 行）`);
+					}
+				});
+
+				// ---------------------------------------------------------- wiring
+
+				editor.addEventListener("keydown", onKeyDown, true);
+				editor.addEventListener(
+					"keyup",
+					(e) => log("key", "keyup", `key=${q(e.key)} code=${e.code} keyCode=${e.keyCode} isComposing=${e.isComposing}`),
+					true,
+				);
+				editor.addEventListener("beforeinput", onBeforeInput, true);
+				editor.addEventListener("input", onInput, true);
+				editor.addEventListener("compositionstart", onCompositionStart, true);
+				editor.addEventListener("compositionupdate", (e) => log("comp", "compositionupdate", `data=${q(e.data)}`), true);
+				editor.addEventListener("compositionend", onCompositionEnd, true);
+				editor.addEventListener("beforecopy", onBeforeClipboard, true);
+				editor.addEventListener("beforecut", onBeforeClipboard, true);
+				editor.addEventListener("copy", (e) => clipboardOut(e, false), true);
+				editor.addEventListener("cut", (e) => clipboardOut(e, true), true);
+				editor.addEventListener("paste", onPaste, true);
+				editor.addEventListener("dragstart", (e) => e.preventDefault(), true);
+				editor.addEventListener(
+					"drop",
+					(e) => {
+						e.preventDefault();
+						log("info", "原型不处理拖放");
+					},
+					true,
+				);
+				editor.addEventListener("mousedown", onMouseDown, true);
+				document.addEventListener("mousemove", onMouseMove, true);
+				document.addEventListener("mouseup", onMouseUp, true);
+				editor.addEventListener("focusin", (e) => {
+					const el = blockEl(e.target);
+					if (el) lastFocusedId = el.dataset.id;
+					log("focus", "focusin", el?.dataset.id ?? "");
+				});
+				editor.addEventListener("focusout", (e) => log("focus", "focusout", blockEl(e.target)?.dataset.id ?? ""));
+				document.addEventListener("selectionchange", () => {
+					if (!cfg.logSelection) return;
+					const sel = window.getSelection();
+					const el = blockEl(sel?.anchorNode);
+					const s = el && nativeOffsets(el);
+					log("sel", "selectionchange", s ? `${el.dataset.id} ${s.anchor}→${s.focus}` : "编辑器外");
+				});
+				window.addEventListener("resize", () => {
+					if (managed) draw();
+				});
+
+				/** Hooks for e2e/ime-spike.spec.ts and for poking around in DevTools. */
+				window.spike = {
+					cfg,
+					supportsHighlight,
+					reset,
+					blocks: () => blocks.map((b) => ({ ...b })),
+					dom: () => [...editor.querySelectorAll(".blk")].map((el) => ({ id: el.dataset.id, text: readText(el) })),
+					selection: () => (managed ? { anchor: { ...managed.anchor }, focus: { ...managed.focus } } : null),
+					native() {
+						const el = activeBlock();
+						const s = el && nativeOffsets(el);
+						return s ? { id: el.dataset.id, ...s } : null;
+					},
+					setSelection: (anchor, focus) => setManaged(anchor, focus, { via: "API" }),
+					caret(id, offset) {
+						clearManaged("API");
+						const el = els.get(id);
+						el.focus({ preventScroll: true });
+						setNative(el, offset);
+					},
+					highlights() {
+						if (supportsHighlight && !cfg.overlay) {
+							const h = CSS.highlights.get(HL);
+							return h ? [...h].map((r) => r.toString()) : [];
+						}
+						return lastRanges.map((r) => r.toString());
+					},
+					overlayRects: () => overlay.childElementCount,
+					/** Viewport point just right of the caret position `offset` in block `id` (for mouse tests). */
+					point(id, offset) {
+						const r = caretRectAt(els.get(id), offset);
+						return { x: r.left + 1, y: r.top + r.height / 2 };
+					},
+					state: () =>
+						structuredClone({
+							mode: comp ? "composing" : managed ? "managed" : "native",
+							composing: comp,
+							pendingCommit: Boolean(pendingCommit),
+							...stats,
+						}),
+					log: () => entries.map((e) => ({ ...e })),
+					clearLog() {
+						entries.length = 0;
+					},
+					remoteInsert: (id, at, text) => remoteText(id, { type: "insert", at, text }),
+					remoteDelete: (id, from, to) => remoteText(id, { type: "delete", from, to }),
+					remoteSetText: (id, text) => remoteText(id, { type: "set", text }),
+					remoteInsertBlock,
+					remoteDeleteBlock,
+					/** Resolves after pending composition commits (setTimeout) and a frame. */
+					settle: () => new Promise((resolve) => setTimeout(() => requestAnimationFrame(() => resolve(null)), 0)),
+				};
+
+				reset();
+			})();
+		</script>
+	</body>
+</html>
