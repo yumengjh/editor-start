@@ -8,7 +8,7 @@ import {
 import { serializeHtml } from "../markdown";
 import { BlockList } from "./BlockList";
 import { CodeArea, handleIndentKeys } from "./CodeArea";
-import { useEditor, useRuntime } from "./context";
+import { useEditor, useLineRanges, useMarkdown, useRuntime } from "./context";
 import { highlightCode, highlightMarkdown } from "./highlight";
 
 /* ------------------------------------------------------------------ */
@@ -47,7 +47,7 @@ export function SourcePane({
 	lineNumbers,
 }: SourceProps) {
 	const { store, t, options } = useRuntime();
-	const markdown = useEditor((s) => s.markdown);
+	const markdown = useMarkdown();
 	const highlight = useCallback((v: string) => highlightMarkdown(v), []);
 
 	const onChange = useCallback(
@@ -148,7 +148,8 @@ function relTop(el: HTMLElement, scroller: HTMLElement) {
 }
 
 export function SplitView() {
-	const ranges = useEditor((s) => s.ranges);
+	const { store } = useRuntime();
+	const ranges = useLineRanges();
 	const activeId = useEditor((s) => s.activeId);
 	const sync = useEditor((s) => s.settings.syncScroll);
 	const left = useRef<HTMLDivElement>(null);
@@ -157,10 +158,11 @@ export function SplitView() {
 	const driver = useRef<"left" | "right" | null>(null);
 	const lock = useRef(0);
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: rangeOf reads the current ranges
 	const activeLines = useMemo<[number, number] | null>(() => {
-		const r = activeId ? ranges.find((x) => x.id === activeId) : undefined;
+		const r = activeId ? store.rangeOf(activeId) : undefined;
 		return r ? [r.from, r.to] : null;
-	}, [activeId, ranges]);
+	}, [activeId, ranges, store]);
 
 	const lineEls = () =>
 		Array.from(layer.current?.children ?? []) as HTMLElement[];
