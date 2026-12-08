@@ -2206,6 +2206,7 @@ body.fo-dragging-blocks * {
 	display: flex;
 	flex-direction: column;
 	min-width: 0;
+	min-height: 0;
 }
 .fo-versions-side {
 	flex: none;
