@@ -85,6 +85,17 @@ function OpenOverlay({
 		};
 	}, []);
 
+	// Inputs of read-only blocks (code language, image caption) report a
+	// selection change as rows mount while scrolling; keep those events from
+	// the editor's document-level selection listeners (the format toolbar).
+	useEffect(() => {
+		const root = ref.current;
+		if (!root) return;
+		const stop = (e: Event) => e.stopPropagation();
+		root.addEventListener("selectionchange", stop);
+		return () => root.removeEventListener("selectionchange", stop);
+	}, []);
+
 	// Hash the document while the user picks a version.
 	useEffect(() => {
 		void controller.comparer.warm(store.state.blocks).catch(() => undefined);

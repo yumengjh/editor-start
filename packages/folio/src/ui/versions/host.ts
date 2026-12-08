@@ -105,9 +105,10 @@ export class VersionsHost {
 		return this.controller;
 	}
 
-	open(selected: string | null = this.view.selected) {
+	/** Open the history, at the newest version (or `selected`) compared with the document. */
+	open(selected: string | null = null) {
 		if (!this.view.enabled) return;
-		this.setView({ open: true, selected });
+		this.setView({ open: true, selected, against: "current" });
 	}
 
 	close() {
