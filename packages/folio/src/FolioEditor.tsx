@@ -30,6 +30,7 @@ import {
 	type ToolbarItem,
 } from "./options";
 import { focusEnd, insertBlock, setBlocksType } from "./store/commands";
+import { connectHost, type HostConnection, type SaveState } from "./store/host";
 import { createStorage, type Storage } from "./store/persist";
 import { defaultSettings, EditorStore } from "./store/store";
 import {
@@ -267,7 +268,7 @@ function EditorRoot(props: FolioEditorProps & { apiRef: ApiRef }) {
 			setBlocks: (blocks, o) =>
 				o?.history === false
 					? store.load(blocks)
-					: store.commit(blocks, { focus: null }),
+					: store.commit(blocks, { focus: null, origin: "load" }),
 			getHTML: () => serializeHtml(store.state.blocks),
 			getTitle: title,
 			getMode: () => store.state.mode,
@@ -305,14 +306,7 @@ function EditorRoot(props: FolioEditorProps & { apiRef: ApiRef }) {
 			},
 			openImport: () => fileInput.current?.click(),
 			openHelp: () => setHelp(true),
-			subscribe: (listener) => {
-				let revision = store.state.revision;
-				return store.subscribe(() => {
-					if (store.state.revision === revision) return;
-					revision = store.state.revision;
-					listener(store.getMarkdown());
-				});
-			},
+			subscribe: (listener) => store.subscribeChanges(listener),
 		};
 		return handle;
 	});
@@ -356,53 +350,28 @@ function EditorRoot(props: FolioEditorProps & { apiRef: ApiRef }) {
 	}, [props.mode, store]);
 
 	/* ----------------------------- store → host ---------------------------- */
-	const [saved, setSaved] = useState<"saved" | "saving" | "error">("saved");
+	const [saved, setSaved] = useState<SaveState>("saved");
+	const hostRef = useRef<HostConnection | null>(null);
 	useEffect(() => {
-		let revision = store.state.revision;
-		let mode = store.state.mode;
-		let settings = store.state.settings;
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		const unsubscribe = store.subscribe(() => {
-			const s = store.state;
-			if (s.revision !== revision) {
-				revision = s.revision;
-				propsRef.current.onChange?.(store.getMarkdown(), api);
-				if (storage) {
-					setSaved("saving");
-					clearTimeout(timer);
-					timer = setTimeout(
-						() =>
-							setSaved(storage.saveDoc(store.state.blocks) ? "saved" : "error"),
-						500,
-					);
-				}
-			}
-			if (s.mode !== mode) {
-				mode = s.mode;
-				storage?.saveMode(mode);
-				propsRef.current.onModeChange?.(mode);
-			}
-			if (s.settings !== settings) {
-				settings = s.settings;
-				storage?.saveSettings(settings);
-			}
+		// Change events carry no Markdown: hosts read it on demand.
+		const host = connectHost(store, storage, {
+			onChange: (change) => propsRef.current.onChange?.(change, api),
+			onModeChange: (mode) => propsRef.current.onModeChange?.(mode),
+			onSaveState: setSaved,
 		});
+		hostRef.current = host;
 		propsRef.current.onReady?.(api);
 		return () => {
-			unsubscribe();
-			if (timer) {
-				clearTimeout(timer);
-				storage?.saveDoc(store.state.blocks);
-			}
+			hostRef.current = null;
+			host.dispose();
 		};
 	}, [store, api, storage]);
 
 	const save = useCallback(() => {
 		const { onSave } = propsRef.current;
-		if (onSave) onSave(store.getMarkdown(), api);
-		else if (storage)
-			setSaved(storage.saveDoc(store.state.blocks) ? "saved" : "error");
-	}, [store, api, storage]);
+		if (onSave) onSave(api);
+		else hostRef.current?.save();
+	}, [api]);
 
 	/* ---------------------------- file actions ---------------------------- */
 	const importFile = async (file?: File | null) => {

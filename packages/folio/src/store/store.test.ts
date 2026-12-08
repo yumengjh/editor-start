@@ -337,9 +337,9 @@ describe("incremental store", () => {
 		s.setFromSource("x\n");
 		s.load([createBlock("paragraph")]);
 		expect(changes).toEqual([
-			{ revision: 1, origin: "edit", blocks: [a.id] },
-			{ revision: 2, origin: "edit", blocks: [b.id, created.id] },
-			{ revision: 3, origin: "edit", blocks: [a.id] },
+			{ revision: 1, origin: "edit", blockIds: [a.id] },
+			{ revision: 2, origin: "edit", blockIds: [b.id, created.id] },
+			{ revision: 3, origin: "edit", blockIds: [a.id] },
 			{ revision: 4, origin: "undo" },
 			{ revision: 5, origin: "redo" },
 			{ revision: 6, origin: "edit" },
