@@ -101,7 +101,7 @@ function CodeAreaImpl(props: CodeAreaProps) {
 						}
 						data-n={i + 1}
 						// biome-ignore lint/security/noDangerouslySetInnerHtml: output of our own escaping highlighter
-						dangerouslySetInnerHTML={{ __html: html || "​" }}
+						dangerouslySetInnerHTML={{ __html: html || "�" }}
 					/>
 				))}
 			</div>
