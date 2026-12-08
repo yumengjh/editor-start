@@ -130,6 +130,8 @@ export interface TypingResult {
 	intervalMs: number;
 	latency: Summary | null;
 	queue: Summary | null;
+	/** Every latency sample, in typing order. */
+	samplesMs?: number[];
 }
 
 export interface ScrollResult {

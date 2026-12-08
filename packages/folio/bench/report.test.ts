@@ -8,7 +8,16 @@ import {
 	sizeLabel,
 	summarize,
 } from "./report";
-import type { BenchRun, SizeResult } from "./types";
+import type { BenchRun, SizeResult, TypingResult } from "./types";
+
+const TYPING: TypingResult = {
+	status: "ok",
+	cpuThrottle: 1,
+	requested: 60,
+	intervalMs: 100,
+	latency: { n: 60, min: 8, p50: 10, p95: 14, max: 20, mean: 11 },
+	queue: { n: 60, min: 0, p50: 0.1, p95: 0.5, max: 1, mean: 0.2 },
+};
 
 const size = (blocks: number, patch: Partial<SizeResult> = {}): SizeResult => ({
 	blocks,
@@ -24,14 +33,7 @@ const size = (blocks: number, patch: Partial<SizeResult> = {}): SizeResult => ({
 		loadMs: 100,
 		openMs: 400,
 	},
-	typing: {
-		status: "ok",
-		cpuThrottle: 1,
-		requested: 60,
-		intervalMs: 100,
-		latency: { n: 60, min: 8, p50: 10, p95: 14, max: 20, mean: 11 },
-		queue: { n: 60, min: 0, p50: 0.1, p95: 0.5, max: 1, mean: 0.2 },
-	},
+	typing: TYPING,
 	memory: {
 		heapBeforeLoadMB: 10,
 		heapAfterLoadMB: 30,
@@ -188,7 +190,7 @@ describe("compareRuns", () => {
 			}),
 		]);
 		const current = run([
-			size(1000, { typing: { ...size(1000).typing!, status: "dnf" } }),
+			size(1000, { typing: { ...TYPING, status: "dnf" } }),
 			size(100_000, {
 				typing: undefined,
 				issues: [{ phase: "typing", kind: "dnf", message: "x" }],
