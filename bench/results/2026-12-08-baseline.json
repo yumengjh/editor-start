@@ -1,0 +1,512 @@
+{
+	"schema": 1,
+	"label": "baseline",
+	"date": "2026-12-08",
+	"startedAt": "2026-12-08T14:34:19.956Z",
+	"finishedAt": "2026-12-08T14:48:26.797Z",
+	"git": {
+		"commit": "b09418da0b2f2cdd01e1fffc51037d45ee988a00",
+		"branch": "wave1/t1-bench",
+		"dirty": false
+	},
+	"environment": {
+		"os": "macOS 26.5.1 (arm64)",
+		"cpu": "Apple M5",
+		"cores": 10,
+		"memoryGB": 16,
+		"node": "v24.18.0",
+		"browser": "chromium 151.0.7922.34",
+		"headless": true,
+		"playwright": "1.62.1",
+		"viewport": {
+			"width": 1280,
+			"height": 720
+		},
+		"build": "production: vite build, served by node .output/server/index.mjs (built 2026-12-08T14:29:50.200Z)"
+	},
+	"params": {
+		"seed": 1,
+		"locale": "mixed",
+		"keys": 60,
+		"throttledKeys": 30,
+		"keyIntervalMs": 100,
+		"cpuThrottle": 4,
+		"scrollPx": 10000,
+		"scrollSpeedPxPerS": 2500
+	},
+	"sizes": [
+		{
+			"blocks": 1000,
+			"status": "ok",
+			"issues": [],
+			"loadavg": [
+				6.33,
+				4.14,
+				3.12
+			],
+			"elapsedMs": 14948,
+			"load": {
+				"bootMs": 46.6,
+				"genMs": 14.8,
+				"commitMs": 7.4,
+				"paintMs": 191.3,
+				"loadMs": 191.3,
+				"openMs": 237.9
+			},
+			"doc": {
+				"blocks": 1000,
+				"chars": 170054,
+				"words": 47968,
+				"types": {
+					"heading": 81,
+					"paragraph": 599,
+					"quote": 30,
+					"numbered": 70,
+					"bulleted": 90,
+					"code": 30,
+					"todo": 40,
+					"divider": 10,
+					"table": 20,
+					"callout": 20,
+					"image": 10
+				},
+				"markdownChars": 199920
+			},
+			"memory": {
+				"heapBeforeLoadMB": 4.4,
+				"heapAfterLoadMB": 15.1,
+				"domHeapMB": 36.2,
+				"domNodes": 29341,
+				"jsEventListeners": 4091
+			},
+			"typing": {
+				"status": "ok",
+				"cpuThrottle": 1,
+				"requested": 60,
+				"intervalMs": 100,
+				"latency": {
+					"n": 60,
+					"min": 14.1,
+					"p50": 24.5,
+					"p95": 30.6,
+					"max": 33,
+					"mean": 24.7
+				},
+				"queue": {
+					"n": 60,
+					"min": 0,
+					"p50": 0.2,
+					"p95": 0.3,
+					"max": 4,
+					"mean": 0.2
+				},
+				"samplesMs": [
+					33,
+					23.7,
+					20.5,
+					25.2,
+					23.4,
+					19.3,
+					26.8,
+					25.1,
+					22.1,
+					22.9,
+					23.8,
+					24.2,
+					26.8,
+					24,
+					24.1,
+					14.1,
+					32.4,
+					28,
+					24.1,
+					22.8,
+					24,
+					26.2,
+					22.3,
+					27.2,
+					24.8,
+					23.3,
+					25.2,
+					25.8,
+					24.6,
+					18.3,
+					18.9,
+					29.7,
+					29.7,
+					26.3,
+					23.4,
+					25.5,
+					22.5,
+					24.3,
+					23.2,
+					24,
+					32.8,
+					25.6,
+					26,
+					25,
+					26.9,
+					24.7,
+					24.6,
+					26.5,
+					24.1,
+					23,
+					19.9,
+					21.8,
+					24.9,
+					30.5,
+					23.1,
+					26.9,
+					22.9,
+					27,
+					22.8,
+					25.9
+				]
+			},
+			"typingThrottled": {
+				"status": "ok",
+				"cpuThrottle": 4,
+				"requested": 30,
+				"intervalMs": 100,
+				"latency": {
+					"n": 30,
+					"min": 47.5,
+					"p50": 49.9,
+					"p95": 76.6,
+					"max": 84.4,
+					"mean": 56.1
+				},
+				"queue": {
+					"n": 30,
+					"min": 0,
+					"p50": 0.3,
+					"p95": 0.7,
+					"max": 1,
+					"mean": 0.3
+				},
+				"samplesMs": [
+					84.4,
+					64.7,
+					47.9,
+					48.1,
+					48.8,
+					50.2,
+					48.6,
+					47.8,
+					47.5,
+					48.7,
+					48.9,
+					47.6,
+					48.2,
+					53.9,
+					50.6,
+					48.6,
+					49.2,
+					49.5,
+					48.2,
+					48.9,
+					54.5,
+					64.1,
+					82,
+					67,
+					61,
+					64.6,
+					67.5,
+					69.9,
+					61.9,
+					59
+				]
+			},
+			"scroll": {
+				"requestedPx": 10000,
+				"scrolledPx": 10000,
+				"speedPxPerS": 2500,
+				"durationMs": 4602.7,
+				"longTasks": {
+					"count": 0,
+					"maxMs": 0,
+					"totalMs": 0
+				},
+				"longAnimationFrames": {
+					"count": 0,
+					"maxMs": 0
+				},
+				"frames": {
+					"count": 271,
+					"fps": 58.8,
+					"p95Ms": 17.6,
+					"maxMs": 50
+				}
+			}
+		},
+		{
+			"blocks": 10000,
+			"status": "ok",
+			"issues": [],
+			"loadavg": [
+				13.89,
+				5.8,
+				3.72
+			],
+			"elapsedMs": 103687,
+			"load": {
+				"bootMs": 97,
+				"genMs": 105.7,
+				"commitMs": 61.3,
+				"paintMs": 2395.4,
+				"loadMs": 2395.4,
+				"openMs": 2492.4
+			},
+			"doc": {
+				"blocks": 10000,
+				"chars": 1915000,
+				"words": 486934,
+				"types": {
+					"heading": 801,
+					"paragraph": 6000,
+					"quote": 300,
+					"numbered": 700,
+					"bulleted": 899,
+					"code": 300,
+					"todo": 400,
+					"divider": 100,
+					"table": 200,
+					"callout": 200,
+					"image": 100
+				},
+				"markdownChars": 2226173
+			},
+			"memory": {
+				"heapBeforeLoadMB": 16.4,
+				"heapAfterLoadMB": 113.2,
+				"domHeapMB": 351.6,
+				"domNodes": 292731,
+				"jsEventListeners": 39323
+			},
+			"typing": {
+				"status": "ok",
+				"cpuThrottle": 1,
+				"requested": 60,
+				"intervalMs": 100,
+				"latency": {
+					"n": 60,
+					"min": 451,
+					"p50": 513.7,
+					"p95": 761.1,
+					"max": 980.4,
+					"mean": 554.2
+				},
+				"queue": {
+					"n": 60,
+					"min": 0,
+					"p50": 0.1,
+					"p95": 4.2,
+					"max": 7.7,
+					"mean": 1.1
+				},
+				"samplesMs": [
+					696.3,
+					690.5,
+					704.2,
+					586.1,
+					760.9,
+					980.4,
+					933.3,
+					765.5,
+					750.5,
+					625.8,
+					611.9,
+					697.5,
+					573.5,
+					703.8,
+					530.2,
+					508.5,
+					486.3,
+					545.2,
+					498.7,
+					519.6,
+					483.5,
+					464.9,
+					472.4,
+					533.1,
+					475.9,
+					458,
+					455.5,
+					469,
+					456.3,
+					460.8,
+					464,
+					480.7,
+					481.6,
+					463.9,
+					451,
+					458.1,
+					477.9,
+					456.1,
+					468.6,
+					465.1,
+					478.4,
+					485.3,
+					484.9,
+					497.8,
+					556.6,
+					590,
+					539,
+					485.6,
+					588.4,
+					682,
+					638,
+					516.9,
+					513.5,
+					507.4,
+					514.1,
+					526.4,
+					526.7,
+					543.4,
+					513.9,
+					495.8
+				]
+			},
+			"typingThrottled": {
+				"status": "ok",
+				"cpuThrottle": 4,
+				"requested": 30,
+				"intervalMs": 100,
+				"latency": {
+					"n": 22,
+					"min": 2169,
+					"p50": 2564,
+					"p95": 3575.6,
+					"max": 3601.3,
+					"mean": 2726.3
+				},
+				"queue": {
+					"n": 22,
+					"min": 0.1,
+					"p50": 4.5,
+					"p95": 23,
+					"max": 61.3,
+					"mean": 7.3
+				},
+				"samplesMs": [
+					2519.7,
+					2398.7,
+					2403.8,
+					2618.5,
+					3577.5,
+					2990,
+					2982.2,
+					3235.9,
+					3601.3,
+					2419.2,
+					2256.2,
+					2169,
+					2722.2,
+					3540.4,
+					3228.3,
+					2224.7,
+					2233.6,
+					2608.3,
+					2339.1,
+					2393.1,
+					2361.2,
+					3155.6
+				]
+			},
+			"scroll": {
+				"requestedPx": 10000,
+				"scrolledPx": 10000,
+				"speedPxPerS": 2500,
+				"durationMs": 4982.9,
+				"longTasks": {
+					"count": 10,
+					"maxMs": 454,
+					"totalMs": 4334
+				},
+				"longAnimationFrames": {
+					"count": 10,
+					"maxMs": 476.2
+				},
+				"frames": {
+					"count": 46,
+					"fps": 9,
+					"p95Ms": 450,
+					"maxMs": 483.4
+				}
+			}
+		},
+		{
+			"blocks": 100000,
+			"status": "dnf",
+			"issues": [
+				{
+					"phase": "typing",
+					"kind": "dnf",
+					"message": "did not finish within 120 s",
+					"limitMs": 120000
+				},
+				{
+					"phase": "typing4x",
+					"kind": "skipped",
+					"message": "the unthrottled typing test did not finish"
+				},
+				{
+					"phase": "scroll",
+					"kind": "dnf",
+					"message": "did not finish within 120 s",
+					"limitMs": 120000
+				}
+			],
+			"loadavg": [
+				6.16,
+				5.5,
+				3.85
+			],
+			"elapsedMs": 728114,
+			"load": {
+				"bootMs": 68.2,
+				"genMs": 671.2,
+				"commitMs": 367.6,
+				"paintMs": 206078.4,
+				"loadMs": 206160.8,
+				"openMs": 206229
+			},
+			"doc": {
+				"blocks": 100000,
+				"chars": 19793336,
+				"words": 4854943,
+				"types": {
+					"heading": 8001,
+					"paragraph": 59999,
+					"quote": 3000,
+					"numbered": 7000,
+					"bulleted": 9000,
+					"code": 3000,
+					"todo": 4000,
+					"divider": 1000,
+					"table": 2000,
+					"callout": 2000,
+					"image": 1000
+				},
+				"markdownChars": 22964072
+			},
+			"memory": {
+				"heapBeforeLoadMB": 138.4,
+				"heapAfterLoadMB": 1091.5,
+				"domHeapMB": 3502.4,
+				"domNodes": 2931983,
+				"jsEventListeners": 389240
+			},
+			"reloads": [
+				{
+					"bootMs": 204,
+					"genMs": 927.5,
+					"commitMs": 440.8,
+					"paintMs": 235595.7,
+					"loadMs": 235788.7,
+					"openMs": 235992.7
+				}
+			]
+		}
+	]
+}
