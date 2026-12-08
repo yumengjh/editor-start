@@ -127,6 +127,12 @@ function keyOf(ch: string) {
 	return { key: ch, code: `Key${up}`, keyCode: up.charCodeAt(0) };
 }
 
+/*
+ * Key events below deliberately leave out nativeVirtualKeyCode: with it set, the
+ * full Chromium build in new headless mode on macOS keeps emitting thousands of
+ * keydown "Unidentified" (keyCode 0) events per second after the key goes down.
+ */
+
 /** keydown as Chromium reports a key the IME consumed: key "Process", keyCode 229. */
 async function imeKeyDown(cdp: CDPSession, ch: string) {
 	await cdp.send("Input.dispatchKeyEvent", {
@@ -134,19 +140,12 @@ async function imeKeyDown(cdp: CDPSession, ch: string) {
 		key: "Process",
 		code: keyOf(ch).code,
 		windowsVirtualKeyCode: 229,
-		nativeVirtualKeyCode: 229,
 	});
 }
 
 async function keyUp(cdp: CDPSession, ch: string) {
 	const { key, code, keyCode } = keyOf(ch);
-	await cdp.send("Input.dispatchKeyEvent", {
-		type: "keyUp",
-		key,
-		code,
-		windowsVirtualKeyCode: keyCode,
-		nativeVirtualKeyCode: keyCode,
-	});
+	await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: keyCode });
 }
 
 async function setComposition(cdp: CDPSession, text: string) {
@@ -596,8 +595,8 @@ test.describe("IME over a cross-block selection", () => {
 			key: "Enter",
 			code: "Enter",
 			windowsVirtualKeyCode: 229,
-			nativeVirtualKeyCode: 229,
 		});
+		await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
 		await expectDoc(page, [B(0), ["b2", "abc你好defghij"], B(2), B(3), B(4)]);
 	});
 });
