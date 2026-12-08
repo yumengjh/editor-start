@@ -1,0 +1,464 @@
+import {
+	type CSSProperties,
+	type ReactNode,
+	type Ref,
+	useCallback,
+	useImperativeHandle,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
+import { AnchorTracker, type ScrollModel } from "./anchoring";
+import type {
+	HeightIndex,
+	IndexRange,
+	ItemKey,
+	Measurement,
+	ScrollAlign,
+} from "./types";
+import { buildSegments, computeRange, sameRange } from "./windowing";
+
+export interface VirtualListHandle {
+	/** Bring an item into the viewport, accounting for its first measurement. */
+	scrollToIndex(index: number, align?: ScrollAlign): void;
+}
+
+export interface VirtualListProps {
+	count: number;
+	getKey(index: number): ItemKey;
+	/** Supply the order index lookup when keys can move in a large list. */
+	indexOfKey?(key: ItemKey): number;
+	renderItem(index: number): ReactNode;
+	heightIndex: HeightIndex;
+	/** Apply the reported heights by the next render. */
+	onMeasure?(measurements: readonly Measurement[]): void;
+	pinnedKeys?: readonly ItemKey[];
+	/** Extra CSS pixels. Defaults to one viewport above and two below. */
+	overscan?: { before?: number; after?: number };
+	/** Scroll the page, this wrapper, or a containing scroll element. */
+	scrollTarget?: "page" | "self" | HTMLElement;
+	className?: string;
+	style?: CSSProperties;
+	ref?: Ref<VirtualListHandle>;
+}
+
+type Layout = Pick<
+	VirtualListProps,
+	"getKey" | "indexOfKey" | "heightIndex" | "onMeasure" | "overscan"
+>;
+type RowElements = Map<ItemKey, HTMLLIElement>;
+
+const EMPTY_RANGE: IndexRange = { from: 0, to: 0 };
+const FLOW_ROOT: CSSProperties = {
+	display: "flow-root",
+	overflowAnchor: "none",
+};
+const LIST_STYLE: CSSProperties = { ...FLOW_ROOT, margin: 0, padding: 0 };
+
+function pinnedIndexes({
+	count,
+	pinnedKeys,
+	indexOfKey,
+	getKey,
+}: VirtualListProps): number[] | undefined {
+	if (!pinnedKeys?.length) return;
+	if (indexOfKey) return pinnedKeys.map(indexOfKey);
+	const wanted = new Set(pinnedKeys);
+	const indexes: number[] = [];
+	for (let index = 0; index < count && wanted.size; index++) {
+		if (wanted.delete(getKey(index))) indexes.push(index);
+	}
+	return indexes;
+}
+
+function Row({
+	itemKey,
+	index,
+	count,
+	attach,
+	children,
+}: {
+	itemKey: ItemKey;
+	index: number;
+	count: number;
+	attach(key: ItemKey, element: HTMLLIElement | null): void;
+	children: ReactNode;
+}) {
+	const ref = useCallback(
+		(element: HTMLLIElement | null) => {
+			attach(itemKey, element);
+		},
+		[attach, itemKey],
+	);
+	return (
+		<li
+			ref={ref}
+			aria-posinset={index + 1}
+			aria-setsize={count}
+			data-virtual-index={index}
+			style={FLOW_ROOT}
+		>
+			{children}
+		</li>
+	);
+}
+
+interface ViewportConnection {
+	sync(): void;
+	observe(element: HTMLLIElement, key: ItemKey): void;
+	unobserve(element: HTMLLIElement): void;
+	scrollToIndex(index: number, align: ScrollAlign): void;
+	disconnect(): void;
+}
+
+/** Bind scroll and resize events to the committed layout and one animation frame. */
+function connectViewport(
+	view: Window,
+	list: HTMLUListElement,
+	container: HTMLElement | null,
+	readLayout: () => Layout,
+	rows: RowElements,
+	setRange: (range: IndexRange) => void,
+	layoutChanged: () => void,
+): ViewportConnection {
+	const scroller = container ?? view;
+	const tracker = new AnchorTracker();
+	const rowKeys = new WeakMap<Element, ItemKey>();
+	const measured = new WeakSet<Element>();
+	const measurements = new Map<Element, number>();
+	const indexHints = new Map<ItemKey, number>();
+	let range: IndexRange | undefined;
+	let frame: number | undefined;
+	let didScroll = false;
+	let lastScrollTop: number | undefined;
+	let alignment:
+		| { key: ItemKey; align: ScrollAlign; measured: boolean }
+		| undefined;
+
+	const scrollTop = () => container?.scrollTop ?? view.scrollY;
+	function viewport() {
+		const top = scrollTop();
+		const portTop = container
+			? container.getBoundingClientRect().top + container.clientTop
+			: 0;
+		const listTop = top + list.getBoundingClientRect().top - portTop;
+		return {
+			top,
+			listTop,
+			height: container?.clientHeight ?? view.innerHeight,
+		};
+	}
+
+	function modelFor(layout: Layout): ScrollModel {
+		const { heightIndex: heights, getKey, indexOfKey } = layout;
+		return {
+			heights,
+			keyOf(index) {
+				const key = getKey(index);
+				if (!indexOfKey) {
+					// Only keep recent anchor and request positions for the fallback.
+					if (indexHints.size >= 128 && !indexHints.has(key)) {
+						const oldest = indexHints.keys().next();
+						if (!oldest.done) indexHints.delete(oldest.value);
+					}
+					indexHints.set(key, index);
+				}
+				return key;
+			},
+			indexOfKey(key) {
+				if (indexOfKey) return indexOfKey(key);
+				const hint = indexHints.get(key);
+				if (hint !== undefined && hint < heights.size && getKey(hint) === key)
+					return hint;
+				for (let index = 0; index < heights.size; index++) {
+					if (getKey(index) === key) return index;
+				}
+				return -1;
+			},
+		};
+	}
+
+	function readUserScroll(
+		top: number,
+		listTop: number,
+		height: number,
+		model: ScrollModel,
+	): void {
+		const moved =
+			lastScrollTop !== undefined && Math.abs(top - lastScrollTop) >= 0.5;
+		if (moved) alignment = undefined;
+		const viewTop = top - listTop;
+		if (viewTop < model.heights.totalHeight() && viewTop + height > 0)
+			tracker.observe(top, listTop, model);
+		else if (moved) tracker.reset();
+	}
+
+	function sync(): void {
+		const layout = readLayout();
+		const model = modelFor(layout);
+		const { top, listTop, height } = viewport();
+		if (didScroll) {
+			didScroll = false;
+			readUserScroll(top, listTop, height, model);
+		}
+		if (alignment?.measured) {
+			const index = model.indexOfKey?.(alignment.key) ?? -1;
+			if (index >= 0 && index < model.heights.size)
+				tracker.scrollTo(index, alignment.align, model);
+			alignment = undefined;
+		}
+		let actual = top;
+		const viewTop = top - listTop;
+		if (
+			tracker.current ||
+			tracker.scrolling ||
+			(viewTop < model.heights.totalHeight() && viewTop + height > 0)
+		) {
+			tracker.sync(top, listTop, height, model, (target) => {
+				scroller.scrollTo({
+					top: target,
+					left: container?.scrollLeft ?? view.scrollX,
+					behavior: "instant",
+				});
+				actual = scrollTop();
+				return actual;
+			});
+		}
+		lastScrollTop = actual;
+		const next = computeRange({
+			heights: model.heights,
+			viewTop: actual - listTop,
+			viewHeight: height,
+			overscanBefore: layout.overscan?.before ?? height,
+			overscanAfter: layout.overscan?.after ?? height * 2,
+			previous: range,
+		});
+		if (!range || !sameRange(next, range)) {
+			range = next;
+			setRange(next);
+		}
+	}
+
+	function flush(): void {
+		frame = undefined;
+		if (!measurements.size) {
+			sync();
+			return;
+		}
+		const layout = readLayout();
+		if (didScroll) {
+			const { top, listTop, height } = viewport();
+			readUserScroll(top, listTop, height, modelFor(layout));
+			lastScrollTop = top;
+			didScroll = false;
+		}
+		const batch: Measurement[] = [];
+		for (const [element, height] of measurements) {
+			const key = rowKeys.get(element);
+			if (key === undefined) continue;
+			// The committed row's position stays current even when its key moves.
+			const index = Number(element.getAttribute("data-virtual-index"));
+			if (
+				index < 0 ||
+				index >= layout.heightIndex.size ||
+				layout.getKey(index) !== key
+			)
+				continue;
+			measured.add(element);
+			if (alignment?.key === key) alignment.measured = true;
+			batch.push({ key, index, height });
+		}
+		measurements.clear();
+		if (batch.length && layout.onMeasure) {
+			layout.onMeasure(batch);
+			// Correct after React has committed the new spacer heights.
+			layoutChanged();
+		} else sync();
+	}
+
+	function schedule(): void {
+		frame ??= view.requestAnimationFrame(flush);
+	}
+
+	function onScroll(): void {
+		didScroll = true;
+		schedule();
+	}
+
+	const observer = new ResizeObserver((entries) => {
+		for (const entry of entries) {
+			if (!rowKeys.has(entry.target)) continue;
+			const height =
+				entry.borderBoxSize[0]?.blockSize ??
+				entry.target.getBoundingClientRect().height;
+			measurements.set(entry.target, height);
+		}
+		schedule();
+	});
+	observer.observe(list);
+	if (container) observer.observe(container);
+	scroller.addEventListener("scroll", onScroll, { passive: true });
+	view.addEventListener("resize", schedule);
+
+	return {
+		sync,
+		observe(element, key) {
+			rowKeys.set(element, key);
+			observer.observe(element, { box: "border-box" });
+		},
+		unobserve(element) {
+			observer.unobserve(element);
+			rowKeys.delete(element);
+			measurements.delete(element);
+			measured.delete(element);
+		},
+		scrollToIndex(index, align) {
+			const model = modelFor(readLayout());
+			if (!Number.isInteger(index) || index < 0 || index >= model.heights.size)
+				return;
+			const key = model.keyOf?.(index);
+			const row = key === undefined ? undefined : rows.get(key);
+			alignment =
+				key !== undefined && (!row || !measured.has(row))
+					? { key, align, measured: false }
+					: undefined;
+			// A scroll already queued before an explicit request belongs to the old view.
+			didScroll = false;
+			tracker.scrollTo(index, align, model);
+			sync();
+		},
+		disconnect() {
+			if (frame !== undefined) view.cancelAnimationFrame(frame);
+			observer.disconnect();
+			scroller.removeEventListener("scroll", onScroll);
+			view.removeEventListener("resize", schedule);
+		},
+	};
+}
+
+/** Render only the viewport and pinned rows, in the list's normal flow order. */
+export function VirtualList(props: VirtualListProps) {
+	const {
+		count,
+		getKey,
+		heightIndex,
+		renderItem,
+		scrollTarget = "page",
+		style,
+		className,
+		ref,
+	} = props;
+	const [range, setRange] = useState(EMPTY_RANGE);
+	const [, setLayoutRevision] = useState(0);
+	const outer = useRef<HTMLDivElement>(null);
+	const list = useRef<HTMLUListElement>(null);
+	const [rows] = useState<RowElements>(() => new Map());
+	const connection = useRef<ViewportConnection>(null);
+	const layout = useRef<Layout>(props);
+
+	const attach = useCallback(
+		(key: ItemKey, element: HTMLLIElement | null) => {
+			const previous = rows.get(key);
+			if (previous) connection.current?.unobserve(previous);
+			if (element) {
+				rows.set(key, element);
+				connection.current?.observe(element, key);
+			} else rows.delete(key);
+		},
+		[rows],
+	);
+
+	useLayoutEffect(() => {
+		const element = list.current;
+		const view = element?.ownerDocument.defaultView;
+		if (!element || !view) return;
+		const container =
+			scrollTarget === "page"
+				? null
+				: scrollTarget === "self"
+					? outer.current
+					: scrollTarget;
+		const active = connectViewport(
+			view,
+			element,
+			container,
+			() => layout.current,
+			rows,
+			setRange,
+			() => {
+				setLayoutRevision((revision) => revision + 1);
+			},
+		);
+		connection.current = active;
+		for (const [key, row] of rows) active.observe(row, key);
+		return () => {
+			active.disconnect();
+			connection.current = null;
+		};
+	}, [rows, scrollTarget]);
+
+	useLayoutEffect(() => {
+		layout.current = props;
+		connection.current?.sync();
+	});
+
+	useImperativeHandle(
+		ref,
+		() => ({
+			scrollToIndex(index, align = "auto") {
+				connection.current?.scrollToIndex(index, align);
+			},
+		}),
+		[],
+	);
+
+	if (count !== heightIndex.size)
+		throw new RangeError("VirtualList count must match heightIndex.size");
+	const children: ReactNode[] = [];
+	for (const segment of buildSegments(
+		heightIndex,
+		range,
+		pinnedIndexes(props),
+	)) {
+		if (segment.kind === "spacer") {
+			children.push(
+				<li
+					key={`spacer:${segment.from}`}
+					aria-hidden="true"
+					style={{ display: "block", height: segment.height }}
+				/>,
+			);
+			continue;
+		}
+		for (let index = segment.from; index < segment.to; index++) {
+			const key = getKey(index);
+			children.push(
+				<Row
+					key={`${typeof key}:${key}`}
+					itemKey={key}
+					index={index}
+					count={count}
+					attach={attach}
+				>
+					{renderItem(index)}
+				</Row>,
+			);
+		}
+	}
+
+	return (
+		<div
+			ref={outer}
+			className={className}
+			style={{
+				...style,
+				...(scrollTarget === "self" && { overflowY: "auto" }),
+				overflowAnchor: "none",
+			}}
+		>
+			<ul ref={list} style={LIST_STYLE}>
+				{children}
+			</ul>
+		</div>
+	);
+}
