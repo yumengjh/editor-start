@@ -221,6 +221,30 @@ export class VersionComparer {
 		return { base, target, changes: await this.diff(store, base, target) };
 	}
 
+	/** Everything in a stored version, as added to an empty document. */
+	async compareWithEmpty(targetId: string): Promise<Comparison> {
+		const tree = await this.tree(targetId);
+		const store = new LayeredNodes([tree.store]);
+		const root = await buildManifest(store, []);
+		const base: CompareSide = {
+			version: null,
+			root,
+			entries: [],
+			blocks: null,
+		};
+		const target: CompareSide = { ...tree, blocks: null };
+		const changes: BlockChange[] = tree.entries.map((entry, index) => ({
+			kind: "added",
+			after: { ...entry, index },
+		}));
+		return { base, target, changes };
+	}
+
+	/** Hash a live snapshot ahead of a comparison (cached per block object). */
+	async warm(blocks: readonly Block[]): Promise<void> {
+		await this.versions.entries(blocks);
+	}
+
 	/** Compare two stored versions. */
 	async compareVersions(baseId: string, targetId: string): Promise<Comparison> {
 		const [before, after] = await Promise.all([

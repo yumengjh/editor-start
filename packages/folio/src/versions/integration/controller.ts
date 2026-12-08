@@ -50,8 +50,13 @@ export interface VersionController {
 	/** Rename a version; naming an automatic version makes it a manual one. */
 	rename(id: string, name: string): Promise<VersionInfo | undefined>;
 	remove(id: string): Promise<void>;
-	/** Compare a version with the live document (`target` null) or another version. */
-	compare(base: string, target: string | null): Promise<Comparison>;
+	/** The version saved before `id`, if any. */
+	previous(id: string): Promise<VersionInfo | undefined>;
+	/**
+	 * Compare a version with the live document (`target` null) or another
+	 * version; a null `base` compares with an empty document.
+	 */
+	compare(base: string | null, target: string | null): Promise<Comparison>;
 	/**
 	 * Restore the whole document to a version, as one undo step, after a safe
 	 * point. Resolves false when the document already matches it.
@@ -353,10 +358,17 @@ export function createVersionController({
 			emit({ type: "removed", id });
 			collectLater();
 		},
-		compare: (base, target) =>
-			target === null
-				? comparer.compareWithLive(base, store.state.blocks)
-				: comparer.compareVersions(base, target),
+		previous: async (id) =>
+			(await versions.list(docId, { before: id, limit: 1 }))[0],
+		compare(base, target) {
+			if (target === null) {
+				if (base === null) throw new Error("Folio: nothing to compare");
+				return comparer.compareWithLive(base, store.state.blocks);
+			}
+			return base === null
+				? comparer.compareWithEmpty(target)
+				: comparer.compareVersions(base, target);
+		},
 		restore,
 		restoreChange,
 		async pageHidden() {
