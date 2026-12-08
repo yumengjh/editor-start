@@ -620,6 +620,24 @@ function environment(browser: Browser): BenchRun["environment"] {
 	};
 }
 
+/** Load a tiny bench page once, so the first measured size doesn't pay for a cold server. */
+async function warmUp(browser: Browser) {
+	const context = await browser.newContext({
+		baseURL: test.info().project.use.baseURL,
+	});
+	try {
+		const page = await context.newPage();
+		await page.goto("/?bench=10&load=manual");
+		await page.waitForFunction(
+			() => window.__folioBench?.status === "generated",
+			null,
+			{ polling: 100 },
+		);
+	} finally {
+		await context.close();
+	}
+}
+
 function gitInfo(): BenchRun["git"] {
 	const commit = sh("git rev-parse HEAD");
 	if (!commit) return null;
@@ -690,8 +708,9 @@ test.describe("large-document performance", () => {
 	const out = new URL(`${localDate()}-${LABEL}.json`, RESULTS);
 	let run: BenchRun | null = null;
 
-	test.beforeAll(({ browser }) => {
+	test.beforeAll(async ({ browser }) => {
 		if (!PERF) return;
+		await warmUp(browser);
 		run = {
 			schema: 1,
 			label: LABEL,
