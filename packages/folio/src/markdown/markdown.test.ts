@@ -250,6 +250,41 @@ describe("incremental serializer", () => {
 		}
 	});
 
+	it("counts lines incrementally without laying the document out", () => {
+		for (let seed = 1; seed <= 25; seed++) {
+			const r = random(seed + 100);
+			const cache = new MarkdownCache();
+			let blocks = randomDoc(r, 1 + (seed % 4) * 10);
+			for (let step = 0; step < 80; step++) {
+				// Skip some counts so one count spans several edits.
+				if (r() < 0.6)
+					expect(cache.lineCount(blocks)).toBe(
+						lineCount(serializeWithMap(blocks).markdown),
+					);
+				blocks = randomEdit(r, blocks);
+			}
+		}
+	});
+
+	it("counts the lines of a changed list item and its neighbours", () => {
+		const cache = new MarkdownCache();
+		const blocks = parseMarkdown("- a\n- b\n\npara\n");
+		expect(cache.lineCount(blocks)).toBe(4);
+		// "b" becomes a paragraph: the separator before "para" stays loose, the
+		// one before "b" turns loose too.
+		const next = [blocks[0], { ...blocks[1], type: "paragraph" }, blocks[2]];
+		expect(cache.lineCount(next)).toBe(
+			lineCount(serializeWithMap(next).markdown),
+		);
+		const multi = [
+			{ ...blocks[0], content: [{ text: "x\ny" }] },
+			...next.slice(1),
+		];
+		expect(cache.lineCount(multi)).toBe(
+			lineCount(serializeWithMap(multi).markdown),
+		);
+	});
+
 	it("counts the lines of empty documents like the joined text", () => {
 		const cache = new MarkdownCache();
 		for (const blocks of [
@@ -259,6 +294,7 @@ describe("incremental serializer", () => {
 		]) {
 			const { markdown } = serializeWithMap(blocks);
 			expect(cache.layout(blocks).lines).toBe(lineCount(markdown));
+			expect(cache.lineCount(blocks)).toBe(lineCount(markdown));
 		}
 	});
 
@@ -286,6 +322,13 @@ describe("incremental serializer", () => {
 		const out = cache.serialize(next);
 		expect(calls).toBe(1);
 		expect(out).toEqual(serializeWithMap(next));
+		// Counting lines reuses the same cache.
+		calls = 0;
+		const other = [...next];
+		other[20] = { ...other[20], content: [{ text: "x" }] };
+		cache.lineCount(next);
+		cache.lineCount(other);
+		expect(calls).toBe(1);
 	});
 
 	it("renumbers and re-indents cached list items", () => {
@@ -314,6 +357,13 @@ describe("incremental serializer", () => {
 		expect(cache.serialize(blocks).markdown).toBe("v1\n");
 		registerSchema(schema("v2"));
 		expect(cache.serialize(blocks).markdown).toBe("v2\n");
+		// A changed block is counted with the schema registered now.
+		const lines = new MarkdownCache();
+		const doc = [createBlock("paragraph"), createBlock("versioned")];
+		expect(lines.lineCount(doc)).toBe(3);
+		registerSchema(schema("v3\nsecond line"));
+		const edited = [doc[0], createBlock("versioned")];
+		expect(lines.lineCount(edited)).toBe(4);
 	});
 });
 
