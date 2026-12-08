@@ -14,3 +14,6 @@ __unconfig*
 todos.json
 playwright-report
 test-results
+
+# Parallel work: per-task git worktrees
+.worktrees/
