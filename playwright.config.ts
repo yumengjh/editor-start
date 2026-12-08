@@ -6,6 +6,8 @@ export default defineConfig({
 	reporter: process.env.CI ? "github" : "list",
 	retries: process.env.CI ? 2 : 0,
 	testDir: "./e2e",
+	// These run under their own configs: playwright.spike.config.ts, playwright.perf.config.ts.
+	testIgnore: ["**/ime-spike.spec.ts", "**/perf.spec.ts"],
 	use: {
 		baseURL: "http://127.0.0.1:4173",
 		trace: "on-first-retry",
