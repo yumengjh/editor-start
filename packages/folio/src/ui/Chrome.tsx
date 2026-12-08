@@ -239,18 +239,33 @@ export function Outline() {
 			".fo-editor-scroller",
 		);
 		if (!scroller) return;
-		const onScroll = () => {
+		const elements = scroller.querySelectorAll<HTMLElement>(
+			".fo-blocks > .fo-blk-heading[data-block-id]",
+		);
+		let frame: number | null = null;
+		const updateCurrent = () => {
+			frame = null;
 			const top = scroller.getBoundingClientRect().top + 80;
-			let id: string | null = null;
-			for (const h of headings) {
-				const el = scroller.querySelector(`[data-block-id="${h.id}"]`);
-				if (el && el.getBoundingClientRect().top <= top) id = h.id;
+			// Blocks are in document order. Read current positions so a reflow
+			// between scroll events doesn't invalidate the search.
+			let lo = 0;
+			let hi = elements.length;
+			while (lo < hi) {
+				const mid = (lo + hi) >>> 1;
+				if (elements[mid].getBoundingClientRect().top <= top) lo = mid + 1;
+				else hi = mid;
 			}
-			setCurrent(id ?? headings[0]?.id ?? null);
+			setCurrent(elements[lo - 1]?.dataset.blockId ?? headings[0]?.id ?? null);
+		};
+		const onScroll = () => {
+			if (frame === null) frame = requestAnimationFrame(updateCurrent);
 		};
 		onScroll();
 		scroller.addEventListener("scroll", onScroll, { passive: true });
-		return () => scroller.removeEventListener("scroll", onScroll);
+		return () => {
+			scroller.removeEventListener("scroll", onScroll);
+			if (frame !== null) cancelAnimationFrame(frame);
+		};
 	}, [headings, mode, root]);
 
 	const go = (id: string) => {
