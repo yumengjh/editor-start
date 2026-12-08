@@ -13,6 +13,7 @@ import type { EditorStore, Settings } from "../store/store";
 import { useEditor, useIdleValue, useRuntime, useStore, useT } from "./context";
 import { type Anchor, useDismiss, useFloating } from "./floating";
 import { type IconComponent, Icons } from "./icons";
+import { hasVersions } from "./versions/host";
 
 /* ------------------------------------------------------------------ */
 /* Popover                                                             */
@@ -371,7 +372,7 @@ export function StatusBar({
 /* ------------------------------------------------------------------ */
 
 export function ShortcutsDialog({ onClose }: { onClose(): void }) {
-	const { t, layer, mac } = useRuntime();
+	const { t, layer, mac, store } = useRuntime();
 	const ref = useRef<HTMLDivElement>(null);
 	useDismiss(ref, onClose);
 	const mod = mac ? "⌘" : "Ctrl";
@@ -417,6 +418,9 @@ export function ShortcutsDialog({ onClose }: { onClose(): void }) {
 				[`${mod} ⇧ Z`, "help.redo"],
 				[`${mod} ⇧ 1–4`, "help.modes"],
 				[`${mod} S`, "help.save"],
+				...(hasVersions(store)
+					? [[`${mod} ${alt} ⇧ H`, "versions.title"] as [string, string]]
+					: []),
 				[`${mod} /`, "help.title"],
 			],
 		],
