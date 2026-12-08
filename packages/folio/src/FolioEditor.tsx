@@ -71,15 +71,21 @@ const isMac = () =>
 const keyOf = (value: unknown) =>
 	value === undefined ? "" : JSON.stringify(value);
 
+const titles = new WeakMap<Block[], { fallback: string; title: string }>();
+
+/** First heading (or first line of text); cached per blocks array. */
 export function docTitle(blocks: Block[], fallback: string) {
+	const cached = titles.get(blocks);
+	if (cached?.fallback === fallback) return cached.title;
 	const heading = blocks.find(
 		(b) => b.type === "heading" && textOf(b.content).trim(),
 	);
 	const first = heading ?? blocks.find((b) => textOf(b.content).trim());
-	return (
+	const title =
 		(first ? textOf(first.content).trim().split("\n")[0] : "").slice(0, 80) ||
-		fallback
-	);
+		fallback;
+	titles.set(blocks, { fallback, title });
+	return title;
 }
 
 function download(name: string, content: string, type: string) {
@@ -631,8 +637,8 @@ function Header(props: {
 	const settings = useEditor((s) => s.settings);
 	const canUndo = useEditor((s) => s.canUndo);
 	const canRedo = useEditor((s) => s.canRedo);
-	const blocks = useEditor((s) => s.blocks);
-	const title = useMemo(() => docTitle(blocks, t("untitled")), [blocks, t]);
+	// A string: the header re-renders only when the title text changes.
+	const title = useEditor((s) => docTitle(s.blocks, t("untitled")));
 	const mod = mac ? "⌘" : "Ctrl+";
 	const groups = splitGroups(props.items);
 

@@ -3,7 +3,7 @@ import { getBlockView } from "../blocks/registry";
 import { TextBlock } from "../blocks/TextBlock";
 import { hasContent, indentOf } from "../model/schema";
 import type { Block } from "../model/types";
-import { useEditor, useRuntime } from "./context";
+import { useIsActive, useIsSelected, useRuntime } from "./context";
 import { Icons } from "./icons";
 
 interface BlockViewProps {
@@ -22,8 +22,9 @@ function BlockViewImpl({
 	onHandleDown,
 }: BlockViewProps) {
 	const { t, options } = useRuntime();
-	const selected = useEditor((s) => s.selected.includes(block.id));
-	const active = useEditor((s) => s.activeId === block.id);
+	// Per-block subscriptions: a selection or focus change re-renders only the blocks it affects.
+	const selected = useIsSelected(block.id);
+	const active = useIsActive(block.id);
 	const Custom = getBlockView(block.type);
 	const text = hasContent(block);
 	const indent = indentOf(block);
