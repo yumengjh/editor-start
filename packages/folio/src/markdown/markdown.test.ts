@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import "../blocks/schemas";
 import { normalize, setMark, toggleMark, typingMarksAt } from "../model/inline";
+import { createBlock, registerSchema } from "../model/schema";
 import {
+	MarkdownCache,
 	parseMarkdown,
 	serializeHtml,
 	serializeMarkdown,
 	serializeWithMap,
 } from ".";
+import { random, randomDoc, randomEdit } from "./fixtures";
 import { parseInline, serializeInline } from "./inline";
 
 const roundTrip = (md: string) => serializeMarkdown(parseMarkdown(md));
@@ -227,6 +230,90 @@ describe("styles", () => {
 		const blocks = parseMarkdown(md);
 		expect(blocks[0].props.align).toBeUndefined();
 		expect(blocks[1].props.align).toBeUndefined();
+	});
+});
+
+describe("incremental serializer", () => {
+	const lineCount = (markdown: string) => markdown.split("\n").length - 1;
+
+	it("matches serializeWithMap on random documents and edits", () => {
+		for (let seed = 1; seed <= 25; seed++) {
+			const r = random(seed);
+			const cache = new MarkdownCache();
+			let blocks = randomDoc(r, 30);
+			for (let step = 0; step < 60; step++) {
+				const expected = serializeWithMap(blocks);
+				expect(cache.serialize(blocks)).toEqual(expected);
+				expect(cache.layout(blocks).lines).toBe(lineCount(expected.markdown));
+				blocks = randomEdit(r, blocks);
+			}
+		}
+	});
+
+	it("counts the lines of empty documents like the joined text", () => {
+		const cache = new MarkdownCache();
+		for (const blocks of [
+			[],
+			[createBlock("paragraph")],
+			[createBlock("paragraph"), createBlock("paragraph")],
+		]) {
+			const { markdown } = serializeWithMap(blocks);
+			expect(cache.layout(blocks).lines).toBe(lineCount(markdown));
+		}
+	});
+
+	it("serializes only the blocks that changed", () => {
+		let calls = 0;
+		registerSchema({
+			type: "counted",
+			content: true,
+			defaults: () => ({}),
+			toMarkdown: (b, ctx) => {
+				calls++;
+				return ctx.inline(b.content);
+			},
+			toHtml: () => "",
+		});
+		const blocks = Array.from({ length: 50 }, (_, i) =>
+			createBlock("counted", {}, [{ text: `b${i}` }]),
+		);
+		const cache = new MarkdownCache();
+		cache.serialize(blocks);
+		expect(calls).toBe(50);
+		const next = [...blocks];
+		next[10] = { ...next[10], content: [{ text: "changed" }] };
+		calls = 0;
+		const out = cache.serialize(next);
+		expect(calls).toBe(1);
+		expect(out).toEqual(serializeWithMap(next));
+	});
+
+	it("renumbers and re-indents cached list items", () => {
+		const cache = new MarkdownCache();
+		const items = parseMarkdown("9. a\n10. b\n    - c\n");
+		expect(cache.serialize(items).markdown).toBe("9. a\n10. b\n    - c\n");
+		// Without "a" the list restarts at 1 and "c" hangs under a shorter marker.
+		expect(cache.serialize(items.slice(1)).markdown).toBe("1. b\n   - c\n");
+		const top = createBlock("numbered", {}, [{ text: "z" }]);
+		expect(cache.serialize([top, ...items.slice(1)]).markdown).toBe(
+			"1. z\n2. b\n   - c\n",
+		);
+	});
+
+	it("drops cached text when a block type is registered again", () => {
+		const schema = (out: string) => ({
+			type: "versioned",
+			content: false,
+			defaults: () => ({}),
+			toMarkdown: () => out,
+			toHtml: () => "",
+		});
+		registerSchema(schema("v1"));
+		const blocks = [createBlock("versioned")];
+		const cache = new MarkdownCache();
+		expect(cache.serialize(blocks).markdown).toBe("v1\n");
+		registerSchema(schema("v2"));
+		expect(cache.serialize(blocks).markdown).toBe("v2\n");
 	});
 });
 

@@ -1,6 +1,7 @@
 import { escapeHtml, runsToHtml, textOf } from "../model/inline";
 import {
 	allSchemas,
+	type BlockSchema,
 	createBlock,
 	getSchema,
 	indentOf,
@@ -242,48 +243,186 @@ function serializeBlock(block: Block): string {
 	return toFencedJson(block);
 }
 
-export function serializeWithMap(blocks: Block[]): SerializeResult {
+/** Number of lines in `text` (same as `text.split("\n").length`). */
+function countLines(text: string): number {
+	let lines = 1;
+	for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1))
+		lines++;
+	return lines;
+}
+
+/** One block's serialized text in its list context. */
+interface BlockText {
+	text: string;
+	/** Number of lines in `text`. */
+	lines: number;
+	/** List items: the column where the content of nested items starts. */
+	column: number;
+}
+
+type ListSpec = NonNullable<BlockSchema["list"]>;
+
+/**
+ * Serialize a block at the given list position. `ordinal` and `pad` (the
+ * indentation width of a nested list item) only matter for list items.
+ */
+type RenderBlock = (
+	block: Block,
+	schema: BlockSchema | undefined,
+	ordinal: number,
+	pad: number,
+) => BlockText;
+
+/** Escaped lines of a list item's text, without its marker and indentation. */
+function listBody(block: Block, schema: BlockSchema): string[] {
+	const body =
+		schema.toMarkdown(block, serializeContext) + blockStyleComment(block);
+	return escapeLineStarts(body).split("\n");
+}
+
+function listItem(
+	block: Block,
+	list: ListSpec,
+	body: string[],
+	ordinal: number,
+	padWidth: number,
+): BlockText {
+	const pad = " ".repeat(padWidth);
+	const marker = list.marker(block, ordinal);
+	const hang = " ".repeat(pad.length + marker.length + 1);
+	const [first, ...rest] = body;
+	const text = [`${pad}${marker} ${first}`, ...rest.map((l) => hang + l)]
+		.join("\n")
+		.replace(/[ \t]+$/gm, "");
+	return {
+		text,
+		lines: countLines(text),
+		column: pad.length + marker.length + 1,
+	};
+}
+
+const renderBlock: RenderBlock = (block, schema, ordinal, pad) => {
+	if (schema?.list)
+		return listItem(block, schema.list, listBody(block, schema), ordinal, pad);
+	const text = serializeBlock(block) + blockStyleComment(block);
+	return { text, lines: countLines(text), column: 0 };
+};
+
+/** Serialized document before the final join. */
+export interface MarkdownLayout {
+	/** Block texts interleaved with separators; joined (plus "\n") they form the Markdown. */
+	parts: string[];
+	/** Source line range of each block, in block order. */
+	ranges: LineRange[];
+	/** Number of lines of the joined Markdown (its count of "\n"). */
+	lines: number;
+}
+
+/** Lay blocks out as Markdown: list numbering, nesting and blank lines. */
+function layoutBlocks(blocks: Block[], render: RenderBlock): MarkdownLayout {
 	const ordinals = listOrdinals(blocks);
 	const parts: string[] = [];
 	const ranges: LineRange[] = [];
 	let line = 0;
 	// For list nesting: the column at which each level's content starts.
-	let columns: number[] = [];
+	const columns: number[] = [];
 	let prev: Block | undefined;
-
-	blocks.forEach((block, index) => {
+	for (let index = 0; index < blocks.length; index++) {
+		const block = blocks[index];
 		const schema = getSchema(block.type);
-		let text: string;
+		let out: BlockText;
 		if (schema?.list) {
 			const level = Math.min(indentOf(block), columns.length);
-			columns = columns.slice(0, level);
-			const pad = " ".repeat(level > 0 ? columns[level - 1] : 0);
-			const marker = schema.list.marker(block, ordinals[index]);
-			const body =
-				schema.toMarkdown(block, serializeContext) + blockStyleComment(block);
-			const hang = " ".repeat(pad.length + marker.length + 1);
-			const [first, ...rest] = escapeLineStarts(body).split("\n");
-			text = [`${pad}${marker} ${first}`, ...rest.map((l) => hang + l)]
-				.join("\n")
-				.replace(/[ \t]+$/gm, "");
-			columns[level] = pad.length + marker.length + 1;
+			columns.length = level;
+			out = render(
+				block,
+				schema,
+				ordinals[index],
+				level > 0 ? columns[level - 1] : 0,
+			);
+			columns[level] = out.column;
 		} else {
-			columns = [];
-			text = serializeBlock(block) + blockStyleComment(block);
+			columns.length = 0;
+			out = render(block, schema, 0, 0);
 		}
 		const tight = prev && isTight(prev, block);
 		if (parts.length > 0) {
 			parts.push(tight ? "\n" : "\n\n");
 			line += tight ? 1 : 2;
 		}
-		const lineCount = text.split("\n").length;
-		ranges.push({ id: block.id, from: line, to: line + lineCount - 1 });
-		parts.push(text);
-		line += lineCount - 1;
+		ranges.push({ id: block.id, from: line, to: line + out.lines - 1 });
+		parts.push(out.text);
+		line += out.lines - 1;
 		prev = block;
-	});
-	const markdown = parts.join("");
-	return { markdown: markdown ? `${markdown}\n` : "", ranges };
+	}
+	// The joined text is empty only for a single empty block (or none);
+	// otherwise it is followed by a final newline.
+	const empty = parts.length === 0 || (parts.length === 1 && parts[0] === "");
+	return { parts, ranges, lines: empty ? 0 : line + 1 };
+}
+
+/** Join a layout into the final Markdown text. */
+export function joinLayout(layout: MarkdownLayout): string {
+	const markdown = layout.parts.join("");
+	return markdown ? `${markdown}\n` : "";
+}
+
+export function serializeWithMap(blocks: Block[]): SerializeResult {
+	const layout = layoutBlocks(blocks, renderBlock);
+	return { markdown: joinLayout(layout), ranges: layout.ranges };
+}
+
+interface CacheEntry {
+	/** The schema the text was produced with (re-registering a type invalidates it). */
+	schema: BlockSchema | undefined;
+	/** Last text produced for the block. */
+	text?: BlockText;
+	/** List items: escaped body lines, and the context `text` was assembled for. */
+	body?: string[];
+	ordinal?: number;
+	pad?: number;
+}
+
+/**
+ * Incremental Markdown serializer. Remembers each block's text by block
+ * object (and, for list items, by its number and indentation), so after a
+ * small change only the changed blocks are serialized again. The output is
+ * identical to `serializeWithMap`.
+ *
+ * Blocks must be treated as immutable once serialized, as the editor store
+ * does: change a block by replacing the object, never by mutating it.
+ */
+export class MarkdownCache {
+	private entries = new WeakMap<Block, CacheEntry>();
+
+	private render: RenderBlock = (block, schema, ordinal, pad) => {
+		let entry = this.entries.get(block);
+		if (!entry || entry.schema !== schema) {
+			entry = { schema };
+			this.entries.set(block, entry);
+		}
+		if (schema?.list) {
+			if (entry.text && entry.ordinal === ordinal && entry.pad === pad)
+				return entry.text;
+			entry.body ??= listBody(block, schema);
+			entry.ordinal = ordinal;
+			entry.pad = pad;
+			entry.text = listItem(block, schema.list, entry.body, ordinal, pad);
+			return entry.text;
+		}
+		entry.text ??= renderBlock(block, schema, ordinal, pad);
+		return entry.text;
+	};
+
+	/** Lay out the document, re-serializing only blocks not seen before. */
+	layout(blocks: Block[]): MarkdownLayout {
+		return layoutBlocks(blocks, this.render);
+	}
+
+	serialize(blocks: Block[]): SerializeResult {
+		const layout = this.layout(blocks);
+		return { markdown: joinLayout(layout), ranges: layout.ranges };
+	}
 }
 
 function isTight(a: Block, b: Block) {
