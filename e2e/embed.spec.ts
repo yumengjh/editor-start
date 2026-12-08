@@ -20,7 +20,7 @@ defineBlock({ type: "hello", defaults: () => ({ n: 1 }), render(el, ctx) { el.in
 window.clicks = 0;
 window.a = createEditor("#a", { defaultValue: "# A doc\\n\\npara a", locale: "zh", header: ["title"], statusbar: false,
   toolbar: [...DEFAULT_TOOLBAR, "|", { key: "x", title: "Custom", label: "X", onClick: (ed) => { window.clicks++; ed.insertBlock("hello", { n: 7 }); } }] });
-window.b = createEditor("#b", { defaultValue: "# B doc", locale: "en", theme: "dark", onChange: (md) => (window.lastB = md) });
+window.b = createEditor("#b", { defaultValue: "# B doc", locale: "en", theme: "dark", onChange: (change, editor) => (window.lastB = { change, markdown: editor.getMarkdown() }) });
 </script></body></html>`,
 			});
 		}
@@ -47,7 +47,11 @@ window.b = createEditor("#b", { defaultValue: "# B doc", locale: "en", theme: "d
 	await page.locator("#b .fo-blk-heading [data-rich]").click();
 	await page.keyboard.press("End");
 	await page.keyboard.type("!");
-	expect(await page.evaluate(() => (window as any).lastB)).toBe("# B doc!\n");
+	const headingId = await page.locator("#b .fo-blk-heading").getAttribute("data-block-id");
+	expect(await page.evaluate(() => (window as any).lastB)).toEqual({
+		change: { revision: 1, origin: "edit", blockIds: [headingId] },
+		markdown: "# B doc!\n",
+	});
 	expect(await page.evaluate(() => (window as any).a.getMarkdown())).toBe("# A doc\n\npara a\n");
 	await page.keyboard.press("Enter");
 	await page.keyboard.type("/hel");
