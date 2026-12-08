@@ -4,11 +4,13 @@ import {
 	useLayoutEffect,
 	useMemo,
 	useRef,
+	useSyncExternalStore,
 } from "react";
 import { serializeHtml } from "../markdown";
+import type { SourceEdit } from "../source";
 import { BlockList } from "./BlockList";
 import { CodeArea, handleIndentKeys } from "./CodeArea";
-import { useEditor, useLineRanges, useMarkdown, useRuntime } from "./context";
+import { useEditor, useLineRanges, useRuntime } from "./context";
 import { highlightCode, highlightMarkdown } from "./highlight";
 
 /* ------------------------------------------------------------------ */
@@ -47,11 +49,16 @@ export function SourcePane({
 	lineNumbers,
 }: SourceProps) {
 	const { store, t, options } = useRuntime();
-	const markdown = useMarkdown();
+	const markdown = useSyncExternalStore(
+		store.subscribeSource,
+		store.getSourceMarkdown,
+		store.getSourceMarkdown,
+	);
 	const highlight = useCallback((v: string) => highlightMarkdown(v), []);
 
 	const onChange = useCallback(
-		(value: string) => store.setFromSource(value),
+		(value: string, edit?: SourceEdit) =>
+			store.setFromSource(value, "source", edit),
 		[store],
 	);
 
@@ -67,6 +74,7 @@ export function SourcePane({
 					className="fo-md-source"
 					value={markdown}
 					onChange={onChange}
+					trackEdits
 					highlight={highlight}
 					layerRef={layerRef}
 					lineNumbers={lineNumbers}

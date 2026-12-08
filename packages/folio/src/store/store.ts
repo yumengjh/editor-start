@@ -13,6 +13,14 @@ import type {
 	ViewMode,
 } from "../model/types";
 import {
+	applySourceEdit,
+	prepareSource,
+	replaceSourceMarkdown,
+	type SourceEdit,
+	type SourceSnapshot,
+} from "../source";
+import { reconcileSourceBlocks } from "../source/align";
+import {
 	type DocStats,
 	OutlineBuilder,
 	type OutlineItem,
@@ -124,6 +132,8 @@ interface Projection {
 	layout?: MarkdownLayout;
 	markdown?: string;
 	lines?: number;
+	sourceSnapshot?: SourceSnapshot;
+	sourceDraft?: string;
 }
 
 /** What a change helper already knows about the array it commits. */
@@ -158,6 +168,7 @@ export class EditorStore {
 	private stats: StatsCounter | null = null;
 	private outline: OutlineBuilder | null = null;
 	private projection: Projection | null = null;
+	private sourceDraftListeners = new Set<() => void>();
 	private index: { blocks: Block[]; positions: Map<string, number> } | null =
 		null;
 	private selection: { ids: string[]; set: Set<string> } | null = null;
@@ -499,31 +510,104 @@ export class EditorStore {
 		this.apply(next, options, { changed: moving.map((b) => b.id) });
 	}
 
-	/**
-	 * Apply Markdown typed in the source editor, keeping block ids stable
-	 * where possible. `origin` tells listeners where the text came from.
-	 */
-	setFromSource(markdown: string, origin: ChangeOrigin = "source") {
-		const parsed = parseWithMap(markdown);
-		const old = this.state.blocks;
-		const idMap = new Map<string, string>();
-		const blocks = parsed.blocks.map((block, i) => {
-			const prev = old[i];
-			if (prev && prev.type === block.type) {
-				idMap.set(block.id, prev.id);
-				return { ...block, id: prev.id };
+	/** The textarea may show a draft while a long code fence is still open. */
+	getSourceMarkdown = (): string =>
+		this.project().sourceDraft ?? this.getMarkdown();
+
+	subscribeSource = (notify: () => void) => {
+		this.sourceDraftListeners.add(notify);
+		const unsubscribe = this.subscribeChanges(notify);
+		return () => {
+			unsubscribe();
+			this.sourceDraftListeners.delete(notify);
+		};
+	};
+
+	/** Apply source text, using a textarea splice when it matches the committed text. */
+	setFromSource(
+		markdown: string,
+		origin: ChangeOrigin = "source",
+		edit?: SourceEdit,
+	) {
+		const projection = this.project();
+		const previous = this.getMarkdown();
+		if (markdown === previous) {
+			this.setSourceDraft(projection, undefined);
+			return;
+		}
+		// The placeholder paragraph has no source range after the text is cleared.
+		const snapshot = (projection.sourceSnapshot ??= prepareSource(
+			projection.ranges.length ? projection.blocks : [],
+			{ markdown: previous, ranges: projection.ranges },
+		));
+		const result =
+			projection.sourceDraft === undefined &&
+			edit &&
+			Number.isInteger(edit.from) &&
+			Number.isInteger(edit.to) &&
+			0 <= edit.from &&
+			edit.from <= edit.to &&
+			edit.to <= previous.length &&
+			markdown.length ===
+				previous.length - (edit.to - edit.from) + edit.insert.length &&
+			markdown.startsWith(previous.slice(0, edit.from)) &&
+			markdown.startsWith(edit.insert, edit.from) &&
+			markdown.endsWith(previous.slice(edit.to))
+				? applySourceEdit(snapshot, edit)
+				: replaceSourceMarkdown(snapshot, markdown);
+		if (result.deferred) {
+			if (
+				origin === "source" &&
+				(this.state.mode === "source" || this.state.mode === "split")
+			) {
+				this.setSourceDraft(projection, result.markdown);
+			} else {
+				this.commitWholeSource(markdown, origin);
 			}
-			return block;
-		});
-		const ranges = parsed.ranges.map((r) => ({
-			...r,
-			id: idMap.get(r.id) ?? r.id,
-		}));
+			return;
+		}
+		// T7's materialized plan keeps unchanged objects and owns any new arrays.
+		const blocks = result.plan.length
+			? (result.blocks as Block[])
+			: projection.blocks;
+		const ranges = result.ranges as LineRange[];
 		this.commit(blocks, {
-			coalesce: "source",
+			coalesce: origin === "source" ? "source" : undefined,
 			source: { markdown, ranges },
 			origin,
 		});
+		if (
+			this.projection?.ranges === ranges &&
+			this.projection.markdown === markdown
+		) {
+			this.projection.sourceSnapshot = result;
+		}
+	}
+
+	private setSourceDraft(projection: Projection, markdown: string | undefined) {
+		if (projection.sourceDraft === markdown) return;
+		projection.sourceDraft = markdown;
+		for (const notify of this.sourceDraftListeners) notify();
+	}
+
+	private commitWholeSource(markdown: string, origin: ChangeOrigin) {
+		const parsed = parseWithMap(markdown);
+		const { blocks } = reconcileSourceBlocks(
+			this.state.blocks,
+			parsed.blocks,
+			[],
+			undefined,
+		);
+		const ranges = parsed.ranges.map((range, i) => ({
+			...range,
+			id: blocks[i].id,
+		}));
+		this.commit(blocks, { source: { markdown, ranges }, origin });
+	}
+
+	private flushSourceDraft() {
+		const draft = this.projection?.sourceDraft;
+		if (draft !== undefined) this.commitWholeSource(draft, "source");
 	}
 
 	load(blocks: Block[]) {
@@ -642,6 +726,13 @@ export class EditorStore {
 	}
 
 	setMode(mode: ViewMode) {
+		if (
+			(this.state.mode === "source" || this.state.mode === "split") &&
+			mode !== "source" &&
+			mode !== "split"
+		) {
+			this.flushSourceDraft();
+		}
 		this.set({ mode, slash: null });
 	}
 
