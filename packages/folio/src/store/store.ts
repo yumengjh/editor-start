@@ -1,4 +1,10 @@
-import { type LineRange, parseWithMap, serializeWithMap } from "../markdown";
+import {
+	joinLayout,
+	type LineRange,
+	MarkdownCache,
+	type MarkdownLayout,
+	parseWithMap,
+} from "../markdown";
 import { createBlock } from "../model/schema";
 import type {
 	Block,
@@ -6,6 +12,13 @@ import type {
 	FocusTarget,
 	ViewMode,
 } from "../model/types";
+import {
+	type DocStats,
+	OutlineBuilder,
+	type OutlineItem,
+	StatsCounter,
+} from "./derived";
+import { StateWatchers } from "./watch";
 
 export interface SlashState {
 	blockId: string;
@@ -38,11 +51,12 @@ export const defaultSettings: Settings = {
 	inlineToolbar: true,
 };
 
+/**
+ * The editor state. Markdown is not part of it: it is generated on demand
+ * with `store.getMarkdown()` / `store.getRanges()`.
+ */
 export interface EditorState {
 	blocks: Block[];
-	markdown: string;
-	/** Source line range of each block in `markdown`. */
-	ranges: LineRange[];
 	mode: ViewMode;
 	settings: Settings;
 	/** Block ids in block-selection mode, in document order. */
@@ -52,8 +66,32 @@ export interface EditorState {
 	slash: SlashState | null;
 	canUndo: boolean;
 	canRedo: boolean;
-	/** Bumps on every document change; used by autosave. */
+	/** Bumps on every document change. */
 	revision: number;
+}
+
+/**
+ * What caused a document change:
+ * - `edit`: typing and editing commands in the block editor;
+ * - `undo` / `redo`;
+ * - `source`: text typed in the Markdown source editor;
+ * - `load`: the document was replaced from outside (`value` prop,
+ *   `setMarkdown`, `setBlocks`, file import, new document, `store.load`).
+ */
+export type ChangeOrigin = "edit" | "undo" | "redo" | "load" | "source";
+
+/** A document change, as passed to `subscribeChanges` listeners and `onChange`. */
+export interface EditorChange {
+	/** `state.revision` after the change. */
+	revision: number;
+	origin: ChangeOrigin;
+	/**
+	 * Ids of the blocks the change modified, inserted, removed or moved, when
+	 * the store knows them without comparing documents. Undefined when any
+	 * block may have changed (undo, redo, load, source edits, and `commit()`
+	 * of a whole new block array).
+	 */
+	blockIds?: readonly string[];
 }
 
 interface Snapshot {
@@ -70,32 +108,66 @@ export interface CommitOptions {
 	source?: { markdown: string; ranges: LineRange[] };
 	/** Skip the undo history (e.g. loading a document). */
 	history?: false;
+	/** What caused the change: "edit" by default, "source" when `source` is given. */
+	origin?: ChangeOrigin;
 }
 
 type FocusHandler = (position: FocusPosition) => boolean | undefined;
-type Listener = () => void;
+/** State listener; receives the top-level keys whose values changed. */
+export type StateListener = (changed: ReadonlySet<keyof EditorState>) => void;
+export type ChangeListener = (change: EditorChange) => void;
+
+/** The Markdown of one blocks array: serialized, or the text typed in the source editor. */
+interface Projection {
+	blocks: Block[];
+	ranges: LineRange[];
+	layout?: MarkdownLayout;
+	markdown?: string;
+	lines?: number;
+}
+
+/** What a change helper already knows about the array it commits. */
+interface ChangeHint {
+	changed?: readonly string[];
+	/** An id → index map that is still valid for the new array. */
+	positions?: Map<string, number>;
+}
 
 const COALESCE_MS = 900;
 const HISTORY_LIMIT = 300;
 
+function countNewlines(text: string) {
+	let n = 0;
+	for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) n++;
+	return n;
+}
+
 export class EditorStore {
 	state: EditorState;
-	private listeners = new Set<Listener>();
+	/** Keyed subscriptions (used by `useEditor`): notified only when a key they read changes. */
+	readonly watchers = new StateWatchers();
+	private listeners = new Set<StateListener>();
+	private changeListeners = new Set<ChangeListener>();
+	private blockListeners = new Map<string, Set<() => void>>();
 	private undoStack: Snapshot[] = [];
 	private redoStack: Snapshot[] = [];
 	private lastCoalesce: { key: string; at: number } | null = null;
 	private focusHandlers = new Map<string, FocusHandler>();
 	private pendingFocus: FocusTarget | null = null;
+	private serializer = new MarkdownCache();
+	private stats: StatsCounter | null = null;
+	private outline: OutlineBuilder | null = null;
+	private projection: Projection | null = null;
+	private index: { blocks: Block[]; positions: Map<string, number> } | null =
+		null;
+	private selection: { ids: string[]; set: Set<string> } | null = null;
 	/** Most recent caret position reported by an editable block. */
 	caret: FocusTarget | null = null;
 
 	constructor(blocks: Block[], settings: Settings = defaultSettings) {
 		const doc = blocks.length ? blocks : [createBlock("paragraph")];
-		const { markdown, ranges } = serializeWithMap(doc);
 		this.state = {
 			blocks: doc,
-			markdown,
-			ranges,
 			mode: "wysiwyg",
 			settings,
 			selected: [],
@@ -109,32 +181,196 @@ export class EditorStore {
 
 	/* ---------------------------- subscription ---------------------------- */
 
-	subscribe = (listener: Listener) => {
+	/** Listen to every state change. */
+	subscribe = (listener: StateListener) => {
 		this.listeners.add(listener);
 		return () => this.listeners.delete(listener);
 	};
 
+	/** Listen to document changes: one call per commit, undo, redo or load. */
+	subscribeChanges(listener: ChangeListener): () => void {
+		this.changeListeners.add(listener);
+		return () => {
+			this.changeListeners.delete(listener);
+		};
+	}
+
+	/** Listen to one block's selected / active state; only called when that block's state changes. */
+	subscribeBlock(id: string, listener: () => void): () => void {
+		let listeners = this.blockListeners.get(id);
+		if (!listeners) {
+			listeners = new Set();
+			this.blockListeners.set(id, listeners);
+		}
+		listeners.add(listener);
+		return () => {
+			listeners.delete(listener);
+			if (!listeners.size && this.blockListeners.get(id) === listeners)
+				this.blockListeners.delete(id);
+		};
+	}
+
 	getState = () => this.state;
 
 	private set(patch: Partial<EditorState>) {
-		this.state = { ...this.state, ...patch };
-		for (const l of this.listeners) l();
+		const prev = this.state;
+		const next = { ...prev, ...patch };
+		this.state = next;
+		const changed = new Set<keyof EditorState>();
+		for (const key of Object.keys(patch) as Array<keyof EditorState>)
+			if (prev[key] !== next[key]) changed.add(key);
+		if (this.blockListeners.size) {
+			if (changed.has("selected"))
+				this.notifySelection(prev.selected, next.selected);
+			if (changed.has("activeId")) {
+				this.notifyBlock(prev.activeId);
+				this.notifyBlock(next.activeId);
+			}
+		}
+		if (changed.size) this.watchers.dispatch(changed);
+		for (const l of this.listeners) l(changed);
+	}
+
+	private emit(change: EditorChange) {
+		for (const l of this.changeListeners) l(change);
+	}
+
+	private notifyBlock(id: string | null) {
+		const listeners = id ? this.blockListeners.get(id) : undefined;
+		if (listeners) for (const l of listeners) l();
+	}
+
+	/** Notify the blocks that entered or left the selection. */
+	private notifySelection(prev: string[], next: string[]) {
+		const before = new Set(prev);
+		const after = new Set(next);
+		if (this.blockListeners.size < before.size + after.size) {
+			for (const id of [...this.blockListeners.keys()])
+				if (before.has(id) !== after.has(id)) this.notifyBlock(id);
+			return;
+		}
+		for (const id of before) if (!after.has(id)) this.notifyBlock(id);
+		for (const id of after) if (!before.has(id)) this.notifyBlock(id);
 	}
 
 	/* ------------------------------ queries ------------------------------- */
 
+	/** id → index for `blocks`, built once per blocks array. */
+	private positions(blocks = this.state.blocks): Map<string, number> {
+		if (this.index?.blocks === blocks) return this.index.positions;
+		const positions = new Map<string, number>();
+		for (let i = 0; i < blocks.length; i++) {
+			const id = blocks[i].id;
+			if (!positions.has(id)) positions.set(id, i);
+		}
+		this.index = { blocks, positions };
+		return positions;
+	}
+
 	indexOf(id: string) {
-		return this.state.blocks.findIndex((b) => b.id === id);
+		return this.positions().get(id) ?? -1;
 	}
 
 	get(id: string): Block | undefined {
-		return this.state.blocks.find((b) => b.id === id);
+		const index = this.positions().get(id);
+		return index === undefined ? undefined : this.state.blocks[index];
+	}
+
+	isSelected(id: string): boolean {
+		const ids = this.state.selected;
+		if (ids.length <= 8) return ids.includes(id);
+		if (this.selection?.ids !== ids)
+			this.selection = { ids, set: new Set(ids) };
+		return this.selection.set.has(id);
+	}
+
+	isActive(id: string): boolean {
+		return this.state.activeId === id;
+	}
+
+	/* ----------------------------- markdown ------------------------------- */
+
+	private project(): Projection {
+		const blocks = this.state.blocks;
+		let projection = this.projection;
+		if (!projection || projection.blocks !== blocks) {
+			const layout = this.serializer.layout(blocks);
+			projection = {
+				blocks,
+				ranges: layout.ranges,
+				layout,
+				lines: layout.lines,
+			};
+			this.projection = projection;
+		}
+		return projection;
+	}
+
+	/**
+	 * The document as Markdown. Generated on demand and cached until the
+	 * blocks change; only blocks changed since the last call are serialized
+	 * again. After an edit in the source editor it is the exact text typed.
+	 */
+	getMarkdown(): string {
+		const projection = this.project();
+		projection.markdown ??= projection.layout
+			? joinLayout(projection.layout)
+			: "";
+		return projection.markdown;
+	}
+
+	/** Source line range of each block in `getMarkdown()`, in block order. */
+	getRanges(): LineRange[] {
+		return this.project().ranges;
+	}
+
+	/** Source line range of one block in `getMarkdown()`. */
+	rangeOf(id: string): LineRange | undefined {
+		const ranges = this.getRanges();
+		const range = ranges[this.indexOf(id)];
+		return range?.id === id ? range : ranges.find((r) => r.id === id);
+	}
+
+	/**
+	 * Number of lines in `getMarkdown()` (its count of "\n"), counted
+	 * incrementally without generating the Markdown.
+	 */
+	getLineCount(): number {
+		const blocks = this.state.blocks;
+		const projection = this.projection;
+		if (projection?.blocks !== blocks) return this.serializer.lineCount(blocks);
+		projection.lines ??= countNewlines(projection.markdown ?? "");
+		return projection.lines;
+	}
+
+	/* ---------------------------- derived data ---------------------------- */
+
+	/** Word / character counts and reading time; only changed blocks are counted again. */
+	getStats(): DocStats {
+		this.stats ??= new StatsCounter();
+		return this.stats.get(this.state.blocks);
+	}
+
+	/** The headings, in order. The same array is returned while no heading changes. */
+	getOutline(): OutlineItem[] {
+		this.outline ??= new OutlineBuilder();
+		return this.outline.get(this.state.blocks);
 	}
 
 	/* ------------------------------ changes ------------------------------- */
 
 	commit(blocks: Block[], options: CommitOptions = {}) {
-		if (blocks.length === 0) blocks = [createBlock("paragraph")];
+		this.apply(blocks, options, {});
+	}
+
+	private apply(input: Block[], options: CommitOptions, hint: ChangeHint) {
+		let blocks = input;
+		let { changed, positions } = hint;
+		if (blocks.length === 0) {
+			blocks = [createBlock("paragraph")];
+			changed = undefined;
+			positions = undefined;
+		}
 		if (options.history !== false) {
 			const now = Date.now();
 			const merge =
@@ -150,23 +386,55 @@ export class EditorStore {
 				: null;
 			this.redoStack = [];
 		}
-		const { markdown, ranges } = options.source ?? serializeWithMap(blocks);
-		const ids = new Set(blocks.map((b) => b.id));
+		this.projection = options.source
+			? {
+					blocks,
+					markdown: options.source.markdown,
+					ranges: options.source.ranges,
+				}
+			: null;
+		if (positions) this.index = { blocks, positions };
 		if (options.focus !== undefined) this.pendingFocus = options.focus;
+		// Drop selected blocks that no longer exist (only when there is a selection).
+		let selected = this.state.selected;
+		if (selected.length) {
+			const ids = this.positions(blocks);
+			const kept = selected.filter((id) => ids.has(id));
+			if (kept.length !== selected.length) selected = kept;
+		}
+		const revision = this.state.revision + 1;
 		this.set({
 			blocks,
-			markdown,
-			ranges,
-			selected: this.state.selected.filter((id) => ids.has(id)),
+			selected,
 			canUndo: this.undoStack.length > 0,
 			canRedo: this.redoStack.length > 0,
-			revision: this.state.revision + 1,
+			revision,
 		});
+		const origin = options.origin ?? (options.source ? "source" : "edit");
+		this.emit(
+			changed ? { revision, origin, blockIds: changed } : { revision, origin },
+		);
 	}
 
-	update(id: string, fn: (block: Block) => Block, options?: CommitOptions) {
-		const blocks = this.state.blocks.map((b) => (b.id === id ? fn(b) : b));
-		this.commit(blocks, options);
+	/** Replace one block. Costs O(1) lookups plus one array copy, whatever the document size. */
+	update(id: string, fn: (block: Block) => Block, options: CommitOptions = {}) {
+		const blocks = this.state.blocks;
+		const positions = this.positions();
+		const index = positions.get(id);
+		const next = blocks.slice();
+		if (index === undefined) {
+			// Unknown id: commits the unchanged document, as it always has.
+			this.apply(next, options, { changed: [], positions });
+			return;
+		}
+		const prev = blocks[index];
+		const block = fn(prev);
+		next[index] = block;
+		const same = block.id === prev.id;
+		this.apply(next, options, {
+			changed: same ? [id] : [prev.id, block.id],
+			positions: same ? positions : undefined,
+		});
 	}
 
 	updateProps(
@@ -181,16 +449,25 @@ export class EditorStore {
 		);
 	}
 
-	/** Replace `count` blocks starting at `index` with `inserted`. */
+	/** Replace `count` blocks starting at `index` with `inserted` (same indexing as `Array#splice`). */
 	splice(
 		index: number,
 		count: number,
 		inserted: Block[],
-		options?: CommitOptions,
+		options: CommitOptions = {},
 	) {
-		const blocks = [...this.state.blocks];
-		blocks.splice(index, count, ...inserted);
-		this.commit(blocks, options);
+		const blocks = this.state.blocks;
+		const len = blocks.length;
+		const rel = Math.trunc(index) || 0;
+		const start = rel < 0 ? Math.max(len + rel, 0) : Math.min(rel, len);
+		const end =
+			start + Math.min(Math.max(Math.trunc(count) || 0, 0), len - start);
+		// No spread into Array#splice: it overflows the stack for very large pastes.
+		const next = blocks.slice(0, start).concat(inserted, blocks.slice(end));
+		const changed: string[] = [];
+		for (let i = start; i < end; i++) changed.push(blocks[i].id);
+		for (const block of inserted) changed.push(block.id);
+		this.apply(next, options, { changed });
 	}
 
 	insertAfter(id: string | null, inserted: Block[], options?: CommitOptions) {
@@ -198,32 +475,35 @@ export class EditorStore {
 		this.splice(index, 0, inserted, options);
 	}
 
-	remove(ids: string[], options?: CommitOptions) {
+	remove(ids: string[], options: CommitOptions = {}) {
 		const set = new Set(ids);
-		this.commit(
-			this.state.blocks.filter((b) => !set.has(b.id)),
-			options,
-		);
+		const removed: string[] = [];
+		const next = this.state.blocks.filter((b) => {
+			if (!set.has(b.id)) return true;
+			removed.push(b.id);
+			return false;
+		});
+		this.apply(next, options, { changed: removed });
 	}
 
 	/** Move the given blocks so they start at `toIndex` (index in the original list). */
-	move(ids: string[], toIndex: number, options?: CommitOptions) {
+	move(ids: string[], toIndex: number, options: CommitOptions = {}) {
+		const blocks = this.state.blocks;
 		const set = new Set(ids);
-		const moving = this.state.blocks.filter((b) => set.has(b.id));
+		const moving = blocks.filter((b) => set.has(b.id));
 		if (!moving.length) return;
-		const before = this.state.blocks
-			.slice(0, toIndex)
-			.filter((b) => !set.has(b.id));
-		const after = this.state.blocks
-			.slice(toIndex)
-			.filter((b) => !set.has(b.id));
+		const before = blocks.slice(0, toIndex).filter((b) => !set.has(b.id));
+		const after = blocks.slice(toIndex).filter((b) => !set.has(b.id));
 		const next = [...before, ...moving, ...after];
-		if (next.every((b, i) => b === this.state.blocks[i])) return;
-		this.commit(next, options);
+		if (next.every((b, i) => b === blocks[i])) return;
+		this.apply(next, options, { changed: moving.map((b) => b.id) });
 	}
 
-	/** Apply Markdown typed in the source editor, keeping block ids stable where possible. */
-	setFromSource(markdown: string) {
+	/**
+	 * Apply Markdown typed in the source editor, keeping block ids stable
+	 * where possible. `origin` tells listeners where the text came from.
+	 */
+	setFromSource(markdown: string, origin: ChangeOrigin = "source") {
 		const parsed = parseWithMap(markdown);
 		const old = this.state.blocks;
 		const idMap = new Map<string, string>();
@@ -242,14 +522,19 @@ export class EditorStore {
 		this.commit(blocks, {
 			coalesce: "source",
 			source: { markdown, ranges },
+			origin,
 		});
 	}
 
 	load(blocks: Block[]) {
 		this.undoStack = [];
 		this.redoStack = [];
-		this.commit(blocks, { history: false, focus: null });
-		this.set({ canUndo: false, canRedo: false, selected: [] });
+		this.apply(blocks, { history: false, focus: null, origin: "load" }, {});
+		this.set({
+			canUndo: false,
+			canRedo: false,
+			selected: this.state.selected.length ? [] : this.state.selected,
+		});
 	}
 
 	/* ------------------------------ history ------------------------------- */
@@ -258,34 +543,34 @@ export class EditorStore {
 		const snap = this.undoStack.pop();
 		if (!snap) return;
 		this.redoStack.push({ blocks: this.state.blocks, focus: this.caret });
-		this.restore(snap);
+		this.restore(snap, "undo");
 	}
 
 	redo() {
 		const snap = this.redoStack.pop();
 		if (!snap) return;
 		this.undoStack.push({ blocks: this.state.blocks, focus: this.caret });
-		this.restore(snap);
+		this.restore(snap, "redo");
 	}
 
-	private restore(snap: Snapshot) {
+	private restore(snap: Snapshot, origin: ChangeOrigin) {
 		this.lastCoalesce = null;
-		const { markdown, ranges } = serializeWithMap(snap.blocks);
+		this.projection = null;
 		const focus =
 			snap.focus && snap.blocks.some((b) => b.id === snap.focus?.blockId)
 				? snap.focus
 				: null;
 		this.pendingFocus = focus;
+		const revision = this.state.revision + 1;
 		this.set({
 			blocks: snap.blocks,
-			markdown,
-			ranges,
-			selected: [],
+			selected: this.state.selected.length ? [] : this.state.selected,
 			slash: null,
 			canUndo: this.undoStack.length > 0,
 			canRedo: this.redoStack.length > 0,
-			revision: this.state.revision + 1,
+			revision,
 		});
+		this.emit({ revision, origin });
 	}
 
 	/* ------------------------------- focus -------------------------------- */

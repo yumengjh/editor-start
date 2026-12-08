@@ -65,10 +65,13 @@ export {
 } from "./model/schema";
 export * from "./model/types";
 export * as commands from "./store/commands";
+export type { DocStats, OutlineItem } from "./store/derived";
 export { createStorage, type Storage } from "./store/persist";
 export {
+	type ChangeOrigin,
 	type CommitOptions,
 	defaultSettings,
+	type EditorChange,
 	type EditorState,
 	EditorStore,
 	type Settings,

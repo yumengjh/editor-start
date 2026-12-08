@@ -1,7 +1,17 @@
-import { createContext, useContext, useSyncExternalStore } from "react";
+import {
+	createContext,
+	useCallback,
+	useContext,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import type { Translate } from "../i18n";
+import type { LineRange } from "../markdown";
 import type { FolioAPI } from "../options";
+import { idleThrottle } from "../store/schedule";
 import type { EditorState, EditorStore } from "../store/store";
+import { createWatcher, type StateWatcher } from "../store/watch";
 
 /** Imperative bridge so the focused text block can drive the open slash menu. */
 export interface SlashHandle {
@@ -59,14 +69,113 @@ export const useT = (): Translate => useRuntime().t;
 export const useLayer = (): HTMLElement => useRuntime().layer;
 export const useViewOptions = (): ViewOptions => useRuntime().options;
 
-/** Subscribe to a slice of editor state. The selector must return stable values. */
+/**
+ * Subscribe to a slice of editor state. The selector must return stable
+ * values and read the state through its argument: the component re-renders
+ * only when a top-level key the selector read (`blocks`, `mode`,
+ * `settings`…) changes.
+ */
 export function useEditor<T>(selector: (state: EditorState) => T): T {
 	const store = useStore();
-	return useSyncExternalStore(
-		store.subscribe,
-		() => selector(store.state),
-		() => selector(store.state),
+	const ref = useRef<StateWatcher | null>(null);
+	ref.current ??= createWatcher();
+	const watcher = ref.current;
+	const subscribe = useCallback(
+		(notify: () => void) => {
+			watcher.notify = notify;
+			return store.watchers.add(watcher);
+		},
+		[store, watcher],
 	);
+	const read = () => store.watchers.read(store.state, selector, watcher);
+	return useSyncExternalStore(subscribe, read, read);
+}
+
+/** Whether block `id` is block-selected. Re-renders only when that changes. */
+export function useIsSelected(id: string): boolean {
+	const store = useStore();
+	const subscribe = useCallback(
+		(notify: () => void) => store.subscribeBlock(id, notify),
+		[store, id],
+	);
+	const read = () => store.isSelected(id);
+	return useSyncExternalStore(subscribe, read, read);
+}
+
+/** Whether block `id` holds the focus. Re-renders only when that changes. */
+export function useIsActive(id: string): boolean {
+	const store = useStore();
+	const subscribe = useCallback(
+		(notify: () => void) => store.subscribeBlock(id, notify),
+		[store, id],
+	);
+	const read = () => store.isActive(id);
+	return useSyncExternalStore(subscribe, read, read);
+}
+
+/** Subscribe to a value derived from the document (re-read after every document change). */
+function useDocValue<T>(read: (store: EditorStore) => T): T {
+	const store = useStore();
+	const subscribe = useCallback(
+		(notify: () => void) =>
+			store.subscribe((changed) => {
+				if (changed.has("revision") || changed.has("blocks")) notify();
+			}),
+		[store],
+	);
+	const get = () => read(store);
+	return useSyncExternalStore(subscribe, get, get);
+}
+
+const readMarkdown = (store: EditorStore) => store.getMarkdown();
+const readRanges = (store: EditorStore) => store.getRanges();
+
+/** The document's Markdown. Only for views that show it: it is generated on demand. */
+export const useMarkdown = (): string => useDocValue(readMarkdown);
+/** Source line range of each block, aligned with `state.blocks`. */
+export const useLineRanges = (): LineRange[] => useDocValue(readRanges);
+
+/**
+ * A value derived from the document that may lag behind it, for views that
+ * are not worth updating on every keystroke (status bar, outline). Computed
+ * on mount, then again in idle time, at most every `interval` ms, after the
+ * blocks change. `compute` must depend on the store only; return the same
+ * value to skip re-rendering.
+ */
+export function useIdleValue<T>(
+	compute: (store: EditorStore) => T,
+	interval = 500,
+): T {
+	const store = useStore();
+	const computeRef = useRef(compute);
+	computeRef.current = compute;
+	const [cell] = useState(() => ({
+		value: compute(store),
+		blocks: store.state.blocks,
+	}));
+	const subscribe = useCallback(
+		(notify: () => void) => {
+			const task = idleThrottle(() => {
+				cell.blocks = store.state.blocks;
+				const value = computeRef.current(store);
+				if (Object.is(value, cell.value)) return;
+				cell.value = value;
+				notify();
+			}, interval);
+			const off = store.subscribe((changed) => {
+				if (changed.has("blocks")) task.schedule();
+			});
+			// Changed between the first render and this subscription.
+			if (store.state.blocks !== cell.blocks) task.schedule();
+			return () => {
+				off();
+				task.cancel();
+			};
+		},
+		[store, cell, interval],
+	);
+	const read = () => cell.value;
+	return useSyncExternalStore(subscribe, read, read);
 }
 
 /** Whether `node` belongs to this editor instance (its root or its layer). */
