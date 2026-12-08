@@ -536,10 +536,11 @@ export class EditorStore {
 			return;
 		}
 		// The placeholder paragraph has no source range after the text is cleared.
-		const snapshot = (projection.sourceSnapshot ??= prepareSource(
+		projection.sourceSnapshot ??= prepareSource(
 			projection.ranges.length ? projection.blocks : [],
 			{ markdown: previous, ranges: projection.ranges },
-		));
+		);
+		const snapshot = projection.sourceSnapshot;
 		const result =
 			projection.sourceDraft === undefined &&
 			edit &&
