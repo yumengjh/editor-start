@@ -40,7 +40,7 @@ const editor = createEditor("#editor", {
 	defaultValue: "# 你好\n\n开始写作…",
 	locale: "zh",
 	// change = { revision, origin, blockIds? }，不带全文；需要时再用 editor.getMarkdown() 读取
-	onChange: (change, editor) => markDirty(change.revision),
+	onChange: (change) => markDirty(change.revision),
 	onSave: (editor) => save(editor.getMarkdown()),
 });
 
@@ -126,7 +126,7 @@ React 中通过 `ref` 获取，原生用法由 `createEditor` 返回（另有 `u
 
 | 方法 | 说明 |
 | --- | --- |
-| `getMarkdown()` / `setMarkdown(md, { history? })` | 读写 Markdown。`getMarkdown()` 按需生成（只重新序列化改过的块），缓存到下次修改；`history: false` 同时清空撤销栈 |
+| `getMarkdown()` / `setMarkdown(md, { history? })` | 读写 Markdown。`getMarkdown()` 按需拼接全文，复用未改动且列表上下文相同的块文本。生成结果缓存到下次修改。`history: false` 同时清空撤销栈 |
 | `getBlocks()` / `setBlocks(blocks)` | 读写块数组 |
 | `getHTML()` / `getTitle()` | 导出 HTML / 文档标题（第一个标题或第一行） |
 | `getMode()` / `setMode()`、`getTheme()` / `setTheme()`、`getSettings()` / `setSettings()` | 视图状态 |

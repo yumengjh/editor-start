@@ -317,11 +317,14 @@ export function duplicateBlocks(store: EditorStore, ids: string[]) {
 	const set = new Set(ids);
 	const copies: Block[] = [];
 	const blocks: Block[] = [];
-	const last = store.state.blocks.filter((b) => set.has(b.id)).at(-1);
-	for (const b of store.state.blocks) {
+	const source = store.state.blocks;
+	let last = source.length - 1;
+	while (last >= 0 && !set.has(source[last].id)) last--;
+	for (let i = 0; i < source.length; i++) {
+		const b = source[i];
 		blocks.push(b);
 		if (set.has(b.id)) copies.push({ ...structuredClone(b), id: newId() });
-		if (b === last) blocks.push(...copies);
+		if (i === last) for (const copy of copies) blocks.push(copy);
 	}
 	store.commit(blocks);
 	store.select(copies.map((c) => c.id));
@@ -471,11 +474,15 @@ export function subtreeEnd(blocks: Block[], index: number): number {
  */
 export function dragGroup(store: EditorStore, id: string): [number, number] {
 	const blocks = store.state.blocks;
-	const sel = store.state.selected;
-	if (sel.includes(id)) {
-		const indexes = sel.map((s) => store.indexOf(s)).filter((i) => i >= 0);
-		const first = Math.min(...indexes);
-		const last = Math.max(...indexes);
+	if (store.isSelected(id)) {
+		let first = blocks.length;
+		let last = -1;
+		for (const selected of store.state.selected) {
+			const index = store.indexOf(selected);
+			if (index < 0) continue;
+			first = Math.min(first, index);
+			last = Math.max(last, index);
+		}
 		return [first, subtreeEnd(blocks, last)];
 	}
 	const index = store.indexOf(id);
