@@ -5,6 +5,7 @@
  * editor API, load timings, `folio-bench:*` performance marks and the probes
  * e2e/perf.spec.ts uses to measure typing and scrolling.
  */
+import { flushSync } from "react-dom";
 import type { Block } from "../src/model/types";
 import type { FolioAPI } from "../src/options";
 import { docStats, findTypingTarget, generateBlocks } from "./genDoc";
@@ -78,17 +79,19 @@ export function startBench(editor: FolioAPI, params: BenchParams): FolioBench {
 		// shows the document, then for the main thread to be free again.
 		let paintedAt = 0;
 		let prev = 0;
-		let quietWithoutTarget = 0;
+		let quietWithoutEditable = 0;
 		for (;;) {
 			const now = await afterNextFrame();
 			if (paintedAt) {
 				if (now - prev < QUIET_FRAME_MS) break;
-			} else if (targetEl()?.querySelector("[data-rich]")) {
+			} else if (
+				editor.root?.querySelector(".fo-editor-scroller [data-rich]")
+			) {
 				paintedAt = now;
 				mark("paint", now);
 			} else if (prev && now - prev < QUIET_FRAME_MS) {
-				if (++quietWithoutTarget > 120)
-					throw new Error("The typing target never rendered");
+				if (++quietWithoutEditable > 120)
+					throw new Error("No editable block rendered in the first viewport");
 			}
 			prev = now;
 		}
@@ -178,18 +181,17 @@ function createProbes(
 
 	return {
 		focusTarget() {
-			if (!targetId || !targetEl()) return false;
+			if (!targetId) return false;
+			if (!targetEl()) {
+				flushSync(() => editor.store.scrollToBlock(targetId, "center"));
+				if (!targetEl()) return false;
+			}
 			editor.store.focus(targetId, "end");
 			const active = document.activeElement;
 			return Boolean(active && targetEl()?.contains(active));
 		},
 		revealTarget() {
-			const el = targetEl();
-			const scroller = el?.closest<HTMLElement>("[data-scroller]");
-			if (!el || !scroller) return false;
-			scroller.scrollTop +=
-				el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-			return true;
+			return targetId ? editor.store.scrollToBlock(targetId, "start") : false;
 		},
 		async settle(count, timeoutMs) {
 			const deadline = performance.now() + timeoutMs;

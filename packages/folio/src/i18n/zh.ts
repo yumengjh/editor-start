@@ -208,4 +208,13 @@ export const zh: Messages = {
 		dark: "深色模式",
 		label: "主题：{{mode}}。点击切换主题。",
 	},
+	find: {
+		title: "在文档中查找",
+		query: "查找文本",
+		count: "{{current}} / {{total}}",
+		empty: "没有匹配项",
+		previous: "上一个匹配项",
+		next: "下一个匹配项",
+		close: "关闭查找",
+	},
 };

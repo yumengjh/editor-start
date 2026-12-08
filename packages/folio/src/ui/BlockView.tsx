@@ -11,6 +11,7 @@ interface BlockViewProps {
 	index: number;
 	ordinal: number;
 	readOnly: boolean;
+	sourceCursor?: boolean;
 	onHandleDown(e: ReactPointerEvent, id: string): void;
 }
 
@@ -19,6 +20,7 @@ function BlockViewImpl({
 	index,
 	ordinal,
 	readOnly,
+	sourceCursor,
 	onHandleDown,
 }: BlockViewProps) {
 	const { t, options } = useRuntime();
@@ -68,7 +70,7 @@ function BlockViewImpl({
 
 	return (
 		<div
-			className={`fo-blk fo-blk-${block.type}${selected ? " selected" : ""}${active ? " active" : ""}`}
+			className={`fo-blk fo-blk-${block.type}${selected ? " selected" : ""}${active ? " active" : ""}${sourceCursor ? " fo-source-cursor" : ""}`}
 			data-block-id={block.id}
 			data-lh={lineHeight ? "" : undefined}
 			style={style}

@@ -4,12 +4,12 @@ import {
 	useCallback,
 	useEffect,
 	useLayoutEffect,
-	useMemo,
 	useRef,
 	useState,
 } from "react";
 import { readClipboard } from "../dom/paste";
-import { createBlock, hasContent, listOrdinals, newId } from "../model/schema";
+import { caretRect } from "../dom/selection";
+import { createBlock, hasContent, newId } from "../model/schema";
 import {
 	deleteBlocks,
 	duplicateBlocks,
@@ -23,25 +23,93 @@ import { BlockMenu } from "./BlockMenu";
 import { BlockView } from "./BlockView";
 import { startBlockDrag } from "./blockDrag";
 import { useEditor, useRuntime } from "./context";
+import {
+	blockIdAtNode,
+	MOUNTED_BLOCKS,
+	SCROLLER_SELECTOR,
+	scrollAtEdge,
+	scrollport,
+} from "./virtual/blockGeometry";
+import { ListOrdinalCache } from "./virtual/listOrdinalCache";
+import { useBlockHeights } from "./virtual/useBlockHeights";
+import { useBlockPins } from "./virtual/useBlockPins";
+import { VirtualList, type VirtualListHandle } from "./virtual/VirtualList";
+
+const AUTO_VIRTUALIZE_AFTER = 300;
+const findEditorScroller = (element: HTMLElement) =>
+	element.closest<HTMLElement>(SCROLLER_SELECTOR);
 
 interface Props {
 	readOnly?: boolean;
+	sourceCursor?: string | null;
 }
 
 export function BlockList(props: Props) {
 	const { store, options } = useRuntime();
 	const readOnly = props.readOnly ?? options.readOnly;
 	const blocks = useEditor((s) => s.blocks);
-	const selectedCount = useEditor((s) => s.selected.length);
+	const selected = useEditor((s) => s.selected);
+	const selectedCount = selected.length;
+	const activeId = useEditor((s) => s.activeId);
+	const slashId = useEditor((s) => s.slash?.blockId);
+	const font = useEditor((s) => s.settings.font);
+	const virtual =
+		options.virtualize === true ||
+		(options.virtualize !== false && blocks.length > AUTO_VIRTUALIZE_AFTER);
 	const root = useRef<HTMLDivElement>(null);
-	const ordinals = useMemo(() => listOrdinals(blocks), [blocks]);
+	const virtualList = useRef<VirtualListHandle>(null);
+	const onMeasure = useBlockHeights(store, root, virtualList, virtual, font);
+	const { focused, composing, composingId, endpoints } = useBlockPins(
+		root,
+		virtual,
+	);
+	const [ordinals] = useState(() => new ListOrdinalCache());
+	const [dragIds, setDragIds] = useState<readonly string[]>([]);
+	const cancelDrag = useRef<(() => void) | undefined>(undefined);
 	const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null);
 	const dragSelect = useRef<{
-		from: string | null;
-		active: boolean;
+		pointerId: number;
+		from: string;
+		insideBlock: boolean;
+		last: string | null;
+		startX: number;
+		startY: number;
 		x: number;
 		y: number;
 	} | null>(null);
+
+	ordinals.update(store);
+	useLayoutEffect(
+		() =>
+			store.subscribeChanges((change) =>
+				ordinals.update(store, change.blockIds),
+			),
+		[ordinals, store],
+	);
+
+	useLayoutEffect(() => {
+		const unregister = store.registerBlockScroller((id, align) => {
+			if (virtual) {
+				const index = store.indexOf(id);
+				if (!virtualList.current || index < 0) return false;
+				virtualList.current.scrollToIndex(index, align);
+				return true;
+			}
+			const block = root.current?.querySelector<HTMLElement>(
+				`.fo-blocks > .fo-blk[data-block-id="${CSS.escape(id)}"]`,
+			);
+			if (!block) return false;
+			block.scrollIntoView({
+				block: align === "auto" ? "nearest" : align,
+				behavior: "instant",
+			});
+			return true;
+		});
+		return () => {
+			cancelDrag.current?.();
+			unregister();
+		};
+	}, [store, virtual]);
 
 	// Apply caret requests once the new block DOM exists.
 	useLayoutEffect(() => {
@@ -61,36 +129,50 @@ export function BlockList(props: Props) {
 		root.current?.focus({ preventScroll: true });
 	}, [selectedCount, readOnly]);
 
-	const blockAt = (x: number, y: number) => {
-		const el = document
-			.elementFromPoint(x, y)
-			?.closest<HTMLElement>("[data-block-id]");
-		if (el && root.current?.contains(el)) return el.dataset.blockId ?? null;
-		// Outside any block: nearest by vertical position.
-		const els = root.current?.querySelectorAll<HTMLElement>(
-			":scope > .fo-blocks > [data-block-id]",
-		);
-		if (!els?.length) return null;
-		for (const b of els) {
-			const r = b.getBoundingClientRect();
-			if (y < r.bottom) return b.dataset.blockId ?? null;
-		}
-		return els[els.length - 1].dataset.blockId ?? null;
-	};
+	const blockAt = useCallback(
+		(x: number, y: number) => {
+			const element = root.current;
+			const list = element?.querySelector<HTMLElement>(".fo-blocks");
+			if (!list || !element) return null;
+			const scroller = findEditorScroller(element);
+			if (scroller) {
+				const { top, bottom } = scrollport(scroller);
+				y = Math.max(top, Math.min(bottom - 1, y));
+			}
+			const id = blockIdAtNode(
+				list,
+				element.ownerDocument.elementFromPoint(x, y),
+			);
+			if (id) return id;
+			if (virtual) {
+				const tree = store.blockTree;
+				const index = tree.indexAtOffset(y - list.getBoundingClientRect().top);
+				return index >= 0 ? tree.idAt(index) : null;
+			}
+			// Outside any block: nearest by vertical position.
+			const rows = list.querySelectorAll<HTMLElement>(MOUNTED_BLOCKS);
+			for (const row of rows) {
+				if (y < row.getBoundingClientRect().bottom)
+					return row.dataset.blockId ?? null;
+			}
+			return rows[rows.length - 1]?.dataset.blockId ?? null;
+		},
+		[store, virtual],
+	);
 
 	/* ------------------------- mouse range selection ------------------------- */
 
 	const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
 		if (readOnly || e.button !== 0) return;
 		const target = e.target as HTMLElement;
+		if (!e.currentTarget.contains(target)) return;
 		if (
 			target.closest(
 				".fo-blk-gutter, button, input, textarea, select, video, audio, iframe, [data-interactive], .fo-floating",
 			)
 		)
 			return;
-		const blockEl = target.closest<HTMLElement>("[data-block-id]");
-		const id = blockEl?.dataset.blockId ?? null;
+		const id = blockIdAtNode(e.currentTarget, target);
 		if (target.closest("[data-select-on-click]") && id) {
 			e.preventDefault();
 			if (e.shiftKey && store.state.selected.length)
@@ -108,43 +190,84 @@ export function BlockList(props: Props) {
 			store.selectRange(store.state.activeId, id);
 			return;
 		}
-		if (!blockEl) {
-			// Pressed on the page margin: start a block range selection.
-			store.clearSelection();
-		}
+		if (!id) store.clearSelection();
+		const from = id ?? blockAt(e.clientX, e.clientY);
+		if (!from) return;
 		dragSelect.current = {
-			from: id,
-			active: false,
+			pointerId: e.pointerId,
+			from,
+			insideBlock: id !== null,
+			last: null,
+			startX: e.clientX,
+			startY: e.clientY,
 			x: e.clientX,
 			y: e.clientY,
 		};
 	};
 
 	useEffect(() => {
-		const move = (e: PointerEvent) => {
-			const d = dragSelect.current;
-			if (!d || !(e.buttons & 1)) return;
-			const current = blockAt(e.clientX, e.clientY);
-			if (!current) return;
-			const from = d.from ?? blockAt(d.x, d.y);
-			if (!from) return;
-			if (!d.active && current === from && d.from) return;
-			if (!d.active && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;
-			d.active = true;
-			window.getSelection()?.removeAllRanges();
-			(document.activeElement as HTMLElement | null)?.blur?.();
-			store.selectRange(from, current);
+		const element = root.current;
+		const doc = element?.ownerDocument;
+		const view = doc?.defaultView;
+		if (!element || !doc || !view || readOnly) return;
+		const scroller = findEditorScroller(element);
+		let frame = 0;
+		const update = () => {
+			const drag = dragSelect.current;
+			if (!drag) return;
+			const current = blockAt(drag.x, drag.y);
+			if (!current || current === drag.last) return;
+			if (!drag.last) {
+				if (drag.insideBlock && current === drag.from) return;
+				if (Math.hypot(drag.x - drag.startX, drag.y - drag.startY) < 6) return;
+				view.getSelection()?.removeAllRanges();
+				element.focus({ preventScroll: true });
+			}
+			drag.last = current;
+			store.selectRange(drag.from, current);
 		};
-		const up = () => {
+		const tick = () => {
+			frame = 0;
+			const drag = dragSelect.current;
+			if (!drag?.last) return;
+			if (scrollAtEdge(scroller, drag.y)) update();
+			frame = view.requestAnimationFrame(tick);
+		};
+		const stop = () => {
 			dragSelect.current = null;
+			if (frame) view.cancelAnimationFrame(frame);
+			frame = 0;
 		};
-		window.addEventListener("pointermove", move);
-		window.addEventListener("pointerup", up);
+		const move = (e: PointerEvent) => {
+			const drag = dragSelect.current;
+			if (!drag || e.pointerId !== drag.pointerId) return;
+			if (!(e.buttons & 1)) return stop();
+			drag.x = e.clientX;
+			drag.y = e.clientY;
+			update();
+			if (scroller && drag.last && !frame)
+				frame = view.requestAnimationFrame(tick);
+		};
+		const up = (e: PointerEvent) => {
+			if (dragSelect.current?.pointerId === e.pointerId) stop();
+		};
+		const onScroll = () => {
+			if (dragSelect.current?.last) update();
+		};
+		view.addEventListener("pointermove", move);
+		view.addEventListener("pointerup", up);
+		view.addEventListener("pointercancel", up);
+		view.addEventListener("blur", stop);
+		scroller?.addEventListener("scroll", onScroll, { passive: true });
 		return () => {
-			window.removeEventListener("pointermove", move);
-			window.removeEventListener("pointerup", up);
+			view.removeEventListener("pointermove", move);
+			view.removeEventListener("pointerup", up);
+			view.removeEventListener("pointercancel", up);
+			view.removeEventListener("blur", stop);
+			scroller?.removeEventListener("scroll", onScroll);
+			stop();
 		};
-	});
+	}, [store, readOnly, blockAt]);
 
 	/* ----------------------------- drag handle ------------------------------ */
 
@@ -157,12 +280,18 @@ export function BlockList(props: Props) {
 			const handleRect = (
 				e.currentTarget as HTMLElement
 			).getBoundingClientRect();
-			startBlockDrag({
+			cancelDrag.current?.();
+			cancelDrag.current = startBlockDrag({
 				store,
 				id,
 				event: e,
 				container,
-				scroller: root.current?.closest<HTMLElement>("[data-scroller]") ?? null,
+				scroller: findEditorScroller(container),
+				virtual,
+				onPin: (ids) => {
+					setDragIds(ids);
+					if (!ids.length) cancelDrag.current = undefined;
+				},
 				onClick: () => {
 					store.select(
 						store.state.selected.includes(id) ? store.state.selected : [id],
@@ -171,15 +300,26 @@ export function BlockList(props: Props) {
 				},
 			});
 		},
-		[store],
+		[store, virtual],
 	);
 
 	/* -------------------------- selection keyboard -------------------------- */
 
 	const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+		const target = e.target;
+		if (
+			readOnly ||
+			e.defaultPrevented ||
+			e.nativeEvent.isComposing ||
+			e.keyCode === 229 ||
+			composing.current ||
+			!(target instanceof HTMLElement) ||
+			!e.currentTarget.contains(target)
+		)
+			return;
 		const mod = e.metaKey || e.ctrlKey;
 		const key = e.key.toLowerCase();
-		const inSourceLike = (e.target as HTMLElement).closest(
+		const inSourceLike = target.closest(
 			".fo-code-lang, .fo-caption, .fo-image-url",
 		);
 		if (mod && key === "z" && !inSourceLike) {
@@ -193,13 +333,68 @@ export function BlockList(props: Props) {
 			store.redo();
 			return;
 		}
+		const plain = !e.altKey && !e.shiftKey;
+		const page = plain && !mod && (e.key === "PageUp" || e.key === "PageDown");
+		const boundary = plain && mod && (e.key === "Home" || e.key === "End");
+		const upwards = e.key === "PageUp" || e.key === "Home";
+		const scroller =
+			virtual && (boundary || page)
+				? findEditorScroller(e.currentTarget)
+				: null;
+		if (scroller && target.matches(".fo-tb .fo-rich[contenteditable=true]")) {
+			const id = blockIdAtNode(e.currentTarget, target);
+			const list = e.currentTarget.querySelector<HTMLElement>(".fo-blocks");
+			if (!id || !list) return;
+			const tree = store.blockTree;
+			const caret = page ? caretRect(target) : null;
+			const step = upwards ? -scroller.clientHeight : scroller.clientHeight;
+			const probe =
+				(caret?.top ?? target.getBoundingClientRect().top) -
+				list.getBoundingClientRect().top;
+			const index = page
+				? tree.indexAtOffset(probe + step)
+				: upwards
+					? 0
+					: tree.size - 1;
+			if (index < 0) return;
+			const next = tree.idAt(index);
+			// Let native page keys move within an editor that spans a whole viewport.
+			if (page && next === id) return;
+			e.preventDefault();
+			if (page) scroller.scrollBy({ top: step, behavior: "instant" });
+			store.focus(
+				next,
+				caret
+					? { x: caret.left, edge: upwards ? "bottom" : "top" }
+					: upwards
+						? "start"
+						: "end",
+			);
+			if (boundary) store.scrollToBlock(next, upwards ? "start" : "end");
+			return;
+		}
 		if (e.target !== root.current) return;
 		const sel = store.state.selected;
 		if (!sel.length) return;
 		const blocksNow = store.state.blocks;
 		const first = store.indexOf(sel[0]);
 		const last = store.indexOf(sel[sel.length - 1]);
-		if (e.key === "Escape") {
+		if (scroller) {
+			const tree = store.blockTree;
+			const edge = upwards ? first : last;
+			if (edge < 0) return;
+			const delta = upwards ? -scroller.clientHeight : scroller.clientHeight;
+			const index = page
+				? tree.indexAtOffset(tree.offsetOf(edge) + delta)
+				: upwards
+					? 0
+					: tree.size - 1;
+			const id = tree.idAt(index);
+			e.preventDefault();
+			if (page) scroller.scrollBy({ top: delta, behavior: "instant" });
+			store.scrollToBlock(id, page ? "auto" : upwards ? "start" : "end");
+			store.select([id]);
+		} else if (e.key === "Escape") {
 			e.preventDefault();
 			store.clearSelection();
 		} else if (e.key === "Backspace" || e.key === "Delete") {
@@ -226,12 +421,10 @@ export function BlockList(props: Props) {
 		} else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
 			e.preventDefault();
 			const up = e.key === "ArrowUp";
-			if (e.shiftKey) {
-				const extra = blocksNow[up ? first - 1 : last + 1];
-				if (extra) store.select([...sel, extra.id]);
-			} else {
-				const target = blocksNow[up ? first - 1 : last + 1];
-				if (target) store.select([target.id]);
+			const next = blocksNow[up ? first - 1 : last + 1];
+			if (next) {
+				store.select(e.shiftKey ? [...sel, next.id] : [next.id]);
+				store.scrollToBlock(next.id);
 			}
 		} else if (mod && key === "a") {
 			e.preventDefault();
@@ -273,7 +466,10 @@ export function BlockList(props: Props) {
 			if (!payload) return;
 			const sel = store.state.selected;
 			const index = store.indexOf(sel[0]);
-			const remaining = store.state.blocks.filter((b) => !sel.includes(b.id));
+			const selectedIds = new Set(sel);
+			const remaining = store.state.blocks.filter(
+				(b) => !selectedIds.has(b.id),
+			);
 			const insert =
 				payload.kind === "blocks"
 					? payload.blocks.map((b) => ({ ...b, id: newId() }))
@@ -326,6 +522,35 @@ export function BlockList(props: Props) {
 		if (e.clientY > bottom) focusEnd(store);
 	};
 
+	const renderBlock = (index: number) => {
+		const block = blocks[index];
+		return (
+			<BlockView
+				key={block.id}
+				block={block}
+				index={index}
+				ordinal={ordinals.get(blocks, index)}
+				readOnly={readOnly}
+				sourceCursor={props.sourceCursor === block.id}
+				onHandleDown={onHandleDown}
+			/>
+		);
+	};
+	const pinnedKeys = virtual
+		? [
+				activeId,
+				focused,
+				composingId,
+				...endpoints,
+				selected[0],
+				selected.at(-1),
+				menu?.id,
+				slashId,
+				...dragIds,
+			].filter((id): id is string => Boolean(id))
+		: undefined;
+	const heightIndex = store.blockTree;
+
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: editor surface
 		<div
@@ -340,21 +565,29 @@ export function BlockList(props: Props) {
 			onDrop={onDrop}
 			onClick={onClickBelow}
 		>
-			<div
-				className="fo-blocks"
-				data-single={blocks.length === 1 ? "" : undefined}
-			>
-				{blocks.map((block, i) => (
-					<BlockView
-						key={block.id}
-						block={block}
-						index={i}
-						ordinal={ordinals[i]}
-						readOnly={readOnly}
-						onHandleDown={onHandleDown}
-					/>
-				))}
-			</div>
+			{virtual ? (
+				<VirtualList
+					ref={virtualList}
+					className={`fo-blocks fo-blocks-virtual${blocks.length === 1 ? " fo-blocks-single" : ""}`}
+					count={blocks.length}
+					heightIndex={heightIndex}
+					getKey={(index) => heightIndex.idAt(index)}
+					indexOfKey={(key) =>
+						typeof key === "string" ? heightIndex.indexOf(key) : -1
+					}
+					renderItem={renderBlock}
+					pinnedKeys={pinnedKeys}
+					onMeasure={onMeasure}
+					scrollTarget={findEditorScroller}
+				/>
+			) : (
+				<div
+					className="fo-blocks"
+					data-single={blocks.length === 1 ? "" : undefined}
+				>
+					{blocks.map((_, index) => renderBlock(index))}
+				</div>
+			)}
 			{menu ? (
 				<BlockMenu
 					id={menu.id}
