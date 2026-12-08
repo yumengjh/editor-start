@@ -1,12 +1,15 @@
 import {
 	type CustomItem,
 	DEFAULT_HEADER,
+	type FolioAPI,
 	FolioEditor,
 	type Theme,
 } from "@folio/editor/react";
 import "@folio/editor/style.css";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { parseBenchParams } from "../../packages/folio/bench/params";
+import type { BenchParams } from "../../packages/folio/bench/types";
 import { localizePath } from "../i18n/routing";
 import { getResolvedTheme } from "../lib/theme";
 import { useLocale } from "./LocaleProvider";
@@ -23,7 +26,7 @@ function readTheme(): Theme {
 }
 
 /** Keep the page (<html>) theme in step with the editor's, as the template does. */
-function applyPageTheme(mode: Theme) {
+function applyPageTheme(mode: Theme, persist: boolean) {
 	const resolved = getResolvedTheme(
 		mode,
 		window.matchMedia("(prefers-color-scheme: dark)").matches,
@@ -34,7 +37,24 @@ function applyPageTheme(mode: Theme) {
 	if (mode === "auto") root.removeAttribute("data-theme");
 	else root.setAttribute("data-theme", mode);
 	root.style.colorScheme = resolved;
-	window.localStorage.setItem("theme", mode);
+	if (persist) window.localStorage.setItem("theme", mode);
+}
+
+/**
+ * Benchmark mode, `?bench=<blocks>&seed=<n>` (see packages/folio/bench): the
+ * page loads a generated document instead of the sample and never writes to
+ * localStorage, so the visitor's saved document stays untouched.
+ */
+function readBenchParams(): BenchParams | null {
+	if (typeof window === "undefined") return null;
+	return parseBenchParams(window.location.search);
+}
+
+/** The benchmark runtime is a separate chunk: normal visits never download it. */
+async function startBench(editor: FolioAPI, params: BenchParams) {
+	performance.mark("folio-bench:ready");
+	const { startBench } = await import("../../packages/folio/bench/page");
+	startBench(editor, params);
 }
 
 /**
@@ -45,6 +65,7 @@ export function EditorPage() {
 	const locale = useLocale();
 	const { t } = useTranslation();
 	const [theme, setTheme] = useState<Theme>(readTheme);
+	const [bench] = useState(readBenchParams);
 
 	const header = useMemo(() => {
 		const language: CustomItem = {
@@ -64,19 +85,20 @@ export function EditorPage() {
 		<FolioEditor
 			className="app-editor"
 			locale={locale}
-			defaultValue={sampleMarkdown(locale)}
-			storageKey="folio"
+			defaultValue={bench ? "" : sampleMarkdown(locale)}
+			storageKey={bench ? undefined : "folio"}
 			header={header}
 			theme={theme}
 			onThemeChange={(next) => {
 				setTheme(next);
-				applyPageTheme(next);
+				applyPageTheme(next, !bench);
 			}}
 			onChange={(_, editor) => {
 				document.title = `${editor.getTitle()} · Folio`;
 			}}
 			onReady={(editor) => {
 				document.title = `${editor.getTitle()} · Folio`;
+				if (bench) void startBench(editor, bench);
 			}}
 			fallback={<output className="app-loading">{t("app.loading")}</output>}
 		/>
