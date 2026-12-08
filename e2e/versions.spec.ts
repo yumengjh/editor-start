@@ -2,11 +2,13 @@
  * Version history: automatic and named versions, the comparison view,
  * restoring a whole version or one block, and versions kept in IndexedDB.
  *
- * The 100k-block measurement at the end is opt-in:
+ * The 100k-block measurements at the end are opt-in:
  *   FOLIO_VERSIONS_PERF=1 E2E_PORT=4183 playwright test e2e/versions.spec.ts -g "100k"
- * FOLIO_VERSIONS_PERF_MODE picks the editor mode underneath the overlay
- * (default "source", so the measurement does not depend on how the editor
- * itself renders 100k blocks); FOLIO_VERSIONS_PERF_BLOCKS the size.
+ * One measures the comparison alone (the editor's page is not rendered under
+ * the overlay) and asserts the targets; the other measures it over the
+ * editor's own rendering of the document, in FOLIO_VERSIONS_PERF_MODE
+ * (default "source"), and only reports. FOLIO_VERSIONS_PERF_BLOCKS sets the
+ * size.
  */
 import { expect, type Page, test } from "@playwright/test";
 
@@ -182,6 +184,17 @@ test("compares a version with the previous one", async ({ page }) => {
 	).toHaveText(/Beta paragraph/);
 	// No per-block restore between two stored versions.
 	await expect(page.locator(".fo-versions-row-restore")).toHaveCount(0);
+
+	// Reopening starts again from the newest version and the document.
+	await page.locator(".fo-versions-pick", { hasText: "First" }).click();
+	await closeHistory(page);
+	await openHistory(page);
+	await expect(page.locator(".fo-versions-item.on")).toContainText("Second");
+	await expect(page.getByRole("tab", { name: "当前文档" })).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
+	await expect(page.locator(".fo-versions-position")).toHaveText("没有改动");
 });
 
 test("restores a version as one undo step", async ({ page }) => {
@@ -225,6 +238,254 @@ test("opens from the keyboard and lists the shortcut in help", async ({
 	await expect(page.locator(".fo-dialog")).toContainText("版本历史");
 });
 
+interface PerfResult {
+	blocks: number;
+	mode: string;
+	editor: "hidden" | "rendered";
+	saveVersionMs: number;
+	firstOpenMs: number;
+	reopenMs: number;
+	expandMs: number;
+	scroll: {
+		frames: number;
+		p50: number;
+		p95: number;
+		max: number;
+		longTasks: number;
+		longestTask: number;
+		scrolledPx: number;
+		renderedRows: number;
+	};
+	oldestMs: number;
+	coldOpenMs: number;
+	coldSwitchMs: number;
+}
+
+/**
+ * Save a version of a generated document, edit three blocks far apart, then
+ * time opening the comparison, unfolding and scrolling it, comparing the
+ * oldest version with nothing, and opening it again with no hash cached.
+ */
+async function measureVersions(
+	page: Page,
+	{ mode, hideEditor }: { mode: string; hideEditor: boolean },
+): Promise<PerfResult> {
+	const size = Number(process.env.FOLIO_VERSIONS_PERF_BLOCKS ?? 100_000);
+	await page.goto(`/?bench=${size}&seed=1&load=manual`);
+	await page.waitForFunction(
+		() => window.__folioBench?.status === "generated",
+		undefined,
+		{ timeout: 180_000 },
+	);
+	if (hideEditor)
+		await page.addStyleTag({
+			content: ".folio :is(.fo-source-page, .fo-blocks) { display: none; }",
+		});
+	const blocks = await page.evaluate(async (m) => {
+		const bench = window.__folioBench;
+		if (!bench) throw new Error("no bench");
+		bench.editor.setMode(m as "source");
+		// Outside WYSIWYG mode the bench never sees its typing target render and
+		// gives up waiting; the document is in the store either way.
+		await bench.load().catch(() => null);
+		return bench.editor.getBlocks().length;
+	}, mode);
+	expect(blocks).toBe(size);
+
+	const saveMs = await page.evaluate(async () => {
+		const bench = window.__folioBench;
+		if (!bench) throw new Error("no bench");
+		const start = performance.now();
+		await bench.editor.saveVersion("base");
+		return performance.now() - start;
+	});
+	await page.evaluate(async () => {
+		const bench = window.__folioBench;
+		if (!bench) throw new Error("no bench");
+		const { editor } = bench;
+		const blocks = editor.getBlocks();
+		for (const at of [0.1, 0.5, 0.9]) {
+			let i = Math.floor(blocks.length * at);
+			while (!Array.isArray(blocks[i].content)) i++;
+			editor.store.update(blocks[i].id, (b) => ({
+				...b,
+				content: [...(b.content ?? []), { text: " (edited)" }],
+			}));
+		}
+		// Let the editor render its own edits first.
+		for (let i = 0; i < 5; i++)
+			await new Promise((r) => requestAnimationFrame(() => r(null)));
+	});
+
+	/** Run `action`, then wait for the frame that paints `position`. */
+	const timed = (action: "open" | "base" | "previous", position: string) =>
+		page.evaluate(
+			async ({ action, position }) => {
+				const bench = window.__folioBench;
+				if (!bench) throw new Error("no bench");
+				const start = performance.now();
+				if (action === "open") bench.editor.openHistory();
+				else if (action === "previous")
+					document
+						.querySelectorAll<HTMLButtonElement>(
+							".fo-versions-compare-head [role='tab']",
+						)[1]
+						?.click();
+				else
+					Array.from(
+						document.querySelectorAll<HTMLButtonElement>(".fo-versions-pick"),
+					)
+						.find((b) => b.textContent?.includes("base"))
+						?.click();
+				await new Promise<void>((resolve, reject) => {
+					const check = () => {
+						const shown =
+							document.querySelector(".fo-versions-position")?.textContent ===
+								position &&
+							document.querySelector(".fo-versions-row, .fo-versions-fold");
+						if (shown) requestAnimationFrame(() => resolve());
+						else if (performance.now() - start > 60_000) {
+							const at = document.querySelector(".fo-versions-position");
+							reject(
+								new Error(
+									`${action}: waited for "${position}", shows "${at?.textContent}"`,
+								),
+							);
+						} else requestAnimationFrame(check);
+					};
+					check();
+				});
+				return performance.now() - start;
+			},
+			{ action, position },
+		);
+	const close = () =>
+		page.evaluate(async () => {
+			document
+				.querySelector<HTMLButtonElement>(".fo-versions-bar button")
+				?.click();
+			for (let i = 0; i < 3; i++)
+				await new Promise((r) => requestAnimationFrame(() => r(null)));
+		});
+
+	const firstOpenMs = await timed("open", "1 / 3");
+	await close();
+	const reopenMs = await timed("open", "1 / 3");
+
+	// Unfold the longest run of unchanged blocks and fling through it.
+	const expandMs = await page.evaluate(async () => {
+		const scroller = document.querySelector<HTMLElement>(
+			".fo-versions-scroller",
+		);
+		if (!scroller) throw new Error("no scroller");
+		const count = (b: HTMLButtonElement) =>
+			Number(b.textContent?.replace(/\D/g, "") ?? 0);
+		const [fold] = Array.from(
+			document.querySelectorAll<HTMLButtonElement>(".fo-versions-fold-btn"),
+		).sort((a, b) => count(b) - count(a));
+		if (!fold) throw new Error("no fold");
+		const top =
+			fold.getBoundingClientRect().top -
+			scroller.getBoundingClientRect().top +
+			scroller.scrollTop;
+		const start = performance.now();
+		fold.click();
+		await new Promise((r) => requestAnimationFrame(() => r(null)));
+		await new Promise((r) => requestAnimationFrame(() => r(null)));
+		const ms = performance.now() - start;
+		scroller.scrollTop = top;
+		await new Promise((r) => requestAnimationFrame(() => r(null)));
+		return ms;
+	});
+	const scroll = await page.evaluate(async () => {
+		const scroller = document.querySelector<HTMLElement>(
+			".fo-versions-scroller",
+		);
+		if (!scroller) throw new Error("no scroller");
+		const longTasks: number[] = [];
+		const observer = new PerformanceObserver((list) => {
+			for (const entry of list.getEntries()) longTasks.push(entry.duration);
+		});
+		try {
+			observer.observe({ type: "longtask", buffered: false });
+		} catch {}
+		const from = scroller.scrollTop;
+		const intervals: number[] = [];
+		let last = performance.now();
+		for (let i = 0; i < 240; i++) {
+			scroller.scrollTop += 1200;
+			await new Promise((r) => requestAnimationFrame(() => r(null)));
+			const now = performance.now();
+			intervals.push(now - last);
+			last = now;
+		}
+		observer.disconnect();
+		intervals.sort((a, b) => a - b);
+		const at = (q: number) =>
+			Math.round(intervals[Math.floor((intervals.length - 1) * q)] * 10) / 10;
+		return {
+			frames: intervals.length,
+			p50: at(0.5),
+			p95: at(0.95),
+			max: at(1),
+			longTasks: longTasks.length,
+			longestTask: Math.round(Math.max(0, ...longTasks)),
+			scrolledPx: Math.round(scroller.scrollTop - from),
+			renderedRows: document.querySelectorAll(".fo-versions-row").length,
+		};
+	});
+
+	// The oldest version against nothing: every block is new.
+	const oldestMs = await timed("previous", `1 / ${size}`);
+	await close();
+
+	// After a reload nothing is hashed yet. Replace the document with equal
+	// copies: a safe point saves the document first, and opening compares
+	// that version with copies that were never hashed.
+	await page.evaluate(() => {
+		const bench = window.__folioBench;
+		if (!bench) throw new Error("no bench");
+		const { editor } = bench;
+		editor.store.load(editor.getBlocks().map((b) => ({ ...b })));
+	});
+	await expect
+		.poll(
+			() =>
+				page.evaluate(async () => {
+					const versions = await window.__folioBench?.editor.listVersions();
+					return versions?.length ?? 0;
+				}),
+			{ timeout: 120_000 },
+		)
+		.toBe(2);
+	await page.evaluate(async () => {
+		for (let i = 0; i < 5; i++)
+			await new Promise((r) => requestAnimationFrame(() => r(null)));
+	});
+	const coldOpenMs = await timed("open", "没有改动");
+	const coldSwitchMs = await timed("base", "1 / 3");
+
+	const result: PerfResult = {
+		blocks: size,
+		mode,
+		editor: hideEditor ? "hidden" : "rendered",
+		saveVersionMs: Math.round(saveMs),
+		firstOpenMs: Math.round(firstOpenMs),
+		reopenMs: Math.round(reopenMs),
+		expandMs: Math.round(expandMs),
+		scroll,
+		oldestMs: Math.round(oldestMs),
+		coldOpenMs: Math.round(coldOpenMs),
+		coldSwitchMs: Math.round(coldSwitchMs),
+	};
+	console.log(`versions perf ${JSON.stringify(result)}`);
+	test.info().annotations.push({
+		type: "versions-perf",
+		description: JSON.stringify(result),
+	});
+	return result;
+}
+
 test.describe("100k blocks", () => {
 	test.skip(
 		!process.env.FOLIO_VERSIONS_PERF,
@@ -232,165 +493,24 @@ test.describe("100k blocks", () => {
 	);
 	test.setTimeout(20 * 60_000);
 
-	test("opens the comparison in under a second and scrolls smoothly", async ({
+	test("opens the comparison in under a second and scrolls it smoothly", async ({
 		page,
 	}) => {
-		const size = Number(process.env.FOLIO_VERSIONS_PERF_BLOCKS ?? 100_000);
-		const mode = process.env.FOLIO_VERSIONS_PERF_MODE ?? "source";
-		await page.goto(`/?bench=${size}&seed=1&load=manual`);
-		await page.waitForFunction(
-			() => window.__folioBench?.status === "generated",
-			undefined,
-			{ timeout: 180_000 },
-		);
-		await page.evaluate((m) => {
-			window.__folioBench?.editor.setMode(m as "source");
-		}, mode);
-		await page.evaluate(() => window.__folioBench?.load());
-
-		// A version of the whole document, then three edits far apart.
-		const saveMs = await page.evaluate(async () => {
-			const bench = window.__folioBench;
-			if (!bench) throw new Error("no bench");
-			const start = performance.now();
-			await bench.editor.saveVersion("base");
-			return performance.now() - start;
+		const result = await measureVersions(page, {
+			mode: "source",
+			hideEditor: true,
 		});
-		await page.evaluate(() => {
-			const bench = window.__folioBench;
-			if (!bench) throw new Error("no bench");
-			const { editor } = bench;
-			const blocks = editor.getBlocks();
-			for (const at of [0.1, 0.5, 0.9]) {
-				let i = Math.floor(blocks.length * at);
-				while (!Array.isArray(blocks[i].content)) i++;
-				editor.store.update(blocks[i].id, (b) => ({
-					...b,
-					content: [...(b.content ?? []), { text: " (edited)" }],
-				}));
-			}
-		});
+		expect(result.firstOpenMs).toBeLessThan(1000);
+		expect(result.reopenMs).toBeLessThan(1000);
+		expect(result.scroll.p95).toBeLessThan(34);
+	});
 
-		/** Open history (the newest version is compared) and wait for its painted rows. */
-		const open = () =>
-			page.evaluate(async () => {
-				const bench = window.__folioBench;
-				if (!bench) throw new Error("no bench");
-				const start = performance.now();
-				bench.editor.openHistory();
-				await new Promise<void>((resolve) => {
-					const check = () => {
-						const ready =
-							document.querySelector(".fo-versions-row.is-modified") &&
-							document.querySelector(".fo-versions-position")?.textContent ===
-								"1 / 3";
-						if (ready) requestAnimationFrame(() => resolve());
-						else requestAnimationFrame(check);
-					};
-					check();
-				});
-				return performance.now() - start;
-			});
-		const close = () =>
-			page.evaluate(() => {
-				document
-					.querySelector<HTMLButtonElement>(".fo-versions-bar button")
-					?.click();
-			});
-
-		const firstOpenMs = await open();
-		await close();
-		const reopenMs = await open();
-
-		// Unfold the longest run of unchanged blocks and fling through it.
-		const expandMs = await page.evaluate(async () => {
-			const folds = Array.from(
-				document.querySelectorAll<HTMLButtonElement>(".fo-versions-fold-btn"),
-			);
-			const count = (b: HTMLButtonElement) =>
-				Number(b.textContent?.replace(/\D/g, "") ?? 0);
-			folds.sort((a, b) => count(b) - count(a));
-			const start = performance.now();
-			folds[0]?.click();
-			await new Promise((r) => requestAnimationFrame(() => r(null)));
-			await new Promise((r) => requestAnimationFrame(() => r(null)));
-			return performance.now() - start;
+	test("reports the comparison over the editor's own rendering", async ({
+		page,
+	}) => {
+		await measureVersions(page, {
+			mode: process.env.FOLIO_VERSIONS_PERF_MODE ?? "source",
+			hideEditor: false,
 		});
-		const scroll = await page.evaluate(async () => {
-			const scroller = document.querySelector<HTMLElement>(
-				".fo-versions-scroller",
-			);
-			if (!scroller) throw new Error("no scroller");
-			const longTasks: number[] = [];
-			const observer = new PerformanceObserver((list) => {
-				for (const entry of list.getEntries()) longTasks.push(entry.duration);
-			});
-			try {
-				observer.observe({ type: "longtask", buffered: false });
-			} catch {}
-			const intervals: number[] = [];
-			let last = performance.now();
-			for (let i = 0; i < 240; i++) {
-				scroller.scrollTop += 1200;
-				await new Promise((r) => requestAnimationFrame(() => r(null)));
-				const now = performance.now();
-				intervals.push(now - last);
-				last = now;
-			}
-			observer.disconnect();
-			intervals.sort((a, b) => a - b);
-			const at = (q: number) =>
-				Math.round(intervals[Math.floor((intervals.length - 1) * q)] * 10) / 10;
-			return {
-				frames: intervals.length,
-				p50: at(0.5),
-				p95: at(0.95),
-				max: at(1),
-				longTasks: longTasks.length,
-				longestTask: Math.round(Math.max(0, ...longTasks)),
-				scrolledPx: Math.round(scroller.scrollTop),
-				renderedRows: document.querySelectorAll(".fo-versions-row").length,
-			};
-		});
-		await close();
-
-		// After a reload nothing is hashed yet: replace the document with equal
-		// copies and compare again.
-		await page.evaluate(() => {
-			const bench = window.__folioBench;
-			if (!bench) throw new Error("no bench");
-			const { editor } = bench;
-			editor.store.load(editor.getBlocks().map((b) => ({ ...b })));
-		});
-		await expect
-			.poll(
-				() =>
-					page.evaluate(async () => {
-						const versions = await window.__folioBench?.editor.listVersions();
-						return versions?.length ?? 0;
-					}),
-				{ timeout: 120_000 },
-			)
-			.toBe(2);
-		const coldOpenMs = await open();
-
-		const result = {
-			blocks: size,
-			mode,
-			saveVersionMs: Math.round(saveMs),
-			firstOpenMs: Math.round(firstOpenMs),
-			reopenMs: Math.round(reopenMs),
-			coldOpenMs: Math.round(coldOpenMs),
-			expandMs: Math.round(expandMs),
-			scroll,
-		};
-		console.log(`versions perf ${JSON.stringify(result)}`);
-		test.info().annotations.push({
-			type: "versions-perf",
-			description: JSON.stringify(result),
-		});
-		expect(firstOpenMs).toBeLessThan(1000);
-		expect(reopenMs).toBeLessThan(1000);
-		expect(scroll.p95).toBeLessThan(50);
 	});
 });
