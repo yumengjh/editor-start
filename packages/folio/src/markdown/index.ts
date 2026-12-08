@@ -1,6 +1,7 @@
 import { escapeHtml, runsToHtml, textOf } from "../model/inline";
 import {
 	allSchemas,
+	type BlockSchema,
 	createBlock,
 	getSchema,
 	indentOf,
@@ -242,54 +243,289 @@ function serializeBlock(block: Block): string {
 	return toFencedJson(block);
 }
 
-export function serializeWithMap(blocks: Block[]): SerializeResult {
+/** Number of lines in `text` (same as `text.split("\n").length`). */
+function countLines(text: string): number {
+	let lines = 1;
+	for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1))
+		lines++;
+	return lines;
+}
+
+/** One block's serialized text in its list context. */
+interface BlockText {
+	text: string;
+	/** Number of lines in `text`. */
+	lines: number;
+	/** List items: the column where the content of nested items starts. */
+	column: number;
+}
+
+type ListSpec = NonNullable<BlockSchema["list"]>;
+
+/**
+ * Serialize a block at the given list position. `ordinal` and `pad` (the
+ * indentation width of a nested list item) only matter for list items.
+ */
+type RenderBlock = (
+	block: Block,
+	schema: BlockSchema | undefined,
+	ordinal: number,
+	pad: number,
+) => BlockText;
+
+/** Escaped lines of a list item's text, without its marker and indentation. */
+function listBody(block: Block, schema: BlockSchema): string[] {
+	const body =
+		schema.toMarkdown(block, serializeContext) + blockStyleComment(block);
+	return escapeLineStarts(body).split("\n");
+}
+
+function listItem(
+	block: Block,
+	list: ListSpec,
+	body: string[],
+	ordinal: number,
+	padWidth: number,
+): BlockText {
+	const pad = " ".repeat(padWidth);
+	const marker = list.marker(block, ordinal);
+	const hang = " ".repeat(pad.length + marker.length + 1);
+	const [first, ...rest] = body;
+	const text = [`${pad}${marker} ${first}`, ...rest.map((l) => hang + l)]
+		.join("\n")
+		.replace(/[ \t]+$/gm, "");
+	return {
+		text,
+		lines: countLines(text),
+		column: pad.length + marker.length + 1,
+	};
+}
+
+const renderBlock: RenderBlock = (block, schema, ordinal, pad) => {
+	if (schema?.list)
+		return listItem(block, schema.list, listBody(block, schema), ordinal, pad);
+	const text = serializeBlock(block) + blockStyleComment(block);
+	return { text, lines: countLines(text), column: 0 };
+};
+
+/** Serialized document before the final join. */
+export interface MarkdownLayout {
+	/** Block texts interleaved with separators; joined (plus "\n") they form the Markdown. */
+	parts: string[];
+	/** Source line range of each block, in block order. */
+	ranges: LineRange[];
+	/** Number of lines of the joined Markdown (its count of "\n"). */
+	lines: number;
+}
+
+/** Lay blocks out as Markdown: list numbering, nesting and blank lines. */
+function layoutBlocks(blocks: Block[], render: RenderBlock): MarkdownLayout {
 	const ordinals = listOrdinals(blocks);
 	const parts: string[] = [];
 	const ranges: LineRange[] = [];
 	let line = 0;
 	// For list nesting: the column at which each level's content starts.
-	let columns: number[] = [];
+	const columns: number[] = [];
 	let prev: Block | undefined;
-
-	blocks.forEach((block, index) => {
+	for (let index = 0; index < blocks.length; index++) {
+		const block = blocks[index];
 		const schema = getSchema(block.type);
-		let text: string;
+		let out: BlockText;
 		if (schema?.list) {
 			const level = Math.min(indentOf(block), columns.length);
-			columns = columns.slice(0, level);
-			const pad = " ".repeat(level > 0 ? columns[level - 1] : 0);
-			const marker = schema.list.marker(block, ordinals[index]);
-			const body =
-				schema.toMarkdown(block, serializeContext) + blockStyleComment(block);
-			const hang = " ".repeat(pad.length + marker.length + 1);
-			const [first, ...rest] = escapeLineStarts(body).split("\n");
-			text = [`${pad}${marker} ${first}`, ...rest.map((l) => hang + l)]
-				.join("\n")
-				.replace(/[ \t]+$/gm, "");
-			columns[level] = pad.length + marker.length + 1;
+			columns.length = level;
+			out = render(
+				block,
+				schema,
+				ordinals[index],
+				level > 0 ? columns[level - 1] : 0,
+			);
+			columns[level] = out.column;
 		} else {
-			columns = [];
-			text = serializeBlock(block) + blockStyleComment(block);
+			columns.length = 0;
+			out = render(block, schema, 0, 0);
 		}
 		const tight = prev && isTight(prev, block);
 		if (parts.length > 0) {
 			parts.push(tight ? "\n" : "\n\n");
 			line += tight ? 1 : 2;
 		}
-		const lineCount = text.split("\n").length;
-		ranges.push({ id: block.id, from: line, to: line + lineCount - 1 });
-		parts.push(text);
-		line += lineCount - 1;
+		ranges.push({ id: block.id, from: line, to: line + out.lines - 1 });
+		parts.push(out.text);
+		line += out.lines - 1;
 		prev = block;
-	});
-	const markdown = parts.join("");
-	return { markdown: markdown ? `${markdown}\n` : "", ranges };
+	}
+	// The joined text is empty only for a single empty block (or none);
+	// otherwise it is followed by a final newline.
+	const empty = parts.length === 0 || (parts.length === 1 && parts[0] === "");
+	return { parts, ranges, lines: empty ? 0 : line + 1 };
 }
 
-function isTight(a: Block, b: Block) {
-	const sa = getSchema(a.type);
-	const sb = getSchema(b.type);
-	if (!sa?.list || !sb?.list) return false;
+/** Join a layout into the final Markdown text. */
+export function joinLayout(layout: MarkdownLayout): string {
+	const markdown = layout.parts.join("");
+	return markdown ? `${markdown}\n` : "";
+}
+
+export function serializeWithMap(blocks: Block[]): SerializeResult {
+	const layout = layoutBlocks(blocks, renderBlock);
+	return { markdown: joinLayout(layout), ranges: layout.ranges };
+}
+
+interface LineInfo {
+	schema: BlockSchema | undefined;
+	/** Lines of the block's own text (list items: of the body). */
+	lines: number;
+	list: boolean;
+}
+
+interface CacheEntry {
+	/** The schema the text was produced with (re-registering a type invalidates it). */
+	schema: BlockSchema | undefined;
+	/** Last text produced for the block. */
+	text?: BlockText;
+	/** List items: escaped body lines, and the context `text` was assembled for. */
+	body?: string[];
+	ordinal?: number;
+	pad?: number;
+}
+
+/**
+ * Incremental Markdown serializer. Remembers each block's text by block
+ * object (and, for list items, by its number and indentation), so after a
+ * small change only the changed blocks are serialized again. The output is
+ * identical to `serializeWithMap`.
+ *
+ * Blocks must be treated as immutable once serialized, as the editor store
+ * does: change a block by replacing the object, never by mutating it.
+ */
+export class MarkdownCache {
+	private entries = new WeakMap<Block, CacheEntry>();
+
+	private render: RenderBlock = (block, schema, ordinal, pad) => {
+		let entry = this.entries.get(block);
+		if (!entry || entry.schema !== schema) {
+			entry = { schema };
+			this.entries.set(block, entry);
+		}
+		if (schema?.list) {
+			if (entry.text && entry.ordinal === ordinal && entry.pad === pad)
+				return entry.text;
+			entry.body ??= listBody(block, schema);
+			entry.ordinal = ordinal;
+			entry.pad = pad;
+			entry.text = listItem(block, schema.list, entry.body, ordinal, pad);
+			return entry.text;
+		}
+		entry.text ??= renderBlock(block, schema, ordinal, pad);
+		return entry.text;
+	};
+
+	/** Lay out the document, re-serializing only blocks not seen before. */
+	layout(blocks: Block[]): MarkdownLayout {
+		return layoutBlocks(blocks, this.render);
+	}
+
+	/** Line facts used by `lineCount`, per block object. */
+	private lineInfos = new WeakMap<Block, LineInfo>();
+	private counted: { blocks: readonly Block[]; total: number } | null = null;
+
+	/** The block's line facts, recomputed if its schema changed. */
+	private freshLines(block: Block): LineInfo {
+		const schema = getSchema(block.type);
+		let info = this.lineInfos.get(block);
+		if (info && info.schema === schema) return info;
+		let entry = this.entries.get(block);
+		if (!entry || entry.schema !== schema) {
+			entry = { schema };
+			this.entries.set(block, entry);
+		}
+		let lines: number;
+		if (schema?.list) {
+			// A list item has as many lines as its body, whatever its number.
+			entry.body ??= listBody(block, schema);
+			lines = entry.body.length;
+		} else {
+			entry.text ??= renderBlock(block, schema, 0, 0);
+			lines = entry.text.lines;
+		}
+		info = { schema, lines, list: Boolean(schema?.list) };
+		this.lineInfos.set(block, info);
+		return info;
+	}
+
+	/** The line facts last counted for the block. */
+	private countedLines(block: Block): LineInfo {
+		return this.lineInfos.get(block) ?? this.freshLines(block);
+	}
+
+	/**
+	 * Lines block `i` adds to the layout: its own lines after the first,
+	 * plus the separator before it. `fresh` re-checks the block's schema.
+	 */
+	private contribution(blocks: readonly Block[], i: number, fresh: boolean) {
+		const block = blocks[i];
+		const info = fresh ? this.freshLines(block) : this.countedLines(block);
+		if (i === 0) return info.lines - 1;
+		const prev = blocks[i - 1];
+		const tight = isTight(prev, block, this.countedLines(prev).list, info.list);
+		return info.lines - 1 + (tight ? 1 : 2);
+	}
+
+	/**
+	 * The number of lines of the Markdown (`layout(blocks).lines`) without
+	 * laying the document out: compared with the last counted array, only
+	 * the blocks between the common prefix and suffix are counted again.
+	 */
+	lineCount(blocks: Block[]): number {
+		const n = blocks.length;
+		// Zero or one block: the text may be empty (zero lines).
+		if (n <= 1) return layoutBlocks(blocks, this.render).lines;
+		const last = this.counted;
+		let total = 0;
+		if (last?.blocks === blocks) total = last.total;
+		else if (last && last.blocks.length > 1) {
+			const prev = last.blocks;
+			const m = prev.length;
+			let start = 0;
+			const shortest = Math.min(m, n);
+			while (start < shortest && prev[start] === blocks[start]) start++;
+			let endPrev = m;
+			let endNext = n;
+			while (
+				endPrev > start &&
+				endNext > start &&
+				prev[endPrev - 1] === blocks[endNext - 1]
+			) {
+				endPrev--;
+				endNext--;
+			}
+			total = last.total;
+			// The block after a changed range has a new neighbour: count it too.
+			for (let i = start; i <= Math.min(endPrev, m - 1); i++)
+				total -= this.contribution(prev, i, false);
+			for (let i = start; i <= Math.min(endNext, n - 1); i++)
+				total += this.contribution(blocks, i, i < endNext);
+		} else {
+			for (let i = 0; i < n; i++) total += this.contribution(blocks, i, true);
+		}
+		this.counted = { blocks, total };
+		return total + 1;
+	}
+
+	serialize(blocks: Block[]): SerializeResult {
+		const layout = this.layout(blocks);
+		return { markdown: joinLayout(layout), ranges: layout.ranges };
+	}
+}
+
+function isTight(
+	a: Block,
+	b: Block,
+	aList = Boolean(getSchema(a.type)?.list),
+	bList = Boolean(getSchema(b.type)?.list),
+) {
+	if (!aList || !bList) return false;
 	// Different list kinds at the root level need a blank line to separate.
 	if (a.type !== b.type && indentOf(b) === 0 && indentOf(a) === 0) {
 		const ordered = (t: string) => t === "numbered";

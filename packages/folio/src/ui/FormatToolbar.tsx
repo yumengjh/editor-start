@@ -11,6 +11,7 @@ import { emptyTable } from "../blocks/schemas";
 import { serializeMarkdown } from "../markdown";
 import { createBlock } from "../model/schema";
 import type {
+	Block,
 	BlockProps,
 	MarkKey,
 	Marks,
@@ -116,9 +117,24 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 	const mode = useEditor((s) => s.mode);
 	const activeId = useEditor((s) => s.activeId);
 	const firstSelected = useEditor((s) => s.selected[0] ?? null);
-	const blocks = useEditor((s) => s.blocks);
 	const canUndo = useEditor((s) => s.canUndo);
 	const canRedo = useEditor((s) => s.canRedo);
+	// The block the type / alignment controls reflect. Select only the fields
+	// shown, so typing in that block does not re-render the toolbar.
+	const targetId = firstSelected ?? activeId ?? store.lastActiveId;
+	const blockAt = (blocks: Block[]) =>
+		targetId ? blocks[store.indexOf(targetId)] : undefined;
+	const blockType = useEditor((s) => blockAt(s.blocks)?.type ?? null);
+	const blockLevel = useEditor(
+		(s) => Number(blockAt(s.blocks)?.props.level) || undefined,
+	);
+	const blockAlign = useEditor((s) => {
+		const block = blockAt(s.blocks);
+		return block?.content ? block.props.align : undefined;
+	});
+	const blockLineHeight = useEditor(
+		(s) => Number(blockAt(s.blocks)?.props.lineHeight) || DEFAULT_LINE_HEIGHT,
+	);
 	const [target, setTarget] = useState<Target>(
 		mode === "source" ? "source" : "blocks",
 	);
@@ -225,12 +241,8 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 
 	const current = useMemo(() => {
 		if (target === "source") return lineType;
-		const id = firstSelected ?? activeId ?? store.lastActiveId;
-		const block = id ? blocks.find((b) => b.id === id) : undefined;
-		return block
-			? { type: block.type, level: Number(block.props.level) || undefined }
-			: null;
-	}, [target, lineType, firstSelected, activeId, blocks, store]);
+		return blockType ? { type: blockType, level: blockLevel } : null;
+	}, [target, lineType, blockType, blockLevel]);
 
 	const allowed = runtime.options.slashItems;
 	const typeItems = useMemo(
@@ -376,18 +388,13 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 		setBlockStyle(store, { [key]: value });
 	};
 
-	const currentBlock = (() => {
-		if (target === "source") return undefined;
-		const id = firstSelected ?? activeId ?? store.lastActiveId;
-		return id ? blocks.find((b) => b.id === id) : undefined;
-	})();
-	const rawAlign = currentBlock?.content ? currentBlock.props.align : undefined;
+	const rawAlign = target === "source" ? undefined : blockAlign;
 	const currentAlign: Align =
 		rawAlign === "center" || rawAlign === "right" || rawAlign === "justify"
 			? rawAlign
 			: "left";
 	const currentLineHeight =
-		Number(currentBlock?.props.lineHeight) || DEFAULT_LINE_HEIGHT;
+		target === "source" ? DEFAULT_LINE_HEIGHT : blockLineHeight;
 
 	const sourceReady = Boolean(sourceTextarea());
 	const marksEnabled =

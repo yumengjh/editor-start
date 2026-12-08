@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { DeepPartial, Messages, Translate } from "./i18n";
 import type { Block, BlockProps, ViewMode } from "./model/types";
-import type { EditorStore, Settings } from "./store/store";
+import type { EditorChange, EditorStore, Settings } from "./store/store";
 
 export type Theme = "light" | "dark" | "auto";
 
@@ -139,8 +139,14 @@ export interface FolioOptions {
 	value?: string;
 	/** Initial document as blocks (wins over `defaultValue`). */
 	defaultBlocks?: Block[];
-	/** Called after every change with the serialized Markdown. */
-	onChange?(markdown: string, editor: FolioAPI): void;
+	/**
+	 * Called after every document change. `change` has the new `revision`,
+	 * its `origin` and, when cheap to know, the changed `blockIds`; it does
+	 * not carry the Markdown: call `editor.getMarkdown()` when you need it
+	 * (it serializes on demand, so avoid it on every keystroke of a huge
+	 * document).
+	 */
+	onChange?(change: EditorChange, editor: FolioAPI): void;
 	/** Called once the editor is mounted. */
 	onReady?(editor: FolioAPI): void;
 
@@ -206,8 +212,11 @@ export interface FolioOptions {
 	 * autosave. Leave out to manage persistence yourself with `onChange`.
 	 */
 	storageKey?: string;
-	/** Ctrl/⌘+S. Defaults to saving to `storageKey` when set. */
-	onSave?(markdown: string, editor: FolioAPI): void;
+	/**
+	 * Ctrl/⌘+S. Defaults to saving to `storageKey` when set. Read the
+	 * document with `editor.getMarkdown()` or `editor.getBlocks()`.
+	 */
+	onSave?(editor: FolioAPI): void;
 	/** Turn a pasted / dropped / picked image into a URL. Default: data URL. */
 	uploadImage?(file: File): Promise<string>;
 	/** Confirmation for destructive file actions. Default: window.confirm. */
@@ -221,6 +230,7 @@ export interface FolioAPI {
 	readonly root: HTMLElement | null;
 	readonly t: Translate;
 
+	/** The document as Markdown, generated on demand and cached until the next change. */
 	getMarkdown(): string;
 	/** Replace the document. `history: false` also clears undo. */
 	setMarkdown(markdown: string, options?: { history?: boolean }): void;
@@ -253,6 +263,9 @@ export interface FolioAPI {
 	openImport(): void;
 	openHelp(): void;
 
-	/** Listen to document changes; returns an unsubscribe function. */
-	subscribe(listener: (markdown: string) => void): () => void;
+	/**
+	 * Listen to document changes (same payload as `onChange`); returns an
+	 * unsubscribe function.
+	 */
+	subscribe(listener: (change: EditorChange) => void): () => void;
 }

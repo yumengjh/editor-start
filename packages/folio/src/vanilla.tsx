@@ -21,7 +21,8 @@ export interface FolioInstance extends FolioAPI {
  * const editor = createEditor("#editor", {
  *   defaultValue: "# Hello",
  *   locale: "zh",
- *   onChange: (md) => console.log(md),
+ *   // No Markdown in the event: read it on demand.
+ *   onChange: (change, editor) => console.log(change.origin, editor.getTitle()),
  * });
  * ```
  */
