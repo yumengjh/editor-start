@@ -2,18 +2,15 @@ import {
 	type ReactNode,
 	useCallback,
 	useEffect,
-	useMemo,
 	useRef,
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { countWords, plainTextOf } from "../markdown";
-import { textOf } from "../model/inline";
 import { getSchema } from "../model/schema";
 import type { ViewMode } from "../model/types";
 import type { Theme } from "../options";
-import type { Settings } from "../store/store";
-import { useEditor, useMarkdown, useRuntime, useStore, useT } from "./context";
+import type { EditorStore, Settings } from "../store/store";
+import { useEditor, useIdleValue, useRuntime, useStore, useT } from "./context";
 import { type Anchor, useDismiss, useFloating } from "./floating";
 import { type IconComponent, Icons } from "./icons";
 
@@ -222,24 +219,19 @@ export function SettingsPanel({ toolbar = true }: { toolbar?: boolean }) {
 /* Outline                                                             */
 /* ------------------------------------------------------------------ */
 
+const readOutline = (store: EditorStore) => store.getOutline();
+const readStats = (store: EditorStore) => store.getStats();
+const readLineCount = (store: EditorStore) => store.getLineCount();
+
 export function Outline() {
 	const { store, root } = useRuntime();
-	const blocks = useEditor((s) => s.blocks);
 	const mode = useEditor((s) => s.mode);
 	const t = useT();
 	const [current, setCurrent] = useState<string | null>(null);
-	const headings = useMemo(
-		() =>
-			blocks
-				.filter((b) => b.type === "heading")
-				.map((b) => ({
-					id: b.id,
-					level: Number(b.props.level) || 1,
-					text: textOf(b.content),
-				})),
-		[blocks],
-	);
-	const min = Math.min(...headings.map((h) => h.level), 6);
+	// Updated in idle time; the array stays the same while no heading changes.
+	const headings = useIdleValue(readOutline);
+	let min = 6;
+	for (const h of headings) if (h.level < min) min = h.level;
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the view mode swaps the scroller
 	useEffect(() => {
@@ -276,9 +268,7 @@ export function Outline() {
 			return;
 		}
 		if (state.mode === "preview") {
-			const index = state.blocks
-				.filter((b) => b.type === "heading")
-				.findIndex((b) => b.id === id);
+			const index = store.getOutline().findIndex((h) => h.id === id);
 			const el = root.current?.querySelectorAll<HTMLElement>(
 				".fo-preview :is(h1,h2,h3,h4,h5,h6)",
 			)[index];
@@ -324,28 +314,19 @@ export function StatusBar({
 }: {
 	saved: "saved" | "saving" | "error" | null;
 }) {
-	const blocks = useEditor((s) => s.blocks);
-	const markdown = useMarkdown();
-	const activeId = useEditor((s) => s.activeId);
+	const { store, t } = useRuntime();
 	const selected = useEditor((s) => s.selected.length);
-	const t = useT();
-	const stats = useMemo(() => {
-		const text = blocks.map(plainTextOf).join("\n");
-		const words = countWords(text);
-		return {
-			words,
-			chars: text.replace(/\s/g, "").length,
-			minutes: Math.max(1, Math.round(words / 300)),
-		};
-	}, [blocks]);
-	const active = activeId ? blocks.find((b) => b.id === activeId) : undefined;
-	const typeLabel = active
-		? active.type === "heading"
-			? t(`blocks.h${Math.min(Number(active.props.level) || 1, 3)}`)
-			: getSchema(active.type)
-				? t(`blocks.${active.type}`)
-				: active.type
-		: null;
+	// A string: typing in the active block re-renders only if its type changes.
+	const typeLabel = useEditor((s) => {
+		const active = s.activeId ? s.blocks[store.indexOf(s.activeId)] : undefined;
+		if (!active) return null;
+		if (active.type === "heading")
+			return t(`blocks.h${Math.min(Number(active.props.level) || 1, 3)}`);
+		return getSchema(active.type) ? t(`blocks.${active.type}`) : active.type;
+	});
+	// Counting is cached per block and runs in idle time, at most twice a second.
+	const stats = useIdleValue(readStats);
+	const lines = useIdleValue(readLineCount);
 	return (
 		<footer className="fo-statusbar">
 			{saved ? (
@@ -362,9 +343,7 @@ export function StatusBar({
 			<span className="fo-grow" />
 			<span>{t("status.words", { count: stats.words })}</span>
 			<span>{t("status.chars", { count: stats.chars })}</span>
-			<span className="fo-hide-sm">
-				{t("status.lines", { count: markdown.split("\n").length - 1 })}
-			</span>
+			<span className="fo-hide-sm">{t("status.lines", { count: lines })}</span>
 			<span className="fo-hide-sm">
 				{t("status.reading", { count: stats.minutes })}
 			</span>

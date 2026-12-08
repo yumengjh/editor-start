@@ -255,10 +255,12 @@ export function indent(
 	delta: number,
 	focus?: FocusPosition,
 ) {
-	const ids = store.state.selected.length ? store.state.selected : [id];
+	const ids = new Set(
+		store.state.selected.length ? store.state.selected : [id],
+	);
 	const blocks = store.state.blocks.map((b, i, all) => {
 		const schema = getSchema(b.type);
-		if (!ids.includes(b.id) || !schema?.indentable) return b;
+		if (!ids.has(b.id) || !schema?.indentable) return b;
 		const prev = all[i - 1];
 		// List items nest at most one level below the item above; text indents freely.
 		const max = schema.list
@@ -297,7 +299,8 @@ export function focusSibling(
 export function deleteBlocks(store: EditorStore, ids: string[]) {
 	if (!ids.length) return;
 	const first = store.indexOf(ids[0]);
-	const remaining = store.state.blocks.filter((b) => !ids.includes(b.id));
+	const removed = new Set(ids);
+	const remaining = store.state.blocks.filter((b) => !removed.has(b.id));
 	if (!remaining.length) {
 		const fresh = createBlock("paragraph");
 		store.commit([fresh], { focus: { blockId: fresh.id, position: "start" } });

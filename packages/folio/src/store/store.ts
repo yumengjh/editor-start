@@ -12,6 +12,12 @@ import type {
 	FocusTarget,
 	ViewMode,
 } from "../model/types";
+import {
+	type DocStats,
+	OutlineBuilder,
+	type OutlineItem,
+	StatsCounter,
+} from "./derived";
 import { StateWatchers } from "./watch";
 
 export interface SlashState {
@@ -142,6 +148,8 @@ export class EditorStore {
 	private focusHandlers = new Map<string, FocusHandler>();
 	private pendingFocus: FocusTarget | null = null;
 	private serializer = new MarkdownCache();
+	private stats: StatsCounter | null = null;
+	private outline: OutlineBuilder | null = null;
 	private projection: Projection | null = null;
 	private index: { blocks: Block[]; positions: Map<string, number> } | null =
 		null;
@@ -321,6 +329,20 @@ export class EditorStore {
 		const projection = this.project();
 		projection.lines ??= countNewlines(projection.markdown ?? "");
 		return projection.lines;
+	}
+
+	/* ---------------------------- derived data ---------------------------- */
+
+	/** Word / character counts and reading time; only changed blocks are counted again. */
+	getStats(): DocStats {
+		this.stats ??= new StatsCounter();
+		return this.stats.get(this.state.blocks);
+	}
+
+	/** The headings, in order. The same array is returned while no heading changes. */
+	getOutline(): OutlineItem[] {
+		this.outline ??= new OutlineBuilder();
+		return this.outline.get(this.state.blocks);
 	}
 
 	/* ------------------------------ changes ------------------------------- */
