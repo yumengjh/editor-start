@@ -119,7 +119,45 @@ function PostEditor({ post }) {
 | `uploadImage(file)` | 粘贴、拖入、选择的图片如何变成 URL | 转为 data URL |
 | `confirm(message)` | 新建、导入前的确认，可返回 Promise | `window.confirm` |
 | `versions` | 版本历史（见下文“版本历史”）：`true` / `false` / `{ auto: false }`（不自动保存，只保留手动保存的版本） | `true` |
+| `layout` | `page`：撑满容器高度的文档工作台；`compact`：评论、回复等短内容用的输入框样式，自带边框、留白小，高度随内容在 `--fo-min-height`（默认 `6rem`）和 `--fo-max-height`（默认不限）之间变化，默认不虚拟滚动 | `page` |
 | `className` / `style` | 根元素的类名 / 样式（`style` 仅 React） | — |
+
+### 按场景开关功能
+
+完整编辑器的每块界面都可以单独开关，不必为评论框另换编辑器。下面两份配置分别对应评论区和公告编辑，原生、React、Vue 写法见演示项目 `yueditor-examples`。
+
+| 功能 | 配置 | 评论区 | 公告编辑 |
+| --- | --- | --- | --- |
+| 布局 | `layout` | `compact` | `page`（给容器固定高度） |
+| 顶栏 | `header` | `false` | `["title", "spacer", "mode", "spacer", "undo", "redo", "\|", "history"]` |
+| 格式工具栏 | `toolbar` | `["bold", "italic", "strike", "code", "\|", "link", "bulleted", "numbered", "quote"]` | 加上块类型、颜色、对齐、图片、表格等 |
+| 左侧拖动手柄和 `+` | `blockHandles` | `false` | `true` |
+| 选中文字浮动工具栏 | `inlineToolbar` | `true` | `true` |
+| `/` 斜杠菜单 | `slashMenu` | `false` | 传 id 数组只给需要的块 |
+| Markdown 快捷输入 | `markdownShortcuts` | `true` | `true` |
+| 状态栏（字数） | `statusbar` | `false` | `true` |
+| 版本历史 | `versions` | `false` | `{ auto: true }` |
+| 模式 | `modes` | 只用默认的所见即所得 | `["wysiwyg", "preview"]` |
+
+这些开关都能在运行中修改：原生用 `editor.update({ blockHandles: false })`，React 改 props，不需要重新挂载。
+
+```ts
+const comment = createEditor("#comment", {
+	locale: "zh",
+	layout: "compact",
+	placeholder: "写下你的评论…",
+	header: false,
+	statusbar: false,
+	blockHandles: false,
+	slashMenu: false,
+	versions: false,
+	dropImport: false,
+	toolbar: ["bold", "italic", "strike", "code", "|", "link", "bulleted", "numbered", "quote"],
+});
+// 发布：comment.getHTML() 或 comment.getMarkdown()，然后 comment.setMarkdown("", { history: false }) 清空
+```
+
+完整编辑器内部用 React 渲染，Vue 等其他框架的页面同样会加载 React。只要一个不带 React 的最小输入框、不需要拖动手柄和浮动工具栏时，用下文的模块化入口。
 
 ## 实例方法（`FolioAPI`）
 
@@ -313,6 +351,8 @@ pnpm build   # dist/{index,react,core}.js（React 为 peer）、dist/folio.stand
 ```
 
 ## 按需装配：原生 DOM / React / Vue
+
+> 这是另一套轻量编辑器（基于浏览器的 contentEditable 原生命令），不是完整编辑器的拆分版：没有块模型、标题、拖动手柄、浮动工具栏、斜杠菜单和 Markdown 快捷输入。需要这些时用完整编辑器并按上文“按场景开关功能”配置。
 
 完整参数和操作见[配置与使用手册](https://github.com/yumengjh/editor-start/blob/main/docs/modular-editor-configuration.md)，实现与分包边界见[设计与改动记录](https://github.com/yumengjh/editor-start/blob/main/docs/design/modular-editor.md)。
 

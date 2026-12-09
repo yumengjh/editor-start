@@ -1,6 +1,6 @@
 # 模块化编辑器：接入、配置与操作
 
-适用于公开 npm 包 `@yumg/yueditor@0.1.0` 的模块化入口。完整编辑器的配置（虚拟滚动、版本库、双栏、原有工具栏）仍见[完整组件 README](../packages/folio/README.md)，不适用于本页。维护者可读[分包设计与改动记录](design/modular-editor.md)。
+适用于公开 npm 包 `@yumg/yueditor@0.1.0` 的模块化入口。它是一套独立的轻量编辑器，基于浏览器的 contentEditable 原生命令，没有块模型、标题、拖动手柄、选中浮动工具栏、斜杠菜单和 Markdown 快捷输入。需要这些界面时，用完整编辑器并按[场景开关功能](../packages/folio/README.md#按场景开关功能)配置（含 `layout: "compact"` 输入框样式）；只要一个不带 React 的最小输入框时才用本页的入口。完整编辑器的配置（虚拟滚动、版本库、双栏、原有工具栏）仍见[完整组件 README](../packages/folio/README.md)，不适用于本页。维护者可读[分包设计与改动记录](design/modular-editor.md)。
 
 ## 1. 选入口并安装
 

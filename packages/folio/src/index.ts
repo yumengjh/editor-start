@@ -2,7 +2,7 @@
  * Folio — a block-based Markdown editor.
  *
  * Full entry: `createEditor(element, options)` mounts the React-backed UI
- * into any page. For an editor without React use `@folio/editor/modular`.
+ * into any page. For an editor without React use `@yumg/yueditor/modular`.
  */
 export * from "./core";
 export {

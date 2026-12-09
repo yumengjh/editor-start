@@ -13,7 +13,10 @@
 
 ## 按需接入
 
-不需要整套编辑器时，可按需使用原生 DOM、React 或 Vue 模块入口。
+嵌入到评论区、公告编辑这类场景时，有两种选择：
+
+- **完整编辑器按场景配置**：顶栏、工具栏按钮、左侧拖动手柄、选中文字浮动工具栏、斜杠菜单、Markdown 快捷输入、状态栏、版本历史都能单独开关，`layout: "compact"` 给出输入框样式。原生、React、Vue 写法见[按场景开关功能](packages/folio/README.md#按场景开关功能)。内部用 React 渲染。
+- **模块化轻量入口**：另一套基于 contentEditable 的最小编辑器，不依赖 React，功能只有加粗斜体、列表、链接等，没有块模型和上面那些界面。
 
 - [配置与使用手册：完整参数、可选扩展、样式和实例 API](docs/modular-editor-configuration.md)
 - [分包设计与改动记录：做了什么、依赖边界及验证方法](docs/design/modular-editor.md)

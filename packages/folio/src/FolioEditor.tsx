@@ -251,7 +251,9 @@ function EditorRoot({
 	const viewOptions = useMemo<ViewOptions>(
 		() => ({
 			readOnly: Boolean(props.readOnly),
-			virtualize: props.virtualize ?? "auto",
+			// A compact box grows with its content, so it has no viewport to window.
+			virtualize:
+				props.virtualize ?? (props.layout === "compact" ? false : "auto"),
 			slashMenu: props.slashMenu !== false && !props.readOnly,
 			slashItems: Array.isArray(props.slashMenu) ? props.slashMenu : null,
 			inlineToolbar: props.inlineToolbar !== false && !props.readOnly,
@@ -264,6 +266,7 @@ function EditorRoot({
 		[
 			props.readOnly,
 			props.virtualize,
+			props.layout,
 			slashKey,
 			props.inlineToolbar,
 			props.blockHandles,
@@ -530,6 +533,8 @@ function EditorRoot({
 				className={props.className}
 				style={props.style}
 				theme={theme}
+				layout={props.layout === "compact" ? "compact" : "page"}
+				handles={viewOptions.blockHandles && !viewOptions.readOnly}
 				onKeyDown={onKeyDown}
 				onDragOver={(e) => {
 					if (!dropImport) return;
@@ -609,6 +614,8 @@ function Frame({
 	className,
 	style,
 	theme,
+	layout,
+	handles,
 	children,
 	...handlers
 }: {
@@ -616,6 +623,8 @@ function Frame({
 	className?: string;
 	style?: CSSProperties;
 	theme: Theme;
+	layout: "page" | "compact";
+	handles: boolean;
 	children: ReactNode;
 	onKeyDown(e: React.KeyboardEvent): void;
 	onDragOver(e: React.DragEvent): void;
@@ -636,6 +645,8 @@ function Frame({
 			className={`folio ${className ?? ""}`}
 			style={style}
 			data-theme={theme}
+			data-layout={layout}
+			data-handles={handles ? "" : undefined}
 			data-mode={mode}
 			data-width={settings.width}
 			data-font={settings.font}

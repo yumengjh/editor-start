@@ -170,6 +170,15 @@ export interface FolioOptions {
 	settings?: Partial<Settings>;
 	/** Extra class on the root element. */
 	className?: string;
+	/**
+	 * "page" (default): a document workspace that fills its container's
+	 * height, with page margins. "compact": an input-like box for comments,
+	 * replies and short forms: bordered, small margins, and its height
+	 * follows the content between `--fo-min-height` (default 6rem) and
+	 * `--fo-max-height` (default none), set on the root or a parent.
+	 * Compact editors do not virtualize unless `virtualize: true`.
+	 */
+	layout?: "page" | "compact";
 
 	/* -------------------------------- text --------------------------------- */
 	/** "zh", "en" (default) or a locale added with `registerLocale`. */

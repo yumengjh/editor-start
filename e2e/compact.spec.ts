@@ -1,0 +1,66 @@
+import { existsSync, readFileSync } from "node:fs";
+import { expect, test } from "@playwright/test";
+
+const dist = new URL("../packages/folio/dist/", import.meta.url);
+
+// Uses the package build (packages/folio/dist); `pnpm test:e2e` builds it first.
+test("compact layout grows with content; an overflowing toolbar starts at its left edge", async ({ page }) => {
+	test.skip(!existsSync(new URL("folio.standalone.js", dist)), "run `pnpm --dir packages/folio build` first");
+	const errors: string[] = [];
+	page.on("pageerror", (e) => errors.push(String(e)));
+	await page.setViewportSize({ width: 640, height: 900 });
+	await page.route("http://folio.test/**", (route) => {
+		const name = new URL(route.request().url()).pathname.slice(1);
+		if (name === "") {
+			return route.fulfill({
+				contentType: "text/html",
+				body: `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/style.css"><style>body{margin:16px}#page{height:400px}</style></head><body>
+<div id="c" style="--fo-max-height:10rem"></div><div id="page"></div>
+<script type="module">
+import { createEditor } from "/folio.standalone.js";
+window.c = createEditor("#c", { locale: "zh", layout: "compact", header: false, statusbar: false, blockHandles: false,
+  slashMenu: false, versions: false, toolbar: ["bold", "italic", "link"], placeholder: "写下你的评论…" });
+createEditor("#page", { locale: "zh", header: false, versions: false });
+</script></body></html>`,
+			});
+		}
+		return route.fulfill({
+			contentType: name.endsWith(".css") ? "text/css" : "text/javascript",
+			body: readFileSync(new URL(name, dist)),
+		});
+	});
+	await page.goto("http://folio.test/");
+	const box = page.locator("#c .folio");
+	await expect(box).toHaveAttribute("data-layout", "compact");
+	expect(await box.getAttribute("data-handles")).toBeNull();
+	await expect(page.locator("#c .fo-rich[data-empty]")).toHaveAttribute("data-placeholder", "写下你的评论…");
+
+	// Empty: about the minimum height (6rem of text area plus the toolbar), not the 18rem page minimum.
+	const empty = (await box.boundingBox())!.height;
+	expect(empty).toBeGreaterThan(120);
+	expect(empty).toBeLessThan(200);
+
+	// Grows with content, then scrolls inside once --fo-max-height is reached.
+	await page.evaluate(() => (window as any).c.setMarkdown("一\n\n二\n\n三\n\n四\n\n五\n\n六\n\n七\n\n八"));
+	const full = (await box.boundingBox())!.height;
+	expect(full).toBeGreaterThan(empty);
+	const scroller = page.locator("#c .fo-scroller");
+	const sizes = await scroller.evaluate((e) => ({ client: e.clientHeight, scroll: e.scrollHeight }));
+	expect(sizes.client).toBeLessThanOrEqual(161);
+	expect(sizes.scroll).toBeGreaterThan(sizes.client);
+
+	// Clicking the empty area below the text focuses the editor.
+	await page.evaluate(() => (window as any).c.setMarkdown(""));
+	const area = (await page.locator("#c .fo-block-list").boundingBox())!;
+	await page.mouse.click(area.x + area.width / 2, area.y + area.height - 8);
+	await page.keyboard.type("hi");
+	expect(await page.evaluate(() => (window as any).c.getMarkdown())).toBe("hi\n");
+
+	// The default toolbar overflows a 640px page editor: its first button must stay reachable.
+	const toolbar = page.locator("#page .fo-format-toolbar");
+	const first = toolbar.locator(".fo-format-toolbar-inner > *").first();
+	const [bar, btn] = [(await toolbar.boundingBox())!, (await first.boundingBox())!];
+	expect(btn.x).toBeGreaterThanOrEqual(bar.x);
+	expect(await toolbar.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true);
+	expect(errors).toEqual([]);
+});

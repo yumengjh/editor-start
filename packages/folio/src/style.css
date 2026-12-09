@@ -451,7 +451,6 @@
 .fo-format-toolbar {
 	flex: none;
 	display: flex;
-	justify-content: center;
 	height: 2.75rem;
 	padding: 0 0.75rem;
 	overflow-x: auto;
@@ -467,6 +466,8 @@
 	display: flex;
 	align-items: center;
 	gap: 2px;
+	/* Auto margins center a toolbar that fits; one that overflows starts at
+	   the left edge and scrolls, where centering would cut its first items off. */
 	margin: 0 auto;
 }
 .fo-format-toolbar .fo-icon-btn {
@@ -2036,6 +2037,56 @@ body.fo-dragging-blocks * {
 }
 .fo-preview table {
 	margin: 0.8em 0;
+}
+
+/* ==================================================================== */
+/* Compact layout: an input-like box for comments and short forms        */
+/* ==================================================================== */
+
+.folio[data-layout="compact"] {
+	--gutter: 0.875rem;
+	height: auto;
+	min-height: 0;
+	border: 1px solid var(--fo-border);
+	border-radius: 8px;
+	font-size: 15px;
+}
+.folio[data-layout="compact"][data-handles] {
+	--gutter: 2.5rem;
+}
+.folio[data-layout="compact"]:focus-within {
+	border-color: var(--fo-primary);
+}
+.folio[data-layout="compact"] .fo-topbar {
+	height: 2.5rem;
+}
+.folio[data-layout="compact"] .fo-format-toolbar {
+	height: 2.5rem;
+	padding: 0 0.375rem;
+}
+.folio[data-layout="compact"] .fo-format-toolbar-inner {
+	margin: 0;
+}
+.folio[data-layout="compact"] .fo-workspace {
+	flex: none;
+}
+.folio[data-layout="compact"] .fo-scroller {
+	height: auto;
+	max-height: var(--fo-max-height, none);
+}
+.folio[data-layout="compact"] .fo-page {
+	max-width: none;
+	padding: 0.625rem var(--gutter);
+}
+.folio[data-layout="compact"] .fo-block-list,
+.folio[data-layout="compact"] .fo-md-source,
+.folio[data-layout="compact"] .fo-preview {
+	/* The empty area below the text still takes clicks: it belongs to the list. */
+	min-height: var(--fo-min-height, 6rem);
+	padding-bottom: 0;
+}
+.folio[data-layout="compact"] .fo-statusbar {
+	height: 1.625rem;
 }
 
 /* ==================================================================== */
