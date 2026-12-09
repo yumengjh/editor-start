@@ -1,0 +1,116 @@
+import {
+	lazy,
+	type KeyboardEvent as ReactKeyboardEvent,
+	Suspense,
+	useEffect,
+} from "react";
+import { useRuntime } from "../context";
+import { useVersionsView, type VersionsHost, versionsHostOf } from "./host";
+import { VersionIcons } from "./icons";
+
+/*
+ * The light part of version history, in the editor's main chunk: the header
+ * button and the shortcut. The overlay (history list, comparison, diff view)
+ * is a separate chunk, fetched the first time the history opens; hovering
+ * or focusing the button fetches it ahead.
+ */
+const loadOverlay = () => import("./VersionsOverlay");
+const LazyOpenOverlay = lazy(() =>
+	loadOverlay().then((module) => ({ default: module.OpenOverlay })),
+);
+const preload = () => {
+	void loadOverlay().catch(() => undefined);
+};
+
+/** Whether a keydown is the history shortcut: Ctrl/⌘ + Alt/⌥ + Shift + H. */
+export function isHistoryShortcut(e: KeyboardEvent | ReactKeyboardEvent) {
+	return (
+		(e.metaKey || e.ctrlKey) && e.altKey && e.shiftKey && e.code === "KeyH"
+	);
+}
+
+function Overlay({
+	host,
+	confirm,
+	shortcuts,
+}: {
+	host: VersionsHost;
+	confirm(message: string): Promise<boolean>;
+	shortcuts: boolean;
+}) {
+	const { root } = useRuntime();
+	const view = useVersionsView(host);
+
+	useEffect(() => {
+		const element = root.current;
+		if (!element || !shortcuts || !view.enabled) return;
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (e.defaultPrevented || !isHistoryShortcut(e)) return;
+			e.preventDefault();
+			host.toggle();
+		};
+		element.addEventListener("keydown", onKeyDown);
+		return () => element.removeEventListener("keydown", onKeyDown);
+	}, [root, host, shortcuts, view.enabled]);
+
+	const controller = host.current;
+	if (!view.open || !controller) return null;
+	return (
+		<Suspense fallback={null}>
+			<LazyOpenOverlay
+				key={view.generation}
+				host={host}
+				controller={controller}
+				view={view}
+				confirm={confirm}
+			/>
+		</Suspense>
+	);
+}
+
+/**
+ * Version history over the whole editor: the history list, the comparison
+ * and restore. Renders nothing while closed (the editor underneath stays
+ * mounted and untouched). Also handles the history shortcut.
+ */
+export function VersionsOverlay({
+	confirm,
+	shortcuts = true,
+}: {
+	confirm(message: string): Promise<boolean>;
+	shortcuts?: boolean;
+}) {
+	const { store } = useRuntime();
+	const host = versionsHostOf(store);
+	return host ? (
+		<Overlay host={host} confirm={confirm} shortcuts={shortcuts} />
+	) : null;
+}
+
+/** The header button that opens and closes version history. */
+export function HistoryButton() {
+	const { store } = useRuntime();
+	const host = versionsHostOf(store);
+	return host ? <HistoryToggle host={host} /> : null;
+}
+
+function HistoryToggle({ host }: { host: VersionsHost }) {
+	const { t, mac } = useRuntime();
+	const view = useVersionsView(host);
+	if (!view.enabled) return null;
+	const shortcut = mac ? "⌘⌥⇧H" : "Ctrl+Alt+Shift+H";
+	return (
+		<button
+			type="button"
+			className={`fo-icon-btn${view.open ? " on" : ""}`}
+			title={`${t("versions.title")}  ${shortcut}`}
+			aria-label={t("versions.title")}
+			aria-pressed={view.open}
+			onPointerEnter={preload}
+			onFocus={preload}
+			onClick={() => host.toggle()}
+		>
+			<VersionIcons.History size={17} />
+		</button>
+	);
+}

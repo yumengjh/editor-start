@@ -1,89 +1,99 @@
 import {
 	type RefObject,
 	useCallback,
+	useEffect,
 	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
 import type { Block } from "../../model/types";
 import type { EditorStore } from "../../store/store";
-import { HeightEstimator, type ItemTraits, textUnits } from "./estimator";
+import type { HeightEstimator } from "./estimator";
 import type { Measurement } from "./types";
 import type { VirtualListHandle } from "./VirtualList";
 
-function lineBreaks(text: string) {
-	let count = 0;
-	for (
-		let index = text.indexOf("\n");
-		index !== -1;
-		index = text.indexOf("\n", index + 1)
-	)
-		count++;
-	return count;
+/**
+ * The windowing code (list, height estimator) is a separate chunk: documents
+ * that never reach the virtualization threshold never download it.
+ */
+export type VirtualRuntime = typeof import("./runtime");
+let loaded: VirtualRuntime | null = null;
+let pending: Promise<VirtualRuntime> | null = null;
+function loadRuntime(): Promise<VirtualRuntime> {
+	pending ??= import("./runtime").then(
+		(runtime) => {
+			loaded = runtime;
+			return runtime;
+		},
+		(error: unknown) => {
+			pending = null;
+			throw error;
+		},
+	);
+	return pending;
 }
 
-function traitsOf(block: Block): ItemTraits {
-	const { type, props, content } = block;
-	if (content) {
-		let units = 0;
-		let lines = 1;
-		for (const run of content) {
-			units += textUnits(run.text);
-			lines += lineBreaks(run.text);
-		}
-		return {
-			type: type === "heading" ? `heading:${props.level}` : type,
-			units,
-			lines,
+/** The windowing code once loaded; starts loading when `needed`. */
+export function useVirtualRuntime(needed: boolean): VirtualRuntime | null {
+	const [runtime, setRuntime] = useState(loaded);
+	useEffect(() => {
+		if (!needed || runtime) return;
+		let active = true;
+		loadRuntime().then(
+			(value) => {
+				if (active) setRuntime(value);
+			},
+			() => undefined,
+		);
+		return () => {
+			active = false;
 		};
-	}
-	if (type === "code" && typeof props.code === "string")
-		return { type, lines: lineBreaks(props.code) + 1 };
-	if (type === "table" && Array.isArray(props.rows))
-		return { type, lines: props.rows.length };
-	if (type === "image") {
-		if (!props.src) return { type: "empty-image" };
-		const width = typeof props.width === "number" ? props.width / 100 : 1;
-		return { type, aspect: (9 / 16) * width };
-	}
-	return { type };
+	}, [needed, runtime]);
+	return runtime;
 }
+
+const ESTIMATOR_OPTIONS = {
+	layout: { width: 720, unitWidth: 8 },
+	defaultHeight: 36,
+	priors: {
+		paragraph: { height: 36, lineHeight: 28 },
+		bulleted: { height: 36, lineHeight: 28 },
+		numbered: { height: 36, lineHeight: 28 },
+		todo: { height: 36, lineHeight: 28 },
+		"heading:1": { height: 82, lineHeight: 40 },
+		"heading:2": { height: 64, lineHeight: 31 },
+		"heading:3": { height: 54, lineHeight: 25 },
+		code: { height: 55, lineHeight: 22 },
+		table: { height: 46, lineHeight: 37 },
+		callout: { height: 64, lineHeight: 28 },
+		divider: { height: 35 },
+		"empty-image": { height: 62 },
+	},
+};
 
 export function useBlockHeights(
 	store: EditorStore,
 	root: RefObject<HTMLDivElement | null>,
 	list: RefObject<VirtualListHandle | null>,
+	runtime: VirtualRuntime | null,
 	enabled: boolean,
 	font: string,
 ) {
-	const [estimator] = useState(
-		() =>
-			new HeightEstimator({
-				layout: { width: 720, unitWidth: 8 },
-				defaultHeight: 36,
-				priors: {
-					paragraph: { height: 36, lineHeight: 28 },
-					bulleted: { height: 36, lineHeight: 28 },
-					numbered: { height: 36, lineHeight: 28 },
-					todo: { height: 36, lineHeight: 28 },
-					"heading:1": { height: 82, lineHeight: 40 },
-					"heading:2": { height: 64, lineHeight: 31 },
-					"heading:3": { height: 54, lineHeight: 25 },
-					code: { height: 55, lineHeight: 22 },
-					table: { height: 46, lineHeight: 37 },
-					callout: { height: 64, lineHeight: 28 },
-					divider: { height: 35 },
-					"empty-image": { height: 62 },
-				},
-			}),
-	);
+	const estimatorRef = useRef<HeightEstimator | null>(null);
+	const estimatorOf = useCallback(({ HeightEstimator }: VirtualRuntime) => {
+		if (!estimatorRef.current)
+			estimatorRef.current = new HeightEstimator(ESTIMATOR_OPTIONS);
+		return estimatorRef.current;
+	}, []);
 	const [, setLayoutRevision] = useState(0);
 	const refresh = useRef<(() => void) | null>(null);
 
 	useLayoutEffect(() => {
 		const element = root.current;
 		const view = element?.ownerDocument.defaultView;
-		if (!enabled || !element || !view) return;
+		if (!enabled || !runtime || !element || !view) return;
+		const { traitsOf } = runtime;
+		const estimator = estimatorOf(runtime);
 		const fonts = element.ownerDocument.fonts;
 		const canvas = element.ownerDocument
 			.createElement("canvas")
@@ -135,7 +145,7 @@ export function useBlockHeights(
 			fonts?.removeEventListener("loadingdone", onFontLoad);
 			unregister();
 		};
-	}, [enabled, estimator, list, root, store]);
+	}, [enabled, runtime, estimatorOf, list, root, store]);
 
 	// Font mode can change without resizing the list or loading a font.
 	useLayoutEffect(() => {
@@ -144,6 +154,10 @@ export function useBlockHeights(
 
 	return useCallback(
 		(measurements: readonly Measurement[]) => {
+			// Measurements come from the virtual list, so the runtime is loaded.
+			if (!runtime) return;
+			const { traitsOf } = runtime;
+			const estimator = estimatorOf(runtime);
 			const tree = store.blockTree;
 			for (const { key, height } of measurements) {
 				if (typeof key !== "string" || !Number.isFinite(height) || height <= 0)
@@ -157,6 +171,6 @@ export function useBlockHeights(
 				tree.setMetrics(key, { height, measured: true });
 			}
 		},
-		[estimator, store],
+		[runtime, estimatorOf, store],
 	);
 }

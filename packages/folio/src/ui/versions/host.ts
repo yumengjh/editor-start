@@ -1,11 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { FolioVersion } from "../../options";
 import type { EditorStore } from "../../store/store";
-import {
-	createVersionController,
-	type VersionController,
-} from "../../versions/integration/controller";
-import { openVersionDatabase } from "../../versions/integration/kv";
+import type { VersionController } from "../../versions/integration/controller";
 import type {
 	VersionInfo,
 	VersionPatch,
@@ -25,6 +21,10 @@ interface Preferences {
 	layout: CompareLayout;
 	onlyChanges: boolean;
 }
+
+type Runtime = typeof import("../../versions/integration/runtime");
+const loadRuntime = (): Promise<Runtime> =>
+	import("../../versions/integration/runtime");
 
 const prefsKey = (storageKey?: string) =>
 	`${storageKey ?? "folio"}:versions:prefs`;
@@ -111,6 +111,8 @@ export class VersionsHost {
 	}> = [];
 
 	private storageKey?: string;
+	/** Set when the versions code failed to load; calls reject with it. */
+	private failure: Error | null = null;
 
 	constructor(
 		readonly store: EditorStore,
@@ -224,13 +226,41 @@ export class VersionsHost {
 
 	/* ------------------------------ lifecycle ------------------------------ */
 
-	/** Start versions for the store; returns the teardown. */
+	/**
+	 * Start versions for the store; returns the teardown. The controller code
+	 * is loaded here, after mount, so it stays out of the editor's first
+	 * download; calls made meanwhile wait in `ready()`.
+	 */
 	connect(settings: VersionsSettings): () => void {
 		if (!settings.enabled) {
 			this.setView({ enabled: false, open: false });
 			this.rejectWaiting(new Error("Folio: version history is turned off"));
 			return () => {};
 		}
+		let stopped = false;
+		let teardown: (() => void) | undefined;
+		this.failure = null;
+		loadRuntime().then(
+			(runtime) => {
+				if (!stopped) teardown = this.attach(runtime, settings);
+			},
+			(reason: unknown) => {
+				if (stopped) return;
+				this.failure =
+					reason instanceof Error ? reason : new Error(String(reason));
+				this.rejectWaiting(this.failure);
+			},
+		);
+		return () => {
+			stopped = true;
+			teardown?.();
+		};
+	}
+
+	private attach(
+		{ createVersionController, openVersionDatabase }: Runtime,
+		settings: VersionsSettings,
+	): () => void {
 		const database = openVersionDatabase(settings.storageKey);
 		const controller = createVersionController({
 			store: this.store,
@@ -288,6 +318,7 @@ export class VersionsHost {
 		if (this.controller) return Promise.resolve(this.controller);
 		if (!this.view.enabled)
 			return Promise.reject(new Error("Folio: version history is turned off"));
+		if (this.failure) return Promise.reject(this.failure);
 		return new Promise((resolve, reject) => {
 			this.waiting.push({ resolve, reject });
 		});

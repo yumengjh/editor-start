@@ -102,8 +102,11 @@ export default defineConfig(({ mode }) => {
 						},
 						formats: ["es"],
 					},
+			// The standalone build stays one file to copy next to a page: its
+			// lazily loaded parts (versions, windowing…) are inlined. The ESM
+			// build keeps them as chunks fetched on first use.
 			rollupOptions: standalone
-				? {}
+				? { output: { inlineDynamicImports: true } }
 				: { external: [/^react($|\/)/, /^react-dom($|\/)/, /^vue($|\/)/] },
 		},
 	};

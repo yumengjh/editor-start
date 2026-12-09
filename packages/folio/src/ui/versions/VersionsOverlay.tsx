@@ -12,23 +12,11 @@ import { useRuntime } from "../context";
 import { CompareView } from "./CompareView";
 import { dateFormats, versionTitle } from "./format";
 import { HistoryPanel, useVersionList } from "./HistoryPanel";
-import {
-	useVersionsView,
-	type VersionsHost,
-	type VersionsView,
-	versionsHostOf,
-} from "./host";
+import type { VersionsHost, VersionsView } from "./host";
 import { VersionIcons } from "./icons";
 
 const message = (reason: unknown) =>
 	reason instanceof Error ? reason.message : String(reason);
-
-/** Whether a keydown is the history shortcut: Ctrl/⌘ + Alt/⌥ + Shift + H. */
-export function isHistoryShortcut(e: KeyboardEvent | ReactKeyboardEvent) {
-	return (
-		(e.metaKey || e.ctrlKey) && e.altKey && e.shiftKey && e.code === "KeyH"
-	);
-}
 
 /** Keep Tab inside the overlay. */
 function trapFocus(e: ReactKeyboardEvent<HTMLElement>) {
@@ -51,7 +39,8 @@ function trapFocus(e: ReactKeyboardEvent<HTMLElement>) {
 	}
 }
 
-function OpenOverlay({
+/** The open history overlay. Loaded on first open (see entry.tsx). */
+export function OpenOverlay({
 	host,
 	controller,
 	view,
@@ -220,87 +209,5 @@ function OpenOverlay({
 				/>
 			</div>
 		</div>
-	);
-}
-
-function Overlay({
-	host,
-	confirm,
-	shortcuts,
-}: {
-	host: VersionsHost;
-	confirm(message: string): Promise<boolean>;
-	shortcuts: boolean;
-}) {
-	const { root } = useRuntime();
-	const view = useVersionsView(host);
-
-	useEffect(() => {
-		const element = root.current;
-		if (!element || !shortcuts || !view.enabled) return;
-		const onKeyDown = (e: KeyboardEvent) => {
-			if (e.defaultPrevented || !isHistoryShortcut(e)) return;
-			e.preventDefault();
-			host.toggle();
-		};
-		element.addEventListener("keydown", onKeyDown);
-		return () => element.removeEventListener("keydown", onKeyDown);
-	}, [root, host, shortcuts, view.enabled]);
-
-	const controller = host.current;
-	if (!view.open || !controller) return null;
-	return (
-		<OpenOverlay
-			key={view.generation}
-			host={host}
-			controller={controller}
-			view={view}
-			confirm={confirm}
-		/>
-	);
-}
-
-/**
- * Version history over the whole editor: the history list, the comparison
- * and restore. Renders nothing while closed (the editor underneath stays
- * mounted and untouched). Also handles the history shortcut.
- */
-export function VersionsOverlay({
-	confirm,
-	shortcuts = true,
-}: {
-	confirm(message: string): Promise<boolean>;
-	shortcuts?: boolean;
-}) {
-	const { store } = useRuntime();
-	const host = versionsHostOf(store);
-	return host ? (
-		<Overlay host={host} confirm={confirm} shortcuts={shortcuts} />
-	) : null;
-}
-
-/** The header button that opens and closes version history. */
-export function HistoryButton() {
-	const { store } = useRuntime();
-	const host = versionsHostOf(store);
-	return host ? <HistoryToggle host={host} /> : null;
-}
-
-function HistoryToggle({ host }: { host: VersionsHost }) {
-	const { t, mac } = useRuntime();
-	const view = useVersionsView(host);
-	if (!view.enabled) return null;
-	const shortcut = mac ? "⌘⌥⇧H" : "Ctrl+Alt+Shift+H";
-	return (
-		<button
-			type="button"
-			className={`fo-icon-btn${view.open ? " on" : ""}`}
-			title={`${t("versions.title")}  ${shortcut}`}
-			aria-label={t("versions.title")}
-			aria-pressed={view.open}
-			onClick={() => host.toggle()}
-		>
-			<VersionIcons.History size={17} />
-		</button>
 	);
 }

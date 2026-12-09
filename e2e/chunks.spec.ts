@@ -1,0 +1,62 @@
+import { existsSync, readFileSync } from "node:fs";
+import { expect, test } from "@playwright/test";
+
+const dist = new URL("../packages/folio/dist/", import.meta.url);
+
+/** Files a module pulls in through static imports, itself included. */
+function staticGraph(entry: string): Set<string> {
+	const seen = new Set<string>();
+	const visit = (file: string) => {
+		if (seen.has(file)) return;
+		seen.add(file);
+		const code = readFileSync(new URL(file, dist), "utf8");
+		// Static `import … from "./x.js"` and `import "./x.js"`; `import("./x.js")` is lazy and skipped.
+		for (const match of code.matchAll(/(?:\bfrom|\bimport)\s*["'](\.\/[^"']+\.js)["']/g))
+			visit(match[1].slice(2));
+	};
+	visit(entry);
+	return seen;
+}
+
+const contains = (files: Iterable<string>, marker: string) =>
+	[...files].some((file) => readFileSync(new URL(file, dist), "utf8").includes(marker));
+
+/**
+ * Heavy parts of the full editor live in chunks loaded on first use. Each
+ * marker is a string only that part's code contains.
+ */
+const lazyParts = [
+	{ part: "version history overlay", marker: "fo-versions-body" },
+	{ part: "version controller", marker: "the document kept changing during the restore" },
+	{ part: "virtual list", marker: "fo-virtual-spacer" },
+];
+
+// Uses the package build (packages/folio/dist); `pnpm test:e2e` builds it first.
+test("the full editor's entries load heavy parts lazily", () => {
+	test.skip(!existsSync(new URL("index.js", dist)), "run `pnpm --dir packages/folio build` first");
+	const all = new Set(
+		["index.js", "react.js"].flatMap((entry) => [...staticGraph(entry)]),
+	);
+	// Every lazy chunk the editor can reach.
+	const reachable = new Set<string>(all);
+	const queue = [...all];
+	while (queue.length) {
+		const file = queue.pop() as string;
+		const code = readFileSync(new URL(file, dist), "utf8");
+		for (const match of code.matchAll(/["'](\.\/[^"']+\.js)["']/g)) {
+			const next = match[1].slice(2);
+			if (!reachable.has(next) && existsSync(new URL(next, dist))) {
+				reachable.add(next);
+				queue.push(next);
+			}
+		}
+	}
+	for (const { part, marker } of lazyParts) {
+		expect(contains(all, marker), `${part} is in the editor's first download`).toBe(false);
+		expect(contains(reachable, marker), `${part} is reachable as a lazy chunk`).toBe(true);
+	}
+	// The standalone file stays self-contained: no chunk imports at all.
+	const standalone = readFileSync(new URL("folio.standalone.js", dist), "utf8");
+	expect(standalone).not.toMatch(/import\(\s*["']\.\//);
+	for (const { marker } of lazyParts) expect(standalone).toContain(marker);
+});

@@ -32,11 +32,18 @@ import {
 	scrollport,
 } from "./virtual/blockGeometry";
 import { ListOrdinalCache } from "./virtual/listOrdinalCache";
-import { useBlockHeights } from "./virtual/useBlockHeights";
+import { useBlockHeights, useVirtualRuntime } from "./virtual/useBlockHeights";
 import { useBlockPins } from "./virtual/useBlockPins";
-import { VirtualList, type VirtualListHandle } from "./virtual/VirtualList";
+import type { VirtualListHandle } from "./virtual/VirtualList";
 
 const AUTO_VIRTUALIZE_AFTER = 300;
+/** Fetch the windowing code a little before a growing document needs it. */
+const PRELOAD_VIRTUAL_AFTER = 200;
+/**
+ * Until the windowing code arrives, a document just past the threshold
+ * renders in full; a longer one renders nothing rather than every block.
+ */
+const PLAIN_WHILE_LOADING_UP_TO = 1000;
 const findEditorScroller = (element: HTMLElement) =>
 	element.closest<HTMLElement>(SCROLLER_SELECTOR);
 
@@ -54,12 +61,25 @@ export function BlockList(props: Props) {
 	const activeId = useEditor((s) => s.activeId);
 	const slashId = useEditor((s) => s.slash?.blockId);
 	const font = useEditor((s) => s.settings.font);
-	const virtual =
+	const wantVirtual =
 		options.virtualize === true ||
 		(options.virtualize !== false && blocks.length > AUTO_VIRTUALIZE_AFTER);
+	const runtime = useVirtualRuntime(
+		options.virtualize === true ||
+			(options.virtualize !== false && blocks.length > PRELOAD_VIRTUAL_AFTER),
+	);
+	const virtual = wantVirtual && runtime !== null;
+	const loadingVirtual = wantVirtual && runtime === null;
 	const root = useRef<HTMLDivElement>(null);
 	const virtualList = useRef<VirtualListHandle>(null);
-	const onMeasure = useBlockHeights(store, root, virtualList, virtual, font);
+	const onMeasure = useBlockHeights(
+		store,
+		root,
+		virtualList,
+		runtime,
+		virtual,
+		font,
+	);
 	const { focused, composing, composingId, endpoints } = useBlockPins(
 		root,
 		virtual,
@@ -592,8 +612,8 @@ export function BlockList(props: Props) {
 			onDrop={onDrop}
 			onClick={onClickBelow}
 		>
-			{virtual ? (
-				<VirtualList
+			{virtual && runtime ? (
+				<runtime.VirtualList
 					ref={virtualList}
 					className={`fo-blocks fo-blocks-virtual${blocks.length === 1 ? " fo-blocks-single" : ""}`}
 					count={blocks.length}
@@ -607,6 +627,8 @@ export function BlockList(props: Props) {
 					onMeasure={onMeasure}
 					scrollTarget={findEditorScroller}
 				/>
+			) : loadingVirtual && blocks.length > PLAIN_WHILE_LOADING_UP_TO ? (
+				<div className="fo-blocks" data-loading="" />
 			) : (
 				<div
 					className="fo-blocks"
