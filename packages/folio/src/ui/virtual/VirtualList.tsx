@@ -19,8 +19,12 @@ import type {
 import { buildSegments, computeRange, sameRange } from "./windowing";
 
 export interface VirtualListHandle {
-	/** Bring an item into the viewport, accounting for its first measurement. */
-	scrollToIndex(index: number, align?: ScrollAlign): void;
+	/** Bring an item into view, then call `afterAlign` once the window is measured. */
+	scrollToIndex(
+		index: number,
+		align?: ScrollAlign,
+		afterAlign?: () => void,
+	): void;
 	/** Discard cached row measurements after a layout or font change. */
 	remeasure(): void;
 }
@@ -51,7 +55,7 @@ export interface VirtualListProps {
 type Layout = Pick<
 	VirtualListProps,
 	"getKey" | "indexOfKey" | "heightIndex" | "onMeasure" | "overscan"
->;
+> & { renderedRange: IndexRange };
 type RowElements = Map<ItemKey, HTMLLIElement>;
 
 const EMPTY_RANGE: IndexRange = { from: 0, to: 0 };
@@ -115,7 +119,11 @@ interface ViewportConnection {
 	observe(element: HTMLLIElement, key: ItemKey): void;
 	unobserve(element: HTMLLIElement): void;
 	remeasure(): void;
-	scrollToIndex(index: number, align: ScrollAlign): void;
+	scrollToIndex(
+		index: number,
+		align: ScrollAlign,
+		afterAlign?: () => void,
+	): void;
 	disconnect(): void;
 }
 
@@ -142,7 +150,7 @@ function connectViewport(
 	let lastScrollTop: number | undefined;
 	let followEnd = false;
 	let alignment:
-		| { key: ItemKey; align: ScrollAlign; measured: boolean }
+		| { key: ItemKey; align: ScrollAlign; afterAlign?: () => void }
 		| undefined;
 
 	const scrollTop = () => container?.scrollTop ?? view.scrollY;
@@ -210,6 +218,14 @@ function connectViewport(
 		else if (moved) tracker.reset();
 	}
 
+	function windowMeasured(): boolean {
+		if (measurements.size) return false;
+		for (const row of rows.values()) {
+			if (!measured.has(row)) return false;
+		}
+		return true;
+	}
+
 	function sync(): void {
 		const layout = readLayout();
 		const model = modelFor(layout);
@@ -220,10 +236,12 @@ function connectViewport(
 		}
 		if (alignment) {
 			const index = model.indexOfKey?.(alignment.key) ?? -1;
-			if (alignment.measured || index < 0) {
-				if (index >= 0) tracker.scrollTo(index, alignment.align, model);
+			if (index < 0) {
 				alignment = undefined;
 				setScrollPin(null);
+			} else {
+				// Keep aligning the requested key as newly mounted rows change offsets.
+				tracker.scrollTo(index, alignment.align, model);
 			}
 		}
 		let actual = top;
@@ -249,7 +267,6 @@ function connectViewport(
 				return actual;
 			});
 		}
-		lastScrollTop = actual;
 		const next = computeRange({
 			heights: model.heights,
 			viewTop: actual - listTop,
@@ -261,7 +278,23 @@ function connectViewport(
 		if (!range || !sameRange(next, range)) {
 			range = next;
 			setRange(next);
+		} else if (
+			alignment &&
+			rows.has(alignment.key) &&
+			sameRange(next, layout.renderedRange) &&
+			windowMeasured()
+		) {
+			const { afterAlign } = alignment;
+			alignment = undefined;
+			setScrollPin(null);
+			if (afterAlign) {
+				afterAlign();
+				actual = scrollTop();
+				// A follow-up reveal can scroll within the row. Anchor at that position.
+				tracker.observe(actual, listTop, model);
+			}
 		}
+		lastScrollTop = actual;
 	}
 
 	function flush(): void {
@@ -290,7 +323,6 @@ function connectViewport(
 			)
 				continue;
 			measured.add(element);
-			if (alignment?.key === key) alignment.measured = true;
 			batch.push({ key, index, height });
 		}
 		measurements.clear();
@@ -344,21 +376,16 @@ function connectViewport(
 			}
 			schedule();
 		},
-		scrollToIndex(index, align) {
-			const model = modelFor(readLayout());
-			if (!Number.isInteger(index) || index < 0 || index >= model.heights.size)
+		scrollToIndex(index, align, afterAlign) {
+			const { getKey, heightIndex } = readLayout();
+			if (!Number.isInteger(index) || index < 0 || index >= heightIndex.size)
 				return;
-			const key = model.keyOf?.(index);
-			const row = key === undefined ? undefined : rows.get(key);
-			alignment =
-				key !== undefined && (!row || !measured.has(row))
-					? { key, align, measured: false }
-					: undefined;
-			setScrollPin(alignment?.key ?? null);
+			const key = getKey(index);
+			alignment = { key, align, afterAlign };
+			setScrollPin(key);
 			// A scroll already queued before an explicit request belongs to the old view.
 			followEnd = false;
 			didScroll = false;
-			tracker.scrollTo(index, align, model);
 			sync();
 		},
 		disconnect() {
@@ -389,7 +416,7 @@ export function VirtualList(props: VirtualListProps) {
 	const list = useRef<HTMLUListElement>(null);
 	const [rows] = useState<RowElements>(() => new Map());
 	const connection = useRef<ViewportConnection>(null);
-	const layout = useRef<Layout>(props);
+	const layout = useRef<Layout>({ ...props, renderedRange: range });
 
 	const attach = useCallback(
 		(key: ItemKey, element: HTMLLIElement | null) => {
@@ -436,15 +463,15 @@ export function VirtualList(props: VirtualListProps) {
 	}, [rows, scrollTarget]);
 
 	useLayoutEffect(() => {
-		layout.current = props;
+		layout.current = { ...props, renderedRange: range };
 		connection.current?.sync();
 	});
 
 	useImperativeHandle(
 		ref,
 		() => ({
-			scrollToIndex(index, align = "auto") {
-				connection.current?.scrollToIndex(index, align);
+			scrollToIndex(index, align = "auto", afterAlign) {
+				connection.current?.scrollToIndex(index, align, afterAlign);
 			},
 			remeasure() {
 				connection.current?.remeasure();

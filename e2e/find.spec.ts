@@ -58,6 +58,45 @@ test("finds text across marks in an unmounted block and reveals it", async ({
 	expect(await page.evaluate(() => CSS.highlights.has("fo-find-current"))).toBe(false);
 });
 
+test("reveals a match at the end of a tall virtual row", async ({ page }) => {
+	await page.goto("/?bench=80&load=manual&virtualize=1");
+	await page.waitForFunction(() => Boolean(window.__folioBench));
+	await page.evaluate((query) => {
+		const blocks = Array.from({ length: 79 }, (_, index) => ({
+			id: `filler-${index}`,
+			type: "paragraph",
+			props: {},
+			content: [{ text: `Paragraph ${index}` }],
+		}));
+		blocks.push({
+			id: "tall-match",
+			type: "paragraph",
+			props: {},
+			content: [{ text: `${"A line of text\n".repeat(80)}${query}` }],
+		});
+		window.__folioBench!.editor.setBlocks(blocks, { history: false });
+	}, term);
+	await expect(page.locator('[data-block-id="tall-match"]')).toHaveCount(0);
+	await page.locator('[data-block-id="filler-0"] [data-rich]').focus();
+	await page.keyboard.press("ControlOrMeta+f");
+	await page.locator(".fo-find").getByRole("searchbox").fill(term);
+	await expect
+		.poll(() =>
+			page.evaluate(() => {
+				const range = Array.from(CSS.highlights.get("fo-find-current") ?? [])[0];
+				if (!(range instanceof Range)) return null;
+				const rect = range.getBoundingClientRect();
+				const viewport = document
+					.querySelector(".fo-editor-scroller")!
+					.getBoundingClientRect();
+				return rect.top >= viewport.top && rect.bottom <= viewport.bottom
+					? range.toString()
+					: null;
+			}),
+		)
+		.toBe(term);
+});
+
 test("cycles through schema text and refreshes matches after an edit", async ({
 	page,
 }) => {
