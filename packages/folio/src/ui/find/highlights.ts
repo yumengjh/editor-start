@@ -67,14 +67,15 @@ function addHighlight(view: Window & typeof globalThis, ranges: Range[]) {
 	};
 }
 
-export function watchMatch(
-	scroller: HTMLElement,
-	match: FindMatch,
-	reveal: boolean,
-) {
+export function watchMatch(scroller: HTMLElement, match: FindMatch) {
 	const view = scroller.ownerDocument.defaultView;
 	if (!view) return;
 	const selector = `[data-block-id="${view.CSS.escape(match.block.id)}"]`;
+	const findBlock = () =>
+		Array.from(scroller.querySelectorAll<HTMLElement>(selector)).find(
+			(block) => block.closest(".fo-editor-scroller") === scroller,
+		);
+	let disposed = false;
 	let frame = 0;
 	let removeHighlight: (() => void) | undefined;
 
@@ -82,9 +83,7 @@ export function watchMatch(
 		frame = 0;
 		removeHighlight?.();
 		removeHighlight = undefined;
-		const element = Array.from(
-			scroller.querySelectorAll<HTMLElement>(selector),
-		).find((block) => block.closest(".fo-editor-scroller") === scroller);
+		const element = findBlock();
 		if (!element) return;
 
 		const ranges = matchRanges(element, match);
@@ -92,18 +91,6 @@ export function watchMatch(
 		if (!removeHighlight) {
 			element.classList.add(fallbackClass);
 			removeHighlight = () => element.classList.remove(fallbackClass);
-		}
-
-		// Center the match itself if a long block places it outside the viewport.
-		if (reveal && ranges[0]) {
-			const rect = ranges[0].getClientRects()[0];
-			if (!rect) return;
-			const viewport = scroller.getBoundingClientRect();
-			if (rect.top < viewport.top || rect.bottom > viewport.bottom) {
-				scroller.scrollTop +=
-					rect.top - viewport.top - scroller.clientHeight / 2;
-			}
-			reveal = false;
 		}
 	};
 	const schedule = () => {
@@ -118,9 +105,24 @@ export function watchMatch(
 		characterData: true,
 	});
 	schedule();
-	return () => {
-		observer.disconnect();
-		view.cancelAnimationFrame(frame);
-		removeHighlight?.();
+	return {
+		reveal() {
+			if (disposed) return;
+			const element = findBlock();
+			if (!element) return;
+			const rect = matchRanges(element, match)[0]?.getClientRects()[0];
+			if (!rect) return;
+			const viewport = scroller.getBoundingClientRect();
+			if (rect.top < viewport.top || rect.bottom > viewport.bottom) {
+				scroller.scrollTop +=
+					rect.top - viewport.top - scroller.clientHeight / 2;
+			}
+		},
+		dispose() {
+			disposed = true;
+			observer.disconnect();
+			view.cancelAnimationFrame(frame);
+			removeHighlight?.();
+		},
 	};
 }
