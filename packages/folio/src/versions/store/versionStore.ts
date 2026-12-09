@@ -32,6 +32,8 @@ export interface VersionCreateInfo {
 
 export interface VersionInfo extends VersionCreateInfo {
 	id: string;
+	/** Kept by retention pruning however old (as named and manual versions are). */
+	pinned?: boolean;
 	docId: string;
 	createdAt: number;
 	contributors: string[];
@@ -61,6 +63,13 @@ export interface VersionStore {
 	manifest(versionId: string): Promise<ManifestNode>;
 	blocks(hashes: readonly string[]): Promise<Map<string, CanonicalBlock>>;
 	remove(versionId: string): Promise<void>;
+}
+
+/** Metadata a version can change after it is saved; empty text clears a field. */
+export interface VersionPatch {
+	name?: string;
+	note?: string;
+	pinned?: boolean;
 }
 
 export interface VersionStoreOptions {
@@ -472,6 +481,34 @@ export class StoredVersionStore implements VersionStore {
 				if (value) blocks.set(unique[i], value);
 			}
 			return blocks;
+		});
+	}
+
+	/**
+	 * Change a version's name, note or pin. Its content and kind stay; a named
+	 * or pinned version is kept by retention pruning. Resolves undefined when
+	 * the version does not exist.
+	 */
+	async update(
+		versionId: string,
+		patch: VersionPatch,
+	): Promise<VersionInfo | undefined> {
+		return this.kv.transaction(["versions"], "readwrite", async (tx) => {
+			const record = await tx.get<VersionInfo>("versions", versionId);
+			if (!record) return undefined;
+			const next: VersionInfo = { ...record };
+			for (const key of ["name", "note"] as const) {
+				if (patch[key] === undefined) continue;
+				const text = patch[key].trim();
+				if (text) next[key] = text;
+				else delete next[key];
+			}
+			if (patch.pinned !== undefined) {
+				if (patch.pinned) next.pinned = true;
+				else delete next.pinned;
+			}
+			await tx.put("versions", versionId, next);
+			return next;
 		});
 	}
 

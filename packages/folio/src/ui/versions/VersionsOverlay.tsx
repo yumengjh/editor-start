@@ -196,11 +196,10 @@ function OpenOverlay({
 				<main className="fo-versions-main">
 					{selected ? (
 						<CompareView
+							host={host}
 							controller={controller}
-							selected={selected}
-							against={view.against}
+							view={{ ...view, selected }}
 							readOnly={readOnly}
-							onAgainst={(against) => host.compareAgainst(against)}
 						/>
 					) : (
 						<div className="fo-versions-empty">

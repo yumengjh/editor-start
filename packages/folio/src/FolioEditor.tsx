@@ -337,6 +337,21 @@ function EditorRoot({
 			setBlockType: (type, blockProps) =>
 				setBlocksType(store, type, blockProps),
 			toggleMark: (mark) => activeController()?.toggle(mark),
+			getSelection: () => store.state.selection,
+			setSelection: (selection) => {
+				if (
+					selection?.kind === "text" &&
+					selection.anchor.blockId === selection.focus.blockId
+				) {
+					const { anchor, focus } = selection;
+					store.focus(anchor.blockId, {
+						start: Math.min(anchor.offset, focus.offset),
+						end: Math.max(anchor.offset, focus.offset),
+					});
+					return;
+				}
+				store.setSelection(selection);
+			},
 			download: (format) => {
 				if (format === "md") {
 					download(
@@ -359,6 +374,9 @@ function EditorRoot({
 			listVersions: () => versions.listVersions(),
 			openHistory: () => versions.openHistory(),
 			restoreVersion: (id) => versions.restoreVersion(id),
+			updateVersion: (id, patch) => versions.updateVersion(id, patch),
+			deleteVersion: (id) => versions.deleteVersion(id),
+			exportVersion: (id) => versions.exportVersion(id),
 			subscribe: (listener) => store.subscribeChanges(listener),
 		};
 		return handle;

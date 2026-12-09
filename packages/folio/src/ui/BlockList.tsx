@@ -11,7 +11,7 @@ import { readClipboard } from "../dom/paste";
 import { caretRect } from "../dom/selection";
 import { createBlock, hasContent, newId } from "../model/schema";
 import {
-	deleteBlocks,
+	deleteSelectedBlocks,
 	duplicateBlocks,
 	focusEnd,
 	indent,
@@ -23,6 +23,7 @@ import { BlockMenu } from "./BlockMenu";
 import { BlockView } from "./BlockView";
 import { startBlockDrag } from "./blockDrag";
 import { useEditor, useRuntime } from "./context";
+import { TextSelectionController } from "./selection/controller";
 import {
 	blockIdAtNode,
 	MOUNTED_BLOCKS,
@@ -48,8 +49,8 @@ export function BlockList(props: Props) {
 	const { store, options } = useRuntime();
 	const readOnly = props.readOnly ?? options.readOnly;
 	const blocks = useEditor((s) => s.blocks);
-	const selected = useEditor((s) => s.selected);
-	const selectedCount = selected.length;
+	const selection = useEditor((s) => s.selection);
+	const blockSelection = selection?.kind === "blocks";
 	const activeId = useEditor((s) => s.activeId);
 	const slashId = useEditor((s) => s.slash?.blockId);
 	const font = useEditor((s) => s.settings.font);
@@ -67,6 +68,8 @@ export function BlockList(props: Props) {
 	const [dragIds, setDragIds] = useState<readonly string[]>([]);
 	const cancelDrag = useRef<(() => void) | undefined>(undefined);
 	const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null);
+	const overlay = useRef<HTMLDivElement>(null);
+	const [textSelection] = useState(() => new TextSelectionController(store));
 	const dragSelect = useRef<{
 		pointerId: number;
 		from: string;
@@ -119,7 +122,7 @@ export function BlockList(props: Props) {
 
 	// Selection mode takes keyboard focus on the list itself.
 	useEffect(() => {
-		if (!selectedCount || readOnly) return;
+		if (!blockSelection || readOnly) return;
 		const active = document.activeElement as HTMLElement | null;
 		if (
 			active &&
@@ -128,7 +131,7 @@ export function BlockList(props: Props) {
 		)
 			return;
 		root.current?.focus({ preventScroll: true });
-	}, [selectedCount, readOnly]);
+	}, [blockSelection, readOnly]);
 
 	const blockAt = useCallback(
 		(x: number, y: number) => {
@@ -161,6 +164,20 @@ export function BlockList(props: Props) {
 		[store, virtual],
 	);
 
+	// Cross-block text selection: drags and Shift + click from text, drawing,
+	// and the keyboard and clipboard while it is active (ui/selection).
+	useLayoutEffect(() => {
+		const element = root.current;
+		if (!element) return;
+		return textSelection.attach({
+			root: element,
+			overlay: () => overlay.current,
+			blockAt,
+			scroller: () => findEditorScroller(element),
+			readOnly: () => readOnly,
+		});
+	}, [textSelection, blockAt, readOnly]);
+
 	/* ------------------------- mouse range selection ------------------------- */
 
 	const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -173,11 +190,14 @@ export function BlockList(props: Props) {
 			)
 		)
 			return;
+		// Presses on text select text; the rest of the surface selects blocks.
+		if (textSelection.pointerDown(e.nativeEvent)) return;
 		const id = blockIdAtNode(e.currentTarget, target);
 		if (target.closest("[data-select-on-click]") && id) {
 			e.preventDefault();
-			if (e.shiftKey && store.state.selected.length)
-				store.selectRange(store.state.selected[0], id);
+			const range = store.blockRange();
+			if (e.shiftKey && range)
+				store.selectRange(store.state.blocks[range.start].id, id);
 			else store.select([id]);
 			return;
 		}
@@ -294,9 +314,7 @@ export function BlockList(props: Props) {
 					if (!ids.length) cancelDrag.current = undefined;
 				},
 				onClick: () => {
-					store.select(
-						store.state.selected.includes(id) ? store.state.selected : [id],
-					);
+					if (!store.isSelected(id)) store.select([id]);
 					setMenu({ id, rect: handleRect });
 				},
 			});
@@ -375,11 +393,11 @@ export function BlockList(props: Props) {
 			return;
 		}
 		if (e.target !== root.current) return;
-		const sel = store.state.selected;
-		if (!sel.length) return;
+		const range = store.blockRange();
+		if (!range) return;
 		const blocksNow = store.state.blocks;
-		const first = store.indexOf(sel[0]);
-		const last = store.indexOf(sel[sel.length - 1]);
+		const first = range.start;
+		const last = range.end;
 		if (scroller) {
 			const tree = store.blockTree;
 			const edge = upwards ? first : last;
@@ -400,7 +418,7 @@ export function BlockList(props: Props) {
 			store.clearSelection();
 		} else if (e.key === "Backspace" || e.key === "Delete") {
 			e.preventDefault();
-			deleteBlocks(store, sel);
+			deleteSelectedBlocks(store);
 		} else if (e.key === "Enter") {
 			e.preventDefault();
 			const target = blocksNow[last];
@@ -418,24 +436,27 @@ export function BlockList(props: Props) {
 			(e.key === "ArrowUp" || e.key === "ArrowDown")
 		) {
 			e.preventDefault();
-			moveBy(store, sel, e.key === "ArrowUp" ? -1 : 1);
+			moveBy(store, store.selectedIds(), e.key === "ArrowUp" ? -1 : 1);
 		} else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
 			e.preventDefault();
 			const up = e.key === "ArrowUp";
 			const next = blocksNow[up ? first - 1 : last + 1];
 			if (next) {
-				store.select(e.shiftKey ? [...sel, next.id] : [next.id]);
+				// Shift grows the range on the side it moves to.
+				if (e.shiftKey)
+					store.selectBlocks(blocksNow[up ? last : first].id, next.id);
+				else store.select([next.id]);
 				store.scrollToBlock(next.id);
 			}
 		} else if (mod && key === "a") {
 			e.preventDefault();
-			store.select(blocksNow.map((b) => b.id));
+			store.selectAllBlocks();
 		} else if (mod && key === "d") {
 			e.preventDefault();
-			duplicateBlocks(store, sel);
+			duplicateBlocks(store, store.selectedIds());
 		} else if (e.key === "Tab") {
 			e.preventDefault();
-			indent(store, sel[0], e.shiftKey ? -1 : 1);
+			indent(store, blocksNow[first].id, e.shiftKey ? -1 : 1);
 		}
 	};
 
@@ -445,7 +466,7 @@ export function BlockList(props: Props) {
 		const owns = () => {
 			const active = document.activeElement;
 			return (
-				store.state.selected.length > 0 &&
+				store.state.selection?.kind === "blocks" &&
 				(active === root.current || active === document.body)
 			);
 		};
@@ -458,19 +479,19 @@ export function BlockList(props: Props) {
 			if (!owns() || !e.clipboardData || readOnly) return;
 			e.preventDefault();
 			writeBlocksToClipboard(selectedBlocks(store), e.clipboardData);
-			deleteBlocks(store, store.state.selected);
+			deleteSelectedBlocks(store);
 		};
 		const onPaste = (e: ClipboardEvent) => {
 			if (!owns() || !e.clipboardData || readOnly) return;
 			e.preventDefault();
 			const payload = readClipboard(e.clipboardData);
-			if (!payload) return;
-			const sel = store.state.selected;
-			const index = store.indexOf(sel[0]);
-			const selectedIds = new Set(sel);
-			const remaining = store.state.blocks.filter(
-				(b) => !selectedIds.has(b.id),
-			);
+			const range = store.blockRange();
+			if (!payload || !range) return;
+			const index = range.start;
+			const all = store.state.blocks;
+			const remaining = all
+				.slice(0, range.start)
+				.concat(all.slice(range.end + 1));
 			const insert =
 				payload.kind === "blocks"
 					? payload.blocks.map((b) => ({ ...b, id: newId() }))
@@ -543,8 +564,12 @@ export function BlockList(props: Props) {
 				focused,
 				composingId,
 				...endpoints,
-				selected[0],
-				selected.at(-1),
+				// Both ends of the editor-managed selection stay mounted.
+				...(selection?.kind === "text"
+					? [selection.anchor.blockId, selection.focus.blockId]
+					: selection
+						? [selection.anchor, selection.focus]
+						: []),
 				menu?.id,
 				slashId,
 				...dragIds,
@@ -557,6 +582,7 @@ export function BlockList(props: Props) {
 		<div
 			ref={root}
 			className="fo-block-list"
+			data-text-selection={selection?.kind === "text" ? "" : undefined}
 			tabIndex={-1}
 			onKeyDown={onKeyDown}
 			onPointerDown={onPointerDown}
@@ -589,6 +615,7 @@ export function BlockList(props: Props) {
 					{blocks.map((_, index) => renderBlock(index))}
 				</div>
 			)}
+			<div ref={overlay} className="fo-selection-overlay" aria-hidden="true" />
 			{menu ? (
 				<BlockMenu
 					id={menu.id}

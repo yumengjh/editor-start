@@ -80,9 +80,16 @@ export function isBlockOfType(block: Block, type: string, extra?: BlockProps) {
 	return Object.entries(extra ?? {}).every(([k, v]) => block.props[k] === v);
 }
 
-/** Blocks the formatting toolbar acts on: the selection, or the block being edited. */
+/**
+ * Blocks the formatting toolbar acts on: the selected blocks, the blocks a
+ * text selection touches, or the block being edited.
+ */
 export function targetBlockIds(store: EditorStore): string[] {
-	if (store.state.selected.length) return store.state.selected;
+	const bounds = store.selectionBounds();
+	if (bounds)
+		return store.state.blocks
+			.slice(bounds.start, bounds.end + 1)
+			.map((b) => b.id);
 	const id = store.state.activeId ?? store.lastActiveId;
 	return id && store.get(id) ? [id] : [];
 }
@@ -120,7 +127,7 @@ export function setBlocksType(
 		first?.type !== "code";
 	store.commit(blocks, {
 		focus:
-			store.state.selected.length || editableKept
+			store.state.selection || editableKept
 				? undefined
 				: { blockId: ids[0], position: "end" },
 	});
@@ -255,9 +262,7 @@ export function indent(
 	delta: number,
 	focus?: FocusPosition,
 ) {
-	const ids = new Set(
-		store.state.selected.length ? store.state.selected : [id],
-	);
+	const ids = new Set(store.state.selection ? targetBlockIds(store) : [id]);
 	const blocks = store.state.blocks.map((b, i, all) => {
 		const schema = getSchema(b.type);
 		if (!ids.has(b.id) || !schema?.indentable) return b;
@@ -276,7 +281,7 @@ export function indent(
 	if (blocks.every((b, i) => b === store.state.blocks[i])) return;
 	const caret = store.caret?.blockId === id ? store.caret.position : "end";
 	store.commit(blocks, {
-		focus: store.state.selected.length
+		focus: store.state.selection
 			? undefined
 			: { blockId: id, position: focus ?? caret },
 	});
@@ -312,6 +317,26 @@ export function deleteBlocks(store: EditorStore, ids: string[]) {
 	store.clearSelection();
 }
 
+/** Delete the block-selected range without listing its ids. */
+export function deleteSelectedBlocks(store: EditorStore) {
+	const range = store.blockRange();
+	if (!range) return;
+	const { start, end } = range;
+	const blocks = store.state.blocks;
+	if (start === 0 && end === blocks.length - 1) {
+		const fresh = createBlock("paragraph");
+		store.splice(0, blocks.length, [fresh], {
+			focus: { blockId: fresh.id, position: "start" },
+		});
+	} else {
+		const target = start > 0 ? blocks[start - 1] : blocks[end + 1];
+		store.splice(start, end - start + 1, [], {
+			focus: { blockId: target.id, position: "end" },
+		});
+	}
+	store.clearSelection();
+}
+
 export function duplicateBlocks(store: EditorStore, ids: string[]) {
 	if (!ids.length) return;
 	const set = new Set(ids);
@@ -340,7 +365,7 @@ export function moveBy(store: EditorStore, ids: string[], dir: -1 | 1) {
 	const caret = store.caret;
 	store.move(ids, dir < 0 ? first - 1 : last + 2, {
 		focus:
-			caret && ids.includes(caret.blockId) && !store.state.selected.length
+			caret && ids.includes(caret.blockId) && !store.state.selection
 				? caret
 				: undefined,
 	});
@@ -410,8 +435,8 @@ export function writeBlocksToClipboard(blocks: Block[], data: DataTransfer) {
 }
 
 export function selectedBlocks(store: EditorStore): Block[] {
-	const set = new Set(store.state.selected);
-	return store.state.blocks.filter((b) => set.has(b.id));
+	const range = store.blockRange();
+	return range ? store.state.blocks.slice(range.start, range.end + 1) : [];
 }
 
 /** Ensure there's an editable paragraph at the end (click below the document). */
@@ -452,7 +477,7 @@ export function setBlockStyle(
 	const caret =
 		store.caret && ids.has(store.caret.blockId) ? store.caret : null;
 	store.commit(blocks, {
-		focus: store.state.selected.length ? undefined : caret,
+		focus: store.state.selection ? undefined : caret,
 	});
 }
 
@@ -474,17 +499,8 @@ export function subtreeEnd(blocks: Block[], index: number): number {
  */
 export function dragGroup(store: EditorStore, id: string): [number, number] {
 	const blocks = store.state.blocks;
-	if (store.isSelected(id)) {
-		let first = blocks.length;
-		let last = -1;
-		for (const selected of store.state.selected) {
-			const index = store.indexOf(selected);
-			if (index < 0) continue;
-			first = Math.min(first, index);
-			last = Math.max(last, index);
-		}
-		return [first, subtreeEnd(blocks, last)];
-	}
+	const range = store.isSelected(id) ? store.blockRange() : null;
+	if (range) return [range.start, subtreeEnd(blocks, range.end)];
 	const index = store.indexOf(id);
 	return [index, subtreeEnd(blocks, index)];
 }

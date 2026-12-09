@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { DeepPartial, Messages, Translate } from "./i18n";
 import type { Block, BlockProps, ViewMode } from "./model/types";
+import type { EditorSelection } from "./store/selection";
 import type { EditorChange, EditorStore, Settings } from "./store/store";
 
 export type Theme = "light" | "dark" | "auto";
@@ -245,6 +246,10 @@ export interface FolioVersion {
 	/** "manual": saved by the user or `saveVersion()`; "auto": saved automatically. */
 	kind: "manual" | "auto";
 	name?: string;
+	/** A description of the version. */
+	note?: string;
+	/** Pinned versions (like named and manual ones) are never pruned. */
+	pinned: boolean;
 	/** Why an automatic version was saved. */
 	trigger?:
 		| "idle"
@@ -290,6 +295,18 @@ export interface FolioAPI {
 	setBlockType(type: string, props?: BlockProps): void;
 	/** Toggle an inline mark on the current text selection. */
 	toggleMark(mark: "bold" | "italic" | "strike" | "code"): void;
+	/**
+	 * The editor-managed selection: a text range across blocks or a block
+	 * range. Null while the browser's own selection (inside one block, or a
+	 * caret) is in use.
+	 */
+	getSelection(): EditorSelection | null;
+	/**
+	 * Select text across blocks (each end is a block id and a text offset),
+	 * or a range of blocks; null clears it. A text range inside one block
+	 * becomes the browser's selection in that block.
+	 */
+	setSelection(selection: EditorSelection | null): void;
 
 	/** Download the document as .md or .html. */
 	download(format: "md" | "html"): void;
@@ -312,6 +329,19 @@ export interface FolioAPI {
 	 * off). Resolves false when the document already matches the version.
 	 */
 	restoreVersion(id: string): Promise<boolean>;
+	/**
+	 * Name, describe or pin a version (empty text clears the name or note).
+	 * Named and pinned versions are kept however old. Resolves undefined when
+	 * there is no such version.
+	 */
+	updateVersion(
+		id: string,
+		patch: { name?: string; note?: string; pinned?: boolean },
+	): Promise<FolioVersion | undefined>;
+	/** Delete a version, automatic or manual. */
+	deleteVersion(id: string): Promise<void>;
+	/** A version as Markdown. */
+	exportVersion(id: string): Promise<string>;
 
 	/**
 	 * Listen to document changes (same payload as `onChange`); returns an

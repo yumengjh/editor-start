@@ -1,3 +1,4 @@
+import { serializeMarkdown } from "../../markdown";
 import type { Block } from "../../model/types";
 import type { EditorChange, EditorStore } from "../../store/store";
 import type { BlockChange } from "../diff";
@@ -12,6 +13,7 @@ import {
 	StoredVersionStore,
 	type VersionCreateInfo,
 	type VersionInfo,
+	type VersionPatch,
 	type VersionSnapshot,
 } from "../store/versionStore";
 import { applyPlan } from "./apply";
@@ -24,7 +26,7 @@ import {
 
 export type VersionEvent =
 	| { type: "created"; version: VersionInfo }
-	| { type: "renamed"; version: VersionInfo }
+	| { type: "updated"; version: VersionInfo }
 	| { type: "removed"; id: string };
 
 export interface VersionControllerOptions {
@@ -47,9 +49,17 @@ export interface VersionController {
 	get(id: string): Promise<VersionInfo | undefined>;
 	/** Save the current document as a manual version. */
 	save(name?: string): Promise<VersionInfo>;
-	/** Rename a version; naming an automatic version makes it a manual one. */
-	rename(id: string, name: string): Promise<VersionInfo | undefined>;
-	remove(id: string): Promise<void>;
+	/**
+	 * Change a version's name, note or pin (empty text clears a field). An
+	 * automatic version stays automatic; named or pinned, retention keeps it.
+	 */
+	update(id: string, patch: VersionPatch): Promise<VersionInfo | undefined>;
+	/** Remove versions, automatic or manual. */
+	remove(...ids: string[]): Promise<void>;
+	/** A version's blocks, in order. */
+	blocksOf(id: string): Promise<Block[]>;
+	/** A version as Markdown. */
+	exportMarkdown(id: string): Promise<string>;
 	/** The version saved before `id`, if any. */
 	previous(id: string): Promise<VersionInfo | undefined>;
 	/**
@@ -331,33 +341,25 @@ export function createVersionController({
 				{ blocks: store.state.blocks },
 			);
 		},
-		async rename(id, name) {
-			const trimmed = name.trim();
-			const version = await kv.transaction(
-				["versions"],
-				"readwrite",
-				async (tx) => {
-					const record = await tx.get<VersionInfo>("versions", id);
-					if (!record) return undefined;
-					const next: VersionInfo = { ...record, kind: "manual" };
-					if (trimmed) next.name = trimmed;
-					else delete next.name;
-					await tx.put("versions", id, next);
-					return next;
-				},
-			);
+		async update(id, patch) {
+			const version = await versions.update(id, patch);
 			if (version) {
 				comparer.forget(id);
-				emit({ type: "renamed", version });
+				emit({ type: "updated", version });
 			}
 			return version;
 		},
-		async remove(id) {
-			await versions.remove(id);
-			comparer.forget(id);
-			emit({ type: "removed", id });
-			collectLater();
+		async remove(...ids) {
+			for (const id of ids) {
+				await versions.remove(id);
+				comparer.forget(id);
+				emit({ type: "removed", id });
+			}
+			if (ids.length) collectLater();
 		},
+		blocksOf: (id) => comparer.blocksOf(id),
+		exportMarkdown: async (id) =>
+			serializeMarkdown(await comparer.blocksOf(id)),
 		previous: async (id) =>
 			(await versions.list(docId, { before: id, limit: 1 }))[0],
 		compare(base, target) {

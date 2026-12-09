@@ -64,4 +64,64 @@ export const VersionIcons = {
 		</>,
 		"Trash",
 	),
+	Swap: make(
+		<>
+			<path d="M7 7h12l-3.5-3.5" />
+			<path d="M17 17H5l3.5 3.5" />
+		</>,
+		"Swap",
+	),
+	Columns: make(
+		<>
+			<rect x="3.5" y="5" width="17" height="14" rx="2" />
+			<path d="M12 5v14" />
+		</>,
+		"Columns",
+	),
+	Rows: make(
+		<>
+			<rect x="3.5" y="5" width="17" height="14" rx="2" />
+			<path d="M7 9.5h10M7 14.5h7" />
+		</>,
+		"Rows",
+	),
+	Pin: make(
+		<>
+			<path d="M9 4h6l-1 5 3 3v1.5H7V12l3-3z" />
+			<path d="M12 13.5V20" />
+		</>,
+		"Pin",
+	),
+	More: make(
+		<>
+			<circle cx="6" cy="12" r="0.9" fill="currentColor" />
+			<circle cx="12" cy="12" r="0.9" fill="currentColor" />
+			<circle cx="18" cy="12" r="0.9" fill="currentColor" />
+		</>,
+		"More",
+	),
+	Download: make(
+		<>
+			<path d="M12 4.5v10M7.5 10.5l4.5 4.5 4.5-4.5" />
+			<path d="M5 19.5h14" />
+		</>,
+		"Download",
+	),
+	Compare: make(
+		<>
+			<circle cx="7" cy="7" r="2.5" />
+			<circle cx="17" cy="17" r="2.5" />
+			<path d="M7 9.5V14a3 3 0 0 0 3 3h4.5M17 14.5V10a3 3 0 0 0-3-3H9.5" />
+		</>,
+		"Compare",
+	),
+	Search: make(
+		<>
+			<circle cx="11" cy="11" r="6" />
+			<path d="M15.5 15.5L20 20" />
+		</>,
+		"Search",
+	),
+	Check: make(<path d="M5 12.5l4.5 4.5L19 7.5" />, "Check"),
+	Close: make(<path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />, "Close"),
 };
