@@ -262,6 +262,14 @@ export class StoredVersionStore implements VersionStore {
 		return result;
 	}
 
+	/**
+	 * Manifest entries of a snapshot, hashed with the same per-object cache as
+	 * `create`. Nothing is stored: use it to compare a live document.
+	 */
+	async entries(blocks: readonly Block[]): Promise<ManifestEntry[]> {
+		return (await this.hashSnapshot(blocks)).map((item) => item.entry);
+	}
+
 	private async previous(
 		docId: string,
 	): Promise<{ catalog: Catalog; base?: CachedManifest }> {

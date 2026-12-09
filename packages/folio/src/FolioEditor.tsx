@@ -58,6 +58,7 @@ import { Icons } from "./ui/icons";
 import { richControllers } from "./ui/RichText";
 import { SlashMenu } from "./ui/SlashMenu";
 import { PreviewView, SourceView, SplitView, WysiwygView } from "./ui/Views";
+import { HistoryButton, useVersionsHost, VersionsOverlay } from "./ui/versions";
 
 export interface FolioEditorProps extends FolioOptions {
 	style?: CSSProperties;
@@ -160,6 +161,15 @@ function EditorRoot(props: FolioEditorProps & { apiRef: ApiRef }) {
 		if (mode && modes.includes(mode)) s.setMode(mode);
 		else if (!modes.includes(s.state.mode)) s.setMode(modes[0]);
 		return s;
+	});
+
+	/* ------------------------------ versions ------------------------------ */
+	const versionsOption = props.versions ?? true;
+	const versions = useVersionsHost(store, {
+		enabled: versionsOption !== false,
+		auto:
+			typeof versionsOption === "object" ? versionsOption.auto !== false : true,
+		storageKey: props.storageKey,
 	});
 
 	/* ------------------------------- theme -------------------------------- */
@@ -309,6 +319,10 @@ function EditorRoot(props: FolioEditorProps & { apiRef: ApiRef }) {
 			},
 			openImport: () => fileInput.current?.click(),
 			openHelp: () => setHelp(true),
+			saveVersion: (name) => versions.saveVersion(name),
+			listVersions: () => versions.listVersions(),
+			openHistory: () => versions.openHistory(),
+			restoreVersion: (id) => versions.restoreVersion(id),
 			subscribe: (listener) => store.subscribeChanges(listener),
 		};
 		return handle;
@@ -499,6 +513,10 @@ function EditorRoot(props: FolioEditorProps & { apiRef: ApiRef }) {
 				<InlineToolbar />
 				<LanguageList />
 				{help ? <ShortcutsDialog onClose={() => setHelp(false)} /> : null}
+				<VersionsOverlay
+					confirm={confirmAction}
+					shortcuts={props.shortcuts !== false}
+				/>
 				{dragFile ? (
 					<div className="fo-drop-overlay">{t("file.drop")}</div>
 				) : null}
@@ -732,6 +750,8 @@ function Header(props: {
 						readOnly={options.readOnly}
 					/>
 				);
+			case "history":
+				return <HistoryButton key={item} />;
 			default:
 				return null;
 		}

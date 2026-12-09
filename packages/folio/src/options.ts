@@ -68,6 +68,7 @@ export type HeaderItemName =
 	| "outline"
 	| "focus"
 	| "file"
+	| "history"
 	| "settings"
 	| "help"
 	| "theme"
@@ -120,6 +121,7 @@ export const DEFAULT_HEADER: HeaderItem[] = [
 	"outline",
 	"focus",
 	"file",
+	"history",
 	"settings",
 	"help",
 	"|",
@@ -215,6 +217,16 @@ export interface FolioOptions {
 	 */
 	storageKey?: string;
 	/**
+	 * Version history (header button, Ctrl/⌘+Alt/⌥+Shift+H, `saveVersion()`…).
+	 * Versions are saved automatically after a pause in editing, every 30
+	 * minutes of editing, when the page is hidden, and before the document is
+	 * replaced as a whole or in bulk; you can also save, name, compare and
+	 * restore them. Kept in IndexedDB under `storageKey`, otherwise in memory
+	 * until the page closes. Default true; `{ auto: false }` keeps only the
+	 * versions you save yourself.
+	 */
+	versions?: boolean | { auto?: boolean };
+	/**
 	 * Ctrl/⌘+S. Defaults to saving to `storageKey` when set. Read the
 	 * document with `editor.getMarkdown()` or `editor.getBlocks()`.
 	 */
@@ -223,6 +235,26 @@ export interface FolioOptions {
 	uploadImage?(file: File): Promise<string>;
 	/** Confirmation for destructive file actions. Default: window.confirm. */
 	confirm?(message: string): boolean | Promise<boolean>;
+}
+
+/** A saved version of the document (see the `versions` option). */
+export interface FolioVersion {
+	id: string;
+	/** When it was saved, in milliseconds since the epoch. */
+	createdAt: number;
+	/** "manual": saved by the user or `saveVersion()`; "auto": saved automatically. */
+	kind: "manual" | "auto";
+	name?: string;
+	/** Why an automatic version was saved. */
+	trigger?:
+		| "idle"
+		| "interval"
+		| "before-import"
+		| "before-restore"
+		| "before-bulk"
+		| "session-end";
+	blocks: number;
+	characters: number;
 }
 
 /** Imperative handle of an editor instance. */
@@ -264,6 +296,22 @@ export interface FolioAPI {
 	/** Open the file picker to import Markdown. */
 	openImport(): void;
 	openHelp(): void;
+
+	/**
+	 * Save the document as a version, named or not. Rejects when version
+	 * history is turned off.
+	 */
+	saveVersion(name?: string): Promise<FolioVersion>;
+	/** All versions of the document, newest first. */
+	listVersions(): Promise<FolioVersion[]>;
+	/** Open the version history panel. */
+	openHistory(): void;
+	/**
+	 * Restore the document to a version as one undo step. The current
+	 * document is saved as a version first (unless automatic versions are
+	 * off). Resolves false when the document already matches the version.
+	 */
+	restoreVersion(id: string): Promise<boolean>;
 
 	/**
 	 * Listen to document changes (same payload as `onChange`); returns an
