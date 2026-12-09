@@ -213,8 +213,8 @@ export interface FolioOptions {
 
 	/* ----------------------------- integration ----------------------------- */
 	/**
-	 * Persist document, mode and settings in localStorage under this key and
-	 * autosave. Leave out to manage persistence yourself with `onChange`.
+	 * Autosave the document in IndexedDB and keep display settings in localStorage.
+	 * Leave out to manage persistence yourself with `onChange`.
 	 */
 	storageKey?: string;
 	/**

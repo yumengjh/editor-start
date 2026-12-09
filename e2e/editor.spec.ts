@@ -126,10 +126,10 @@ test("--- on an empty line becomes a divider in place", async ({ page }) => {
 	await page.keyboard.type("---");
 	await expect(page.locator(".fo-blk-divider")).toHaveCount(1);
 	// Doc title, divider, then the paragraph the caret moved to.
-	await expect(page.locator(".fo-blocks > .fo-blk")).toHaveCount(3);
-	await expect(page.locator(".fo-blocks > .fo-blk").nth(1)).toHaveClass(/fo-blk-divider/);
+	await expect(page.locator(".fo-blocks .fo-blk")).toHaveCount(3);
+	await expect(page.locator(".fo-blocks .fo-blk").nth(1)).toHaveClass(/fo-blk-divider/);
 	await page.keyboard.type("after");
-	await expect(page.locator(".fo-blocks > .fo-blk").nth(2)).toContainText("after");
+	await expect(page.locator(".fo-blocks .fo-blk").nth(2)).toContainText("after");
 });
 
 test("text color, font size, alignment and indent round-trip through Markdown", async ({ page }) => {
@@ -154,7 +154,7 @@ test("drag handle moves a list item with its children; menu adds a block below",
 	await page.getByRole("tab", { name: /源码/ }).click();
 	await page.locator(".fo-md-source textarea").fill("- a\n  - a1\n- b\n\nend\n");
 	await page.getByRole("tab", { name: /所见即所得/ }).click();
-	const items = page.locator(".fo-blocks > .fo-blk");
+	const items = page.locator(".fo-blocks .fo-blk");
 	await expect(items).toHaveCount(4);
 	const grip = items.nth(0).locator(".fo-grip");
 	await items.nth(0).hover();
@@ -169,12 +169,12 @@ test("drag handle moves a list item with its children; menu adds a block below",
 	await page.getByRole("tab", { name: /所见即所得/ }).click();
 
 	// Click the grip of "end" → add below → heading 2.
-	const last = page.locator(".fo-blocks > .fo-blk").last();
+	const last = page.locator(".fo-blocks .fo-blk").last();
 	await last.hover();
 	await last.locator(".fo-grip").click();
 	await page.getByRole("menuitem", { name: "在下方添加" }).click();
 	await page.getByRole("menuitem", { name: "二级标题" }).click();
-	await expect(page.locator(".fo-blocks > .fo-blk").last()).toHaveClass(/fo-blk-heading/);
+	await expect(page.locator(".fo-blocks .fo-blk").last()).toHaveClass(/fo-blk-heading/);
 });
 
 test("table size grid grows past its initial 10 × 8", async ({ page }) => {

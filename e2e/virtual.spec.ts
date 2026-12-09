@@ -172,7 +172,11 @@ test("a live IME composition survives scrolling its block offscreen", async ({ p
 	const cdp = await page.context().newCDPSession(page);
 	await cdp.send("Input.imeSetComposition", { text: "ni", selectionStart: 2, selectionEnd: 2 });
 	await expect(first).toContainText("ni");
-	await wheel(page, 2_500_000);
+	await page.evaluate(() => {
+		const { store } = window.__folioBench!.editor;
+		const tree = store.blockTree;
+		store.scrollToBlock(tree.idAt(tree.size - 1), "end");
+	});
 	await expect(row(page, SIZE - 1)).toBeInViewport();
 	await expect(first).not.toBeInViewport();
 	await expect(first).toBeFocused();

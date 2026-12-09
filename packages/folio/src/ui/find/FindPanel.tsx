@@ -129,10 +129,18 @@ function FindControls({
 			":scope > .fo-workspace .fo-editor-scroller",
 		);
 		if (!scroller || !active) return;
+		const match = watchMatch(scroller, active);
+		if (!match) return;
 		const reveal =
 			panel.current?.contains(scroller.ownerDocument.activeElement) ?? false;
-		if (reveal) store.scrollToBlock(active.block.id, "center");
-		return watchMatch(scroller, active, reveal);
+		// The row can mount before its neighbors have been measured and aligned.
+		if (
+			reveal &&
+			!store.scrollToBlock(active.block.id, "center", match.reveal)
+		) {
+			match.reveal();
+		}
+		return match.dispose;
 	}, [active, panel, root, store]);
 
 	return (
