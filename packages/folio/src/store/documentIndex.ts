@@ -3,34 +3,15 @@ import {
 	BlockTree,
 	type ListDelta,
 } from "../core/blockTree";
-import { countWords, type LineRange, plainTextOf } from "../markdown";
+import {
+	type BlockSpan,
+	countWords,
+	type LineRange,
+	plainTextOf,
+} from "../markdown";
 import { textOf } from "../model/inline";
 import type { Block } from "../model/types";
 import type { DocStats, OutlineItem } from "./derived";
-
-/** The old and new ends of a splice with an unchanged prefix and suffix. */
-export interface BlockSpan {
-	start: number;
-	oldEnd: number;
-	newEnd: number;
-}
-
-function changedSpan(before: Block[], after: Block[]): BlockSpan {
-	let start = 0;
-	let oldEnd = before.length;
-	let newEnd = after.length;
-	while (start < oldEnd && start < newEnd && before[start] === after[start])
-		start++;
-	while (
-		oldEnd > start &&
-		newEnd > start &&
-		before[oldEnd - 1] === after[newEnd - 1]
-	) {
-		oldEnd--;
-		newEnd--;
-	}
-	return { start, oldEnd, newEnd };
-}
 
 const defaultHeight = () => 48;
 
@@ -48,6 +29,8 @@ export class DocumentIndex {
 	private stats: DocStats | null = null;
 	private outline: OutlineItem[] = [];
 	private outlineDirty = true;
+	private title: { index: number; heading: boolean; text: string } | null =
+		null;
 
 	constructor(blocks: Block[]) {
 		this.tree = this.build(blocks);
@@ -102,11 +85,31 @@ export class DocumentIndex {
 		return tree;
 	}
 
-	update(before: Block[], after: Block[], span?: BlockSpan): void {
-		if (before === after) return;
-		const { start, oldEnd, newEnd } = span ?? changedSpan(before, after);
+	private updateTitle(blocks: Block[], { start, oldEnd, newEnd }: BlockSpan) {
+		const title = this.title;
+		if (!title) return;
+		if (start <= title.index && title.index < oldEnd) {
+			this.title = null;
+			return;
+		}
+		if (title.index >= oldEnd) title.index += newEnd - oldEnd;
+		const end = title.heading ? Math.min(newEnd, title.index) : newEnd;
+		for (let i = start; i < end; i++) {
+			const block = blocks[i];
+			const heading = block.type === "heading";
+			const canTakePrecedence = heading || (!title.heading && i < title.index);
+			if (canTakePrecedence && textOf(block.content).trim()) {
+				this.title = null;
+				return;
+			}
+		}
+	}
+
+	update(before: Block[], after: Block[], span: BlockSpan): void {
+		const { start, oldEnd, newEnd } = span;
 		if (start === oldEnd && start === newEnd) return;
 		this.ranges = null;
+		this.updateTitle(after, span);
 		if (
 			start === 0 &&
 			oldEnd === before.length &&
@@ -186,6 +189,35 @@ export class DocumentIndex {
 			};
 		}
 		return this.stats;
+	}
+
+	getTitle(blocks: Block[]): string {
+		if (this.title) return this.title.text;
+		let index = blocks.length;
+		let heading = false;
+		let text = "";
+		const headings = this.tree.totals().headings;
+		for (let i = 0; i < headings; i++) {
+			const at = this.tree.headingAt(i);
+			text = textOf(blocks[at].content).trim();
+			if (text) {
+				index = at;
+				heading = true;
+				break;
+			}
+		}
+		if (!heading) {
+			for (let i = 0; i < blocks.length; i++) {
+				text = textOf(blocks[i].content).trim();
+				if (text) {
+					index = i;
+					break;
+				}
+			}
+		}
+		const firstLine = text.split("\n", 1)[0].slice(0, 80);
+		this.title = { index, heading, text: firstLine };
+		return firstLine;
 	}
 
 	getOutline(blocks: Block[]): OutlineItem[] {

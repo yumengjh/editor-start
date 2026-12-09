@@ -284,6 +284,21 @@ describe("incremental store", () => {
 		expect(s.get("missing")).toBeUndefined();
 	};
 
+	it("counts deferred line changes across splices, updates and undo", () => {
+		const store = new EditorStore(
+			parseMarkdown("# A\n\n- first\n- second\n\nEnd\n"),
+		);
+		expect(store.getLineCount()).toBe(6);
+		store.splice(1, 0, parseMarkdown("New paragraph\n"));
+		const { id } = store.state.blocks[3];
+		store.update(id, (block) => ({ ...block, type: "paragraph" }));
+		store.splice(0, 1, []);
+		store.undo();
+		expect(store.getLineCount()).toBe(9);
+		store.redo();
+		expect(store.getLineCount()).toBe(7);
+	});
+
 	it("keeps Markdown, ranges and lookups in step with random edits", () => {
 		for (let seed = 1; seed <= 15; seed++) {
 			const r = random(seed);

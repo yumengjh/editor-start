@@ -224,6 +224,7 @@ export function SettingsPanel({ toolbar = true }: { toolbar?: boolean }) {
 const readOutline = (store: EditorStore) => store.getOutline();
 const readStats = (store: EditorStore) => store.getStats();
 const readLineCount = (store: EditorStore) => store.getLineCount();
+const OUTLINE_GROUP_SIZE = 64;
 
 export function Outline() {
 	const { store, root } = useRuntime();
@@ -296,25 +297,47 @@ export function Outline() {
 		store.scrollToBlock(id, "start");
 	};
 
+	function renderHeading(h: (typeof headings)[number]) {
+		return (
+			<li key={h.id} style={{ paddingLeft: `${(h.level - min) * 12}px` }}>
+				<button
+					type="button"
+					className={current === h.id ? "on" : ""}
+					onClick={() => go(h.id)}
+				>
+					{h.text || t("outline.untitled")}
+				</button>
+			</li>
+		);
+	}
+
+	// Contain batches instead of individual rows so the browser can skip
+	// entire offscreen subtrees while keeping all buttons in the tab order.
+	const groups: ReactNode[] = [];
+	if (headings.length > OUTLINE_GROUP_SIZE) {
+		for (let start = 0; start < headings.length; start += OUTLINE_GROUP_SIZE) {
+			const group = headings.slice(start, start + OUTLINE_GROUP_SIZE);
+			groups.push(
+				<ul
+					key={group[0].id}
+					style={{
+						contentVisibility: "auto",
+						containIntrinsicBlockSize: `auto ${group.length * 1.75}rem`,
+					}}
+				>
+					{group.map(renderHeading)}
+				</ul>,
+			);
+		}
+	}
+
 	return (
 		<nav className="fo-outline" aria-label={t("outline.title")}>
 			<div className="fo-outline-title">{t("outline.title")}</div>
 			{headings.length === 0 ? (
 				<p className="fo-outline-empty">{t("outline.empty")}</p>
 			) : null}
-			<ul>
-				{headings.map((h) => (
-					<li key={h.id} style={{ paddingLeft: `${(h.level - min) * 12}px` }}>
-						<button
-							type="button"
-							className={current === h.id ? "on" : ""}
-							onClick={() => go(h.id)}
-						>
-							{h.text || t("outline.untitled")}
-						</button>
-					</li>
-				))}
-			</ul>
+			{groups.length ? groups : <ul>{headings.map(renderHeading)}</ul>}
 		</nav>
 	);
 }

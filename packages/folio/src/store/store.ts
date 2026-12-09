@@ -1,5 +1,7 @@
 import type { BlockTree } from "../core/blockTree";
 import {
+	type BlockSpan,
+	changedSpan,
 	joinLayout,
 	type LineRange,
 	MarkdownCache,
@@ -22,7 +24,7 @@ import {
 } from "../source";
 import { reconcileSourceBlocks } from "../source/align";
 import type { DocStats, OutlineItem } from "./derived";
-import { type BlockSpan, DocumentIndex } from "./documentIndex";
+import { DocumentIndex } from "./documentIndex";
 import {
 	type EditorSelection,
 	type OrderedTextRange,
@@ -394,6 +396,11 @@ export class EditorStore {
 		return this.documentIndex.getStats();
 	}
 
+	/** First nonempty heading, or the first line of inline text. */
+	getTitle(): string {
+		return this.documentIndex.getTitle(this.state.blocks);
+	}
+
 	/** The headings, in order. The same array is returned while no heading changes. */
 	getOutline(): OutlineItem[] {
 		return this.documentIndex.getOutline(this.state.blocks);
@@ -405,6 +412,14 @@ export class EditorStore {
 		this.apply(blocks, options, {});
 	}
 
+	private updateDocumentIndex(blocks: Block[], hint?: BlockSpan): void {
+		const before = this.state.blocks;
+		if (before === blocks) return;
+		const span = hint ?? changedSpan(before, blocks);
+		this.documentIndex.update(before, blocks, span);
+		this.serializer.noteLineEdit(before, blocks, span);
+	}
+
 	private apply(input: Block[], options: CommitOptions, hint: ChangeHint) {
 		let blocks = input;
 		let { changed, span } = hint;
@@ -413,7 +428,7 @@ export class EditorStore {
 			changed = undefined;
 			span = undefined;
 		}
-		this.documentIndex.update(this.state.blocks, blocks, span);
+		this.updateDocumentIndex(blocks, span);
 		if (options.history !== false) {
 			const now = Date.now();
 			const last = this.lastCoalesce;
@@ -692,7 +707,7 @@ export class EditorStore {
 	private restore(snap: Snapshot, origin: ChangeOrigin) {
 		this.lastCoalesce = null;
 		this.projection = null;
-		this.documentIndex.update(this.state.blocks, snap.blocks);
+		this.updateDocumentIndex(snap.blocks);
 		const focus =
 			snap.focus && this.blockTree.has(snap.focus.blockId) ? snap.focus : null;
 		this.pendingFocus = focus;

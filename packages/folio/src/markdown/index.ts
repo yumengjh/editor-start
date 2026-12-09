@@ -372,6 +372,33 @@ export function serializeWithMap(blocks: Block[]): SerializeResult {
 	return { markdown: joinLayout(layout), ranges: layout.ranges };
 }
 
+/** The old and new ends of a splice with an unchanged prefix and suffix. */
+export interface BlockSpan {
+	start: number;
+	oldEnd: number;
+	newEnd: number;
+}
+
+export function changedSpan(
+	before: readonly Block[],
+	after: readonly Block[],
+): BlockSpan {
+	let start = 0;
+	let oldEnd = before.length;
+	let newEnd = after.length;
+	while (start < oldEnd && start < newEnd && before[start] === after[start])
+		start++;
+	while (
+		oldEnd > start &&
+		newEnd > start &&
+		before[oldEnd - 1] === after[newEnd - 1]
+	) {
+		oldEnd--;
+		newEnd--;
+	}
+	return { start, oldEnd, newEnd };
+}
+
 interface LineInfo {
 	schema: BlockSchema | undefined;
 	/** Lines of the block's own text (list items: of the body). */
@@ -429,6 +456,32 @@ export class MarkdownCache {
 	/** Line facts used by `lineCount`, per block object. */
 	private lineInfos = new WeakMap<Block, LineInfo>();
 	private counted: { blocks: readonly Block[]; total: number } | null = null;
+	private lineEdit: {
+		blocks: readonly Block[];
+		prefix: number;
+		suffix: number;
+	} | null = null;
+
+	/** Accumulate the unchanged edges while the status bar's count is deferred. */
+	noteLineEdit(before: Block[], after: Block[], span: BlockSpan): void {
+		const counted = this.counted;
+		if (!counted) return;
+		const pending = this.lineEdit;
+		const { start, oldEnd, newEnd } = span;
+		if (start === oldEnd && start === newEnd) {
+			if (counted.blocks === before) counted.blocks = after;
+			else if (pending?.blocks === before) pending.blocks = after;
+			return;
+		}
+		const suffix = before.length - oldEnd;
+		if (counted.blocks === before) {
+			this.lineEdit = { blocks: after, prefix: start, suffix };
+		} else if (pending?.blocks === before) {
+			pending.blocks = after;
+			pending.prefix = Math.min(pending.prefix, start);
+			pending.suffix = Math.min(pending.suffix, suffix);
+		}
+	}
 
 	/** The block's line facts, recomputed if its schema changed. */
 	private freshLines(block: Block): LineInfo {
@@ -474,42 +527,39 @@ export class MarkdownCache {
 
 	/**
 	 * The number of lines of the Markdown (`layout(blocks).lines`) without
-	 * laying the document out: compared with the last counted array, only
-	 * the blocks between the common prefix and suffix are counted again.
+	 * laying the document out. Known edits provide the changed range. Other
+	 * snapshots are compared with the last counted array.
 	 */
 	lineCount(blocks: Block[]): number {
 		const n = blocks.length;
 		// Zero or one block: the text may be empty (zero lines).
 		if (n <= 1) return layoutBlocks(blocks, this.render).lines;
 		const last = this.counted;
+		if (last?.blocks === blocks) return last.total + 1;
 		let total = 0;
-		if (last?.blocks === blocks) total = last.total;
-		else if (last && last.blocks.length > 1) {
+		if (last && last.blocks.length > 1) {
 			const prev = last.blocks;
 			const m = prev.length;
-			let start = 0;
-			const shortest = Math.min(m, n);
-			while (start < shortest && prev[start] === blocks[start]) start++;
-			let endPrev = m;
-			let endNext = n;
-			while (
-				endPrev > start &&
-				endNext > start &&
-				prev[endPrev - 1] === blocks[endNext - 1]
-			) {
-				endPrev--;
-				endNext--;
-			}
+			const pending = this.lineEdit;
+			const { start, oldEnd, newEnd } =
+				pending?.blocks === blocks
+					? {
+							start: pending.prefix,
+							oldEnd: m - pending.suffix,
+							newEnd: n - pending.suffix,
+						}
+					: changedSpan(prev, blocks);
 			total = last.total;
 			// The block after a changed range has a new neighbour: count it too.
-			for (let i = start; i <= Math.min(endPrev, m - 1); i++)
+			for (let i = start; i <= Math.min(oldEnd, m - 1); i++)
 				total -= this.contribution(prev, i, false);
-			for (let i = start; i <= Math.min(endNext, n - 1); i++)
-				total += this.contribution(blocks, i, i < endNext);
+			for (let i = start; i <= Math.min(newEnd, n - 1); i++)
+				total += this.contribution(blocks, i, i < newEnd);
 		} else {
 			for (let i = 0; i < n; i++) total += this.contribution(blocks, i, true);
 		}
 		this.counted = { blocks, total };
+		this.lineEdit = null;
 		return total + 1;
 	}
 
