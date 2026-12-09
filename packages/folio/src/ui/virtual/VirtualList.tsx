@@ -140,6 +140,7 @@ function connectViewport(
 	let frame: number | undefined;
 	let didScroll = false;
 	let lastScrollTop: number | undefined;
+	let followEnd = false;
 	let alignment:
 		| { key: ItemKey; align: ScrollAlign; measured: boolean }
 		| undefined;
@@ -195,6 +196,10 @@ function connectViewport(
 	): void {
 		const moved =
 			lastScrollTop !== undefined && Math.abs(top - lastScrollTop) >= 0.5;
+		if (moved && container) {
+			const max = container.scrollHeight - height;
+			followEnd = max > 0 && top >= max - 1;
+		}
 		if (moved && alignment) {
 			alignment = undefined;
 			setScrollPin(null);
@@ -223,7 +228,13 @@ function connectViewport(
 		}
 		let actual = top;
 		const viewTop = top - listTop;
-		if (
+		if (followEnd && container && !tracker.scrolling && !alignment) {
+			const end = container.scrollHeight - height;
+			if (Math.abs(end - top) >= 1) container.scrollTop = end;
+			actual = scrollTop();
+			tracker.reset();
+			tracker.observe(actual, listTop, model);
+		} else if (
 			tracker.current ||
 			tracker.scrolling ||
 			(viewTop < model.heights.totalHeight() && viewTop + height > 0)
@@ -345,6 +356,7 @@ function connectViewport(
 					: undefined;
 			setScrollPin(alignment?.key ?? null);
 			// A scroll already queued before an explicit request belongs to the old view.
+			followEnd = false;
 			didScroll = false;
 			tracker.scrollTo(index, align, model);
 			sync();
