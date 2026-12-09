@@ -2462,7 +2462,7 @@ body.fo-dragging-blocks * {
 .fo-versions-row {
 	position: relative;
 	padding: 0.1rem 0.6rem;
-	border-radius: 6px;
+	border-radius: 0px;
 	outline: none;
 }
 .fo-versions-row-body > .fo-blk {
@@ -2773,7 +2773,7 @@ body.fo-dragging-blocks * {
 	position: relative;
 	min-width: 0;
 	padding: 0.1rem 0.6rem 0.1rem 1.7rem;
-	border-radius: 6px;
+	border-radius: 0px;
 }
 .fo-versions-cell .fo-versions-mark {
 	left: 0.35rem;
