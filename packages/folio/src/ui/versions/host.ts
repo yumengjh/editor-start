@@ -22,9 +22,9 @@ interface Preferences {
 	onlyChanges: boolean;
 }
 
-type Runtime = typeof import("../../versions/integration/runtime");
+type Runtime = typeof import("../../versions/integration/versionsRuntime");
 const loadRuntime = (): Promise<Runtime> =>
-	import("../../versions/integration/runtime");
+	import("../../versions/integration/versionsRuntime");
 
 const prefsKey = (storageKey?: string) =>
 	`${storageKey ?? "folio"}:versions:prefs`;

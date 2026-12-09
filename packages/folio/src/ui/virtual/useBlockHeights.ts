@@ -16,11 +16,11 @@ import type { VirtualListHandle } from "./VirtualList";
  * The windowing code (list, height estimator) is a separate chunk: documents
  * that never reach the virtualization threshold never download it.
  */
-export type VirtualRuntime = typeof import("./runtime");
+export type VirtualRuntime = typeof import("./virtualRuntime");
 let loaded: VirtualRuntime | null = null;
 let pending: Promise<VirtualRuntime> | null = null;
 function loadRuntime(): Promise<VirtualRuntime> {
-	pending ??= import("./runtime").then(
+	pending ??= import("./virtualRuntime").then(
 		(runtime) => {
 			loaded = runtime;
 			return runtime;
