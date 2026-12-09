@@ -102,6 +102,15 @@ export function invertChange(change: BlockChange): BlockChange {
 	}
 }
 
+/** The same comparison read the other way: target becomes base. */
+export function invertComparison(comparison: Comparison): Comparison {
+	return {
+		base: comparison.target,
+		target: comparison.base,
+		changes: comparison.changes.map(invertChange),
+	};
+}
+
 function hasPairCandidates(changes: readonly BlockChange[]): boolean {
 	let added = false;
 	let removed = false;
@@ -156,7 +165,7 @@ export class VersionComparer {
 		return tree;
 	}
 
-	/** Forget a version (removed or renamed). */
+	/** Forget a version (removed or changed). */
 	forget(id: string): void {
 		this.trees.delete(id);
 	}
@@ -238,6 +247,19 @@ export class VersionComparer {
 			after: { ...entry, index },
 		}));
 		return { base, target, changes };
+	}
+
+	/** A stored version's blocks, in order (loaded outside the content cache). */
+	async blocksOf(id: string): Promise<Block[]> {
+		const { entries } = await this.tree(id);
+		const contents = await this.versions.blocks([
+			...new Set(entries.map((entry) => entry.hash)),
+		]);
+		return entries.map(({ id: blockId, hash }) => {
+			const content = contents.get(hash);
+			if (!content) throw new Error(`Folio: missing block ${hash}`);
+			return { ...content, id: blockId };
+		});
 	}
 
 	/** Hash a live snapshot ahead of a comparison (cached per block object). */

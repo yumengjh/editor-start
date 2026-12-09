@@ -47,6 +47,8 @@ export interface RowOptions {
 	expanded?: ReadonlySet<string>;
 	/** Index of a target block by id (default: a map built on demand). */
 	indexOf?: (id: string) => number;
+	/** Leave unchanged blocks out entirely: no context, no folds. */
+	onlyChanges?: boolean;
 }
 
 function statusOf(change: BlockChange): RowStatus {
@@ -151,7 +153,7 @@ export function buildRows(
 	};
 	/** Unchanged blocks [from, to), with changes on the given sides. */
 	const flush = (from: number, to: number, before: boolean, after: boolean) => {
-		if (from >= to) return;
+		if (from >= to || options.onlyChanges) return;
 		const head = before ? Math.min(context, to - from) : 0;
 		const tail = after ? Math.min(context, to - from - head) : 0;
 		const hidden = to - from - head - tail;
@@ -185,4 +187,41 @@ export function buildRows(
 	const indexOfKey = new Map<string, number>();
 	for (let i = 0; i < rows.length; i++) indexOfKey.set(rows[i].key, i);
 	return { rows, changes: changeRows, indexOfKey };
+}
+
+/** What one side of a side-by-side row shows. */
+export interface SplitCell {
+	side: "base" | "target";
+	/** Index in that side's entries. */
+	index: number;
+	/** Mark: "+" added, "−" removed, "~" modified, "↕" moved, "" unchanged. */
+	mark: string;
+}
+
+/**
+ * A row of the compare view split in two columns: the base on the left, the
+ * target on the right. Added blocks leave the left empty, removed blocks the
+ * right; modified and moved blocks show their old state on the left.
+ */
+export function splitRow(row: Extract<CompareRow, { kind: "block" }>): {
+	left: SplitCell | null;
+	right: SplitCell | null;
+} {
+	const { status, change } = row;
+	if (status === "removed")
+		return { left: { side: "base", index: row.index, mark: "−" }, right: null };
+	if (status === "added")
+		return {
+			left: null,
+			right: { side: "target", index: row.index, mark: "+" },
+		};
+	if (change && change.kind !== "added" && change.kind !== "removed") {
+		const mark = status === "moved" ? "↕" : "~";
+		return {
+			left: { side: "base", index: change.before.index, mark },
+			right: { side: "target", index: row.index, mark },
+		};
+	}
+	const cell: SplitCell = { side: row.side, index: row.index, mark: "" };
+	return { left: cell, right: cell };
 }

@@ -1,13 +1,14 @@
 /**
- * Version history: automatic and named versions, the comparison view,
- * restoring a whole version or one block, and versions kept in IndexedDB.
+ * Version history: automatic and named versions, the comparison view (two
+ * columns or one, only changes, any two versions), restoring a whole version
+ * or one block, managing versions (name, note, pin, delete, filter, export),
+ * and versions kept in IndexedDB.
  *
  * The 100k-block measurements at the end are opt-in:
- *   FOLIO_VERSIONS_PERF=1 E2E_PORT=4183 playwright test e2e/versions.spec.ts -g "100k"
- * One measures the comparison alone (the editor's page is not rendered under
- * the overlay) and asserts the targets; the other measures it over the
- * editor's own rendering of the document, in FOLIO_VERSIONS_PERF_MODE
- * (default "source"), and only reports. FOLIO_VERSIONS_PERF_BLOCKS sets the
+ *   FOLIO_VERSIONS_PERF=1 E2E_PORT=4203 playwright test e2e/versions.spec.ts -g "100k"
+ * They measure the comparison over the editor's own rendering of the
+ * document (FOLIO_VERSIONS_PERF_MODE, default "wysiwyg"), side by side and in
+ * one column, and assert the targets. FOLIO_VERSIONS_PERF_BLOCKS sets the
  * size.
  */
 import { expect, type Page, test } from "@playwright/test";
@@ -238,9 +239,359 @@ test("opens from the keyboard and lists the shortcut in help", async ({
 	await expect(page.locator(".fo-dialog")).toContainText("版本历史");
 });
 
+/** Open a version's "more" menu and pick an item. */
+async function versionMenu(page: Page, title: string, item: string) {
+	const row = page.locator(".fo-versions-item", {
+		has: page.locator(".fo-versions-item-title", { hasText: title }),
+	});
+	await row.hover();
+	await row.getByRole("button", { name: "更多" }).click();
+	await page.getByRole("menuitem", { name: item }).click();
+}
+
+function versionRow(page: Page, title: string) {
+	return page.locator(".fo-versions-item", {
+		has: page.locator(".fo-versions-item-title", { hasText: title }),
+	});
+}
+
+test("shows changes side by side, aligned, with − and + marks", async ({
+	page,
+}) => {
+	await freshEditor(page);
+	await setDocument(page, BASE);
+	await openHistory(page);
+	await saveNamedVersion(page, "Base");
+	await closeHistory(page);
+	await editDocument(page);
+	await openHistory(page);
+
+	const view = page.locator(".fo-versions-view.is-split");
+	await expect(view).toBeVisible();
+	await expect(page.getByRole("button", { name: "双栏" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	const columns = page.locator(".fo-versions-columns.is-split");
+	await expect(columns.locator(".is-base")).toContainText("Base");
+	await expect(columns.locator(".is-target")).toContainText("当前文档");
+
+	// Removed: the old block on the left, nothing on the right.
+	const removed = view.locator(".fo-versions-row.is-removed");
+	await expect(removed.locator(".fo-versions-cell.is-base")).toHaveText(
+		/−\s*Beta paragraph/,
+	);
+	await expect(removed.locator(".fo-versions-cell.is-empty")).toHaveCount(1);
+	// Added: nothing on the left, the new block on the right.
+	const added = view.locator(".fo-versions-row.is-added");
+	await expect(added.locator(".fo-versions-cell.is-target")).toHaveText(
+		/\+\s*A brand new closing line/,
+	);
+	await expect(added.locator(".fo-versions-cell.is-empty")).toHaveCount(1);
+	// Modified: the old text on the left, the insertion marked on the right.
+	const modified = view.locator(".fo-versions-row.is-modified");
+	const left = modified.locator(".fo-versions-cell.is-base");
+	const right = modified.locator(".fo-versions-cell.is-target");
+	await expect(left.locator(".fo-versions-mark")).toHaveText("~");
+	await expect(right.locator(".fo-versions-mark")).toHaveText("~");
+	await expect(left).toContainText("Alpha paragraph");
+	await expect(left).not.toContainText("changed");
+	await expect(left.locator("ins")).toHaveCount(0);
+	await expect(right.locator("ins.fo-versions-ins")).toHaveText(" changed");
+	// Both sides of a row start on the same line.
+	for (const row of [removed, added, modified]) {
+		const [a, b] = await row
+			.locator(".fo-versions-cell")
+			.evaluateAll((cells) =>
+				cells.map((cell) => Math.round(cell.getBoundingClientRect().top)),
+			);
+		expect(a).toBe(b);
+	}
+	await expect(view.locator(".fo-versions-row.is-unchanged")).toHaveCount(2);
+	await expect(page.locator(".fo-versions-position")).toHaveText("1 / 3");
+	// Per-block restore still works against the document.
+	await removed.hover();
+	await removed.locator(".fo-versions-row-restore").click();
+	await expect(page.locator(".fo-versions-position")).toHaveText("1 / 2");
+});
+
+test("shows one column with + − ~ marks, remembered after reload", async ({
+	page,
+}) => {
+	await freshEditor(page);
+	await setDocument(page, BASE);
+	await openHistory(page);
+	await saveNamedVersion(page, "Base");
+	await closeHistory(page);
+	await editDocument(page);
+	await openHistory(page);
+	await page.getByRole("button", { name: "单栏" }).click();
+
+	const view = page.locator(".fo-versions-view");
+	await expect(view).not.toHaveClass(/is-split/);
+	await expect(view.locator(".fo-versions-cell")).toHaveCount(0);
+	const mark = (status: string) =>
+		view.locator(`.fo-versions-row.is-${status} .fo-versions-mark`);
+	await expect(mark("added")).toHaveText("+");
+	await expect(mark("removed")).toHaveText("−");
+	await expect(mark("modified")).toHaveText("~");
+	await expect(
+		view.locator(".fo-versions-row.is-removed .fo-versions-row-body"),
+	).toHaveCSS("text-decoration-line", "line-through");
+	await expect(
+		view.locator(".fo-versions-row.is-modified ins.fo-versions-ins"),
+	).toHaveText(" changed");
+	await expect(page.locator(".fo-versions-position")).toHaveText("1 / 3");
+
+	await closeHistory(page);
+	await page.reload();
+	await expect(page.locator(".fo-blocks .fo-blk").first()).toBeVisible();
+	await openHistory(page);
+	await expect(page.getByRole("button", { name: "单栏" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	await expect(page.locator(".fo-versions-view")).not.toHaveClass(/is-split/);
+});
+
+test("hides unchanged blocks with only changes", async ({ page }) => {
+	await freshEditor(page);
+	const long = `${BASE}\n${Array.from({ length: 12 }, (_, i) => `Filler ${i + 1}`).join("\n\n")}\n`;
+	await setDocument(page, long);
+	await openHistory(page);
+	await saveNamedVersion(page, "Base");
+	await closeHistory(page);
+	await editDocument(page);
+	await openHistory(page);
+	const view = page.locator(".fo-versions-view");
+	await expect(view.locator(".fo-versions-fold")).toHaveCount(1);
+	await expect(view.locator(".fo-versions-row.is-unchanged")).not.toHaveCount(
+		0,
+	);
+
+	const toggle = page.getByRole("checkbox", { name: "仅看改动" });
+	await toggle.check();
+	await expect(view.locator(".fo-versions-fold")).toHaveCount(0);
+	await expect(view.locator(".fo-versions-row.is-unchanged")).toHaveCount(0);
+	await expect(view.locator(".fo-versions-row")).toHaveCount(3);
+	await expect(page.locator(".fo-versions-position")).toHaveText("1 / 3");
+	await page.getByRole("button", { name: "下一处改动" }).click();
+	await expect(page.locator(".fo-versions-position")).toHaveText("2 / 3");
+
+	await toggle.uncheck();
+	await expect(view.locator(".fo-versions-fold")).toHaveCount(1);
+});
+
+test("compares two stored versions and swaps them", async ({ page }) => {
+	await freshEditor(page);
+	await setDocument(page, BASE);
+	await openHistory(page);
+	await saveNamedVersion(page, "First");
+	await closeHistory(page);
+	await editDocument(page);
+	await openHistory(page);
+	await saveNamedVersion(page, "Second");
+	await closeHistory(page);
+	// The document moves on: it must not take part.
+	await block(page, "Gamma paragraph").locator("[data-rich]").click();
+	await page.keyboard.press("End");
+	await page.keyboard.type(" later");
+	await openHistory(page);
+
+	await page.locator(".fo-versions-pick", { hasText: "Second" }).click();
+	await versionMenu(page, "First", "设为对比基准");
+	await expect(
+		versionRow(page, "First").locator(".fo-versions-tag"),
+	).toHaveText("基准");
+	await expect(page.getByRole("tab", { name: "对比基准" })).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
+	const columns = page.locator(".fo-versions-columns");
+	await expect(columns.locator(".is-base")).toContainText("First");
+	await expect(columns.locator(".is-target")).toContainText("Second");
+	await expect(page.locator(".fo-versions-position")).toHaveText("1 / 3");
+	const view = page.locator(".fo-versions-view");
+	await expect(view.locator(".fo-versions-row.is-removed")).toHaveText(
+		/Beta paragraph/,
+	);
+	await expect(view.locator(".fo-versions-row.is-added")).toHaveText(
+		/A brand new closing line/,
+	);
+	await expect(page.locator(".fo-versions-row-restore")).toHaveCount(0);
+
+	// Escape closes an open item menu and leaves the history open.
+	const first = versionRow(page, "First");
+	await first.hover();
+	await first.getByRole("button", { name: "更多" }).click();
+	await expect(page.getByRole("menu")).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(page.getByRole("menu")).toHaveCount(0);
+	await expect(page.locator(".fo-versions")).toBeVisible();
+
+	await page.getByRole("button", { name: "交换左右" }).click();
+	await expect(columns.locator(".is-base")).toContainText("Second");
+	await expect(columns.locator(".is-target")).toContainText("First");
+	await expect(view.locator(".fo-versions-row.is-added")).toHaveText(
+		/Beta paragraph/,
+	);
+	await expect(view.locator(".fo-versions-row.is-removed")).toHaveText(
+		/A brand new closing line/,
+	);
+
+	// Back to the document: the default comparison.
+	await page.getByRole("button", { name: "取消对比基准" }).first().click();
+	await expect(page.getByRole("tab", { name: "当前文档" })).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
+	await expect(columns.locator(".is-base")).toContainText("Second");
+	await expect(columns.locator(".is-target")).toContainText("当前文档");
+	await expect(page.locator(".fo-versions-position")).toHaveText("1 / 1");
+});
+
+test("names, notes and pins any version, kept after reload", async ({
+	page,
+}) => {
+	await page.clock.install();
+	await freshEditor(page);
+	await setDocument(page, BASE);
+	await block(page, "Gamma paragraph").locator("[data-rich]").click();
+	await page.keyboard.press("End");
+	await page.keyboard.type(" and more");
+	await page.clock.fastForward("05:30");
+	await openHistory(page);
+	await expect(page.locator(".fo-versions-item-title")).toHaveText("自动版本");
+
+	await versionMenu(page, "自动版本", "命名和备注");
+	const form = page.locator(".fo-versions-item .fo-versions-form");
+	await form.locator("input").fill("Checkpoint");
+	await form.locator("textarea").fill("Before the big rewrite");
+	await form.getByRole("button", { name: "保存" }).click();
+	const row = versionRow(page, "Checkpoint");
+	await expect(row.locator(".fo-versions-item-note")).toHaveText(
+		"Before the big rewrite",
+	);
+	await row.hover();
+	await row.getByRole("button", { name: "保留此版本" }).click();
+	await expect(row.locator(".fo-versions-pinned")).toBeVisible();
+
+	await page.reload();
+	await expect(page.locator(".fo-blocks .fo-blk").first()).toBeVisible();
+	await openHistory(page);
+	const after = versionRow(page, "Checkpoint");
+	await expect(after.locator(".fo-versions-item-note")).toHaveText(
+		"Before the big rewrite",
+	);
+	await expect(after.locator(".fo-versions-pinned")).toBeVisible();
+	await after.hover();
+	await expect(after.getByRole("button", { name: "取消保留" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+});
+
+test("deletes one version, then several at once", async ({ page }) => {
+	await freshEditor(page);
+	await setDocument(page, BASE);
+	await openHistory(page);
+	for (const name of ["One", "Two", "Three"])
+		await saveNamedVersion(page, name);
+	await expect(page.locator(".fo-versions-item")).toHaveCount(3);
+
+	page.once("dialog", (dialog) => dialog.accept());
+	await versionMenu(page, "Two", "删除版本");
+	await expect(versionRow(page, "Two")).toHaveCount(0);
+	await expect(page.locator(".fo-versions-item")).toHaveCount(2);
+
+	await page.getByRole("button", { name: "多选" }).click();
+	await page.locator(".fo-versions-pick", { hasText: "One" }).click();
+	await page.locator(".fo-versions-pick", { hasText: "Three" }).click();
+	await expect(page.locator(".fo-versions-bulk")).toContainText("已选 2 个");
+	page.once("dialog", (dialog) => {
+		expect(dialog.message()).toContain("2");
+		void dialog.accept();
+	});
+	await page.locator(".fo-versions-bulk-delete").click();
+	await expect(page.locator(".fo-versions-item")).toHaveCount(0);
+	await expect(page.locator(".fo-versions-empty")).toBeVisible();
+
+	await page.reload();
+	await expect(page.locator(".fo-blocks .fo-blk").first()).toBeVisible();
+	await openHistory(page);
+	await expect(page.locator(".fo-versions-item")).toHaveCount(0);
+});
+
+test("filters the list and searches names and notes", async ({ page }) => {
+	await page.clock.install();
+	await freshEditor(page);
+	await setDocument(page, BASE);
+	await block(page, "Gamma paragraph").locator("[data-rich]").click();
+	await page.keyboard.press("End");
+	await page.keyboard.type(" and more");
+	await page.clock.fastForward("05:30");
+	await openHistory(page);
+	await saveNamedVersion(page, "Draft");
+	await saveNamedVersion(page, "Final");
+	await versionMenu(page, "Draft", "命名和备注");
+	await page
+		.locator(".fo-versions-item .fo-versions-form textarea")
+		.fill("for review by Ana");
+	await page.keyboard.press(`${MOD}+Enter`);
+	const final = versionRow(page, "Final");
+	await final.hover();
+	await final.getByRole("button", { name: "保留此版本" }).click();
+
+	const titles = page.locator(".fo-versions-item-title");
+	const filter = (name: string) =>
+		page.locator(".fo-versions-filters").getByRole("button", { name });
+	await expect(titles).toHaveText(["Final", "Draft", "自动版本"]);
+	await filter("已命名").click();
+	await expect(titles).toHaveText(["Final", "Draft"]);
+	await filter("自动").click();
+	await expect(titles).toHaveText(["自动版本"]);
+	await filter("已保留").click();
+	await expect(titles).toHaveText(["Final"]);
+	await filter("全部").click();
+	const search = page.getByRole("searchbox", { name: "搜索名称和备注" });
+	await search.fill("REVIEW");
+	await expect(titles).toHaveText(["Draft"]);
+	await search.fill("fin");
+	await expect(titles).toHaveText(["Final"]);
+	await search.fill("nothing like this");
+	await expect(titles).toHaveCount(0);
+	await expect(page.locator(".fo-versions-list")).toContainText(
+		"没有符合条件的版本",
+	);
+	await search.fill("");
+	await expect(titles).toHaveCount(3);
+});
+
+test("exports a version as Markdown", async ({ page }) => {
+	await freshEditor(page);
+	await setDocument(page, BASE);
+	const original = await markdownOf(page);
+	await openHistory(page);
+	await saveNamedVersion(page, "Release");
+	await closeHistory(page);
+	await editDocument(page);
+	await openHistory(page);
+
+	const download = page.waitForEvent("download");
+	await versionMenu(page, "Release", "导出为 Markdown");
+	const file = await download;
+	expect(file.suggestedFilename()).toMatch(
+		/^Release \d{4}-\d\d-\d\d \d{4}\.md$/,
+	);
+	const path = await file.path();
+	const { readFile } = await import("node:fs/promises");
+	expect(await readFile(path, "utf8")).toBe(original);
+});
+
 interface PerfResult {
 	blocks: number;
 	mode: string;
+	layout: "split" | "unified";
 	editor: "hidden" | "rendered";
 	saveVersionMs: number;
 	firstOpenMs: number;
@@ -268,9 +619,19 @@ interface PerfResult {
  */
 async function measureVersions(
 	page: Page,
-	{ mode, hideEditor }: { mode: string; hideEditor: boolean },
+	{
+		mode,
+		hideEditor,
+		layout,
+	}: { mode: string; hideEditor: boolean; layout: "split" | "unified" },
 ): Promise<PerfResult> {
 	const size = Number(process.env.FOLIO_VERSIONS_PERF_BLOCKS ?? 100_000);
+	await page.addInitScript((l) => {
+		window.localStorage.setItem(
+			"folio:versions:prefs",
+			JSON.stringify({ layout: l, onlyChanges: false }),
+		);
+	}, layout);
 	await page.goto(`/?bench=${size}&seed=1&load=manual`);
 	await page.waitForFunction(
 		() => window.__folioBench?.status === "generated",
@@ -468,6 +829,7 @@ async function measureVersions(
 	const result: PerfResult = {
 		blocks: size,
 		mode,
+		layout,
 		editor: hideEditor ? "hidden" : "rendered",
 		saveVersionMs: Math.round(saveMs),
 		firstOpenMs: Math.round(firstOpenMs),
@@ -493,24 +855,23 @@ test.describe("100k blocks", () => {
 	);
 	test.setTimeout(20 * 60_000);
 
-	test("opens the comparison in under a second and scrolls it smoothly", async ({
-		page,
-	}) => {
-		const result = await measureVersions(page, {
-			mode: "source",
-			hideEditor: true,
+	const mode = process.env.FOLIO_VERSIONS_PERF_MODE ?? "wysiwyg";
+	for (const layout of ["split", "unified"] as const)
+		test(`opens the ${layout} comparison over the editor in under a second and scrolls it smoothly`, async ({
+			page,
+		}) => {
+			const result = await measureVersions(page, {
+				mode,
+				hideEditor: false,
+				layout,
+			});
+			await expect(
+				page.locator(
+					`.fo-versions-view${layout === "split" ? ".is-split" : ":not(.is-split)"}`,
+				),
+			).toHaveCount(1);
+			expect(result.firstOpenMs).toBeLessThan(1000);
+			expect(result.reopenMs).toBeLessThan(1000);
+			expect(result.scroll.p95).toBeLessThan(34);
 		});
-		expect(result.firstOpenMs).toBeLessThan(1000);
-		expect(result.reopenMs).toBeLessThan(1000);
-		expect(result.scroll.p95).toBeLessThan(34);
-	});
-
-	test("reports the comparison over the editor's own rendering", async ({
-		page,
-	}) => {
-		await measureVersions(page, {
-			mode: process.env.FOLIO_VERSIONS_PERF_MODE ?? "source",
-			hideEditor: false,
-		});
-	});
 });

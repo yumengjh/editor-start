@@ -134,7 +134,8 @@ React 中通过 `ref` 获取，原生用法由 `createEditor` 返回（另有 `u
 | `focus("start" \| "end")`、`undo()`、`redo()` | 编辑 |
 | `insertBlock(type, props?)`、`setBlockType(type, props?)`、`toggleMark("bold")` | 和工具栏按钮相同的操作 |
 | `download("md" \| "html")`、`openImport()`、`openHelp()` | 文件与帮助 |
-| `saveVersion(name?)`、`listVersions()`、`openHistory()`、`restoreVersion(id)` | 版本历史：保存版本（可命名）、列出版本（新的在前）、打开历史面板、恢复版本（算一个撤销步骤；文档已经和这个版本相同时返回 `false`）。关闭了版本历史时，三个异步方法都会 reject |
+| `saveVersion(name?)`、`listVersions()`、`openHistory()`、`restoreVersion(id)` | 版本历史：保存版本（可命名）、列出版本（新的在前）、打开历史面板、恢复版本（算一个撤销步骤；文档已经和这个版本相同时返回 `false`）。关闭了版本历史时，异步方法都会 reject |
+| `updateVersion(id, { name?, note?, pinned? })`、`deleteVersion(id)`、`exportVersion(id)` | 管理版本：命名、备注、保留（空字符串清除名称或备注；返回更新后的版本，不存在时为 `undefined`），删除任意版本，把版本导出为 Markdown 文本 |
 | `subscribe(listener)` | 监听文档变化，`listener(change)` 的参数与 `onChange` 相同；返回取消函数 |
 | `store` | 底层 `EditorStore`，需要更细的控制时使用 |
 
@@ -175,16 +176,22 @@ createEditor(el, {
 - **打开**：顶栏的“版本历史”按钮（顶栏项 `history`），或 `Ctrl+Alt+Shift+H`（macOS 上是 `⌘⌥⇧H`），也可以调用 `editor.openHistory()`。
 - **自动版本**：停止编辑 5 分钟后保存；一直在编辑时，每 30 分钟保存一次；页面隐藏时（比如切换标签页）也保存。内容和最新的版本相同时不重复保存。
 - **安全点**：以下操作之后，立即把操作之前的文档存成一个版本：整篇替换（`setMarkdown`、`setBlocks`、受控 `value` 的外部变化、导入、新建文档）、一次改动超过 200 个块（比如删除或粘贴一大段，源码模式里的一次修改也算）、恢复版本。
-- **存储**：设置了 `storageKey` 时存在 IndexedDB（按 `storageKey` 分库），刷新后还在；不设置时只存在内存里，关闭页面就没有了。块按内容去重，只保存改动过的部分。手动版本一直保留；自动版本一天之内的全部保留，更早的每小时（一周内）、每天（30 天内）、每周各留最新的一个。
-- **历史面板**：版本按天分组，新的在前；连续的自动版本折叠在一起。可以保存当前文档（可命名），重命名和删除手动版本。
-- **对比**：默认和当前文档对比，也可以和上一个版本对比。新增的块标绿，删除的块标红并加删除线，修改的块在行内标出增删，属性变化（标题级别、待办勾选、代码语言等）显示为标签，表格标出变化的单元格，移动的块标出原来的位置。连续未变化的块折叠成一行，可以展开。用“上一处 / 下一处”或 `Alt/⌥+↑/↓` 在改动之间跳转。
+- **存储**：设置了 `storageKey` 时存在 IndexedDB（按 `storageKey` 分库），刷新后还在；不设置时只存在内存里，关闭页面就没有了。块按内容去重，只保存改动过的部分。手动版本、命名过的版本和标记为保留的版本一直保留；其余自动版本一天之内的全部保留，更早的每小时（一周内）、每天（30 天内）、每周各留最新的一个。
+- **历史面板**：版本按天分组，新的在前；连续的（未命名、未保留的）自动版本折叠在一起。可以保存当前文档（可命名），按名称和备注搜索，按“全部 / 已命名 / 自动 / 已保留”筛选。每个版本（自动版本也一样）都可以命名、写备注、保留（不会被自动清理）、导出为 Markdown、设为对比基准、删除；“多选”可以一次删除多个版本。给自动版本命名后，它和手动版本一样一直保留。
+- **对比**：默认把选中的版本和当前文档对比，也可以和上一个版本对比；把另一个版本“设为对比基准”后，对比这两个版本（旧的在左），“交换左右”对调两边。有两种布局，按编辑器记住上次的选择（存在 `localStorage`，键为 `<storageKey>:versions:prefs`）：
+  - **双栏**：左边是旧的一边，右边是新的一边，两栏顶部写着版本名和时间，按块逐行对齐、一起滚动。新增的块左边留空、右边标 `+`，删除的块右边留空、左边标 `−`，修改的块两边都标 `~`（左边标出删掉的文字，右边标出新加的文字），移动的块两边标 `↕` 并写出移到 / 移自第几块。宽度不到 900px 时自动改成单栏并提示。
+  - **单栏**：新增的块标绿、`+`，删除的块标红并加删除线、`−`，修改的块标 `~` 并在行内标出增删。
+  - 两种布局里，属性变化（标题级别、待办勾选、代码语言等）显示为标签，表格标出变化的单元格；连续未变化的块折叠成一行，可以展开；勾选“仅看改动”则完全隐藏未变化的块。用“上一处 / 下一处”或 `Alt/⌥+↑/↓` 在改动之间跳转。
 - **恢复**：“恢复此版本”把整篇文档恢复成这个版本，算一个撤销步骤，撤销一次就回到恢复之前。和当前文档对比时，每个改动的块上还有“恢复此块”：放回删掉的块，把修改过的块恢复原样，删掉新加的块，把移动过的块放回原处。
-- **只读**：`readOnly` 时可以查看和对比版本，不能保存和恢复。
+- **只读**：`readOnly` 时可以查看、对比和导出版本，不能保存、恢复、命名、保留或删除。
 
 ```ts
 const version = await editor.saveVersion("提交审阅前");
-const versions = await editor.listVersions(); // [{ id, createdAt, kind, name, trigger, blocks, characters }, …]
+const versions = await editor.listVersions(); // [{ id, createdAt, kind, name, note, pinned, trigger, blocks, characters }, …]
+await editor.updateVersion(version.id, { note: "已发给法务", pinned: true });
+const markdown = await editor.exportVersion(version.id);
 await editor.restoreVersion(version.id);
+await editor.deleteVersion(versions[versions.length - 1].id);
 ```
 
 ## 自定义

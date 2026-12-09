@@ -28,11 +28,31 @@ function runHtml(run: Run): string {
 	return runsToHtml([run]).replace(TRAILING_BREAK, "");
 }
 
+/**
+ * Which state of a modified block to draw: both merged (insertions and
+ * deletions inline), only the old one (deletions marked) or only the new one
+ * (insertions marked).
+ */
+export type DiffSide = "both" | "base" | "target";
+
+/** Whether an edit appears on a side: the old side has no insertions, the new no deletions. */
+const shows = (kind: string, side: DiffSide) =>
+	side === "both" || (side === "base" ? kind !== "insert" : kind !== "delete");
+
 /** Rich text with insertions, deletions and formatting changes marked. */
-export function inlineDiffHtml(edits: readonly InlineEdit[]): string {
+export function inlineDiffHtml(
+	edits: readonly InlineEdit[],
+	side: DiffSide = "both",
+): string {
 	let html = "";
-	for (const edit of edits) {
-		const marks = edit.kind === "format" ? edit.after : edit.marks;
+	const shown = edits.filter((edit) => shows(edit.kind, side));
+	for (const edit of shown) {
+		const marks =
+			edit.kind === "format"
+				? side === "base"
+					? edit.before
+					: edit.after
+				: edit.marks;
 		const inner = runHtml(
 			marks ? { text: edit.text, marks } : { text: edit.text },
 		);
@@ -45,15 +65,19 @@ export function inlineDiffHtml(edits: readonly InlineEdit[]): string {
 		else html += inner;
 	}
 	// A trailing newline needs a sentinel to be visible (as in runsToHtml).
-	if (edits[edits.length - 1]?.text.endsWith("\n"))
+	if (shown[shown.length - 1]?.text.endsWith("\n"))
 		html += '<br data-trailing="">';
 	return html;
 }
 
 /** Plain text (code) with insertions and deletions marked. */
-export function textDiffHtml(edits: readonly TextEdit[]): string {
+export function textDiffHtml(
+	edits: readonly TextEdit[],
+	side: DiffSide = "both",
+): string {
 	let html = "";
 	for (const { kind, text } of edits) {
+		if (!shows(kind, side)) continue;
 		const inner = escapeHtml(text);
 		if (kind === "insert")
 			html += `<ins class="fo-versions-ins">${inner}</ins>`;
@@ -137,10 +161,11 @@ function TextDiff({
 	diff,
 	index,
 	ordinal,
-}: Omit<DiffProps, "before"> & { diff: BlockDiff }) {
+	side,
+}: Omit<DiffProps, "before"> & { diff: BlockDiff; side: DiffSide }) {
 	const deco = getDecoration(after.type) ?? {};
 	const Prefix = deco.Prefix;
-	const html = useMemo(() => inlineDiffHtml(diff.content), [diff]);
+	const html = useMemo(() => inlineDiffHtml(diff.content, side), [diff, side]);
 	return (
 		<div
 			className={`fo-blk fo-blk-${after.type}`}
@@ -166,8 +191,16 @@ function TextDiff({
 	);
 }
 
-function CodeDiff({ after, edits }: { after: Block; edits: TextEdit[] }) {
-	const html = useMemo(() => textDiffHtml(edits), [edits]);
+function CodeDiff({
+	after,
+	edits,
+	side,
+}: {
+	after: Block;
+	edits: TextEdit[];
+	side: DiffSide;
+}) {
+	const html = useMemo(() => textDiffHtml(edits, side), [edits, side]);
 	return (
 		<div className="fo-blk fo-blk-code">
 			<div className="fo-blk-body">
@@ -189,10 +222,12 @@ function TableDiffView({
 	before,
 	after,
 	diff,
+	side,
 }: {
 	before: Block;
 	after: Block;
 	diff: TableDiff;
+	side: DiffSide;
 }) {
 	const beforeRows = tableRows(before) ?? [];
 	const afterRows = tableRows(after) ?? [];
@@ -209,15 +244,21 @@ function TableDiffView({
 			let html: string;
 			let className: string | undefined;
 			if (change?.kind === "added") {
-				html = runsToHtml(change.after);
-				className = "is-added";
+				html = side === "base" ? "" : runsToHtml(change.after);
+				className = side === "base" ? "is-empty" : "is-added";
 			} else if (change?.kind === "removed") {
-				html = runsToHtml(change.before);
-				className = "is-removed";
+				html = side === "target" ? "" : runsToHtml(change.before);
+				className = side === "target" ? "is-empty" : "is-removed";
 			} else if (change?.kind === "modified") {
-				html = inlineDiffHtml(change.edits);
+				html = inlineDiffHtml(change.edits, side);
 				className = "is-modified";
-			} else html = runsToHtml(afterRows[r]?.[c] ?? beforeRows[r]?.[c] ?? []);
+			} else
+				html = runsToHtml(
+					(side === "base" ? beforeRows : afterRows)[r]?.[c] ??
+						afterRows[r]?.[c] ??
+						beforeRows[r]?.[c] ??
+						[],
+				);
 			const Cell = r === 0 ? "th" : "td";
 			cells.push(
 				<Cell
@@ -245,30 +286,50 @@ function TableDiffView({
 	);
 }
 
-/** A modified block: its changes marked inline, property changes as badges. */
+/**
+ * A modified block: its changes marked inline, property changes as badges.
+ * In two columns each side draws its own state (`side`), and only the new
+ * side lists the property changes.
+ */
 export function ModifiedBlock({
 	before,
 	after,
 	index,
 	ordinal,
 	extra,
-}: DiffProps & { extra?: string }) {
+	side = "both",
+}: DiffProps & { extra?: string; side?: DiffSide }) {
 	const t = useT();
 	const diff = useMemo(() => diffBlock(before, after), [before, after]);
-	const badges = propBadges(diff, before, after, t);
+	const badges = side === "base" ? [] : propBadges(diff, before, after, t);
 	if (extra) badges.unshift(extra);
+	const shown = side === "base" ? before : after;
 	let body: React.ReactNode;
-	if (hasContent(after))
+	if (hasContent(shown))
 		body = (
-			<TextDiff after={after} diff={diff} index={index} ordinal={ordinal} />
+			<TextDiff
+				after={shown}
+				diff={diff}
+				index={index}
+				ordinal={ordinal}
+				side={side}
+			/>
 		);
-	else if (diff.code) body = <CodeDiff after={after} edits={diff.code} />;
+	else if (diff.code)
+		body = <CodeDiff after={shown} edits={diff.code} side={side} />;
 	else if (diff.table?.cells.length)
-		body = <TableDiffView before={before} after={after} diff={diff.table} />;
+		body = (
+			<TableDiffView
+				before={before}
+				after={after}
+				diff={diff.table}
+				side={side}
+			/>
+		);
 	else
 		body = (
 			<BlockView
-				block={after}
+				block={shown}
 				index={index}
 				ordinal={ordinal}
 				readOnly

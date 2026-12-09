@@ -392,6 +392,9 @@ function EditorRoot({
 			listVersions: () => versions.listVersions(),
 			openHistory: () => versions.openHistory(),
 			restoreVersion: (id) => versions.restoreVersion(id),
+			updateVersion: (id, patch) => versions.updateVersion(id, patch),
+			deleteVersion: (id) => versions.deleteVersion(id),
+			exportVersion: (id) => versions.exportVersion(id),
 			subscribe: (listener) => store.subscribeChanges(listener),
 		};
 		return handle;

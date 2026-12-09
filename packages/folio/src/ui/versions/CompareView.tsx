@@ -11,17 +11,26 @@ import { createBlock, indentOf, isListBlock } from "../../model/schema";
 import type { Block } from "../../model/types";
 import { EditorStore } from "../../store/store";
 import type { BlockChange } from "../../versions/diff";
-import type {
-	Comparison,
-	ContentCache,
+import {
+	type CompareSide,
+	type Comparison,
+	type ContentCache,
+	invertComparison,
 } from "../../versions/integration/compare";
 import type { VersionController } from "../../versions/integration/controller";
-import { buildRows, type CompareRow } from "../../versions/integration/rows";
+import {
+	buildRows,
+	type CompareRow,
+	type SplitCell,
+	splitRow,
+} from "../../versions/integration/rows";
 import { type Runtime, RuntimeContext, useRuntime } from "../context";
 import { FenwickHeights } from "../virtual/fenwick";
 import type { Measurement } from "../virtual/types";
 import { VirtualList, type VirtualListHandle } from "../virtual/VirtualList";
-import { ModifiedBlock, PlainBlock } from "./DiffBlocks";
+import { type DiffSide, ModifiedBlock, PlainBlock } from "./DiffBlocks";
+import { dateFormats, versionTitle } from "./format";
+import type { VersionsHost, VersionsView } from "./host";
 import { VersionIcons } from "./icons";
 
 /** Changes whose contents load before the comparison shows. */
@@ -30,14 +39,16 @@ const PRELOAD_CHANGES = 400;
 const PRELOAD_ROWS = 120;
 /** Wait for typing to pause before comparing the document again. */
 const REFRESH_MS = 250;
+/** Narrower than this, two columns fall back to one. */
+export const SPLIT_MIN_WIDTH = 900;
 
 type BlockRow = Extract<CompareRow, { kind: "block" }>;
 type FoldRow = Extract<CompareRow, { kind: "fold" }>;
 type Side = BlockRow["side"];
 
 interface Loaded {
-	selected: string;
-	against: "current" | "previous";
+	/** The selection and options this comparison was made for. */
+	key: string;
 	comparison: Comparison;
 	/** Compared with the previous version, and there is none. */
 	oldest: boolean;
@@ -80,10 +91,11 @@ class RowContent {
 }
 
 function preloadHashes(comparison: Comparison): string[] {
+	const baseLive = Boolean(comparison.base.blocks);
 	const live = Boolean(comparison.target.blocks);
 	const hashes: string[] = [];
 	for (const change of comparison.changes.slice(0, PRELOAD_CHANGES)) {
-		if (change.kind !== "added") hashes.push(change.before.hash);
+		if (change.kind !== "added" && !baseLive) hashes.push(change.before.hash);
 		if (change.kind !== "removed" && !live) hashes.push(change.after.hash);
 	}
 	if (!live) {
@@ -101,6 +113,13 @@ function preloadHashes(comparison: Comparison): string[] {
 /** A rough row height until the row is measured. */
 function estimate(row: CompareRow, block: Block | undefined): number {
 	if (row.kind === "fold") return 44;
+	return (
+		estimateBlock(block) +
+		(row.status === "modified" || row.status === "moved" ? 26 : 0)
+	);
+}
+
+function estimateBlock(block: Block | undefined): number {
 	let height = 34;
 	if (block?.type === "heading")
 		height = 60 - Math.min(3, Number(block.props.level) || 1) * 8;
@@ -114,18 +133,22 @@ function estimate(row: CompareRow, block: Block | undefined): number {
 		height =
 			16 + 38 * (Array.isArray(block.props.rows) ? block.props.rows.length : 1);
 	else if (block?.type === "image") height = 260;
-	if (row.status === "modified" || row.status === "moved") height += 26;
 	return height;
 }
 
 /** The number a numbered list item shows, counted on its own side. */
-function ordinalOf(content: RowContent, row: BlockRow, block: Block): number {
+function ordinalOf(
+	content: RowContent,
+	side: Side,
+	index: number,
+	block: Block,
+): number {
 	if (block.type !== "numbered") return 0;
 	const level = indentOf(block);
 	let first = block;
 	let count = 1;
-	for (let i = row.index - 1, steps = 0; i >= 0 && steps < 500; i--, steps++) {
-		const previous = content.block(row.side, i);
+	for (let i = index - 1, steps = 0; i >= 0 && steps < 500; i--, steps++) {
+		const previous = content.block(side, i);
 		if (!previous || !isListBlock(previous)) break;
 		const depth = indentOf(previous);
 		if (depth > level) continue;
@@ -226,6 +249,56 @@ const RowView = memo(function RowView({
 	);
 });
 
+/** One column of a side-by-side row. */
+const SplitCellView = memo(function SplitCellView({
+	cell,
+	status,
+	block,
+	before,
+	after,
+	ordinal,
+	badge,
+}: {
+	cell: SplitCell;
+	status: BlockRow["status"];
+	block: Block;
+	/** Both states of a modified block. */
+	before?: Block;
+	after?: Block;
+	ordinal: number;
+	badge?: string;
+}) {
+	const part: DiffSide = cell.side === "base" ? "base" : "target";
+	return (
+		<div className={`fo-versions-cell is-${cell.side} is-${status}`}>
+			<span className="fo-versions-mark" aria-hidden="true">
+				{cell.mark}
+			</span>
+			<div className="fo-versions-row-body">
+				{status === "modified" && before && after ? (
+					<ModifiedBlock
+						before={before}
+						after={after}
+						index={cell.index}
+						ordinal={ordinal}
+						extra={badge}
+						side={part}
+					/>
+				) : (
+					<>
+						{badge ? (
+							<div className="fo-versions-badges">
+								<span className="fo-versions-badge">{badge}</span>
+							</div>
+						) : null}
+						<PlainBlock block={block} index={cell.index} ordinal={ordinal} />
+					</>
+				)}
+			</div>
+		</div>
+	);
+});
+
 const FoldView = memo(function FoldView({
 	row,
 	onExpand,
@@ -250,34 +323,69 @@ const FoldView = memo(function FoldView({
 });
 
 export interface CompareViewProps {
+	host: VersionsHost;
 	controller: VersionController;
-	selected: string;
-	against: "current" | "previous";
+	view: VersionsView & { selected: string };
 	readOnly: boolean;
-	onAgainst(against: "current" | "previous"): void;
+}
+
+/** The label of one side of a comparison. */
+function sideLabel(
+	side: CompareSide,
+	t: ReturnType<typeof useRuntime>["t"],
+	formats: ReturnType<typeof dateFormats>,
+): { name: string; when: string } {
+	if (side.version)
+		return {
+			name: versionTitle(side.version, t),
+			when: formats.full(side.version.createdAt),
+		};
+	return {
+		name: t(side.blocks ? "versions.current" : "versions.emptyDoc"),
+		when: "",
+	};
 }
 
 /**
- * Read-only comparison of a version with the document or with the version
- * before it: changed blocks marked, unchanged runs folded, rendered with the
- * virtual list so huge documents stay fast.
+ * Read-only comparison of two states of the document (a version with the
+ * document, with the version before it, or with another version): in two
+ * aligned columns or one, changed blocks marked, unchanged runs folded or
+ * left out, rendered with the virtual list so huge documents stay fast.
  */
 export function CompareView({
+	host,
 	controller,
-	selected,
-	against,
+	view,
 	readOnly,
-	onAgainst,
 }: CompareViewProps) {
 	const runtime = useRuntime();
 	const { t, store, mac } = runtime;
+	const { selected, against, base, swapped, onlyChanges } = view;
+	const formats = useMemo(() => dateFormats(t), [t]);
 	const [liveRevision, setLiveRevision] = useState(0);
 	const [loaded, setLoaded] = useState<Loaded | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	const live = against === "current";
+	const otherVersion = against === "version" ? base : null;
+	const requestKey = `${selected}\n${against}\n${otherVersion}\n${swapped}`;
+
+	// Two columns need room: narrower, fall back to one.
+	const rootRef = useRef<HTMLDivElement>(null);
+	const [wide, setWide] = useState(true);
+	useEffect(() => {
+		const element = rootRef.current;
+		if (!element || typeof ResizeObserver === "undefined") return;
+		const observer = new ResizeObserver(() => {
+			setWide(element.clientWidth >= SPLIT_MIN_WIDTH);
+		});
+		observer.observe(element);
+		return () => observer.disconnect();
+	}, []);
+	const split = view.layout === "split" && wide;
 
 	// Follow the document while comparing with it.
 	useEffect(() => {
-		if (against !== "current") return;
+		if (!live) return;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const off = store.subscribeChanges(() => {
 			clearTimeout(timer);
@@ -287,7 +395,7 @@ export function CompareView({
 			off();
 			clearTimeout(timer);
 		};
-	}, [store, against]);
+	}, [store, live]);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: liveRevision compares again after document edits
 	useEffect(() => {
@@ -298,13 +406,24 @@ export function CompareView({
 			let oldest = false;
 			if (against === "current")
 				comparison = await controller.compare(selected, null);
-			else {
+			else if (against === "version" && otherVersion) {
+				// The older version goes first.
+				const [a, b] = await Promise.all([
+					controller.get(selected),
+					controller.get(otherVersion),
+				]);
+				const older =
+					a && b && b.createdAt > a.createdAt ? selected : otherVersion;
+				const newer = older === selected ? otherVersion : selected;
+				comparison = await controller.compare(older, newer);
+			} else {
 				const previous = await controller.previous(selected);
 				oldest = !previous;
 				comparison = await controller.compare(previous?.id ?? null, selected);
 			}
+			if (swapped) comparison = invertComparison(comparison);
 			await controller.comparer.content.load(preloadHashes(comparison));
-			if (active) setLoaded({ selected, against, comparison, oldest });
+			if (active) setLoaded({ key: requestKey, comparison, oldest });
 		})().catch((reason: unknown) => {
 			if (active)
 				setError(reason instanceof Error ? reason.message : String(reason));
@@ -312,20 +431,18 @@ export function CompareView({
 		return () => {
 			active = false;
 		};
-	}, [controller, selected, against, liveRevision]);
+	}, [controller, selected, against, otherVersion, swapped, liveRevision]);
 
-	const current =
-		loaded?.selected === selected && loaded.against === against ? loaded : null;
+	const current = loaded?.key === requestKey ? loaded : null;
 
-	// A new selection starts with every fold closed, at its first change.
-	const selectionKey = `${selected}\n${against}`;
-	const [lastKey, setLastKey] = useState(selectionKey);
+	// A new comparison starts with every fold closed, at its first change.
+	const [lastKey, setLastKey] = useState(requestKey);
 	const [expanded, setExpanded] = useState<ReadonlySet<string>>(
 		() => new Set(),
 	);
 	const [cursor, setCursor] = useState(-1);
-	if (lastKey !== selectionKey) {
-		setLastKey(selectionKey);
+	if (lastKey !== requestKey) {
+		setLastKey(requestKey);
 		setExpanded(new Set());
 		setCursor(-1);
 	}
@@ -339,39 +456,44 @@ export function CompareView({
 	);
 	const model = useMemo(() => {
 		if (!current) return null;
-		const live = current.comparison.target.blocks;
+		const liveBlocks = current.comparison.target.blocks;
 		return buildRows(current.comparison, {
 			expanded,
+			onlyChanges,
 			indexOf:
-				live && live === store.state.blocks
+				liveBlocks && liveBlocks === store.state.blocks
 					? (id) => store.indexOf(id)
 					: undefined,
 		});
-	}, [current, expanded, store]);
+	}, [current, expanded, onlyChanges, store]);
 
 	// Row heights: estimates, replaced by measurements kept per row key.
 	const measured = useRef(new Map<string, number>());
 	const [, setMeasureRevision] = useState(0);
+	// Measurements depend on the layout: keep one set per layout.
+	const layoutKey = split ? "s:" : "u:";
 	const heights = useMemo(() => {
 		if (!model || !content) return new FenwickHeights();
 		return new FenwickHeights(
-			model.rows.map(
-				(row) =>
-					measured.current.get(row.key) ??
-					estimate(
-						row,
-						row.kind === "block"
-							? content.block(row.side, row.index)
-							: undefined,
-					),
-			),
+			model.rows.map((row) => {
+				const known = measured.current.get(layoutKey + row.key);
+				if (known !== undefined) return known;
+				if (row.kind !== "block") return estimate(row, undefined);
+				const height = estimate(row, content.block(row.side, row.index));
+				if (!split || row.change?.kind !== "modified") return height;
+				// The old state may be the taller one.
+				return Math.max(
+					height,
+					estimate(row, content.block("base", row.change.before.index)),
+				);
+			}),
 		);
-	}, [model, content]);
+	}, [model, content, split, layoutKey]);
 	const onMeasure = useCallback(
 		(measurements: readonly Measurement[]) => {
 			let changed = false;
 			for (const { index, key, height } of measurements) {
-				measured.current.set(String(key), height);
+				measured.current.set(layoutKey + String(key), height);
 				if (
 					index < heights.size &&
 					Math.abs(heights.heightOf(index) - height) > 0.5
@@ -382,7 +504,7 @@ export function CompareView({
 			}
 			if (changed) setMeasureRevision((n) => n + 1);
 		},
-		[heights],
+		[heights, layoutKey],
 	);
 
 	// Contents of rows scrolled into view, loaded after the render that needs them.
@@ -429,7 +551,7 @@ export function CompareView({
 
 	const canRestore =
 		!readOnly &&
-		against === "current" &&
+		live &&
 		Boolean(current) &&
 		current?.comparison.target.blocks === store.state.blocks;
 	const restoreChange = useCallback(
@@ -472,6 +594,14 @@ export function CompareView({
 	useEffect(() => {
 		if (model && cursor === -1 && model.changes.length) go(0, false);
 	}, [model, cursor, go]);
+	// The list starts over when the layout changes: bring the change back.
+	const positionRef = useRef(position);
+	positionRef.current = position;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: runs when the layout changes
+	useEffect(() => {
+		if (positionRef.current >= 0)
+			requestAnimationFrame(() => go(positionRef.current, false));
+	}, [layoutKey]);
 
 	const expand = useCallback((key: string) => {
 		setExpanded((previous) => new Set(previous).add(key));
@@ -494,61 +624,213 @@ export function CompareView({
 	const alt = mac ? "⌥" : "Alt+";
 	const currentRow = position >= 0 ? (model?.changes[position] ?? -1) : -1;
 
-	const renderRow = (index: number) => {
-		if (!model || !content) return null;
-		const row = model.rows[index];
-		if (row.kind === "fold") return <FoldView row={row} onExpand={expand} />;
+	/** A missing block: ask for its content and draw a placeholder row. */
+	const pending = (key: string, hashes: Array<string | undefined>) => {
+		for (const hash of hashes) if (hash) missing.current.add(hash);
+		return <div className="fo-versions-row is-loading" data-row-key={key} />;
+	};
+
+	const renderUnified = (row: BlockRow, index: number) => {
+		if (!content) return null;
 		const block = content.block(row.side, row.index);
 		const change = row.change;
 		const before =
 			change?.kind === "modified"
 				? content.block("base", change.before.index)
 				: undefined;
-		if (!block || (change?.kind === "modified" && !before)) {
-			const hash = content.hash(row.side, row.index);
-			if (!block && hash) missing.current.add(hash);
-			if (change?.kind === "modified" && !before)
-				missing.current.add(change.before.hash);
-			return (
-				<div className="fo-versions-row is-loading" data-row-key={row.key} />
-			);
-		}
+		if (!block || (change?.kind === "modified" && !before))
+			return pending(row.key, [
+				block ? undefined : content.hash(row.side, row.index),
+				change?.kind === "modified" && !before ? change.before.hash : undefined,
+			]);
 		return (
 			<RowView
 				row={row}
 				block={block}
 				before={before}
-				ordinal={ordinalOf(content, row, block)}
+				ordinal={ordinalOf(content, row.side, row.index, block)}
 				current={index === currentRow}
 				onRestore={canRestore && change ? restoreChange : undefined}
 			/>
 		);
 	};
 
+	const renderSplit = (row: BlockRow, index: number) => {
+		if (!content) return null;
+		const { left, right } = splitRow(row);
+		const leftBlock = left ? content.block(left.side, left.index) : null;
+		const rightBlock = right ? content.block(right.side, right.index) : null;
+		if (leftBlock === undefined || rightBlock === undefined)
+			return pending(row.key, [
+				left && !leftBlock ? content.hash(left.side, left.index) : undefined,
+				right && !rightBlock
+					? content.hash(right.side, right.index)
+					: undefined,
+			]);
+		const { change, status } = row;
+		const modified = status === "modified";
+		const moved =
+			change &&
+			(change.kind === "moved" || (change.kind === "modified" && change.moved));
+		const cellView = (cell: SplitCell | null, block: Block | null) => {
+			if (!cell || !block)
+				return <div className="fo-versions-cell is-empty" aria-hidden="true" />;
+			const badge = moved
+				? cell.side === "base"
+					? t("versions.movedTo", { position: change.after.index + 1 })
+					: t("versions.movedFrom", { position: change.before.index + 1 })
+				: undefined;
+			return (
+				<SplitCellView
+					cell={cell}
+					status={status}
+					block={block}
+					before={modified ? (leftBlock ?? undefined) : undefined}
+					after={modified ? (rightBlock ?? undefined) : undefined}
+					ordinal={ordinalOf(content, cell.side, cell.index, block)}
+					badge={badge}
+				/>
+			);
+		};
+		const restoreLabel =
+			status === "removed"
+				? t("versions.restoreBlock")
+				: status === "added"
+					? t("versions.removeBlock")
+					: status === "moved"
+						? t("versions.moveBack")
+						: t("versions.revertBlock");
+		return (
+			<div
+				className={`fo-versions-row is-split is-${status}${index === currentRow ? " is-current" : ""}`}
+				data-row-key={row.key}
+				tabIndex={-1}
+			>
+				{status !== "unchanged" ? (
+					<span className="fo-versions-sr">
+						{t(`versions.status.${status}`)}
+					</span>
+				) : null}
+				{cellView(left, leftBlock)}
+				{cellView(right, rightBlock)}
+				{canRestore && change ? (
+					<button
+						type="button"
+						className="fo-icon-btn sm fo-versions-row-restore"
+						title={restoreLabel}
+						aria-label={restoreLabel}
+						onClick={() => restoreChange(change)}
+					>
+						<VersionIcons.Restore size={15} />
+					</button>
+				) : null}
+			</div>
+		);
+	};
+
+	const renderRow = (index: number) => {
+		if (!model || !content) return null;
+		const row = model.rows[index];
+		if (row.kind === "fold") return <FoldView row={row} onExpand={expand} />;
+		return split ? renderSplit(row, index) : renderUnified(row, index);
+	};
+
+	const labels = current
+		? {
+				base: sideLabel(current.comparison.base, t, formats),
+				target: sideLabel(current.comparison.target, t, formats),
+			}
+		: null;
+	const againstTabs = [
+		{ value: "current", label: t("versions.current") },
+		{ value: "previous", label: t("versions.previous") },
+	] as const;
+
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: Alt+↑/↓ move between changes anywhere in the view
-		<div className="fo-versions-compare" onKeyDown={onKeyDown}>
+		<div ref={rootRef} className="fo-versions-compare" onKeyDown={onKeyDown}>
 			<div className="fo-versions-compare-head">
 				<div
 					className="fo-segmented"
 					role="tablist"
 					aria-label={t("versions.compareWith")}
 				>
-					{(["current", "previous"] as const).map((value) => (
+					{againstTabs.map(({ value, label }) => (
 						<button
 							key={value}
 							type="button"
 							role="tab"
 							aria-selected={against === value}
 							className={against === value ? "on" : ""}
-							onClick={() => onAgainst(value)}
+							onClick={() => host.compareAgainst(value)}
 						>
-							{t(
-								value === "current" ? "versions.current" : "versions.previous",
+							{label}
+						</button>
+					))}
+					{base ? (
+						<span
+							className={`fo-versions-base-tab${against === "version" ? " on" : ""}`}
+						>
+							<button
+								type="button"
+								role="tab"
+								aria-selected={against === "version"}
+								onClick={() => host.compareWith(base)}
+							>
+								{t("versions.baseVersion")}
+							</button>
+							<button
+								type="button"
+								className="fo-versions-base-clear"
+								title={t("versions.clearBase")}
+								aria-label={t("versions.clearBase")}
+								onClick={() => host.compareWith(null)}
+							>
+								<VersionIcons.Close size={12} />
+							</button>
+						</span>
+					) : null}
+				</div>
+				<button
+					type="button"
+					className={`fo-icon-btn sm${swapped ? " on" : ""}`}
+					title={t("versions.swap")}
+					aria-label={t("versions.swap")}
+					aria-pressed={swapped}
+					onClick={() => host.swap()}
+				>
+					<VersionIcons.Swap size={16} />
+				</button>
+				<span className="fo-versions-head-sep" />
+				<div className="fo-segmented fo-versions-layout">
+					{(["split", "unified"] as const).map((layout) => (
+						<button
+							key={layout}
+							type="button"
+							aria-pressed={view.layout === layout}
+							className={view.layout === layout ? "on" : ""}
+							title={t(`versions.layouts.${layout}`)}
+							onClick={() => host.setLayout(layout)}
+						>
+							{layout === "split" ? (
+								<VersionIcons.Columns size={15} />
+							) : (
+								<VersionIcons.Rows size={15} />
 							)}
+							<span className="fo-versions-layout-label">
+								{t(`versions.layouts.${layout}`)}
+							</span>
 						</button>
 					))}
 				</div>
+				<label className="fo-versions-only">
+					<input
+						type="checkbox"
+						checked={onlyChanges}
+						onChange={(e) => host.setOnlyChanges(e.target.checked)}
+					/>
+					{t("versions.onlyChanges")}
+				</label>
 				{current ? (
 					<span className="fo-versions-summary">
 						<span>
@@ -600,7 +882,10 @@ export function CompareView({
 					</button>
 				</div>
 			</div>
-			{current?.oldest ? (
+			{view.layout === "split" && !wide ? (
+				<p className="fo-versions-note">{t("versions.narrow")}</p>
+			) : null}
+			{current?.oldest && !swapped ? (
 				<p className="fo-versions-note">{t("versions.noPrevious")}</p>
 			) : null}
 			{error ? (
@@ -608,10 +893,38 @@ export function CompareView({
 					{t("versions.error", { message: error })}
 				</p>
 			) : null}
-			<div ref={viewRef} className="fo-versions-view" aria-busy={!current}>
+			{labels ? (
+				<div className={`fo-versions-columns${split ? " is-split" : ""}`}>
+					<div className="fo-versions-column is-base">
+						<span className="fo-versions-column-mark">−</span>
+						<span className="fo-versions-column-name">{labels.base.name}</span>
+						<span className="fo-versions-column-when">{labels.base.when}</span>
+					</div>
+					{split ? null : (
+						<span className="fo-versions-column-arrow" aria-hidden="true">
+							→
+						</span>
+					)}
+					<div className="fo-versions-column is-target">
+						<span className="fo-versions-column-mark">+</span>
+						<span className="fo-versions-column-name">
+							{labels.target.name}
+						</span>
+						<span className="fo-versions-column-when">
+							{labels.target.when}
+						</span>
+					</div>
+				</div>
+			) : null}
+			<div
+				ref={viewRef}
+				className={`fo-versions-view${split ? " is-split" : ""}`}
+				aria-busy={!current}
+			>
 				{model && content ? (
 					<RuntimeContext.Provider value={shadow}>
 						<VirtualList
+							key={layoutKey}
 							ref={listRef}
 							count={model.rows.length}
 							getKey={(index) => model.rows[index].key}

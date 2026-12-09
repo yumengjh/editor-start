@@ -6,11 +6,15 @@ export interface RetentionVersion {
 	readonly id: string;
 	readonly kind: "manual" | "auto";
 	readonly createdAt: number;
+	/** Pinned and named versions are kept like manual ones. */
+	readonly pinned?: boolean;
+	readonly name?: string;
 }
 
 /**
- * Keep all recent versions and the newest automatic version in each older UTC
- * hour, day, or Monday-start week. Provide the versions of one document.
+ * Keep manual, named and pinned versions, all recent versions, and the newest
+ * other automatic version in each older UTC hour, day, or Monday-start week.
+ * Provide the versions of one document.
  */
 export function retainedVersionIds(
 	versions: readonly RetentionVersion[],
@@ -21,7 +25,7 @@ export function retainedVersionIds(
 	for (const version of versions) {
 		const { id, kind, createdAt } = version;
 		const age = now - createdAt;
-		if (kind === "manual" || age < DAY) {
+		if (kind === "manual" || version.pinned || version.name || age < DAY) {
 			kept.add(id);
 			continue;
 		}
