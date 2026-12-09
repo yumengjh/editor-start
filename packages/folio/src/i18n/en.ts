@@ -285,6 +285,15 @@ export const en = {
 		dark: "Dark",
 		label: "Theme: {{mode}}. Click to change theme.",
 	},
+	find: {
+		title: "Find in document",
+		query: "Find text",
+		count: "{{current}} / {{total}}",
+		empty: "No matches",
+		previous: "Previous match",
+		next: "Next match",
+		close: "Close find",
+	},
 } as const;
 
 /** Shape of a full message table (all strings). */

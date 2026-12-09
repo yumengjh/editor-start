@@ -35,7 +35,10 @@ export function getOffsets(root: HTMLElement): Offsets | null {
 }
 
 function pointAt(root: HTMLElement, target: number): [Node, number] {
-	const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+	const walker = root.ownerDocument.createTreeWalker(
+		root,
+		NodeFilter.SHOW_TEXT,
+	);
 	let pos = 0;
 	let last: Text | null = null;
 	while (walker.nextNode()) {
@@ -49,10 +52,9 @@ function pointAt(root: HTMLElement, target: number): [Node, number] {
 	return [root, 0];
 }
 
-export function setOffsets(root: HTMLElement, start: number, end = start) {
-	const sel = window.getSelection();
-	if (!sel) return;
-	const range = document.createRange();
+/** Create a text range without changing the browser selection. */
+export function rangeForOffsets(root: HTMLElement, start: number, end = start) {
+	const range = root.ownerDocument.createRange();
 	const [sn, so] = pointAt(root, start);
 	range.setStart(sn, so);
 	if (end !== start) {
@@ -61,6 +63,13 @@ export function setOffsets(root: HTMLElement, start: number, end = start) {
 	} else {
 		range.collapse(true);
 	}
+	return range;
+}
+
+export function setOffsets(root: HTMLElement, start: number, end = start) {
+	const sel = window.getSelection();
+	if (!sel) return;
+	const range = rangeForOffsets(root, start, end);
 	sel.removeAllRanges();
 	sel.addRange(range);
 }

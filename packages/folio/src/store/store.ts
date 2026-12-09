@@ -1,3 +1,4 @@
+import type { BlockTree } from "../core/blockTree";
 import {
 	joinLayout,
 	type LineRange,
@@ -20,12 +21,8 @@ import {
 	type SourceSnapshot,
 } from "../source";
 import { reconcileSourceBlocks } from "../source/align";
-import {
-	type DocStats,
-	OutlineBuilder,
-	type OutlineItem,
-	StatsCounter,
-} from "./derived";
+import type { DocStats, OutlineItem } from "./derived";
+import { type BlockSpan, DocumentIndex } from "./documentIndex";
 import { StateWatchers } from "./watch";
 
 export interface SlashState {
@@ -139,9 +136,11 @@ interface Projection {
 /** What a change helper already knows about the array it commits. */
 interface ChangeHint {
 	changed?: readonly string[];
-	/** An id → index map that is still valid for the new array. */
-	positions?: Map<string, number>;
+	span?: BlockSpan;
 }
+
+type BlockScrollAlign = "auto" | "start" | "center" | "end";
+type BlockScroller = (id: string, align: BlockScrollAlign) => boolean;
 
 const COALESCE_MS = 900;
 const HISTORY_LIMIT = 300;
@@ -165,18 +164,17 @@ export class EditorStore {
 	private focusHandlers = new Map<string, FocusHandler>();
 	private pendingFocus: FocusTarget | null = null;
 	private serializer = new MarkdownCache();
-	private stats: StatsCounter | null = null;
-	private outline: OutlineBuilder | null = null;
+	private readonly documentIndex: DocumentIndex;
+	private blockScroller: BlockScroller | null = null;
 	private projection: Projection | null = null;
 	private sourceDraftListeners = new Set<() => void>();
-	private index: { blocks: Block[]; positions: Map<string, number> } | null =
-		null;
 	private selection: { ids: string[]; set: Set<string> } | null = null;
 	/** Most recent caret position reported by an editable block. */
 	caret: FocusTarget | null = null;
 
 	constructor(blocks: Block[], settings: Settings = defaultSettings) {
 		const doc = blocks.length ? blocks : [createBlock("paragraph")];
+		this.documentIndex = new DocumentIndex(doc);
 		this.state = {
 			blocks: doc,
 			mode: "wysiwyg",
@@ -266,25 +264,20 @@ export class EditorStore {
 
 	/* ------------------------------ queries ------------------------------- */
 
-	/** id → index for `blocks`, built once per blocks array. */
-	private positions(blocks = this.state.blocks): Map<string, number> {
-		if (this.index?.blocks === blocks) return this.index.positions;
-		const positions = new Map<string, number>();
-		for (let i = 0; i < blocks.length; i++) {
-			const id = blocks[i].id;
-			if (!positions.has(id)) positions.set(id, i);
-		}
-		this.index = { blocks, positions };
-		return positions;
+	get blockTree(): BlockTree {
+		return this.documentIndex.tree;
+	}
+
+	setHeightEstimator(estimate: (block: Block) => number): () => void {
+		return this.documentIndex.setHeightEstimator(estimate);
 	}
 
 	indexOf(id: string) {
-		return this.positions().get(id) ?? -1;
+		return this.blockTree.indexOf(id);
 	}
 
 	get(id: string): Block | undefined {
-		const index = this.positions().get(id);
-		return index === undefined ? undefined : this.state.blocks[index];
+		return this.state.blocks[this.indexOf(id)];
 	}
 
 	isSelected(id: string): boolean {
@@ -342,6 +335,14 @@ export class EditorStore {
 		return range?.id === id ? range : ranges.find((r) => r.id === id);
 	}
 
+	/** Block covering a source line; separators map to the following block. */
+	indexAtSourceLine(line: number): number {
+		const ranges = this.getRanges();
+		if (!ranges.length) return -1;
+		this.documentIndex.syncLines(ranges);
+		return this.blockTree.indexAtLine(line);
+	}
+
 	/**
 	 * Number of lines in `getMarkdown()` (its count of "\n"), counted
 	 * incrementally without generating the Markdown.
@@ -358,14 +359,12 @@ export class EditorStore {
 
 	/** Word / character counts and reading time; only changed blocks are counted again. */
 	getStats(): DocStats {
-		this.stats ??= new StatsCounter();
-		return this.stats.get(this.state.blocks);
+		return this.documentIndex.getStats();
 	}
 
 	/** The headings, in order. The same array is returned while no heading changes. */
 	getOutline(): OutlineItem[] {
-		this.outline ??= new OutlineBuilder();
-		return this.outline.get(this.state.blocks);
+		return this.documentIndex.getOutline(this.state.blocks);
 	}
 
 	/* ------------------------------ changes ------------------------------- */
@@ -376,12 +375,13 @@ export class EditorStore {
 
 	private apply(input: Block[], options: CommitOptions, hint: ChangeHint) {
 		let blocks = input;
-		let { changed, positions } = hint;
+		let { changed, span } = hint;
 		if (blocks.length === 0) {
 			blocks = [createBlock("paragraph")];
 			changed = undefined;
-			positions = undefined;
+			span = undefined;
 		}
+		this.documentIndex.update(this.state.blocks, blocks, span);
 		if (options.history !== false) {
 			const now = Date.now();
 			const merge =
@@ -404,13 +404,11 @@ export class EditorStore {
 					ranges: options.source.ranges,
 				}
 			: null;
-		if (positions) this.index = { blocks, positions };
 		if (options.focus !== undefined) this.pendingFocus = options.focus;
 		// Drop selected blocks that no longer exist (only when there is a selection).
 		let selected = this.state.selected;
 		if (selected.length) {
-			const ids = this.positions(blocks);
-			const kept = selected.filter((id) => ids.has(id));
+			const kept = selected.filter((id) => this.blockTree.has(id));
 			if (kept.length !== selected.length) selected = kept;
 		}
 		const revision = this.state.revision + 1;
@@ -427,15 +425,17 @@ export class EditorStore {
 		);
 	}
 
-	/** Replace one block. Costs O(1) lookups plus one array copy, whatever the document size. */
+	/** Replace one block and update its tree entry without comparing the arrays. */
 	update(id: string, fn: (block: Block) => Block, options: CommitOptions = {}) {
 		const blocks = this.state.blocks;
-		const positions = this.positions();
-		const index = positions.get(id);
+		const index = this.indexOf(id);
 		const next = blocks.slice();
-		if (index === undefined) {
+		if (index < 0) {
 			// Unknown id: commits the unchanged document, as it always has.
-			this.apply(next, options, { changed: [], positions });
+			this.apply(next, options, {
+				changed: [],
+				span: { start: 0, oldEnd: 0, newEnd: 0 },
+			});
 			return;
 		}
 		const prev = blocks[index];
@@ -444,7 +444,7 @@ export class EditorStore {
 		const same = block.id === prev.id;
 		this.apply(next, options, {
 			changed: same ? [id] : [prev.id, block.id],
-			positions: same ? positions : undefined,
+			span: { start: index, oldEnd: index + 1, newEnd: index + 1 },
 		});
 	}
 
@@ -478,7 +478,10 @@ export class EditorStore {
 		const changed: string[] = [];
 		for (let i = start; i < end; i++) changed.push(blocks[i].id);
 		for (const block of inserted) changed.push(block.id);
-		this.apply(next, options, { changed });
+		this.apply(next, options, {
+			changed,
+			span: { start, oldEnd: end, newEnd: start + inserted.length },
+		});
 	}
 
 	insertAfter(id: string | null, inserted: Block[], options?: CommitOptions) {
@@ -641,10 +644,9 @@ export class EditorStore {
 	private restore(snap: Snapshot, origin: ChangeOrigin) {
 		this.lastCoalesce = null;
 		this.projection = null;
+		this.documentIndex.update(this.state.blocks, snap.blocks);
 		const focus =
-			snap.focus && snap.blocks.some((b) => b.id === snap.focus?.blockId)
-				? snap.focus
-				: null;
+			snap.focus && this.blockTree.has(snap.focus.blockId) ? snap.focus : null;
 		this.pendingFocus = focus;
 		const revision = this.state.revision + 1;
 		this.set({
@@ -660,8 +662,21 @@ export class EditorStore {
 
 	/* ------------------------------- focus -------------------------------- */
 
+	registerBlockScroller(scroll: BlockScroller): () => void {
+		this.blockScroller = scroll;
+		return () => {
+			if (this.blockScroller === scroll) this.blockScroller = null;
+		};
+	}
+
+	/** Scroll an editor surface to a block, mounting it if necessary. */
+	scrollToBlock(id: string, align: BlockScrollAlign = "auto"): boolean {
+		return this.blockScroller?.(id, align) ?? false;
+	}
+
 	registerFocus(id: string, handler: FocusHandler) {
 		this.focusHandlers.set(id, handler);
+		if (this.pendingFocus?.blockId === id) this.flushFocus();
 		return () => {
 			if (this.focusHandlers.get(id) === handler) this.focusHandlers.delete(id);
 		};
@@ -676,6 +691,7 @@ export class EditorStore {
 			if (handler(position) === false) this.select([blockId]);
 		} else {
 			this.pendingFocus = { blockId, position };
+			this.scrollToBlock(blockId);
 		}
 	}
 

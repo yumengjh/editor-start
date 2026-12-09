@@ -4,6 +4,7 @@ import {
 	useCallback,
 	useEffect,
 	useMemo,
+	useRef,
 	useState,
 } from "react";
 import { getSlashItems, type SlashItem } from "../blocks/registry";
@@ -56,6 +57,16 @@ import { TableSizePicker } from "./TableSizePicker";
 type Target = "blocks" | "source";
 type InlineMark = ToggleMark;
 const DEFAULT_LINE_HEIGHT = 1.75;
+
+const inlineKeys = ["bold", "italic", "strike", "code"] as const;
+const styleKeys = ["color", "bg", "size"] as const;
+const emptyFormat = {
+	marks: {} as Partial<Record<MarkKey, boolean>>,
+	style: {} as Partial<Record<StyleMark, string>>,
+	computedSize: null as number | null,
+	focused: false,
+	collapsed: true,
+};
 
 const TYPE_IDS = ["paragraph", "h1", "h2", "h3", "quote", "callout", "code"];
 const GROUPS: SlashItem["group"][] = ["basic", "list", "advanced", "media"];
@@ -138,16 +149,13 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 	const [target, setTarget] = useState<Target>(
 		mode === "source" ? "source" : "blocks",
 	);
-	const [marks, setMarks] = useState<Partial<Record<MarkKey, boolean>>>({});
-	const [style, setStyle] = useState<Partial<Record<StyleMark, string>>>({});
-	const [computedSize, setComputedSize] = useState<number | null>(null);
-	const [richState, setRichState] = useState({
-		focused: false,
-		collapsed: true,
-	});
+	const [richState, setRichState] = useState(emptyFormat);
+	const richRef = useRef(richState);
+	const { marks, style, computedSize } = richState;
 	const [lineType, setLineType] = useState<{ type: string; level?: number }>({
 		type: "paragraph",
 	});
+	const lineRef = useRef(lineType);
 	const [painter, setPainter] = useState<Marks | null>(null);
 	const mod = mac ? "⌘" : "Ctrl+";
 	const readOnly = runtime.options.readOnly;
@@ -169,43 +177,88 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 		else if (mode === "wysiwyg") setTarget("blocks");
 	}, [mode]);
 
-	const refresh = useCallback(() => {
-		const c = controller();
-		if (c) {
-			const state = c.state();
-			setMarks(state.marks);
-			setStyle(state.style);
-			setRichState({ focused: true, collapsed: state.collapsed });
-			const rich = activeRich();
-			setComputedSize(
-				rich
-					? Math.round(Number.parseFloat(getComputedStyle(rich).fontSize))
-					: null,
-			);
-		} else {
-			setMarks({});
-			setStyle({});
-			setRichState({ focused: false, collapsed: true });
-		}
-		const ta = sourceTextarea();
-		if (ta && document.activeElement === ta) setLineType(lineBlockType(ta));
-	}, [controller, sourceTextarea]);
+	const refresh = useCallback(
+		(element: Element | null = document.activeElement) => {
+			const active =
+				element instanceof HTMLElement && owns(runtime, element)
+					? element
+					: null;
+			const controller = active ? richControllers.get(active) : undefined;
+			const state = controller?.state();
+			const computedSize =
+				state && active
+					? Math.round(Number.parseFloat(getComputedStyle(active).fontSize))
+					: null;
+			const previous = richRef.current;
+			const next = state
+				? { ...state, computedSize, focused: true }
+				: emptyFormat;
+			if (
+				previous.focused !== next.focused ||
+				previous.collapsed !== next.collapsed ||
+				!Object.is(previous.computedSize, next.computedSize) ||
+				inlineKeys.some((key) => previous.marks[key] !== next.marks[key]) ||
+				styleKeys.some((key) => previous.style[key] !== next.style[key])
+			) {
+				richRef.current = next;
+				setRichState(next);
+			}
+			if (
+				active instanceof HTMLTextAreaElement &&
+				active.matches(".fo-md-source textarea")
+			) {
+				const line = lineBlockType(active);
+				if (
+					line.type !== lineRef.current.type ||
+					line.level !== lineRef.current.level
+				) {
+					lineRef.current = line;
+					setLineType(line);
+				}
+			}
+		},
+		[runtime],
+	);
 
 	useEffect(() => {
-		const onFocusIn = (e: FocusEvent) => {
-			const el = e.target as HTMLElement;
-			if (!owns(runtime, el)) return;
-			if (el.closest?.(".fo-md-source")) setTarget("source");
-			else if (el.closest?.(".fo-block-list")) setTarget("blocks");
-			refresh();
+		const doc = runtime.root.current?.ownerDocument;
+		if (!doc) return;
+		const ownsElement = (element: Element | null): element is HTMLElement => {
+			if (!(element instanceof HTMLElement)) return false;
+			const owner = element.closest(".folio, .folio-layer");
+			return owner === runtime.root.current || owner === runtime.layer;
 		};
-		document.addEventListener("selectionchange", refresh);
-		document.addEventListener("focusin", onFocusIn);
-		document.addEventListener("focusout", refresh);
+		const onSelection = (event: Event) => {
+			const active = doc.activeElement;
+			if (event.target !== doc && event.target !== active) return;
+			if (
+				ownsElement(active) &&
+				(richControllers.has(active) ||
+					active.matches(".fo-md-source textarea"))
+			)
+				refresh(active);
+		};
+		const onFocusIn = (event: FocusEvent) => {
+			const element = event.target instanceof Element ? event.target : null;
+			if (!ownsElement(element)) return;
+			if (element.closest(".fo-md-source")) setTarget("source");
+			else if (element.closest(".fo-block-list")) setTarget("blocks");
+			refresh(element);
+		};
+		const onFocusOut = (event: FocusEvent) => {
+			if (!(event.target instanceof Element) || !ownsElement(event.target))
+				return;
+			const next =
+				event.relatedTarget instanceof Element ? event.relatedTarget : null;
+			if (!ownsElement(next)) refresh(null);
+		};
+		doc.addEventListener("selectionchange", onSelection);
+		doc.addEventListener("focusin", onFocusIn);
+		doc.addEventListener("focusout", onFocusOut);
 		return () => {
-			document.removeEventListener("selectionchange", refresh);
-			document.removeEventListener("focusin", onFocusIn);
-			document.removeEventListener("focusout", refresh);
+			doc.removeEventListener("selectionchange", onSelection);
+			doc.removeEventListener("focusin", onFocusIn);
+			doc.removeEventListener("focusout", onFocusOut);
 		};
 	}, [refresh, runtime]);
 
@@ -396,7 +449,7 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 	const currentLineHeight =
 		target === "source" ? DEFAULT_LINE_HEIGHT : blockLineHeight;
 
-	const sourceReady = Boolean(sourceTextarea());
+	const sourceReady = mode === "source" || mode === "split";
 	const marksEnabled =
 		!readOnly && (target === "source" ? sourceReady : richState.focused);
 	const linkEnabled =

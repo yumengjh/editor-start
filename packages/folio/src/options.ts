@@ -195,6 +195,8 @@ export interface FolioOptions {
 
 	/* ------------------------------- behaviour ----------------------------- */
 	readOnly?: boolean;
+	/** Render only nearby blocks. Default "auto" enables this above 300 blocks. */
+	virtualize?: boolean | "auto";
 	/** "/" block menu; pass item ids to offer only those blocks. Default true. */
 	slashMenu?: boolean | string[];
 	/** Floating toolbar on text selection. Default true. */

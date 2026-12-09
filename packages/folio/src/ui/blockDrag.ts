@@ -1,9 +1,28 @@
 import { flushSync } from "react-dom";
 import { dragGroup, moveGroup } from "../store/commands";
 import type { EditorStore } from "../store/store";
+import { MOUNTED_BLOCKS, scrollAtEdge } from "./virtual/blockGeometry";
 
 const THRESHOLD = 4;
-const EDGE = 48;
+
+/** Mounted wrappers stay in flow while their block contents are translated. */
+function mountedVirtualSlot(elements: NodeListOf<HTMLElement>, y: number) {
+	let low = 0;
+	let high = elements.length;
+	while (low < high) {
+		const mid = Math.floor((low + high) / 2);
+		const row = elements[mid].parentElement;
+		if (!row) return null;
+		const box = row.getBoundingClientRect();
+		if (y < box.top) high = mid;
+		else if (y >= box.bottom) low = mid + 1;
+		else
+			return (
+				Number(row.dataset.virtualIndex) + Number(y > box.top + box.height / 2)
+			);
+	}
+	return null;
+}
 
 /**
  * Drag blocks by their handle, sortable-list style: the dragged group (with
@@ -18,161 +37,201 @@ export function startBlockDrag(opts: {
 	event: PointerEvent | React.PointerEvent;
 	container: HTMLElement;
 	scroller: HTMLElement | null;
+	virtual: boolean;
+	onPin(ids: readonly string[]): void;
 	onClick(): void;
 }) {
-	const { store, id, container, scroller } = opts;
-	const startY = opts.event.clientY;
+	const { store, id, container, scroller, virtual, onPin } = opts;
+	const { clientY: startY, pointerId } = opts.event;
+	const doc = container.ownerDocument;
+	const view = doc.defaultView;
+	if (!view) return;
+	const blocks = store.state.blocks;
+	const styled = new Set<HTMLElement>();
+	const boxObserver = virtual ? new MutationObserver(() => layout()) : null;
+	let ordinaryBoxes: { top: number; height: number }[] = [];
 	let dragging = false;
-	let els: HTMLElement[] = [];
-	let tops: number[] = [];
-	let heights: number[] = [];
-	let g0 = 0;
-	let g1 = 0;
-	let groupH = 0;
+	let pin = true;
+	let first = 0;
+	let last = 0;
 	let start = 0;
-	let dy = 0;
 	let at = 0;
 	let pointerY = startY;
-	let raf = 0;
+	let frame = 0;
 
-	const localY = (clientY: number) =>
-		clientY - container.getBoundingClientRect().top;
-
-	const begin = () => {
+	function begin() {
+		[first, last] = dragGroup(store, id);
+		if (first < 0 || last < first || last >= blocks.length) return false;
+		const ids = blocks.slice(first, last + 1).map((block) => block.id);
 		dragging = true;
-		[g0, g1] = dragGroup(store, id);
-		const blocks = store.state.blocks;
-		store.select(blocks.slice(g0, g1 + 1).map((b) => b.id));
-		els = Array.from(
-			container.querySelectorAll<HTMLElement>(":scope > [data-block-id]"),
-		);
-		tops = els.map((el) => el.offsetTop);
-		heights = els.map((el) => el.offsetHeight);
-		const after = g1 + 1 < els.length ? tops[g1 + 1] : tops[g1] + heights[g1];
-		groupH = after - tops[g0];
-		start = localY(startY);
-		at = g0;
-		document.body.classList.add("fo-dragging-blocks");
+		start = startY - container.getBoundingClientRect().top;
+		at = first;
+		if (virtual && container.firstElementChild) {
+			boxObserver?.observe(container.firstElementChild, { childList: true });
+		} else {
+			ordinaryBoxes = Array.from(
+				container.querySelectorAll<HTMLElement>(MOUNTED_BLOCKS),
+				(element) => ({ top: element.offsetTop, height: element.offsetHeight }),
+			);
+		}
 		container.dataset.sorting = "";
-		for (let i = g0; i <= g1; i++) els[i].dataset.dragLift = "";
-		(document.activeElement as HTMLElement | null)?.blur?.();
-		window.getSelection()?.removeAllRanges();
-	};
+		doc.body.classList.add("fo-dragging-blocks");
+		if (doc.activeElement instanceof HTMLElement) doc.activeElement.blur();
+		view?.getSelection()?.removeAllRanges();
+		onPin(ids);
+		store.select(ids);
+		return true;
+	}
 
-	const layout = () => {
-		dy = localY(pointerY) - start;
-		// Slot: how many remaining blocks have their middle above the pointer.
-		const probe = localY(pointerY);
-		let k = 0;
-		at = 0;
-		for (let i = 0; i < els.length; i++) {
-			if (i >= g0 && i <= g1) continue;
-			if (tops[i] + heights[i] / 2 < probe) at = k + 1;
-			k++;
+	function layout() {
+		if (!dragging || store.state.blocks !== blocks) return;
+		const elements = container.querySelectorAll<HTMLElement>(MOUNTED_BLOCKS);
+		const probe = pointerY - container.getBoundingClientRect().top;
+		const delta = probe - start;
+		const count = last - first + 1;
+		let slot: number;
+		let groupHeight: number;
+		if (virtual) {
+			const tree = store.blockTree;
+			const index = tree.indexAtOffset(probe);
+			slot =
+				mountedVirtualSlot(elements, pointerY) ??
+				index + Number(probe > tree.offsetOf(index) + tree.heightOf(index) / 2);
+			groupHeight = tree.offsetOf(last + 1) - tree.offsetOf(first);
+		} else {
+			slot = ordinaryBoxes.findIndex(
+				({ top, height }) => probe <= top + height / 2,
+			);
+			if (slot === -1) slot = ordinaryBoxes.length;
+			const end = ordinaryBoxes[last];
+			groupHeight =
+				(ordinaryBoxes[last + 1]?.top ?? end.top + end.height) -
+				ordinaryBoxes[first].top;
 		}
-		for (let i = 0; i < els.length; i++) {
-			if (i >= g0 && i <= g1) {
-				els[i].style.transform = `translate3d(0, ${dy}px, 0)`;
-				continue;
+		// Translate the document slot to its position after removing the dragged group.
+		at = slot <= first ? slot : slot > last ? slot - count : first;
+		for (const element of elements) {
+			const id = element.dataset.blockId;
+			if (!id) continue;
+			const index = store.indexOf(id);
+			let shift = 0;
+			if (index >= first && index <= last) {
+				element.dataset.dragLift = "";
+				shift = delta;
+			} else if (index < first && index >= at) {
+				shift = groupHeight;
+			} else if (index > last && index - count < at) {
+				shift = -groupHeight;
 			}
-			const rank = i < g0 ? i : i - (g1 - g0 + 1);
-			const shift =
-				i < g0 && rank >= at ? groupH : i > g1 && rank < at ? -groupH : 0;
-			els[i].style.transform = shift ? `translate3d(0, ${shift}px, 0)` : "";
+			if (
+				shift ||
+				element.dataset.dragLift !== undefined ||
+				styled.has(element)
+			) {
+				styled.add(element);
+				element.style.transform = shift ? `translate3d(0, ${shift}px, 0)` : "";
+			}
 		}
-	};
+		for (const element of styled)
+			if (!element.isConnected) styled.delete(element);
+	}
 
-	// Keep scrolling while the pointer rests near an edge.
 	const tick = () => {
-		raf = 0;
-		if (!dragging || !scroller) return;
-		const box = scroller.getBoundingClientRect();
-		let step = 0;
-		if (pointerY < box.top + EDGE)
-			step = -Math.ceil((box.top + EDGE - pointerY) / 4);
-		else if (pointerY > box.bottom - EDGE)
-			step = Math.ceil((pointerY - (box.bottom - EDGE)) / 4);
-		if (!step) return;
-		const before = scroller.scrollTop;
-		scroller.scrollTop += step;
-		if (scroller.scrollTop !== before) layout();
-		raf = requestAnimationFrame(tick);
+		frame = 0;
+		if (!dragging) return;
+		if (scrollAtEdge(scroller, pointerY)) layout();
+		frame = view.requestAnimationFrame(tick);
 	};
 
 	const move = (e: PointerEvent) => {
+		if (e.pointerId !== pointerId) return;
 		pointerY = e.clientY;
-		if (!dragging) {
-			if (Math.abs(e.clientY - startY) < THRESHOLD) return;
-			begin();
-		}
+		if (!dragging && (Math.abs(pointerY - startY) < THRESHOLD || !begin()))
+			return;
 		layout();
-		if (!raf) raf = requestAnimationFrame(tick);
+		if (!frame && scroller) frame = view.requestAnimationFrame(tick);
 	};
 
 	const cleanup = () => {
-		window.removeEventListener("pointermove", move);
-		window.removeEventListener("pointerup", up);
-		window.removeEventListener("keydown", key, true);
-		if (raf) cancelAnimationFrame(raf);
-		document.body.classList.remove("fo-dragging-blocks");
-	};
-
-	const reset = (animate: boolean) => {
-		if (animate) container.dataset.sorting = "";
-		else delete container.dataset.sorting;
-		for (const el of els) {
-			el.style.transform = "";
-			delete el.dataset.dragLift;
+		view.removeEventListener("pointermove", move);
+		view.removeEventListener("pointerup", up);
+		view.removeEventListener("pointercancel", pointerCancel);
+		view.removeEventListener("keydown", key, true);
+		view.removeEventListener("blur", cancel);
+		scroller?.removeEventListener("scroll", layout);
+		boxObserver?.disconnect();
+		if (frame) view.cancelAnimationFrame(frame);
+		if (dragging) {
+			delete container.dataset.sorting;
+			doc.body.classList.remove("fo-dragging-blocks");
+			for (const element of styled) {
+				element.style.transform = "";
+				delete element.dataset.dragLift;
+			}
 		}
-		if (animate) setTimeout(() => delete container.dataset.sorting, 180);
+		dragging = false;
 	};
 
-	const up = () => {
+	const release = () => {
+		if (!pin) return;
+		pin = false;
+		onPin([]);
+	};
+
+	const cancel = () => {
 		cleanup();
+		release();
+	};
+
+	const pointerCancel = (e: PointerEvent) => {
+		if (e.pointerId === pointerId) cancel();
+	};
+
+	const up = (e: PointerEvent) => {
+		if (e.pointerId !== pointerId) return;
 		if (!dragging) {
-			opts.onClick();
+			cancel();
+			if (store.state.blocks === blocks) opts.onClick();
 			return;
 		}
-		const group = els.slice(g0, g1 + 1);
-		const ghostTop = tops[g0] + dy;
-		// Others jump to their real slots without animating; the group glides in.
-		delete container.dataset.sorting;
-		for (const el of els) {
-			if (!group.includes(el)) el.style.transform = "";
+		pointerY = e.clientY;
+		layout();
+		const lift = new Map<HTMLElement, number>();
+		for (const element of styled) {
+			if (element.dataset.dragLift !== undefined)
+				lift.set(element, element.getBoundingClientRect().top);
 		}
-		let moved = false;
-		flushSync(() => {
-			moved = moveGroup(store, g0, g1, at);
-		});
-		if (!moved) {
-			reset(true);
-			return;
+		cleanup();
+		if (store.state.blocks === blocks) {
+			flushSync(() => moveGroup(store, first, last, at));
+			for (const [element, top] of lift) {
+				if (!element.isConnected) continue;
+				const delta = top - element.getBoundingClientRect().top;
+				element.animate(
+					[
+						{ transform: `translate3d(0, ${delta}px, 0)` },
+						{ transform: "none" },
+					],
+					{ duration: 180, easing: "ease" },
+				);
+			}
 		}
-		const newTop = group[0].offsetTop;
-		for (const el of group) {
-			el.style.transition = "none";
-			el.style.transform = `translate3d(0, ${ghostTop - newTop}px, 0)`;
-			delete el.dataset.dragLift;
-		}
-		void group[0].offsetWidth;
-		for (const el of group) {
-			el.style.transition = "transform 0.18s ease";
-			el.style.transform = "";
-		}
-		setTimeout(() => {
-			for (const el of group) el.style.transition = "";
-		}, 200);
+		release();
 	};
 
 	const key = (e: KeyboardEvent) => {
 		if (e.key !== "Escape" || !dragging) return;
 		e.preventDefault();
 		e.stopPropagation();
-		cleanup();
-		reset(true);
+		cancel();
 	};
 
-	window.addEventListener("pointermove", move);
-	window.addEventListener("pointerup", up);
-	window.addEventListener("keydown", key, true);
+	onPin([id]);
+	view.addEventListener("pointermove", move);
+	view.addEventListener("pointerup", up);
+	view.addEventListener("pointercancel", pointerCancel);
+	view.addEventListener("keydown", key, true);
+	view.addEventListener("blur", cancel);
+	scroller?.addEventListener("scroll", layout, { passive: true });
+	return cancel;
 }
