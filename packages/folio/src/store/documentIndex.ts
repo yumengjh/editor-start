@@ -3,34 +3,15 @@ import {
 	BlockTree,
 	type ListDelta,
 } from "../core/blockTree";
-import { countWords, type LineRange, plainTextOf } from "../markdown";
+import {
+	type BlockSpan,
+	countWords,
+	type LineRange,
+	plainTextOf,
+} from "../markdown";
 import { textOf } from "../model/inline";
 import type { Block } from "../model/types";
 import type { DocStats, OutlineItem } from "./derived";
-
-/** The old and new ends of a splice with an unchanged prefix and suffix. */
-export interface BlockSpan {
-	start: number;
-	oldEnd: number;
-	newEnd: number;
-}
-
-function changedSpan(before: Block[], after: Block[]): BlockSpan {
-	let start = 0;
-	let oldEnd = before.length;
-	let newEnd = after.length;
-	while (start < oldEnd && start < newEnd && before[start] === after[start])
-		start++;
-	while (
-		oldEnd > start &&
-		newEnd > start &&
-		before[oldEnd - 1] === after[newEnd - 1]
-	) {
-		oldEnd--;
-		newEnd--;
-	}
-	return { start, oldEnd, newEnd };
-}
 
 const defaultHeight = () => 48;
 
@@ -102,9 +83,11 @@ export class DocumentIndex {
 		return tree;
 	}
 
-	update(before: Block[], after: Block[], span?: BlockSpan): void {
-		if (before === after) return;
-		const { start, oldEnd, newEnd } = span ?? changedSpan(before, after);
+	update(
+		before: Block[],
+		after: Block[],
+		{ start, oldEnd, newEnd }: BlockSpan,
+	): void {
 		if (start === oldEnd && start === newEnd) return;
 		this.ranges = null;
 		if (
