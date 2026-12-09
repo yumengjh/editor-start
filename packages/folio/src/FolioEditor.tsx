@@ -16,7 +16,6 @@ import { LanguageList } from "./blocks/CodeBlock";
 import { readImageFile } from "./dom/paste";
 import { createTranslator, type Translate } from "./i18n";
 import { parseMarkdown, serializeHtml, serializeMarkdown } from "./markdown";
-import { textOf } from "./model/inline";
 import { createBlock, hasContent } from "./model/schema";
 import type { Block, ViewMode } from "./model/types";
 import {
@@ -73,23 +72,6 @@ const isMac = () =>
 	/Mac|iPhone|iPad/.test(navigator.platform);
 const keyOf = (value: unknown) =>
 	value === undefined ? "" : JSON.stringify(value);
-
-const titles = new WeakMap<Block[], { fallback: string; title: string }>();
-
-/** First heading (or first line of text); cached per blocks array. */
-export function docTitle(blocks: Block[], fallback: string) {
-	const cached = titles.get(blocks);
-	if (cached?.fallback === fallback) return cached.title;
-	const heading = blocks.find(
-		(b) => b.type === "heading" && textOf(b.content).trim(),
-	);
-	const first = heading ?? blocks.find((b) => textOf(b.content).trim());
-	const title =
-		(first ? textOf(first.content).trim().split("\n")[0] : "").slice(0, 80) ||
-		fallback;
-	titles.set(blocks, { fallback, title });
-	return title;
-}
 
 function download(name: string, content: string, type: string) {
 	const url = URL.createObjectURL(new Blob([content], { type }));
@@ -298,7 +280,7 @@ function EditorRoot({
 	themeRef.current = theme;
 
 	const title = useCallback(
-		() => docTitle(store.state.blocks, tRef.current("untitled")),
+		() => store.getTitle() || tRef.current("untitled"),
 		[store],
 	);
 
@@ -693,7 +675,11 @@ function Header(props: {
 	const canUndo = useEditor((s) => s.canUndo);
 	const canRedo = useEditor((s) => s.canRedo);
 	// A string: the header re-renders only when the title text changes.
-	const title = useEditor((s) => docTitle(s.blocks, t("untitled")));
+	const title = useEditor((state) => {
+		// Subscribe to edits while reading the derived title from the index.
+		void state.blocks;
+		return store.getTitle() || t("untitled");
+	});
 	const mod = mac ? "⌘" : "Ctrl+";
 	const groups = splitGroups(props.items);
 

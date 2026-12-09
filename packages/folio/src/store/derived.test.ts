@@ -136,3 +136,32 @@ describe("document outline", () => {
 		expect(second[1]).toEqual({ id: blocks[2].id, level: 2, text: "C" });
 	});
 });
+
+describe("document title", () => {
+	it("tracks title precedence through edits, insertions and removals", () => {
+		const blank = heading(" ");
+		const first = paragraph("First\nSecond line");
+		const store = new EditorStore([blank, first]);
+		expect(store.getTitle()).toBe("First");
+
+		const later = heading("Later", 2);
+		store.insertAfter(first.id, [later]);
+		expect(store.getTitle()).toBe("Later");
+
+		const earlier = heading("Earlier");
+		store.splice(1, 0, [earlier]);
+		expect(store.getTitle()).toBe("Earlier");
+		store.update(earlier.id, (block) => ({
+			...block,
+			content: [{ text: " " }],
+		}));
+		expect(store.getTitle()).toBe("Later");
+
+		store.remove([later.id]);
+		expect(store.getTitle()).toBe("First");
+		store.remove([first.id]);
+		expect(store.getTitle()).toBe("");
+		store.insertAfter(blank.id, [paragraph("Now titled")]);
+		expect(store.getTitle()).toBe("Now titled");
+	});
+});

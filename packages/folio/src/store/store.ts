@@ -368,6 +368,11 @@ export class EditorStore {
 		return this.documentIndex.getStats();
 	}
 
+	/** First nonempty heading, or the first line of inline text. */
+	getTitle(): string {
+		return this.documentIndex.getTitle(this.state.blocks);
+	}
+
 	/** The headings, in order. The same array is returned while no heading changes. */
 	getOutline(): OutlineItem[] {
 		return this.documentIndex.getOutline(this.state.blocks);
