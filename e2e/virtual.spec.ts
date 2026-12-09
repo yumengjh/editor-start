@@ -164,8 +164,12 @@ test("a jump into a long numbered list restores and updates nested ordinals", as
 test("a live IME composition survives scrolling its block offscreen", async ({ page }) => {
 	await openBench(page);
 	const first = row(page, 0).locator("[data-rich]");
-	await first.click();
-	await page.keyboard.press("End");
+	// Place the caret without starting Chromium's native End-key scroll.
+	await page.evaluate(() => {
+		const { store } = window.__folioBench!.editor;
+		store.focus(store.blockTree.idAt(0), "end");
+	});
+	await expect(first).toBeFocused();
 	const cdp = await page.context().newCDPSession(page);
 	await cdp.send("Input.imeSetComposition", { text: "ni", selectionStart: 2, selectionEnd: 2 });
 	await expect(first).toContainText("ni");
