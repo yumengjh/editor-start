@@ -10,7 +10,13 @@ import { getSecurityHeaders } from "./src/lib/security.ts";
 const folio = (file: string) =>
 	fileURLToPath(new URL(`./packages/folio/src/${file}`, import.meta.url));
 
+// Static build for GitHub Pages: FOLIO_PAGES_BASE=/repo-name/ prerenders the
+// pages into .output/public under that base path.
+const pagesBase = process.env.FOLIO_PAGES_BASE;
+const basepath = pagesBase?.replace(/\/+$/, "") || undefined;
+
 const config = defineConfig(({ mode }) => ({
+	base: pagesBase ?? "/",
 	server: {
 		allowedHosts: true,
 	},
@@ -36,7 +42,15 @@ const config = defineConfig(({ mode }) => ({
 			rollupConfig: { external: [/^@sentry\//] },
 		}),
 		tailwindcss(),
-		tanstackStart(),
+		tanstackStart(
+			pagesBase
+				? {
+						router: { basepath },
+						pages: [{ path: "/" }, { path: "/en" }],
+						prerender: { enabled: true, crawlLinks: true, failOnError: true },
+					}
+				: {},
+		),
 		viteReact(),
 	],
 }));

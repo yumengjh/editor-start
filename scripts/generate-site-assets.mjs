@@ -75,8 +75,8 @@ export async function generateSiteAssets({ publicDirectory } = {}) {
 					name: config.name,
 					short_name: config.name.slice(0, 24),
 					icons: [
-						{ src: "/icon-192.png", sizes: "192x192", type: "image/png" },
-						{ src: "/icon-512.png", sizes: "512x512", type: "image/png" },
+						{ src: "icon-192.png", sizes: "192x192", type: "image/png" },
+						{ src: "icon-512.png", sizes: "512x512", type: "image/png" },
 					],
 					theme_color: "#0071e3",
 					background_color: "#f5f5f7",

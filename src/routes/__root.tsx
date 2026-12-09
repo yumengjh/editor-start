@@ -36,16 +36,16 @@ export const Route = createRootRoute({
 		links: [
 			{
 				rel: "icon",
-				href: "/favicon.svg",
+				href: `${import.meta.env.BASE_URL}favicon.svg`,
 				type: "image/svg+xml",
 			},
 			{
 				rel: "apple-touch-icon",
-				href: "/apple-touch-icon.png",
+				href: `${import.meta.env.BASE_URL}apple-touch-icon.png`,
 			},
 			{
 				rel: "manifest",
-				href: "/site.webmanifest",
+				href: `${import.meta.env.BASE_URL}site.webmanifest`,
 			},
 			{
 				rel: "stylesheet",
