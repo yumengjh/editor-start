@@ -245,6 +245,10 @@ export interface FolioVersion {
 	/** "manual": saved by the user or `saveVersion()`; "auto": saved automatically. */
 	kind: "manual" | "auto";
 	name?: string;
+	/** A description of the version. */
+	note?: string;
+	/** Pinned versions (like named and manual ones) are never pruned. */
+	pinned: boolean;
 	/** Why an automatic version was saved. */
 	trigger?:
 		| "idle"
@@ -312,6 +316,19 @@ export interface FolioAPI {
 	 * off). Resolves false when the document already matches the version.
 	 */
 	restoreVersion(id: string): Promise<boolean>;
+	/**
+	 * Name, describe or pin a version (empty text clears the name or note).
+	 * Named and pinned versions are kept however old. Resolves undefined when
+	 * there is no such version.
+	 */
+	updateVersion(
+		id: string,
+		patch: { name?: string; note?: string; pinned?: boolean },
+	): Promise<FolioVersion | undefined>;
+	/** Delete a version, automatic or manual. */
+	deleteVersion(id: string): Promise<void>;
+	/** A version as Markdown. */
+	exportVersion(id: string): Promise<string>;
 
 	/**
 	 * Listen to document changes (same payload as `onChange`); returns an

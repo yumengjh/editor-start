@@ -6,7 +6,10 @@ import {
 	type VersionController,
 } from "../../versions/integration/controller";
 import { openVersionDatabase } from "../../versions/integration/kv";
-import type { VersionInfo } from "../../versions/store/versionStore";
+import type {
+	VersionInfo,
+	VersionPatch,
+} from "../../versions/store/versionStore";
 
 export interface VersionsSettings {
 	enabled: boolean;
@@ -16,14 +19,50 @@ export interface VersionsSettings {
 	storageKey?: string;
 }
 
+export type CompareLayout = "split" | "unified";
+
+interface Preferences {
+	layout: CompareLayout;
+	onlyChanges: boolean;
+}
+
+const prefsKey = (storageKey?: string) =>
+	`${storageKey ?? "folio"}:versions:prefs`;
+
+function readPreferences(storageKey?: string): Preferences {
+	const fallback: Preferences = { layout: "split", onlyChanges: false };
+	try {
+		const raw = globalThis.localStorage?.getItem(prefsKey(storageKey));
+		if (!raw) return fallback;
+		const value = JSON.parse(raw) as Partial<Preferences>;
+		return {
+			layout: value.layout === "unified" ? "unified" : "split",
+			onlyChanges: value.onlyChanges === true,
+		};
+	} catch {
+		return fallback;
+	}
+}
+
 /** What the history overlay shows. */
 export interface VersionsView {
 	readonly enabled: boolean;
 	readonly open: boolean;
 	/** The version being compared; null for none. */
 	readonly selected: string | null;
-	/** Compare the selected version with the document, or with the version before it. */
-	readonly against: "current" | "previous";
+	/**
+	 * Compare the selected version with the document, with the version before
+	 * it, or with another version (`base`).
+	 */
+	readonly against: "current" | "previous" | "version";
+	/** The other version when comparing two versions. */
+	readonly base: string | null;
+	/** Read the comparison the other way round (target on the left). */
+	readonly swapped: boolean;
+	/** Two columns (base | target) or one. */
+	readonly layout: CompareLayout;
+	/** Leave unchanged blocks out instead of folding them. */
+	readonly onlyChanges: boolean;
 	/** Versions outlive the page (IndexedDB) or only this session (memory). */
 	readonly persistent: boolean;
 	/** Bumps when the controller changes (connected, disconnected). */
@@ -49,8 +88,10 @@ export function toPublicVersion(version: VersionInfo): FolioVersion {
 		kind: version.kind,
 		blocks: version.stats.blocks,
 		characters: version.stats.chars,
+		pinned: version.pinned === true,
 	};
 	if (version.name !== undefined) result.name = version.name;
+	if (version.note !== undefined) result.note = version.note;
 	if (version.trigger !== undefined) result.trigger = version.trigger;
 	return result;
 }
@@ -69,15 +110,21 @@ export class VersionsHost {
 		reject(error: Error): void;
 	}> = [];
 
+	private storageKey?: string;
+
 	constructor(
 		readonly store: EditorStore,
 		settings: VersionsSettings,
 	) {
+		this.storageKey = settings.storageKey;
 		this.view = {
 			enabled: settings.enabled,
 			open: false,
 			selected: null,
 			against: "current",
+			base: null,
+			swapped: false,
+			...readPreferences(settings.storageKey),
 			persistent: Boolean(settings.storageKey),
 			generation: 0,
 		};
@@ -108,7 +155,13 @@ export class VersionsHost {
 	/** Open the history, at the newest version (or `selected`) compared with the document. */
 	open(selected: string | null = null) {
 		if (!this.view.enabled) return;
-		this.setView({ open: true, selected, against: "current" });
+		this.setView({
+			open: true,
+			selected,
+			against: "current",
+			base: null,
+			swapped: false,
+		});
 	}
 
 	close() {
@@ -124,8 +177,50 @@ export class VersionsHost {
 		this.setView({ selected });
 	}
 
-	compareAgainst(against: VersionsView["against"]) {
-		this.setView({ against });
+	compareAgainst(against: "current" | "previous") {
+		this.setView({ against, swapped: false });
+	}
+
+	/** Compare the selected version with `base`; null goes back to the document. */
+	compareWith(base: string | null) {
+		this.setView(
+			base
+				? { against: "version", base, swapped: false }
+				: { against: "current", base: null, swapped: false },
+		);
+	}
+
+	swap() {
+		this.setView({ swapped: !this.view.swapped });
+	}
+
+	setLayout(layout: CompareLayout) {
+		this.setView({ layout });
+		this.savePreferences();
+	}
+
+	setOnlyChanges(onlyChanges: boolean) {
+		this.setView({ onlyChanges });
+		this.savePreferences();
+	}
+
+	private savePreferences() {
+		const { layout, onlyChanges } = this.view;
+		try {
+			globalThis.localStorage?.setItem(
+				prefsKey(this.storageKey),
+				JSON.stringify({ layout, onlyChanges }),
+			);
+		} catch {
+			// Private mode or quota: the preference lasts for this page only.
+		}
+	}
+
+	/** Drop references to versions that no longer exist. */
+	private forget(id: string) {
+		if (this.view.selected === id) this.setView({ selected: null });
+		if (this.view.base === id)
+			this.setView({ against: "current", base: null, swapped: false });
 	}
 
 	/* ------------------------------ lifecycle ------------------------------ */
@@ -145,6 +240,10 @@ export class VersionsHost {
 			auto: settings.auto,
 		});
 		this.controller = controller;
+		this.storageKey = settings.storageKey;
+		const offEvents = controller.subscribe((event) => {
+			if (event.type === "removed") this.forget(event.id);
+		});
 		this.setView({
 			enabled: true,
 			persistent: database.persistent,
@@ -165,6 +264,7 @@ export class VersionsHost {
 		return () => {
 			document.removeEventListener("visibilitychange", onHidden);
 			window.removeEventListener("pagehide", onPageHide);
+			offEvents();
 			if (this.controller === controller) {
 				this.controller = null;
 				this.setView({ generation: this.view.generation + 1 });
@@ -213,6 +313,25 @@ export class VersionsHost {
 	async restoreVersion(id: string): Promise<boolean> {
 		const controller = await this.ready();
 		return controller.restore(id);
+	}
+
+	async updateVersion(
+		id: string,
+		patch: VersionPatch,
+	): Promise<FolioVersion | undefined> {
+		const controller = await this.ready();
+		const version = await controller.update(id, patch);
+		return version && toPublicVersion(version);
+	}
+
+	async deleteVersion(id: string): Promise<void> {
+		const controller = await this.ready();
+		await controller.remove(id);
+	}
+
+	async exportVersion(id: string): Promise<string> {
+		const controller = await this.ready();
+		return controller.exportMarkdown(id);
 	}
 }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BlockChange } from "../diff";
-import type { CompareSide, Comparison } from "./compare";
-import { buildRows, type CompareRow } from "./rows";
+import { type CompareSide, type Comparison, invertComparison } from "./compare";
+import { buildRows, type CompareRow, splitRow } from "./rows";
 
 function side(ids: string[]): CompareSide {
 	return {
@@ -130,5 +130,70 @@ describe("compare rows", () => {
 		const model = buildRows(comparison(blocks, blocks, []));
 		expect(describeRows(model.rows, blocks, blocks)).toEqual(["fold 0-50"]);
 		expect(model.changes).toEqual([]);
+	});
+
+	it("leaves unchanged blocks out when only changes are shown", () => {
+		const before = ids("p", 12);
+		const after = before.filter((id) => id !== "p5").concat("new");
+		const model = buildRows(
+			comparison(before, after, [
+				{ kind: "removed", before: at(before, "p5") },
+				{ kind: "added", after: at(after, "new") },
+			]),
+			{ onlyChanges: true },
+		);
+		expect(describeRows(model.rows, before, after)).toEqual([
+			"removed:p5",
+			"added:new",
+		]);
+		expect(model.changes).toEqual([0, 1]);
+	});
+
+	it("aligns side-by-side cells: empty opposite added and removed blocks", () => {
+		const before = ["p0", "p1", "p2", "p3", "gone"];
+		const after = ["p0", "p2", "p1", "p3", "new"];
+		const changes: BlockChange[] = [
+			{ kind: "moved", before: at(before, "p1"), after: at(after, "p1") },
+			{
+				kind: "modified",
+				before: at(before, "p3"),
+				after: at(after, "p3"),
+				moved: false,
+			},
+			{ kind: "removed", before: at(before, "gone") },
+			{ kind: "added", after: at(after, "new") },
+		];
+		const model = buildRows(comparison(before, after, changes));
+		const cell = (c: ReturnType<typeof splitRow>["left"]) =>
+			c ? `${c.mark}${(c.side === "base" ? before : after)[c.index]}` : "·";
+		const split = model.rows.map((row) => {
+			if (row.kind !== "block") return "fold";
+			const { left, right } = splitRow(row);
+			return `${cell(left)} | ${cell(right)}`;
+		});
+		expect(split).toEqual([
+			"p0 | p0",
+			"p2 | p2",
+			"↕p1 | ↕p1",
+			"~p3 | ~p3",
+			"−gone | ·",
+			"· | +new",
+		]);
+	});
+
+	it("reads a comparison the other way after inverting it", () => {
+		const before = ["p0", "gone"];
+		const after = ["p0", "new"];
+		const inverted = invertComparison({
+			...comparison(before, after, [
+				{ kind: "removed", before: at(before, "gone") },
+				{ kind: "added", after: at(after, "new") },
+			]),
+		} as Comparison);
+		expect(describeRows(buildRows(inverted).rows, after, before)).toEqual([
+			"p0",
+			"removed:new",
+			"added:gone",
+		]);
 	});
 });

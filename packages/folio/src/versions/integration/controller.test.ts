@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import "../../blocks/schemas";
 import { fromText, textOf } from "../../model/inline";
 import type { Block } from "../../model/types";
 import { EditorStore } from "../../store/store";
@@ -389,29 +390,66 @@ describe("comparisons and the version list", () => {
 		expect(stored.target.version?.name).toBe("Second");
 	});
 
-	it("names, renames and removes versions", async () => {
+	it("names, notes, pins and removes versions", async () => {
 		const { store, controller } = setup();
 		edit(store, "p0", "changed");
 		await controller.pageHidden();
 		const [auto] = await controller.list();
 		const events: string[] = [];
 		controller.subscribe((event) => events.push(event.type));
-		const named = await controller.rename(auto.id, "  Milestone ");
+		const named = await controller.update(auto.id, {
+			name: "  Milestone ",
+			note: "before review",
+			pinned: true,
+		});
 		expect(named).toMatchObject({
 			id: auto.id,
-			kind: "manual",
+			kind: "auto",
 			name: "Milestone",
+			note: "before review",
+			pinned: true,
 		});
 		expect(await controller.get(auto.id)).toEqual(named);
 		const manual = await controller.save();
+		const second = await controller.save("second");
 		expect(manual.name).toBeUndefined();
 		expect((await controller.list()).map((v) => v.id)).toEqual([
+			second.id,
 			manual.id,
 			auto.id,
 		]);
-		await controller.remove(manual.id);
-		expect((await controller.list()).map((v) => v.id)).toEqual([auto.id]);
-		expect(events).toEqual(["renamed", "created", "removed"]);
-		expect(await controller.rename("missing", "x")).toBeUndefined();
+		// Automatic or manual, one or several at once.
+		await controller.remove(manual.id, auto.id);
+		expect((await controller.list()).map((v) => v.id)).toEqual([second.id]);
+		expect(events).toEqual([
+			"updated",
+			"created",
+			"created",
+			"removed",
+			"removed",
+		]);
+		expect(await controller.update("missing", { name: "x" })).toBeUndefined();
+	});
+
+	it("exports a version as Markdown and its blocks", async () => {
+		const { store, controller } = setup([
+			{
+				id: "h",
+				type: "heading",
+				props: { level: 1 },
+				content: fromText("Title"),
+			},
+			paragraph("p", "Body text"),
+		]);
+		const version = await controller.save("v");
+		edit(store, "p", "changed later");
+		expect(await controller.exportMarkdown(version.id)).toBe(
+			"# Title\n\nBody text\n",
+		);
+		const blocks = await controller.blocksOf(version.id);
+		expect(blocks.map((b) => [b.id, textOf(b.content ?? [])])).toEqual([
+			["h", "Title"],
+			["p", "Body text"],
+		]);
 	});
 });

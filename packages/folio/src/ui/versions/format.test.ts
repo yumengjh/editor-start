@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { createTranslator } from "../../i18n";
 import type { VersionInfo } from "../../versions/store/versionStore";
-import { dateFormats, historyRows, versionTitle } from "./format";
+import {
+	dateFormats,
+	exportFileName,
+	historyRows,
+	matchesFilter,
+	versionTitle,
+} from "./format";
 
 const HOUR = 3_600_000;
 const NOON = new Date(2026, 11, 9, 12, 0).getTime();
@@ -91,5 +97,59 @@ describe("history rows", () => {
 		expect(formats.day(NOON - HOUR, NOON)).toBe("Today");
 		expect(formats.day(NOON - 24 * HOUR, NOON)).toBe("Yesterday");
 		expect(formats.day(NOON - 72 * HOUR, NOON)).toContain("2026");
+	});
+});
+
+describe("named, pinned, filtered and exported versions", () => {
+	const versions = [
+		version("a1", NOON - HOUR),
+		version("a2", NOON - 2 * HOUR, "auto", { pinned: true }),
+		version("a3", NOON - 3 * HOUR, "auto", {
+			name: "Draft",
+			note: "for review",
+		}),
+		version("a4", NOON - 4 * HOUR),
+		version("m1", NOON - 5 * HOUR, "manual", { note: "Sent to Ana" }),
+	];
+
+	it("does not fold named or pinned automatic versions into runs", () => {
+		expect(describeRows(historyRows(versions, new Set(), null))).toEqual([
+			"day 9",
+			"a1",
+			"a2",
+			"a3",
+			"a4",
+			"m1",
+		]);
+	});
+
+	it("lists every version flat when not folding", () => {
+		const plain = [version("b1", NOON), version("b2", NOON - HOUR)];
+		expect(describeRows(historyRows(plain, new Set(), null, false))).toEqual([
+			"day 9",
+			"b1",
+			"b2",
+		]);
+	});
+
+	it("filters by kind and searches names and notes", () => {
+		const pick = (filter: Parameters<typeof matchesFilter>[1], query = "") =>
+			versions
+				.filter((v) => matchesFilter(v, filter, query, v.name ?? v.id))
+				.map((v) => v.id);
+		expect(pick("all")).toEqual(["a1", "a2", "a3", "a4", "m1"]);
+		expect(pick("named")).toEqual(["a3"]);
+		expect(pick("auto")).toEqual(["a1", "a2", "a3", "a4"]);
+		expect(pick("pinned")).toEqual(["a2"]);
+		expect(pick("all", "REVIEW")).toEqual(["a3"]);
+		expect(pick("all", "ana")).toEqual(["m1"]);
+		expect(pick("named", "ana")).toEqual([]);
+	});
+
+	it("names exported files after the version", () => {
+		expect(exportFileName('Plan: "v2"/final', NOON)).toBe(
+			"Plan v2 final 2026-12-09 1200.md",
+		);
+		expect(exportFileName("  ", NOON)).toBe("version 2026-12-09 1200.md");
 	});
 });

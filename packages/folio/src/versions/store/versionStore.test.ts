@@ -258,3 +258,48 @@ it("can regrow a manifest after an older root is reclaimed", async () => {
 		),
 	).toEqual(full.map(({ id }) => id));
 });
+
+it("keeps pinned and named automatic versions through pruning and garbage collection", async () => {
+	let now = 0;
+	let current = [paragraph("a", "v0")];
+	const store = new StoredVersionStore(new MemoryKV(), {
+		capture: () => ({ blocks: current }),
+		now: () => now,
+	});
+	const saved = [];
+	for (let i = 0; i < 4; i++) {
+		current = [paragraph("a", `v${i}`), paragraph(`only${i}`, `only in v${i}`)];
+		saved.push(await store.create("doc", { kind: "auto", trigger: "idle" }));
+		now += 60_000; // all in one hour
+	}
+	const [plain, pinned, named, newest] = saved;
+	expect(await store.update(pinned.id, { pinned: true })).toMatchObject({
+		pinned: true,
+		kind: "auto",
+	});
+	expect(
+		await store.update(named.id, { name: "  Draft  ", note: " sent " }),
+	).toMatchObject({ name: "Draft", note: "sent", kind: "auto" });
+	expect(await store.update("missing", { pinned: true })).toBeUndefined();
+
+	// Two days later only the newest plain automatic version of that hour stays.
+	expect(await store.prune("doc", 2 * 86_400_000)).toEqual([plain.id]);
+	await store.collectGarbage();
+	const ids = (await store.list("doc")).map((v) => v.id);
+	expect(ids).toEqual([newest.id, named.id, pinned.id]);
+	for (const version of [pinned, named]) {
+		const { roots, store: nodes } = await store.loadManifests([version.id]);
+		const entries = Array.from(manifestEntries(nodes, roots[0]));
+		const blocks = await store.blocks(entries.map((e) => e.hash));
+		expect(blocks.size).toBe(entries.length);
+	}
+
+	// Unpinning and clearing the name hands them back to retention.
+	await store.update(pinned.id, { pinned: false });
+	const cleared = await store.update(named.id, { name: "", note: "" });
+	expect(cleared?.name).toBeUndefined();
+	expect(cleared?.note).toBeUndefined();
+	expect((await store.prune("doc", 2 * 86_400_000)).sort()).toEqual(
+		[pinned.id, named.id].sort(),
+	);
+});

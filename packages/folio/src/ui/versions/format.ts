@@ -8,6 +8,43 @@ export type HistoryRow =
 	/** Consecutive automatic versions, folded under one row. */
 	| { kind: "run"; key: string; count: number; expanded: boolean };
 
+/** An automatic version nobody named or pinned. */
+export const isPlainAuto = (version: VersionInfo) =>
+	version.kind === "auto" && !version.name && !version.pinned;
+
+export type VersionFilter = "all" | "named" | "auto" | "pinned";
+
+/** Whether a version passes the list's filter and search (name and note). */
+export function matchesFilter(
+	version: VersionInfo,
+	filter: VersionFilter,
+	query: string,
+	title: string,
+): boolean {
+	if (filter === "named" && !version.name) return false;
+	if (filter === "auto" && version.kind !== "auto") return false;
+	if (filter === "pinned" && !version.pinned) return false;
+	const q = query.trim().toLocaleLowerCase();
+	if (!q) return true;
+	return [title, version.name ?? "", version.note ?? ""].some((text) =>
+		text.toLocaleLowerCase().includes(q),
+	);
+}
+
+/** A file name for an exported version. */
+export function exportFileName(title: string, createdAt: number): string {
+	const date = new Date(createdAt);
+	const pad = (n: number) => String(n).padStart(2, "0");
+	const stamp = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}${pad(date.getMinutes())}`;
+	const safe = Array.from(title, (c) =>
+		c.charCodeAt(0) < 32 || '\\/:*?"<>|'.includes(c) ? " " : c,
+	)
+		.join("")
+		.replace(/\s+/g, " ")
+		.trim();
+	return `${safe || "version"} ${stamp}.md`;
+}
+
 /** Local calendar day of a timestamp, e.g. "2026-12-9". */
 export function dayKey(time: number): string {
 	const date = new Date(time);
@@ -16,13 +53,14 @@ export function dayKey(time: number): string {
 
 /**
  * Lay out versions (newest first) as rows: a heading per day, and runs of
- * two or more automatic versions in a row folded unless expanded or holding
- * the selected version.
+ * two or more plain automatic versions (not named or pinned) in a row folded
+ * unless expanded, holding the selected version, or `fold` is off.
  */
 export function historyRows(
 	versions: readonly VersionInfo[],
 	expanded: ReadonlySet<string>,
 	selected: string | null,
+	fold = true,
 ): HistoryRow[] {
 	const rows: HistoryRow[] = [];
 	let day = "";
@@ -36,8 +74,9 @@ export function historyRows(
 		}
 		let end = i;
 		while (
+			fold &&
 			end < versions.length &&
-			versions[end].kind === "auto" &&
+			isPlainAuto(versions[end]) &&
 			dayKey(versions[end].createdAt) === key
 		)
 			end++;
