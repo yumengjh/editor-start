@@ -39,19 +39,7 @@ import {
 	FontSizeSelect,
 	LineHeightSelect,
 } from "./StyleControls";
-import {
-	clearInlineSyntax,
-	fenceSelection,
-	indentLines,
-	insertLink,
-	insertSnippet,
-	lineBlockType,
-	setLinePrefix,
-	setLineStyle,
-	tableSnippet,
-	wrapSelection,
-	wrapStyleSpan,
-} from "./sourceCommands";
+import { sourceCommands } from "./sourceViewLoader";
 import { TableSizePicker } from "./TableSizePicker";
 
 type Target = "blocks" | "source";
@@ -213,10 +201,11 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 				active instanceof HTMLTextAreaElement &&
 				active.matches(".fo-md-source textarea")
 			) {
-				const line = lineBlockType(active);
+				const line = sourceCommands?.lineBlockType(active);
 				if (
-					line.type !== lineRef.current.type ||
-					line.level !== lineRef.current.level
+					line &&
+					(line.type !== lineRef.current.type ||
+						line.level !== lineRef.current.level)
 				) {
 					lineRef.current = line;
 					setLineType(line);
@@ -339,7 +328,13 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 	const toggleMark = (key: InlineMark) => {
 		if (target === "source") {
 			const ta = sourceTextarea();
-			if (ta) wrapSelection(ta, DELIMS[key], DELIMS[key], t("toolbar.text"));
+			if (ta)
+				sourceCommands?.wrapSelection(
+					ta,
+					DELIMS[key],
+					DELIMS[key],
+					t("toolbar.text"),
+				);
 		} else controller()?.toggle(key);
 		after();
 	};
@@ -347,14 +342,14 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 	const link = () => {
 		if (target === "source") {
 			const ta = sourceTextarea();
-			if (ta) insertLink(ta, t("toolbar.linkText"));
+			if (ta) sourceCommands?.insertLink(ta, t("toolbar.linkText"));
 		} else runtime.requestLink();
 	};
 
 	const clearFormat = () => {
 		if (target === "source") {
 			const ta = sourceTextarea();
-			if (ta) clearInlineSyntax(ta);
+			if (ta) sourceCommands?.clearInlineSyntax(ta);
 		} else controller()?.applyMarks(null);
 		after();
 	};
@@ -378,7 +373,7 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 	const shiftIndent = (delta: 1 | -1) => {
 		if (target === "source") {
 			const ta = sourceTextarea();
-			if (ta) indentLines(ta, delta);
+			if (ta) sourceCommands?.indentLines(ta, delta);
 			return;
 		}
 		const id = targetBlockIds(store)[0];
@@ -388,7 +383,8 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 	const setType = (type: string, props?: BlockProps) => {
 		if (target === "source") {
 			const ta = sourceTextarea();
-			if (!ta) return;
+			if (!ta || !sourceCommands) return;
+			const { fenceSelection, setLinePrefix } = sourceCommands;
 			if (type === "code") fenceSelection(ta);
 			else if (type === "heading")
 				setLinePrefix(ta, `${"#".repeat(Number(props?.level) || 1)} `);
@@ -407,7 +403,8 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 	const insert = (type: string, props?: BlockProps, id = type) => {
 		if (target === "source") {
 			const ta = sourceTextarea();
-			if (!ta) return;
+			if (!ta || !sourceCommands) return;
+			const { insertSnippet, tableSnippet } = sourceCommands;
 			if (type === "table") {
 				const p = (props ?? emptyTable()) as ReturnType<typeof emptyTable>;
 				const col = t("toolbar.column");
@@ -439,7 +436,7 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 					: key === "bg"
 						? "background-color"
 						: "font-size";
-			wrapStyleSpan(ta, `${prop}: ${value}`, t("toolbar.text"));
+			sourceCommands?.wrapStyleSpan(ta, `${prop}: ${value}`, t("toolbar.text"));
 		} else controller()?.setStyle(key, value);
 		after();
 	};
@@ -452,7 +449,7 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 		if (target === "source") {
 			const ta = sourceTextarea();
 			if (ta)
-				setLineStyle(
+				sourceCommands?.setLineStyle(
 					ta,
 					key === "align" ? "align" : "line-height",
 					value === undefined ? null : String(value),

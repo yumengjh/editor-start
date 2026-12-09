@@ -2,7 +2,9 @@ import "./blocks";
 import {
 	type CSSProperties,
 	forwardRef,
+	lazy,
 	type ReactNode,
+	Suspense,
 	useCallback,
 	useEffect,
 	useId,
@@ -51,12 +53,13 @@ import {
 	type ViewOptions,
 } from "./ui/context";
 import { FormatToolbar } from "./ui/FormatToolbar";
-import { FindPanel } from "./ui/find/FindPanel";
+import { FindShortcut } from "./ui/find/FindShortcut";
 import { InlineToolbar } from "./ui/InlineToolbar";
 import { Icons } from "./ui/icons";
 import { richControllers } from "./ui/RichText";
 import { SlashMenu } from "./ui/SlashMenu";
-import { PreviewView, SourceView, SplitView, WysiwygView } from "./ui/Views";
+import { loadSourceViews } from "./ui/sourceViewLoader";
+import { PreviewView, WysiwygView } from "./ui/Views";
 import { HistoryButton, useVersionsHost, VersionsOverlay } from "./ui/versions";
 
 export interface FolioEditorProps extends FolioOptions {
@@ -599,7 +602,7 @@ function EditorRoot({
 						e.target.value = "";
 					}}
 				/>
-				<FindPanel enabled={props.shortcuts !== false} />
+				{props.shortcuts !== false ? <FindShortcut /> : null}
 			</Frame>
 		</RuntimeContext.Provider>
 	);
@@ -658,6 +661,8 @@ function Frame({
 	);
 }
 
+const SourceViews = lazy(loadSourceViews);
+
 function Body({ toolbarItems }: { toolbarItems: ToolbarItem[] }) {
 	const mode = useEditor((s) => s.mode);
 	const settings = useEditor((s) => s.settings);
@@ -671,8 +676,22 @@ function Body({ toolbarItems }: { toolbarItems: ToolbarItem[] }) {
 				{showOutline ? <Outline /> : null}
 				<main className="fo-stage">
 					{mode === "wysiwyg" ? <WysiwygView /> : null}
-					{mode === "split" ? <SplitView /> : null}
-					{mode === "source" ? <SourceView /> : null}
+					{mode === "split" || mode === "source" ? (
+						<Suspense
+							fallback={
+								<div
+									className="fo-scroller fo-source-scroller"
+									aria-busy="true"
+								>
+									<div className="fo-page fo-source-page">
+										<div className="fo-md-source" />
+									</div>
+								</div>
+							}
+						>
+							<SourceViews split={mode === "split"} />
+						</Suspense>
+					) : null}
 					{mode === "preview" ? <PreviewView /> : null}
 				</main>
 			</div>
