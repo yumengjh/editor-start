@@ -223,10 +223,13 @@ export class AnchorTracker {
 		scrollTop: number,
 		listTop: number,
 		model: ScrollModel,
+		rowOffset: number,
 	): void {
 		this.request = null;
 		this.retainedKey = key;
 		this.capture(scrollTop, scrollTop, listTop, model);
+		// A row can move before its ResizeObserver update reaches the index.
+		if (this.anchor?.key === key) this.anchor.offset = rowOffset;
 	}
 
 	/** Forget everything (e.g. the list was re-bound to another scroller). */

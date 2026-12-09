@@ -126,7 +126,7 @@ describe("imperative scroll settling", () => {
 			scrollTop = top;
 			return top;
 		};
-		tracker.finishScroll("d", scrollTop, 0, model);
+		tracker.finishScroll("d", scrollTop, 0, model, -140);
 		model.heights.set(2, 180);
 		expect(tracker.sync(scrollTop, 0, 200, model, write)).toBe(true);
 		expect(scrollTop).toBe(200);
@@ -139,6 +139,15 @@ describe("imperative scroll settling", () => {
 		tracker.observe(20, 0, model);
 		model.heights.set(2, 240);
 		expect(tracker.sync(20, 0, 200, model, unchanged)).toBe(false);
+	});
+
+	it("keeps a revealed row in place when the indexed heights lag the DOM", () => {
+		const model = list(["a", "b", "c", "d", "e"], [80, 80, 80, 80, 80]);
+		const tracker = new AnchorTracker();
+		// Row c has grown by 100 px in the DOM, but the index still has its old height.
+		tracker.finishScroll("d", 200, 0, model, -140);
+		model.heights.set(2, 180);
+		expect(tracker.sync(200, 0, 200, model, unchanged)).toBe(false);
 	});
 
 	it("leaves an already visible automatic target in place", () => {

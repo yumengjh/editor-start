@@ -163,6 +163,7 @@ function connectViewport(
 		return {
 			top,
 			listTop,
+			portTop,
 			height: container?.clientHeight ?? view.innerHeight,
 		};
 	}
@@ -229,7 +230,7 @@ function connectViewport(
 	function sync(): void {
 		const layout = readLayout();
 		const model = modelFor(layout);
-		const { top, listTop, height } = viewport();
+		const { top, listTop, portTop, height } = viewport();
 		if (didScroll) {
 			didScroll = false;
 			readUserScroll(top, listTop, height, model);
@@ -275,12 +276,13 @@ function connectViewport(
 			overscanAfter: layout.overscan?.after ?? height * 2,
 			previous: range,
 		});
+		const alignedRow = alignment && rows.get(alignment.key);
 		if (!range || !sameRange(next, range)) {
 			range = next;
 			setRange(next);
 		} else if (
 			alignment &&
-			rows.has(alignment.key) &&
+			alignedRow &&
 			sameRange(next, layout.renderedRange) &&
 			windowMeasured()
 		) {
@@ -291,7 +293,13 @@ function connectViewport(
 				afterAlign();
 				actual = scrollTop();
 			}
-			tracker.finishScroll(key, actual, listTop, model);
+			tracker.finishScroll(
+				key,
+				actual,
+				listTop,
+				model,
+				portTop - alignedRow.getBoundingClientRect().top,
+			);
 		}
 		lastScrollTop = actual;
 	}
