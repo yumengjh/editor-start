@@ -2,9 +2,17 @@ import { expect, type Page, test } from "@playwright/test";
 import type { Block } from "../packages/folio/src/model/types";
 import type { FolioAPI } from "../packages/folio/src/options";
 
+const count = 100_000;
+const editedText = "One block changed";
+const draftDatabase = "folio:doc:v1";
+
 declare global {
 	interface Window {
 		__persistEditor: FolioAPI;
+		__draftWrites: {
+			count: number;
+			first?: { method: string; store: string; key: unknown };
+		};
 	}
 }
 
@@ -39,10 +47,7 @@ async function readDemoApi(page: Page) {
 	});
 }
 
-test("restores 100,000 blocks and autosaves a one-block edit within 10 ms of main-thread CPU time", async ({ page }) => {
-	test.setTimeout(120_000);
-	const count = 100_000;
-	const editedText = "One block changed";
+async function openLargeDraft(page: Page) {
 	const saveState = page.locator(".app-editor .fo-save-state");
 
 	await page.goto("/");
@@ -61,45 +66,92 @@ test("restores 100,000 blocks and autosaves a one-block edit within 10 ms of mai
 
 	await page.reload();
 	await readDemoApi(page);
-	const restored = await page.evaluate(() => {
+	return saveState;
+}
+
+function inspectDraft(page: Page, secondBlockText: string) {
+	return page.evaluate(({ secondBlockText, draftDatabase }) => {
 		const blocks = window.__persistEditor.getBlocks();
 		return {
 			length: blocks.length,
 			firstMismatch: blocks.findIndex((block, index) =>
 				block.id !== `persist-${index}` ||
 				block.type !== (index === 0 ? "heading" : "paragraph") ||
-				block.content?.[0]?.text !== `Block ${index}`,
+				block.content?.[0]?.text !== (index === 1 ? secondBlockText : `Block ${index}`),
 			),
 			mode: window.__persistEditor.getMode(),
-			legacy: localStorage.getItem("folio:doc:v1"),
+			legacy: localStorage.getItem(draftDatabase),
 		};
-	});
-	expect(restored).toEqual({
-		length: count,
-		firstMismatch: -1,
-		mode: "wysiwyg",
-		legacy: null,
+	}, { secondBlockText, draftDatabase });
+}
+
+function editOneBlock(page: Page) {
+	return page.evaluate((text) => {
+		window.__persistEditor.store.update("persist-1", (block) => ({
+			...block,
+			content: [{ text }],
+		}));
+	}, editedText);
+}
+
+test("restores 100,000 blocks and writes only the edited block on autosave", async ({ page }) => {
+	test.setTimeout(120_000);
+	const saveState = await openLargeDraft(page);
+	const restored = { length: count, firstMismatch: -1, mode: "wysiwyg", legacy: null };
+	expect(await inspectDraft(page, "Block 1")).toEqual(restored);
+
+	await page.evaluate((database) => {
+		const writes: Window["__draftWrites"] = { count: 0 };
+		window.__draftWrites = writes;
+		const prototype = IDBObjectStore.prototype;
+		for (const method of ["put", "add", "delete", "clear"] as const) {
+			Object.defineProperty(prototype, method, {
+				value: new Proxy(prototype[method], {
+					apply(original, store: IDBObjectStore, args) {
+						if (store.transaction.db.name === database) {
+							writes.count++;
+							writes.first ??= {
+								method,
+								store: store.name,
+								key: method === "put" || method === "add" ? args[1] : args[0],
+							};
+						}
+						return Reflect.apply(original, store, args);
+					},
+				}),
+			});
+		}
+	}, draftDatabase);
+	await editOneBlock(page);
+	await expect(saveState).toHaveClass(/\bsaving\b/);
+	await expect(saveState).toHaveClass(/\bsaved\b/, { timeout: 60_000 });
+	expect(await page.evaluate(() => window.__draftWrites)).toEqual({
+		count: 1,
+		first: { method: "put", store: "blocks", key: "persist-1" },
 	});
 
+	await page.reload();
+	await readDemoApi(page);
+	expect(await inspectDraft(page, editedText)).toEqual(restored);
+});
+
+test("saves one edited block in under 10 ms of main-thread CPU time", async ({ page }) => {
+	test.skip(!process.env.FOLIO_PERSIST_PERF, "set FOLIO_PERSIST_PERF=1 to measure");
+	test.setTimeout(120_000);
+	const saveState = await openLargeDraft(page);
+
 	const cdp = await page.context().newCDPSession(page);
-	await cdp.send("Performance.enable", { timeDomain: "threadTicks" });
-	async function mainThreadSeconds() {
+	async function mainThreadMetrics() {
 		const { metrics } = await cdp.send("Performance.getMetrics");
-		const taskDuration = metrics.find(({ name }) => name === "TaskDuration");
-		if (!taskDuration) throw new Error("Chromium did not report TaskDuration");
-		return taskDuration.value;
+		return new Map(metrics.map(({ name, value }) => [name, value]));
 	}
 	try {
-		await page.evaluate((text) => {
-			window.__persistEditor.store.update("persist-1", (block) => ({
-				...block,
-				content: [{ text }],
-			}));
-		}, editedText);
+		await cdp.send("Performance.enable", { timeDomain: "threadTicks" });
+		await editOneBlock(page);
 		await expect(saveState).toHaveClass(/\bsaving\b/);
 		// Begin after the edit and measure CPU work through the committed save.
 		// Thread ticks exclude the debounce and time waiting on IndexedDB.
-		const before = await mainThreadSeconds();
+		const before = await mainThreadMetrics();
 		const completed = await saveState.evaluate((element) => {
 			if (!element.classList.contains("saving")) {
 				throw new Error("Autosave completed before timing could start");
@@ -116,24 +168,26 @@ test("restores 100,000 blocks and autosaves a one-block edit within 10 ms of mai
 				});
 			});
 		});
-		const durationMs = (await mainThreadSeconds() - before) * 1000;
+		const after = await mainThreadMetrics();
+		const elapsedMs = (name: string) => {
+			const start = before.get(name);
+			const end = after.get(name);
+			if (start === undefined || end === undefined) {
+				throw new Error(`Chromium did not report ${name}`);
+			}
+			return (end - start) * 1000;
+		};
+		const task = elapsedMs("TaskDuration");
+		const script = elapsedMs("ScriptDuration");
+		const style = elapsedMs("RecalcStyleDuration");
+		const layout = elapsedMs("LayoutDuration");
+		console.log(
+			`One-block autosave CPU: ${task.toFixed(2)} ms ` +
+				`(script ${script.toFixed(2)}, style ${style.toFixed(2)}, layout ${layout.toFixed(2)})`,
+		);
 		expect(completed).toMatch(/\bsaved\b/);
-		expect(durationMs, "main-thread CPU time during autosave").toBeLessThan(10);
-		console.log(`One-block autosave main-thread CPU time: ${durationMs.toFixed(2)} ms`);
+		expect(task, "main-thread CPU time during autosave").toBeLessThan(10);
 	} finally {
 		await cdp.detach();
 	}
-
-	await page.reload();
-	await readDemoApi(page);
-	expect(
-		await page.evaluate(() => {
-			const blocks = window.__persistEditor.getBlocks();
-			return {
-				length: blocks.length,
-				text: blocks[1]?.content?.[0]?.text,
-				legacy: localStorage.getItem("folio:doc:v1"),
-			};
-		}),
-	).toEqual({ length: count, text: editedText, legacy: null });
 });

@@ -140,7 +140,11 @@ interface ChangeHint {
 }
 
 type BlockScrollAlign = "auto" | "start" | "center" | "end";
-type BlockScroller = (id: string, align: BlockScrollAlign) => boolean;
+type BlockScroller = (
+	id: string,
+	align: BlockScrollAlign,
+	afterAlign?: () => void,
+) => boolean;
 
 const COALESCE_MS = 900;
 const HISTORY_LIMIT = 300;
@@ -670,8 +674,12 @@ export class EditorStore {
 	}
 
 	/** Scroll an editor surface to a block, mounting it if necessary. */
-	scrollToBlock(id: string, align: BlockScrollAlign = "auto"): boolean {
-		return this.blockScroller?.(id, align) ?? false;
+	scrollToBlock(
+		id: string,
+		align: BlockScrollAlign = "auto",
+		afterAlign?: () => void,
+	): boolean {
+		return this.blockScroller?.(id, align, afterAlign) ?? false;
 	}
 
 	registerFocus(id: string, handler: FocusHandler) {

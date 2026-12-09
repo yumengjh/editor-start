@@ -2,10 +2,9 @@ import type { HeightIndex, ItemKey, KeyLookup, ScrollAlign } from "./types";
 import { alignOffset, type Edge, offsetAt, resolveAlign } from "./windowing";
 
 /**
- * Manual scroll anchoring. The browser's own `overflow-anchor` is turned off;
- * instead we remember which item is at the top of the viewport and how far
- * into it the viewport starts, and after heights or items change we compute
- * the scroll position that puts that item back where it was on screen.
+ * Manual scroll anchoring keeps a row at the same screen position as heights
+ * and items change. The anchor is normally the viewport's first row. After
+ * an explicit jump it is the target until the viewport is scrolled again.
  *
  * All offsets are list-relative (0 is the top of the first item); add the
  * list's offset inside the scroll content to get a scrollTop.
@@ -163,6 +162,7 @@ export class AnchorTracker {
 	/** The scroll position the anchor was captured at (or last written). */
 	private baseline: number | null = null;
 	private request: ScrollRequest | null = null;
+	private retainedKey: ItemKey | undefined;
 	private readonly maxAttempts: number;
 
 	constructor(options: { maxAttempts?: number } = {}) {
@@ -189,7 +189,10 @@ export class AnchorTracker {
 		const moved =
 			this.baseline !== null && Math.abs(scrollTop - this.baseline) >= ECHO;
 		if (!moved && this.anchor) return;
-		if (moved) this.request = null;
+		if (moved) {
+			this.request = null;
+			this.retainedKey = undefined;
+		}
 		this.capture(scrollTop, scrollTop, listTop, model);
 	}
 
@@ -200,6 +203,7 @@ export class AnchorTracker {
 		model: ScrollModel,
 		margin = 0,
 	): void {
+		this.retainedKey = undefined;
 		if (!isItemIndex(index, model.heights.size)) {
 			this.request = null;
 			return;
@@ -213,9 +217,16 @@ export class AnchorTracker {
 		};
 	}
 
-	/** Stop settling a `scrollTo` request (e.g. its item is rendered and measured). */
-	finishScroll(): void {
+	/** Keep the aligned row's screen offset through subsequent height changes. */
+	finishScroll(
+		key: ItemKey,
+		scrollTop: number,
+		listTop: number,
+		model: ScrollModel,
+	): void {
 		this.request = null;
+		this.retainedKey = key;
+		this.capture(scrollTop, scrollTop, listTop, model);
 	}
 
 	/** Forget everything (e.g. the list was re-bound to another scroller). */
@@ -223,6 +234,7 @@ export class AnchorTracker {
 		this.anchor = null;
 		this.baseline = null;
 		this.request = null;
+		this.retainedKey = undefined;
 	}
 
 	/**
@@ -238,6 +250,14 @@ export class AnchorTracker {
 		model: ScrollModel,
 		write: (scrollTop: number) => number,
 	): boolean {
+		if (
+			this.retainedKey !== undefined &&
+			this.baseline !== null &&
+			Math.abs(scrollTop - this.baseline) >= ECHO
+		) {
+			// Release the target even when the scroll event has yet to arrive.
+			this.retainedKey = undefined;
+		}
 		const desired = this.target(scrollTop, listTop, viewHeight, model);
 		if (desired === null) {
 			this.capture(scrollTop, scrollTop, listTop, model);
@@ -329,7 +349,17 @@ export class AnchorTracker {
 		listTop: number,
 		model: ScrollModel,
 	): void {
-		this.anchor = captureAnchor(model.heights, viewScrollTop - listTop, model);
+		const viewTop = viewScrollTop - listTop;
+		const index =
+			this.retainedKey === undefined
+				? -1
+				: (model.indexOfKey?.(this.retainedKey) ?? -1);
+		if (isItemIndex(index, model.heights.size)) {
+			this.anchor = anchorItem(model.heights, index, viewTop, model);
+		} else {
+			this.retainedKey = undefined;
+			this.anchor = captureAnchor(model.heights, viewTop, model);
+		}
 		this.baseline = actual;
 	}
 }

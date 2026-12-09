@@ -88,11 +88,11 @@ export function BlockList(props: Props) {
 	);
 
 	useLayoutEffect(() => {
-		const unregister = store.registerBlockScroller((id, align) => {
+		const unregister = store.registerBlockScroller((id, align, afterAlign) => {
 			if (virtual) {
 				const index = store.indexOf(id);
 				if (!virtualList.current || index < 0) return false;
-				virtualList.current.scrollToIndex(index, align);
+				virtualList.current.scrollToIndex(index, align, afterAlign);
 				return true;
 			}
 			const block = root.current?.querySelector<HTMLElement>(
@@ -103,6 +103,7 @@ export function BlockList(props: Props) {
 				block: align === "auto" ? "nearest" : align,
 				behavior: "instant",
 			});
+			afterAlign?.();
 			return true;
 		});
 		return () => {
