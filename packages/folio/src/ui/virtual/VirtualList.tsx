@@ -284,15 +284,14 @@ function connectViewport(
 			sameRange(next, layout.renderedRange) &&
 			windowMeasured()
 		) {
-			const { afterAlign } = alignment;
+			const { key, afterAlign } = alignment;
 			alignment = undefined;
 			setScrollPin(null);
 			if (afterAlign) {
 				afterAlign();
 				actual = scrollTop();
-				// A follow-up reveal can scroll within the row. Anchor at that position.
-				tracker.observe(actual, listTop, model);
 			}
+			tracker.finishScroll(key, actual, listTop, model);
 		}
 		lastScrollTop = actual;
 	}
