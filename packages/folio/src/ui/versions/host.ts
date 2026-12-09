@@ -128,7 +128,6 @@ export class VersionsHost {
 			persistent: Boolean(settings.storageKey),
 			generation: 0,
 		};
-		hosts.set(store, this);
 	}
 
 	/* ------------------------------ view state ----------------------------- */
@@ -341,6 +340,10 @@ export function useVersionsHost(
 	settings: VersionsSettings,
 ): VersionsHost {
 	const [host] = useState(() => new VersionsHost(store, settings));
+	// Register the instance React keeps. Strict Mode calls the state initializer
+	// twice, so registering in the constructor could leave the discarded,
+	// never-connected host registered and the history button would do nothing.
+	hosts.set(store, host);
 	const { enabled, auto, storageKey } = settings;
 	useEffect(
 		() => host.connect({ enabled, auto, storageKey }),
