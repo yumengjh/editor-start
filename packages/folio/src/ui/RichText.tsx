@@ -156,6 +156,7 @@ function domMarksAt(root: HTMLElement): Marks | null {
 		if (tag === "STRONG" || tag === "B") marks.bold = true;
 		if (tag === "EM" || tag === "I") marks.italic = true;
 		if (tag === "S" || tag === "DEL") marks.strike = true;
+		if (tag === "U" || tag === "INS") marks.underline = true;
 		if (tag === "CODE") marks.code = true;
 		if (tag === "A") marks.link = el.getAttribute("href") ?? undefined;
 		el = el.parentElement;
@@ -386,7 +387,7 @@ function RichTextImpl(props: RichTextProps) {
 				return;
 			}
 			let next = lastRuns.current ?? [];
-			const keys = ["bold", "italic", "strike", "code"] as const;
+			const keys = ["bold", "italic", "underline", "strike", "code"] as const;
 			if (!marks) {
 				for (const key of [...keys, ...STYLE_MARKS, "link"] as const)
 					next = setMark(next, sel.start, sel.end, key, undefined);
@@ -533,7 +534,13 @@ function RichTextImpl(props: RichTextProps) {
 				const s = sel?.start ?? 0;
 				const e = sel?.end ?? 0;
 				const marks: Partial<Record<MarkKey, boolean>> = {};
-				for (const key of ["bold", "italic", "strike", "code"] as const) {
+				for (const key of [
+					"bold",
+					"italic",
+					"underline",
+					"strike",
+					"code",
+				] as const) {
 					marks[key] = rangeHasMark(runs, s, e, key);
 				}
 				const at =
@@ -557,6 +564,7 @@ function RichTextImpl(props: RichTextProps) {
 					return;
 				case "formatBold":
 				case "formatItalic":
+				case "formatUnderline":
 				case "formatStrikeThrough": {
 					e.preventDefault();
 					toggle(
@@ -564,7 +572,9 @@ function RichTextImpl(props: RichTextProps) {
 							? "bold"
 							: e.inputType === "formatItalic"
 								? "italic"
-								: "strike",
+								: e.inputType === "formatUnderline"
+									? "underline"
+									: "strike",
 					);
 					return;
 				}
@@ -715,6 +725,10 @@ function RichTextImpl(props: RichTextProps) {
 			if (key === "e" && !e.shiftKey) {
 				e.preventDefault();
 				return toggle("code");
+			}
+			if (key === "u" && !e.shiftKey) {
+				e.preventDefault();
+				return toggle("underline");
 			}
 			if ((key === "x" || key === "s") && e.shiftKey) {
 				e.preventDefault();

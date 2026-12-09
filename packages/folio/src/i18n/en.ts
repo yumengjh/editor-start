@@ -49,6 +49,7 @@ export const en = {
 	format: {
 		bold: "Bold",
 		italic: "Italic",
+		underline: "Underline",
 		strike: "Strikethrough",
 		code: "Inline code",
 		link: "Link",

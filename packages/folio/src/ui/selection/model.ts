@@ -25,7 +25,7 @@ import {
 } from "../../model/types";
 import type { OrderedTextRange, TextPoint } from "../../store/selection";
 
-const TOGGLE_KEYS = ["bold", "italic", "strike", "code"] as const;
+const TOGGLE_KEYS = ["bold", "italic", "underline", "strike", "code"] as const;
 
 /** Whether a block takes part in a text range by its characters. */
 export function isTextBlock(block: Block | undefined): boolean {

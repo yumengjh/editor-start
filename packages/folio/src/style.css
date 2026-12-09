@@ -1025,6 +1025,14 @@ body.fo-dragging-blocks * {
 .fo-rich s {
 	color: var(--fo-text-2);
 }
+.fo-rich u {
+	text-decoration: underline;
+	text-underline-offset: 0.18em;
+}
+.fo-rich s u,
+.fo-rich u s {
+	text-decoration: underline line-through;
+}
 
 /* headings */
 .fo-tb-heading .fo-rich {
@@ -1343,6 +1351,9 @@ body.fo-dragging-blocks * {
 }
 .fo-tk-strike {
 	text-decoration: line-through;
+}
+.fo-tk-underline {
+	text-decoration: underline;
 }
 .fo-tk-codeblock {
 	color: var(--fo-text-2);

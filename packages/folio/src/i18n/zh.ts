@@ -51,6 +51,7 @@ export const zh: Messages = {
 	format: {
 		bold: "粗体",
 		italic: "斜体",
+		underline: "下划线",
 		strike: "删除线",
 		code: "行内代码",
 		link: "链接",

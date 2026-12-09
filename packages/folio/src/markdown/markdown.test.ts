@@ -62,6 +62,24 @@ describe("inline markdown", () => {
 		expect(serializeInline(runs)).toBe("a **b** c");
 	});
 
+	it("keeps underline as <u>, which Markdown has no syntax for", () => {
+		const runs = parseInline("a <u>b **c**</u> d");
+		expect(runs).toEqual([
+			{ text: "a " },
+			{ text: "b ", marks: { underline: true } },
+			{ text: "c", marks: { bold: true, underline: true } },
+			{ text: " d" },
+		]);
+		expect(serializeInline(runs)).toBe("a <u>b **c**</u> d");
+		expect(roundTrip("x **<u>y</u>** ~~<u>z</u>~~\n")).toBe(
+			"x **<u>y</u>** <u>~~z~~</u>\n",
+		);
+		expect(serializeHtml(parseMarkdown("<u>u</u>"))).toContain("<u>u</u>");
+		// A literal "<u>" typed as text stays text.
+		expect(serializeInline([{ text: "<u>" }])).toBe("\\<u>");
+		expect(parseInline("\\<u>x")).toEqual([{ text: "<u>x" }]);
+	});
+
 	it("round-trips links that contain marks", () => {
 		const md = "see [the **docs**](https://a.b/c) now";
 		expect(serializeInline(parseInline(md))).toBe(md);

@@ -200,3 +200,25 @@ test("floating toolbar can be switched off in settings", async ({ page }) => {
 	await page.keyboard.press("Shift+Home");
 	await expect(page.locator(".fo-inline-toolbar")).toHaveCount(0);
 });
+
+test("underline: shortcut and toolbar button, saved as <u> in Markdown", async ({ page }) => {
+	await page.getByRole("button", { name: /文件|File/ }).click();
+	page.once("dialog", (d) => d.accept());
+	await page.getByText("新建文档").click();
+	await page.keyboard.type("one two");
+	await page.keyboard.press("Shift+ArrowLeft");
+	await page.keyboard.press("Shift+ArrowLeft");
+	await page.keyboard.press("Shift+ArrowLeft");
+	await page.keyboard.press("ControlOrMeta+u");
+	await expect(page.locator(".fo-blk u")).toHaveText("two");
+	const button = page.getByRole("toolbar", { name: "格式工具栏" }).getByRole("button", { name: /^下划线/ });
+	await expect(button).toHaveAttribute("aria-pressed", "true");
+	await page.keyboard.press("Home");
+	await page.keyboard.press("Shift+ArrowRight");
+	await page.keyboard.press("Shift+ArrowRight");
+	await page.keyboard.press("Shift+ArrowRight");
+	await button.click();
+	await expect(page.locator(".fo-blk u")).toHaveCount(2);
+	await page.getByRole("tab", { name: /源码/ }).click();
+	await expect(page.locator(".fo-md-source textarea")).toHaveValue("# <u>one</u> <u>two</u>\n");
+});

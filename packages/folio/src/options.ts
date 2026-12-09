@@ -41,6 +41,7 @@ export type ToolbarItemName =
 	| "lineHeight"
 	| "bold"
 	| "italic"
+	| "underline"
 	| "strike"
 	| "code"
 	| "link"
@@ -90,6 +91,7 @@ export const DEFAULT_TOOLBAR: ToolbarItem[] = [
 	"|",
 	"bold",
 	"italic",
+	"underline",
 	"strike",
 	"code",
 	"|",
@@ -303,7 +305,7 @@ export interface FolioAPI {
 	/** Convert the current / selected blocks; toggles back to text. */
 	setBlockType(type: string, props?: BlockProps): void;
 	/** Toggle an inline mark on the current text selection. */
-	toggleMark(mark: "bold" | "italic" | "strike" | "code"): void;
+	toggleMark(mark: "bold" | "italic" | "underline" | "strike" | "code"): void;
 	/**
 	 * The editor-managed selection: a text range across blocks or a block
 	 * range. Null while the browser's own selection (inside one block, or a

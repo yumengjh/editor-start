@@ -12,6 +12,8 @@
 export interface Marks {
 	bold?: true;
 	italic?: true;
+	/** Underline: `<u>` in Markdown, which has no syntax for it. */
+	underline?: true;
 	strike?: true;
 	code?: true;
 	link?: string;
@@ -29,7 +31,7 @@ export type StyleMark = (typeof STYLE_MARKS)[number];
 
 export type MarkKey = keyof Marks;
 /** Marks that are simply on or off. */
-export type ToggleMark = "bold" | "italic" | "strike" | "code";
+export type ToggleMark = "bold" | "italic" | "underline" | "strike" | "code";
 
 export interface Run {
 	text: string;

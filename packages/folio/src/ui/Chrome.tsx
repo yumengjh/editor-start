@@ -407,6 +407,7 @@ export function ShortcutsDialog({ onClose }: { onClose(): void }) {
 			[
 				[`${mod} B`, "format.bold"],
 				[`${mod} I`, "format.italic"],
+				[`${mod} U`, "format.underline"],
 				[`${mod} ⇧ X`, "format.strike"],
 				[`${mod} E`, "format.code"],
 				[`${mod} K`, "format.link"],

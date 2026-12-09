@@ -46,7 +46,7 @@ type Target = "blocks" | "source";
 type InlineMark = ToggleMark;
 const DEFAULT_LINE_HEIGHT = 1.75;
 
-const inlineKeys = ["bold", "italic", "strike", "code"] as const;
+const inlineKeys = ["bold", "italic", "underline", "strike", "code"] as const;
 const styleKeys = ["color", "bg", "size"] as const;
 const emptyFormat = {
 	marks: {} as Partial<Record<MarkKey, boolean>>,
@@ -58,11 +58,13 @@ const emptyFormat = {
 
 const TYPE_IDS = ["paragraph", "h1", "h2", "h3", "quote", "callout", "code"];
 const GROUPS: SlashItem["group"][] = ["basic", "list", "advanced", "media"];
-const DELIMS: Record<InlineMark, string> = {
-	bold: "**",
-	italic: "*",
-	strike: "~~",
-	code: "`",
+/** Source mode wraps the selection in these (Markdown has no underline: `<u>`). */
+const DELIMS: Record<InlineMark, [string, string]> = {
+	bold: ["**", "**"],
+	italic: ["*", "*"],
+	underline: ["<u>", "</u>"],
+	strike: ["~~", "~~"],
+	code: ["`", "`"],
 };
 const MARKS: Record<
 	InlineMark,
@@ -70,6 +72,7 @@ const MARKS: Record<
 > = {
 	bold: { Icon: Icons.Bold, label: "format.bold", kbd: "B" },
 	italic: { Icon: Icons.Italic, label: "format.italic", kbd: "I" },
+	underline: { Icon: Icons.Underline, label: "format.underline", kbd: "U" },
 	strike: { Icon: Icons.Strike, label: "format.strike", kbd: "⇧X" },
 	code: { Icon: Icons.CodeInline, label: "format.code", kbd: "E" },
 };
@@ -331,8 +334,8 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 			if (ta)
 				sourceCommands?.wrapSelection(
 					ta,
-					DELIMS[key],
-					DELIMS[key],
+					DELIMS[key][0],
+					DELIMS[key][1],
 					t("toolbar.text"),
 				);
 		} else controller()?.toggle(key);
@@ -364,6 +367,7 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 		setPainter({
 			bold: m.bold || undefined,
 			italic: m.italic || undefined,
+			underline: m.underline || undefined,
 			strike: m.strike || undefined,
 			code: m.code || undefined,
 			...controller()?.state().style,

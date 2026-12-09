@@ -168,7 +168,7 @@ export function lineBlockType(ta: HTMLTextAreaElement): {
 	return { type: "paragraph" };
 }
 
-/** Strip inline Markdown (bold, italic, strike, code, links) from the selection. */
+/** Strip inline Markdown (bold, italic, underline, strike, code, links) from the selection. */
 export function clearInlineSyntax(ta: HTMLTextAreaElement) {
 	const { selectionStart: s, selectionEnd: e, value } = ta;
 	if (s === e) return;
@@ -177,6 +177,7 @@ export function clearInlineSyntax(ta: HTMLTextAreaElement) {
 		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
 		.replace(/(\*\*|__)(.+?)\1/g, "$2")
 		.replace(/~~(.+?)~~/g, "$1")
+		.replace(/<u\s*>(.*?)<\/u\s*>/gi, "$1")
 		.replace(/`([^`]+)`/g, "$1")
 		.replace(/(^|[^*\w])[*_]([^*_\s][^*_]*?)[*_](?![*\w])/g, "$1$2");
 	if (text === value.slice(s, e)) return;

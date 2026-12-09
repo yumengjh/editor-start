@@ -136,6 +136,23 @@ function matchSpan(src: string, i: number) {
 	return null;
 }
 
+/** `<u>…</u>` (with nesting) starting at `i`: Markdown has no underline syntax. */
+function matchUnderline(src: string, i: number) {
+	const open = src.slice(i).match(/^<u\s*>/i);
+	if (!open) return null;
+	let depth = 1;
+	const j = i + open[0].length;
+	const tag = /<u\s*>|<\/u\s*>/gi;
+	tag.lastIndex = j;
+	for (let m = tag.exec(src); m; m = tag.exec(src)) {
+		if (src[m.index - 1] === "\\") continue;
+		depth += m[0][1] === "/" ? -1 : 1;
+		if (depth === 0)
+			return { inner: src.slice(j, m.index), end: m.index + m[0].length };
+	}
+	return null;
+}
+
 export function parseInline(src: string, marks: Marks = {}): Run[] {
 	const out: Run[] = [];
 	let buf = "";
@@ -187,6 +204,15 @@ export function parseInline(src: string, marks: Marks = {}): Run[] {
 					...parseInline(span.inner, { ...inner, ...parseStyleCss(span.css) }),
 				);
 				i = span.end;
+				continue;
+			}
+			const underline = matchUnderline(src, i);
+			if (underline) {
+				flush();
+				out.push(
+					...parseInline(underline.inner, { ...marks, underline: true }),
+				);
+				i = underline.end;
 				continue;
 			}
 			const auto = src.slice(i).match(/^<((?:https?|mailto):[^\s>]+)>/);
@@ -324,6 +350,7 @@ function wanted(marks?: Marks): Open[] {
 
 function closer(open: Open) {
 	if (open.key === "style") return "</span>";
+	if (open.key === "underline") return "</u>";
 	if (open.key === "link") return `](${encodeHref(String(open.value))})`;
 	return DELIMS[open.key as MarkKey] ?? "";
 }
@@ -331,6 +358,7 @@ function closer(open: Open) {
 function opener(open: Open) {
 	if (open.key === "style")
 		return `<span style="${String(open.value).replace(/"/g, "'")}">`;
+	if (open.key === "underline") return "<u>";
 	return open.key === "link" ? "[" : (DELIMS[open.key as MarkKey] ?? "");
 }
 

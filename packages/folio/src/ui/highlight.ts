@@ -135,7 +135,7 @@ export function highlightCode(code: string, lang: string): string {
 /* ------------------------------------------------------------------ */
 
 const INLINE =
-	/(`+)(?:(?!\1)[\s\S])+?\1|!?\[[^\]\n]*\]\([^)\n]*\)|\*\*(?!\s)[^*\n]+?\*\*|__(?!\s)[^_\n]+?__|~~[^~\n]+~~|(?<![*\w])\*(?![\s*])[^*\n]+?\*|(?<![_\w])_(?![\s_])[^_\n]+?_|<https?:[^>\s]+>|\\./g;
+	/(`+)(?:(?!\1)[\s\S])+?\1|!?\[[^\]\n]*\]\([^)\n]*\)|\*\*(?!\s)[^*\n]+?\*\*|__(?!\s)[^_\n]+?__|~~[^~\n]+~~|<u\s*>[^\n]*?<\/u\s*>|(?<![*\w])\*(?![\s*])[^*\n]+?\*|(?<![_\w])_(?![\s_])[^_\n]+?_|<https?:[^>\s]+>|\\./g;
 
 function inlineMd(text: string): string {
 	let out = "";
@@ -155,6 +155,10 @@ function inlineMd(text: string): string {
 			out += `<span class="fo-tk-bold">${span("punct", t.slice(0, 2))}${inlineMd(t.slice(2, -2))}${span("punct", t.slice(-2))}</span>`;
 		} else if (t.startsWith("~~")) {
 			out += `<span class="fo-tk-strike">${span("punct", "~~")}${inlineMd(t.slice(2, -2))}${span("punct", "~~")}</span>`;
+		} else if (/^<u\s*>/i.test(t)) {
+			const open = t.match(/^<u\s*>/i)?.[0] ?? "<u>";
+			const close = t.match(/<\/u\s*>$/i)?.[0] ?? "</u>";
+			out += `<span class="fo-tk-underline">${span("punct", open)}${inlineMd(t.slice(open.length, t.length - close.length))}${span("punct", close)}</span>`;
 		} else if (t.startsWith("<")) {
 			out += span("url", t);
 		} else {

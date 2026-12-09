@@ -8,6 +8,7 @@ export const MARK_ORDER: MarkKey[] = [
 	"link",
 	"bold",
 	"italic",
+	"underline",
 	"strike",
 	"code",
 ];
@@ -174,6 +175,7 @@ export function setMark(
 		if (key === "code" && value) {
 			delete marks.bold;
 			delete marks.italic;
+			delete marks.underline;
 			delete marks.strike;
 		}
 		return { text: run.text, marks };
@@ -265,6 +267,7 @@ export function runsToHtml(runs: Run[] = []): string {
 		const m = run.marks;
 		if (m?.code) inner = `<code>${inner}</code>`;
 		if (m?.strike) inner = `<s>${inner}</s>`;
+		if (m?.underline) inner = `<u>${inner}</u>`;
 		if (m?.italic) inner = `<em>${inner}</em>`;
 		if (m?.bold) inner = `<strong>${inner}</strong>`;
 		const css = styleCss(m);
@@ -332,6 +335,7 @@ export function domToRuns(root: Node): Run[] {
 		if (tag === "STRONG" || tag === "B") next.bold = true;
 		if (tag === "EM" || tag === "I") next.italic = true;
 		if (tag === "S" || tag === "DEL" || tag === "STRIKE") next.strike = true;
+		if (tag === "U" || tag === "INS") next.underline = true;
 		if (tag === "CODE" || tag === "KBD" || tag === "SAMP") next.code = true;
 		if (tag === "A" && el.getAttribute("href")) {
 			next.link = el.getAttribute("href") ?? undefined;
@@ -352,6 +356,9 @@ export function domToRuns(root: Node): Run[] {
 			}
 			if (style.fontStyle === "italic") next.italic = true;
 			if (style.textDecoration?.includes("line-through")) next.strike = true;
+			// Pages underline their links: that is the link, not an underline mark.
+			if (tag !== "A" && style.textDecoration?.includes("underline"))
+				next.underline = true;
 		}
 		const isBlock = BLOCK_TAGS.has(tag) && el !== root;
 		if (isBlock && out.length > 0 && !textOf(out).endsWith("\n")) {

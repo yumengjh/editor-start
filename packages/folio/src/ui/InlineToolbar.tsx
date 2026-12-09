@@ -23,6 +23,12 @@ interface ToolbarState {
 const BUTTONS = [
 	{ key: "bold", Icon: Icons.Bold, label: "format.bold", kbd: "B" },
 	{ key: "italic", Icon: Icons.Italic, label: "format.italic", kbd: "I" },
+	{
+		key: "underline",
+		Icon: Icons.Underline,
+		label: "format.underline",
+		kbd: "U",
+	},
 	{ key: "strike", Icon: Icons.Strike, label: "format.strike", kbd: "⇧X" },
 	{ key: "code", Icon: Icons.CodeInline, label: "format.code", kbd: "E" },
 ] as const;
