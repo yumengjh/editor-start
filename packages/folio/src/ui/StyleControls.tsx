@@ -199,10 +199,21 @@ export function FontSizeSelect({
 					onMouseDown={keepFocus}
 					onClick={toggle}
 				>
+					{/* As wide as the longest label, like the block type select. */}
 					<span className="fo-type-label">
-						{current ? `${current}px` : t("toolbar.fontSize")}
+						<span className="fo-type-sizer" aria-hidden="true">
+							{t("toolbar.fontSize")}
+						</span>
+						<span className="fo-type-sizer" aria-hidden="true">
+							{`${Math.max(...FONT_SIZES)}px`}
+						</span>
+						<span className="fo-type-current">
+							<span className="fo-type-text">
+								{current ? `${current}px` : t("toolbar.fontSize")}
+							</span>
+							<Icons.ChevronDown size={12} />
+						</span>
 					</span>
-					<Icons.ChevronDown size={12} />
 				</button>
 			)}
 		>

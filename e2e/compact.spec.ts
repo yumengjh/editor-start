@@ -110,3 +110,38 @@ createEditor("#live-plain", { ...options, toolbar: false });
 	// After a moment the placeholder says the editor is loading.
 	await expect(page.locator("#ssr .fo-editor-loading")).toHaveAttribute("aria-busy", "true");
 });
+
+test("toolbarDivider: false removes the line under the toolbar, or under the header without a toolbar", async ({ page }) => {
+	test.skip(!existsSync(new URL("folio.standalone.js", dist)), "run `pnpm --dir packages/folio build` first");
+	await page.route("http://folio.test/**", (route) => {
+		const name = new URL(route.request().url()).pathname.slice(1);
+		if (name === "") {
+			return route.fulfill({
+				contentType: "text/html",
+				body: `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/style.css"></head><body>
+<div id="a"></div><div id="b"></div><div id="c" style="height:300px"></div>
+<script type="module">
+import { createEditor } from "/folio.standalone.js";
+const base = { layout: "compact", header: false, statusbar: false, versions: false, toolbar: ["bold", "italic"] };
+window.a = createEditor("#a", base);
+createEditor("#b", { ...base, toolbarDivider: false });
+createEditor("#c", { header: ["title"], toolbar: false, versions: false, toolbarDivider: false });
+</script></body></html>`,
+			});
+		}
+		return route.fulfill({
+			contentType: name.endsWith(".css") ? "text/css" : "text/javascript",
+			body: readFileSync(new URL(name, dist)),
+		});
+	});
+	await page.goto("http://folio.test/");
+	const line = (selector: string) =>
+		page.locator(selector).evaluate((el) => getComputedStyle(el).borderBottomColor);
+	await expect(page.locator("#b .fo-format-toolbar")).toBeVisible();
+	expect(await line("#a .fo-format-toolbar")).not.toBe("rgba(0, 0, 0, 0)");
+	expect(await line("#b .fo-format-toolbar")).toBe("rgba(0, 0, 0, 0)");
+	expect(await line("#c .fo-topbar")).toBe("rgba(0, 0, 0, 0)");
+	// It can change at run time.
+	await page.evaluate(() => (window as unknown as { a: { update(o: object): void } }).a.update({ toolbarDivider: false }));
+	await expect.poll(() => line("#a .fo-format-toolbar")).toBe("rgba(0, 0, 0, 0)");
+});

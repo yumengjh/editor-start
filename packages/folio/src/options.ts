@@ -181,6 +181,12 @@ export interface FolioOptions {
 	 * Compact editors do not virtualize unless `virtualize: true`.
 	 */
 	layout?: "page" | "compact";
+	/**
+	 * The line between the top bars (header, format toolbar) and the text.
+	 * `false` hides it, so a compact comment box reads as one box.
+	 * Default `true`.
+	 */
+	toolbarDivider?: boolean;
 
 	/* -------------------------------- text --------------------------------- */
 	/** "zh", "en" (default) or a locale added with `registerLocale`. */

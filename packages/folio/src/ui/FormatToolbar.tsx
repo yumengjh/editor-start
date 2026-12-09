@@ -894,10 +894,26 @@ function TypeSelect({
 					onMouseDown={keepFocus}
 					onClick={toggle}
 				>
+					{/* Every label sits in the same grid cell, hidden but the current
+					    one, so the button is as wide as the longest label: no
+					    ellipsis and no jump when the type changes. The chevron
+					    follows the current label; spare width stays at the end. */}
 					<span className="fo-type-label">
-						{current ? t(current.label) : t("toolbar.mixed")}
+						{items.map((item) => (
+							<span key={item.id} className="fo-type-sizer" aria-hidden="true">
+								{t(item.label)}
+							</span>
+						))}
+						<span className="fo-type-sizer" aria-hidden="true">
+							{t("toolbar.mixed")}
+						</span>
+						<span className="fo-type-current">
+							<span className="fo-type-text">
+								{current ? t(current.label) : t("toolbar.mixed")}
+							</span>
+							<Icons.ChevronDown size={12} />
+						</span>
 					</span>
-					<Icons.ChevronDown size={12} />
 				</button>
 			)}
 		>

@@ -573,6 +573,7 @@ function EditorRoot({
 				theme={theme}
 				layout={props.layout === "compact" ? "compact" : "page"}
 				handles={viewOptions.blockHandles && !viewOptions.readOnly}
+				divider={props.toolbarDivider !== false}
 				onKeyDown={onKeyDown}
 				onDragOver={(e) => {
 					if (!dropImport) return;
@@ -654,6 +655,7 @@ function Frame({
 	theme,
 	layout,
 	handles,
+	divider,
 	children,
 	...handlers
 }: {
@@ -663,6 +665,7 @@ function Frame({
 	theme: Theme;
 	layout: "page" | "compact";
 	handles: boolean;
+	divider: boolean;
 	children: ReactNode;
 	onKeyDown(e: React.KeyboardEvent): void;
 	onDragOver(e: React.DragEvent): void;
@@ -685,6 +688,7 @@ function Frame({
 			data-theme={theme}
 			data-layout={layout}
 			data-handles={handles ? "" : undefined}
+			data-divider={divider ? undefined : "none"}
 			data-mode={mode}
 			data-width={settings.width}
 			data-font={settings.font}

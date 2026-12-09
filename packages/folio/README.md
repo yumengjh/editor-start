@@ -148,6 +148,7 @@ export const FolioEditor = defineComponent({
 | `confirm(message)` | 新建、导入前的确认，可返回 Promise | `window.confirm` |
 | `versions` | 版本历史（见下文“版本历史”）：`true` / `false` / `{ auto: false }`（不自动保存，只保留手动保存的版本）。`false` 时不下载版本相关的代码 | `true` |
 | `layout` | `page`：撑满容器高度的文档工作台；`compact`：评论、回复等短内容用的输入框样式，自带边框、留白小，高度随内容在 `--fo-min-height`（默认 `6rem`）和 `--fo-max-height`（默认不限）之间变化，默认不虚拟滚动 | `page` |
+| `toolbarDivider` | 顶栏、格式工具栏与编辑区之间的分隔线；`false` 隐藏，紧凑评论框看上去就是一个整框 | `true` |
 | `className` / `style` | 根元素的类名 / 样式（`style` 仅 React） | — |
 | `fallback` / `immediate` | 仅 React：挂载前的占位内容（`null` 不显示）/ 第一次渲染就挂载 | 0.3 秒后显示“正在加载编辑器…” / `false` |
 
@@ -159,7 +160,8 @@ export const FolioEditor = defineComponent({
 | --- | --- | --- | --- |
 | 布局 | `layout` | `compact` | `page`（给容器固定高度） |
 | 顶栏 | `header` | `false` | `["title", "spacer", "mode", "spacer", "undo", "redo", "\|", "history"]` |
-| 格式工具栏 | `toolbar` | `["bold", "italic", "strike", "code", "\|", "link", "bulleted", "numbered", "quote"]` | 加上块类型、颜色、对齐、图片、表格等 |
+| 格式工具栏 | `toolbar` | `["bold", "italic", "underline", "strike", "code", "\|", "link", "bulleted", "numbered", "quote"]` | 加上块类型、颜色、对齐、图片、表格等 |
+| 工具栏下的分隔线 | `toolbarDivider` | `false`（整个评论框只有外框） | `true` |
 | 左侧拖动手柄和 `+` | `blockHandles` | `false` | `true` |
 | 选中文字浮动工具栏 | `inlineToolbar` | `false`（格式都在工具栏里） | `true` |
 | `/` 斜杠菜单 | `slashMenu` | `false` | 传 id 数组只给需要的块 |
@@ -182,7 +184,8 @@ const comment = createEditor("#comment", {
 	versions: false,
 	dropImport: false,
 	inlineToolbar: false,
-	toolbar: ["bold", "italic", "strike", "code", "|", "link", "bulleted", "numbered", "quote"],
+	toolbarDivider: false,
+	toolbar: ["bold", "italic", "underline", "strike", "code", "|", "link", "bulleted", "numbered", "quote"],
 });
 // 发布：comment.getHTML() 或 comment.getMarkdown()，然后 comment.setMarkdown("", { history: false }) 清空
 ```
@@ -221,7 +224,7 @@ ESM 构建（`@yumg/yueditor`、`@yumg/yueditor/react`）把较重的部分拆�
 | 源码与双栏视图 | 第一次切换到这两种模式时 | `modes` 里没有 `source` 和 `split` |
 | 查找面板 | 第一次按 `Ctrl/⌘ + F` 时 | `shortcuts: false` |
 
-首次下载（不含 React）约 352 KB，gzip 后约 105 KB；拆分前是 463 KB 和 135 KB。单文件版 `folio.standalone.js` 不分包，这些部分都在里面。
+首次下载（不含 React）约 355 KB，gzip 后约 106 KB；拆分前是 463 KB 和 135 KB。单文件版 `folio.standalone.js` 不分包，这些部分都在里面。
 
 **网络慢或下载失败时**：
 

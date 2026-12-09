@@ -504,9 +504,6 @@
 .fo-icon-select .fo-caret {
 	color: var(--fo-text-3);
 }
-.fo-size-select {
-	width: 4.6rem;
-}
 .fo-menu.fo-size-menu {
 	min-width: 7rem;
 	max-height: 20rem;
@@ -672,7 +669,7 @@
 	display: inline-flex;
 	align-items: center;
 	gap: 0.35rem;
-	width: 5.25rem;
+	max-width: 10rem;
 	height: 2rem;
 	padding: 0 0.35rem 0 0.5rem;
 	border: 0;
@@ -681,10 +678,6 @@
 	color: var(--fo-text);
 	font-size: 0.875rem;
 	cursor: pointer;
-}
-.fo-type-select > svg {
-	flex: none;
-	color: var(--fo-text-3);
 }
 .fo-type-select:hover:not(:disabled),
 .fo-type-select.open {
@@ -695,11 +688,35 @@
 	cursor: default;
 }
 .fo-type-label {
+	display: grid;
 	flex: 1;
-	overflow: hidden;
+	min-width: 0;
 	text-align: left;
-	text-overflow: ellipsis;
+}
+.fo-type-label > * {
+	grid-area: 1 / 1;
+	min-width: 0;
 	white-space: nowrap;
+}
+.fo-type-sizer {
+	visibility: hidden;
+	/* room for the chevron that follows the current label */
+	padding-inline-end: calc(12px + 0.3rem);
+	overflow: hidden;
+}
+.fo-type-current {
+	display: flex;
+	align-items: center;
+	gap: 0.3rem;
+}
+.fo-type-text {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis; /* only past max-width, e.g. a very long custom label */
+}
+.fo-type-current > svg {
+	flex: none;
+	color: var(--fo-text-3);
 }
 .fo-menu.fo-type-menu {
 	min-width: 11rem;
@@ -2176,6 +2193,12 @@ body.fo-dragging-blocks * {
 }
 .folio[data-layout="compact"] .fo-workspace {
 	flex: none;
+}
+
+/* toolbarDivider: false. No line between the last top bar and the text. */
+.folio[data-divider="none"] > .fo-format-toolbar,
+.folio[data-divider="none"] > .fo-topbar:has(+ .fo-workspace) {
+	border-bottom-color: transparent;
 }
 .folio[data-layout="compact"] .fo-scroller {
 	height: auto;
