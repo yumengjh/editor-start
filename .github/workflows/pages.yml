@@ -33,6 +33,8 @@ jobs:
       - run: pnpm build:pages
         env:
           FOLIO_PAGES_BASE: ${{ steps.pages.outputs.base_path }}/
+          VITE_SITE_NAME: Folio
+          VITE_SITE_DESCRIPTION: A block-based Markdown editor built for very large documents.
           VITE_SITE_URL: ${{ steps.pages.outputs.base_url }}
           VITE_SITE_GITHUB_URL: ${{ github.server_url }}/${{ github.repository }}
       - uses: actions/upload-pages-artifact@v3
