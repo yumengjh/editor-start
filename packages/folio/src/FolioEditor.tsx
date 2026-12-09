@@ -52,6 +52,7 @@ import {
 	type ViewOptions,
 } from "./ui/context";
 import { FormatToolbar } from "./ui/FormatToolbar";
+import { FindPanel } from "./ui/find/FindPanel";
 import { InlineToolbar } from "./ui/InlineToolbar";
 import { Icons } from "./ui/icons";
 import { richControllers } from "./ui/RichText";
@@ -214,6 +215,7 @@ function EditorRoot(props: FolioEditorProps & { apiRef: ApiRef }) {
 	const viewOptions = useMemo<ViewOptions>(
 		() => ({
 			readOnly: Boolean(props.readOnly),
+			virtualize: props.virtualize ?? "auto",
 			slashMenu: props.slashMenu !== false && !props.readOnly,
 			slashItems: Array.isArray(props.slashMenu) ? props.slashMenu : null,
 			inlineToolbar: props.inlineToolbar !== false && !props.readOnly,
@@ -225,6 +227,7 @@ function EditorRoot(props: FolioEditorProps & { apiRef: ApiRef }) {
 		}),
 		[
 			props.readOnly,
+			props.virtualize,
 			slashKey,
 			props.inlineToolbar,
 			props.blockHandles,
@@ -527,6 +530,7 @@ function EditorRoot(props: FolioEditorProps & { apiRef: ApiRef }) {
 						e.target.value = "";
 					}}
 				/>
+				<FindPanel enabled={props.shortcuts !== false} />
 			</Frame>
 		</RuntimeContext.Provider>
 	);

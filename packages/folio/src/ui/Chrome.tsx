@@ -6,6 +6,7 @@ import {
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { blockIndexAtOffset } from "../dom/blockGeometry";
 import { getSchema } from "../model/schema";
 import type { ViewMode } from "../model/types";
 import type { Theme } from "../options";
@@ -234,29 +235,29 @@ export function Outline() {
 	let min = 6;
 	for (const h of headings) if (h.level < min) min = h.level;
 
-	// biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the view mode swaps the scroller
 	useEffect(() => {
+		if (mode !== "wysiwyg" || !headings.length) return;
 		const scroller = root.current?.querySelector<HTMLElement>(
 			".fo-editor-scroller",
 		);
 		if (!scroller) return;
-		const elements = scroller.querySelectorAll<HTMLElement>(
-			".fo-blocks > .fo-blk-heading[data-block-id]",
-		);
+		let list: HTMLElement | null = null;
 		let frame: number | null = null;
 		const updateCurrent = () => {
 			frame = null;
-			const top = scroller.getBoundingClientRect().top + 80;
-			// Blocks are in document order. Read current positions so a reflow
-			// between scroll events doesn't invalidate the search.
-			let lo = 0;
-			let hi = elements.length;
-			while (lo < hi) {
-				const mid = (lo + hi) >>> 1;
-				if (elements[mid].getBoundingClientRect().top <= top) lo = mid + 1;
-				else hi = mid;
-			}
-			setCurrent(elements[lo - 1]?.dataset.blockId ?? headings[0]?.id ?? null);
+			if (!list?.isConnected)
+				list = scroller.querySelector<HTMLElement>(".fo-blocks");
+			if (!list) return;
+			const tree = store.blockTree;
+			const offset =
+				scroller.getBoundingClientRect().top +
+				80 -
+				list.getBoundingClientRect().top;
+			const index = blockIndexAtOffset(list, tree, offset);
+			const heading = tree.headingAt(
+				Math.max(0, tree.headingsBefore(index + 1) - 1),
+			);
+			setCurrent(heading < 0 ? null : tree.idAt(heading));
 		};
 		const onScroll = () => {
 			if (frame === null) frame = requestAnimationFrame(updateCurrent);
@@ -267,7 +268,7 @@ export function Outline() {
 			scroller.removeEventListener("scroll", onScroll);
 			if (frame !== null) cancelAnimationFrame(frame);
 		};
-	}, [headings, mode, root]);
+	}, [headings, mode, root, store]);
 
 	const go = (id: string) => {
 		const state = store.state;
@@ -291,11 +292,8 @@ export function Outline() {
 			el?.scrollIntoView({ behavior: "smooth", block: "start" });
 			return;
 		}
-		const el = root.current?.querySelector<HTMLElement>(
-			`.fo-editor-scroller [data-block-id="${id}"]`,
-		);
-		el?.scrollIntoView({ behavior: "smooth", block: "start" });
 		store.focus(id, "end");
+		store.scrollToBlock(id, "start");
 	};
 
 	return (

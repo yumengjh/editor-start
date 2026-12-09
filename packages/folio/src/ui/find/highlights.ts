@@ -1,0 +1,126 @@
+import { rangeForOffsets } from "../../dom/selection";
+import { type FindMatch, searchText } from "./search";
+
+const highlightName = "fo-find-current";
+const fallbackClass = "fo-find-current-block";
+
+function matchRanges(element: HTMLElement, match: FindMatch): Range[] {
+	let segments: HTMLElement[];
+	let separator = "";
+	if (match.block.type === "table") {
+		segments = Array.from(
+			element.querySelectorAll<HTMLElement>("[data-cell] [data-rich]"),
+		);
+		separator = " ";
+	} else if (match.block.type === "code") {
+		segments = Array.from(
+			element.querySelectorAll<HTMLElement>(".fo-code-area-layer > .fo-ln"),
+		);
+		separator = "\n";
+	} else {
+		const content =
+			element.querySelector<HTMLElement>("[data-rich]") ??
+			element.querySelector<HTMLElement>(".fo-blk-body");
+		segments = content ? [content] : [];
+	}
+
+	const modelText = searchText(match.block);
+	const text = segments.map((segment) => segment.textContent ?? "");
+	// Empty code lines use a sentinel to preserve line height in the code layer.
+	if (match.block.type === "code") {
+		const lines = modelText.split("\n");
+		for (let i = 0; i < text.length; i++) {
+			if (lines[i] === "" && text[i] === "\u200b") text[i] = "";
+		}
+	}
+	if (text.join(separator) !== modelText) return [];
+
+	const ranges: Range[] = [];
+	let offset = 0;
+	for (const [i, segment] of segments.entries()) {
+		const end = offset + text[i].length;
+		const startInSegment = Math.max(0, match.start - offset);
+		const endInSegment = Math.min(end, match.end) - offset;
+		if (startInSegment < endInSegment) {
+			ranges.push(rangeForOffsets(segment, startInSegment, endInSegment));
+		}
+		offset = end + separator.length;
+		if (offset >= match.end) break;
+	}
+	return ranges;
+}
+
+function addHighlight(view: Window & typeof globalThis, ranges: Range[]) {
+	const registry = view.CSS?.highlights;
+	if (!registry || typeof view.Highlight !== "function" || !ranges.length)
+		return;
+
+	// The pseudo-element name is shared, but each editor removes only its own ranges.
+	const highlight = registry.get(highlightName) ?? new view.Highlight();
+	for (const range of ranges) highlight.add(range);
+	registry.set(highlightName, highlight);
+	return () => {
+		for (const range of ranges) highlight.delete(range);
+		if (highlight.size === 0 && registry.get(highlightName) === highlight) {
+			registry.delete(highlightName);
+		}
+	};
+}
+
+export function watchMatch(
+	scroller: HTMLElement,
+	match: FindMatch,
+	reveal: boolean,
+) {
+	const view = scroller.ownerDocument.defaultView;
+	if (!view) return;
+	const selector = `[data-block-id="${view.CSS.escape(match.block.id)}"]`;
+	let frame = 0;
+	let removeHighlight: (() => void) | undefined;
+
+	const draw = () => {
+		frame = 0;
+		removeHighlight?.();
+		removeHighlight = undefined;
+		const element = Array.from(
+			scroller.querySelectorAll<HTMLElement>(selector),
+		).find((block) => block.closest(".fo-editor-scroller") === scroller);
+		if (!element) return;
+
+		const ranges = matchRanges(element, match);
+		removeHighlight = addHighlight(view, ranges);
+		if (!removeHighlight) {
+			element.classList.add(fallbackClass);
+			removeHighlight = () => element.classList.remove(fallbackClass);
+		}
+
+		// Center the match itself if a long block places it outside the viewport.
+		if (reveal && ranges[0]) {
+			const rect = ranges[0].getClientRects()[0];
+			if (!rect) return;
+			const viewport = scroller.getBoundingClientRect();
+			if (rect.top < viewport.top || rect.bottom > viewport.bottom) {
+				scroller.scrollTop +=
+					rect.top - viewport.top - scroller.clientHeight / 2;
+			}
+			reveal = false;
+		}
+	};
+	const schedule = () => {
+		if (!frame) frame = view.requestAnimationFrame(draw);
+	};
+	// The virtual list mounts a distant match after scrolling. Subsequent renders
+	// can replace its text nodes, so refresh the range whenever the DOM changes.
+	const observer = new view.MutationObserver(schedule);
+	observer.observe(scroller, {
+		subtree: true,
+		childList: true,
+		characterData: true,
+	});
+	schedule();
+	return () => {
+		observer.disconnect();
+		view.cancelAnimationFrame(frame);
+		removeHighlight?.();
+	};
+}

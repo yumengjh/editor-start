@@ -22,6 +22,7 @@ export interface SlashHandle {
 /** Instance-level options the views need (already resolved with defaults). */
 export interface ViewOptions {
 	readOnly: boolean;
+	virtualize: boolean | "auto";
 	slashMenu: boolean;
 	/** Slash / "turn into" item ids to offer; null means every registered item. */
 	slashItems: string[] | null;

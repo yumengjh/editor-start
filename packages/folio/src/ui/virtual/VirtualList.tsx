@@ -21,6 +21,8 @@ import { buildSegments, computeRange, sameRange } from "./windowing";
 export interface VirtualListHandle {
 	/** Bring an item into the viewport, accounting for its first measurement. */
 	scrollToIndex(index: number, align?: ScrollAlign): void;
+	/** Discard cached row measurements after a layout or font change. */
+	remeasure(): void;
 }
 
 export interface VirtualListProps {
@@ -36,7 +38,11 @@ export interface VirtualListProps {
 	/** Extra CSS pixels. Defaults to one viewport above and two below. */
 	overscan?: { before?: number; after?: number };
 	/** Scroll the page, this wrapper, or a containing scroll element. */
-	scrollTarget?: "page" | "self" | HTMLElement;
+	scrollTarget?:
+		| "page"
+		| "self"
+		| HTMLElement
+		| ((list: HTMLElement) => HTMLElement | null);
 	className?: string;
 	style?: CSSProperties;
 	ref?: Ref<VirtualListHandle>;
@@ -95,6 +101,7 @@ function Row({
 			ref={ref}
 			aria-posinset={index + 1}
 			aria-setsize={count}
+			className="fo-virtual-row"
 			data-virtual-index={index}
 			style={FLOW_ROOT}
 		>
@@ -107,6 +114,7 @@ interface ViewportConnection {
 	sync(): void;
 	observe(element: HTMLLIElement, key: ItemKey): void;
 	unobserve(element: HTMLLIElement): void;
+	remeasure(): void;
 	scrollToIndex(index: number, align: ScrollAlign): void;
 	disconnect(): void;
 }
@@ -119,6 +127,7 @@ function connectViewport(
 	readLayout: () => Layout,
 	rows: RowElements,
 	setRange: (range: IndexRange) => void,
+	setScrollPin: (key: ItemKey | null) => void,
 	layoutChanged: () => void,
 ): ViewportConnection {
 	const scroller = container ?? view;
@@ -131,6 +140,7 @@ function connectViewport(
 	let frame: number | undefined;
 	let didScroll = false;
 	let lastScrollTop: number | undefined;
+	let followEnd = false;
 	let alignment:
 		| { key: ItemKey; align: ScrollAlign; measured: boolean }
 		| undefined;
@@ -186,7 +196,14 @@ function connectViewport(
 	): void {
 		const moved =
 			lastScrollTop !== undefined && Math.abs(top - lastScrollTop) >= 0.5;
-		if (moved) alignment = undefined;
+		if (moved && container) {
+			const max = container.scrollHeight - height;
+			followEnd = max > 0 && top >= max - 1;
+		}
+		if (moved && alignment) {
+			alignment = undefined;
+			setScrollPin(null);
+		}
 		const viewTop = top - listTop;
 		if (viewTop < model.heights.totalHeight() && viewTop + height > 0)
 			tracker.observe(top, listTop, model);
@@ -201,15 +218,23 @@ function connectViewport(
 			didScroll = false;
 			readUserScroll(top, listTop, height, model);
 		}
-		if (alignment?.measured) {
+		if (alignment) {
 			const index = model.indexOfKey?.(alignment.key) ?? -1;
-			if (index >= 0 && index < model.heights.size)
-				tracker.scrollTo(index, alignment.align, model);
-			alignment = undefined;
+			if (alignment.measured || index < 0) {
+				if (index >= 0) tracker.scrollTo(index, alignment.align, model);
+				alignment = undefined;
+				setScrollPin(null);
+			}
 		}
 		let actual = top;
 		const viewTop = top - listTop;
-		if (
+		if (followEnd && container && !tracker.scrolling && !alignment) {
+			const end = container.scrollHeight - height;
+			if (Math.abs(end - top) >= 1) container.scrollTop = end;
+			actual = scrollTop();
+			tracker.reset();
+			tracker.observe(actual, listTop, model);
+		} else if (
 			tracker.current ||
 			tracker.scrolling ||
 			(viewTop < model.heights.totalHeight() && viewTop + height > 0)
@@ -312,6 +337,13 @@ function connectViewport(
 			measurements.delete(element);
 			measured.delete(element);
 		},
+		remeasure() {
+			for (const row of rows.values()) {
+				measured.delete(row);
+				measurements.set(row, row.getBoundingClientRect().height);
+			}
+			schedule();
+		},
 		scrollToIndex(index, align) {
 			const model = modelFor(readLayout());
 			if (!Number.isInteger(index) || index < 0 || index >= model.heights.size)
@@ -322,7 +354,9 @@ function connectViewport(
 				key !== undefined && (!row || !measured.has(row))
 					? { key, align, measured: false }
 					: undefined;
+			setScrollPin(alignment?.key ?? null);
 			// A scroll already queued before an explicit request belongs to the old view.
+			followEnd = false;
 			didScroll = false;
 			tracker.scrollTo(index, align, model);
 			sync();
@@ -349,6 +383,7 @@ export function VirtualList(props: VirtualListProps) {
 		ref,
 	} = props;
 	const [range, setRange] = useState(EMPTY_RANGE);
+	const [scrollPin, setScrollPin] = useState<ItemKey | null>(null);
 	const [, setLayoutRevision] = useState(0);
 	const outer = useRef<HTMLDivElement>(null);
 	const list = useRef<HTMLUListElement>(null);
@@ -377,7 +412,9 @@ export function VirtualList(props: VirtualListProps) {
 				? null
 				: scrollTarget === "self"
 					? outer.current
-					: scrollTarget;
+					: typeof scrollTarget === "function"
+						? scrollTarget(element)
+						: scrollTarget;
 		const active = connectViewport(
 			view,
 			element,
@@ -385,6 +422,7 @@ export function VirtualList(props: VirtualListProps) {
 			() => layout.current,
 			rows,
 			setRange,
+			setScrollPin,
 			() => {
 				setLayoutRevision((revision) => revision + 1);
 			},
@@ -408,6 +446,9 @@ export function VirtualList(props: VirtualListProps) {
 			scrollToIndex(index, align = "auto") {
 				connection.current?.scrollToIndex(index, align);
 			},
+			remeasure() {
+				connection.current?.remeasure();
+			},
 		}),
 		[],
 	);
@@ -415,16 +456,20 @@ export function VirtualList(props: VirtualListProps) {
 	if (count !== heightIndex.size)
 		throw new RangeError("VirtualList count must match heightIndex.size");
 	const children: ReactNode[] = [];
-	for (const segment of buildSegments(
-		heightIndex,
-		range,
-		pinnedIndexes(props),
-	)) {
+	const pinned =
+		scrollPin === null
+			? pinnedIndexes(props)
+			: pinnedIndexes({
+					...props,
+					pinnedKeys: [...(props.pinnedKeys ?? []), scrollPin],
+				});
+	for (const segment of buildSegments(heightIndex, range, pinned)) {
 		if (segment.kind === "spacer") {
 			children.push(
 				<li
 					key={`spacer:${segment.from}`}
 					aria-hidden="true"
+					className="fo-virtual-spacer"
 					style={{ display: "block", height: segment.height }}
 				/>,
 			);

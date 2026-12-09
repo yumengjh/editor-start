@@ -66,6 +66,11 @@ export function EditorPage() {
 	const { t } = useTranslation();
 	const [theme, setTheme] = useState<Theme>(readTheme);
 	const [bench] = useState(readBenchParams);
+	const [virtualize] = useState(() => {
+		if (typeof window === "undefined") return undefined;
+		const value = new URLSearchParams(window.location.search).get("virtualize");
+		return value === "1" ? true : value === "0" ? false : undefined;
+	});
 
 	const header = useMemo(() => {
 		const language: CustomItem = {
@@ -86,6 +91,7 @@ export function EditorPage() {
 			className="app-editor"
 			locale={locale}
 			defaultValue={bench ? "" : sampleMarkdown(locale)}
+			virtualize={virtualize}
 			storageKey={bench ? undefined : "folio"}
 			header={header}
 			theme={theme}

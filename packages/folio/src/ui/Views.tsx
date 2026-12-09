@@ -4,7 +4,14 @@ import {
 	useLayoutEffect,
 	useMemo,
 	useRef,
+	useState,
 } from "react";
+import {
+	blockHeight,
+	blockIndexAtOffset,
+	blockOffset,
+	relativeTop,
+} from "../dom/blockGeometry";
 import { serializeHtml } from "../markdown";
 import { BlockList } from "./BlockList";
 import { CodeArea, handleIndentKeys } from "./CodeArea";
@@ -139,14 +146,6 @@ export function SourceView() {
 /* Split view (source ⇄ WYSIWYG, synchronized)                         */
 /* ------------------------------------------------------------------ */
 
-function relTop(el: HTMLElement, scroller: HTMLElement) {
-	return (
-		el.getBoundingClientRect().top -
-		scroller.getBoundingClientRect().top +
-		scroller.scrollTop
-	);
-}
-
 export function SplitView() {
 	const { store } = useRuntime();
 	const ranges = useLineRanges();
@@ -157,17 +156,13 @@ export function SplitView() {
 	const layer = useRef<HTMLDivElement>(null);
 	const driver = useRef<"left" | "right" | null>(null);
 	const lock = useRef(0);
+	const [sourceCursor, setSourceCursor] = useState<string | null>(null);
 
-	// biome-ignore lint/correctness/useExhaustiveDependencies: rangeOf reads the current ranges
 	const activeLines = useMemo<[number, number] | null>(() => {
-		const r = activeId ? store.rangeOf(activeId) : undefined;
-		return r ? [r.from, r.to] : null;
+		const range = activeId ? ranges[store.indexOf(activeId)] : undefined;
+		return range ? [range.from, range.to] : null;
 	}, [activeId, ranges, store]);
 
-	const lineEls = () =>
-		Array.from(layer.current?.children ?? []) as HTMLElement[];
-
-	// biome-ignore lint/correctness/useExhaustiveDependencies: lineEls only reads a ref
 	const syncFromLeft = useCallback(() => {
 		const L = left.current;
 		const R = right.current;
@@ -180,32 +175,37 @@ export function SplitView() {
 			R.scrollTop = R.scrollHeight;
 			return;
 		}
-		const lines = lineEls();
-		if (!lines.length) return;
+		const lines = layer.current?.children;
+		const list = R.querySelector<HTMLElement>(".fo-blocks");
+		if (!lines?.length || !list) return;
 		const st = L.scrollTop;
-		let line = 0;
-		for (let i = 0; i < lines.length; i++) {
-			if (relTop(lines[i], L) > st) break;
-			line = i;
+		let lo = 0;
+		let hi = lines.length;
+		while (lo < hi) {
+			const mid = (lo + hi) >>> 1;
+			if (relativeTop(lines[mid], L) <= st) lo = mid + 1;
+			else hi = mid;
 		}
-		const range = ranges.find((r) => r.to >= line);
+		const index = store.indexAtSourceLine(Math.max(0, lo - 1));
+		const range = store.getRanges()[index];
 		if (!range) return;
 		const a = lines[range.from];
 		const b = lines[range.to] ?? a;
-		if (!a) return;
-		const top = relTop(a, L);
-		const bottom = relTop(b, L) + b.offsetHeight;
+		if (!a || !b) return;
+		const top = relativeTop(a, L);
+		const bottom = relativeTop(b, L) + b.getBoundingClientRect().height;
 		const frac = Math.max(
 			0,
 			Math.min(1, (st - top) / Math.max(1, bottom - top)),
 		);
-		const el = R.querySelector<HTMLElement>(`[data-block-id="${range.id}"]`);
-		if (!el) return;
+		const tree = store.blockTree;
 		R.scrollTop =
-			relTop(el, R) + frac * el.offsetHeight - Math.max(0, top - st);
-	}, [ranges, sync]);
+			relativeTop(list, R) +
+			blockOffset(list, tree, index) +
+			frac * blockHeight(list, tree, index) -
+			Math.max(0, top - st);
+	}, [store, sync]);
 
-	// biome-ignore lint/correctness/useExhaustiveDependencies: lineEls only reads a ref
 	const syncFromRight = useCallback(() => {
 		const L = left.current;
 		const R = right.current;
@@ -218,26 +218,26 @@ export function SplitView() {
 			L.scrollTop = L.scrollHeight;
 			return;
 		}
-		const st = R.scrollTop;
-		const els = Array.from(
-			R.querySelectorAll<HTMLElement>(".fo-blocks > [data-block-id]"),
-		);
-		const el = els.find((b) => relTop(b, R) + b.offsetHeight > st);
-		if (!el) return;
-		const range = ranges.find((r) => r.id === el.dataset.blockId);
-		const lines = lineEls();
-		if (!range || !lines[range.from]) return;
-		const elTop = relTop(el, R);
-		const frac = Math.max(
-			0,
-			Math.min(1, (st - elTop) / Math.max(1, el.offsetHeight)),
-		);
+		const list = R.querySelector<HTMLElement>(".fo-blocks");
+		const lines = layer.current?.children;
+		if (!list || !lines?.length) return;
+		const tree = store.blockTree;
+		const st = R.scrollTop - relativeTop(list, R);
+		const index = blockIndexAtOffset(list, tree, st);
+		const range = store.getRanges()[index];
+		if (!range) return;
 		const a = lines[range.from];
 		const b = lines[range.to] ?? a;
-		const top = relTop(a, L);
-		const bottom = relTop(b, L) + b.offsetHeight;
+		if (!a || !b) return;
+		const elTop = blockOffset(list, tree, index);
+		const frac = Math.max(
+			0,
+			Math.min(1, (st - elTop) / Math.max(1, blockHeight(list, tree, index))),
+		);
+		const top = relativeTop(a, L);
+		const bottom = relativeTop(b, L) + b.getBoundingClientRect().height;
 		L.scrollTop = top + frac * (bottom - top) - Math.max(0, elTop - st);
-	}, [ranges, sync]);
+	}, [store, sync]);
 
 	const onLeftScroll = () => {
 		if (driver.current !== "left" || lock.current) return;
@@ -258,54 +258,37 @@ export function SplitView() {
 			});
 		};
 		R.addEventListener("scroll", onScroll);
-		return () => R.removeEventListener("scroll", onScroll);
+		return () => {
+			R.removeEventListener("scroll", onScroll);
+			cancelAnimationFrame(lock.current);
+			lock.current = 0;
+		};
 	}, [syncFromRight]);
 
 	// Source caret → highlight and reveal the matching block.
 	const onCaretLine = useCallback(
 		(line: number) => {
-			const R = right.current;
-			if (!R) return;
-			const range =
-				ranges.find((r) => line >= r.from && line <= r.to) ??
-				ranges.find((r) => r.from > line);
-			for (const el of R.querySelectorAll(".fo-blk.fo-source-cursor"))
-				el.classList.remove("fo-source-cursor");
-			if (!range) return;
-			const el = R.querySelector<HTMLElement>(`[data-block-id="${range.id}"]`);
-			if (!el) return;
-			el.classList.add("fo-source-cursor");
-			const top = relTop(el, R);
-			if (
-				top < R.scrollTop ||
-				top + el.offsetHeight > R.scrollTop + R.clientHeight
-			) {
-				R.scrollTop = top - R.clientHeight / 3;
-			}
+			const ranges = store.getRanges();
+			const index = store.indexAtSourceLine(line);
+			const range = ranges[index];
+			const id = range && line <= range.to ? range.id : null;
+			setSourceCursor(id);
+			if (id) store.scrollToBlock(id);
 		},
-		[ranges],
+		[store],
 	);
 
 	// Editor caret → reveal the matching source lines.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: lineEls only reads a ref
 	useLayoutEffect(() => {
 		if (!activeLines || driver.current === "left") return;
 		const L = left.current;
-		const line = lineEls()[activeLines[0]];
+		const line = layer.current?.children[activeLines[0]];
 		if (!L || !line) return;
-		const top = relTop(line, L);
+		const top = relativeTop(line, L);
 		if (top < L.scrollTop || top > L.scrollTop + L.clientHeight - 40) {
 			L.scrollTop = top - L.clientHeight / 3;
 		}
 	}, [activeLines]);
-
-	useEffect(() => {
-		const R = right.current;
-		return () => {
-			for (const el of R?.querySelectorAll(".fo-blk.fo-source-cursor") ?? [])
-				el.classList.remove("fo-source-cursor");
-		};
-	}, []);
 
 	const claim = (side: "left" | "right") => () => {
 		driver.current = side;
@@ -342,7 +325,7 @@ export function SplitView() {
 					ref={right}
 				>
 					<div className="fo-page">
-						<BlockList />
+						<BlockList sourceCursor={sourceCursor} />
 					</div>
 				</div>
 			</section>

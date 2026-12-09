@@ -1,0 +1,28 @@
+export const SCROLLER_SELECTOR = "[data-scroller]";
+export const MOUNTED_BLOCKS = ":scope > .fo-blk, :scope > ul > li > .fo-blk";
+
+export function blockIdAtNode(root: HTMLElement, node: Node | null) {
+	const element = node instanceof Element ? node : node?.parentElement;
+	const block = element?.closest<HTMLElement>(".fo-blk[data-block-id]");
+	return block && root.contains(block) ? (block.dataset.blockId ?? null) : null;
+}
+
+export function scrollport(scroller: HTMLElement) {
+	const top = scroller.getBoundingClientRect().top + scroller.clientTop;
+	return { top, bottom: top + scroller.clientHeight };
+}
+
+/** Keep dragging even when the pointer is held still at the scrollport edge. */
+export function scrollAtEdge(scroller: HTMLElement | null, y: number) {
+	if (!scroller) return false;
+	const { top, bottom } = scrollport(scroller);
+	const edge = Math.min(48, scroller.clientHeight / 2);
+	const distance =
+		y < top + edge ? y - top - edge : Math.max(0, y - bottom + edge);
+	if (Math.abs(distance) < 1) return false;
+	const step =
+		Math.sign(distance) * Math.min(48, Math.ceil(Math.abs(distance) / 4));
+	const before = scroller.scrollTop;
+	scroller.scrollTop += step;
+	return scroller.scrollTop !== before;
+}
