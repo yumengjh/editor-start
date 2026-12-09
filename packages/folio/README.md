@@ -141,8 +141,6 @@ function PostEditor({ post }) {
 
 这些开关都能在运行中修改：原生用 `editor.update({ blockHandles: false })`，React 改 props，不需要重新挂载。
 
-在 ESM 构建中，首次进入源码或双栏模式时才加载源码视图。查找面板在所见即所得或双栏模式下首次按 `Ctrl/⌘+F` 时加载。设置 `shortcuts: false` 可关闭查找快捷键。
-
 ```ts
 const comment = createEditor("#comment", {
 	locale: "zh",
@@ -159,6 +157,20 @@ const comment = createEditor("#comment", {
 });
 // 发布：comment.getHTML() 或 comment.getMarkdown()，然后 comment.setMarkdown("", { history: false }) 清空
 ```
+
+### 按需加载
+
+ESM 构建（`@yumg/yueditor`、`@yumg/yueditor/react`）把较重的部分拆成单独的文件，关掉的功能不下载，开着的功能第一次用到时才下载。配置和 API 不变，不需要额外设置。
+
+| 部分 | 什么时候下载 | 不会下载的情况 |
+| --- | --- | --- |
+| 版本控制器（自动保存、IndexedDB） | 编辑器挂载后；此前调用 `saveVersion()` 等会等它加载完 | `versions: false` |
+| 版本历史面板与对比 | 第一次打开历史时，鼠标移到历史按钮上会提前下载 | 不打开历史 |
+| 虚拟滚动 | 文档超过 200 块时提前下载，超过 300 块启用 | 文档一直不长，或 `virtualize: false` |
+| 源码 / 双栏视图 | 第一次切换到这两种模式时 | `modes` 里没有 `source` 和 `split` |
+| 查找面板 | 第一次按 `Ctrl/⌘+F` 时 | `shortcuts: false` |
+
+首次下载（不含 React）从 463 KB 降到 347 KB，gzip 后从 135 KB 降到 104 KB。`folio.standalone.js` 仍是一个文件，这些部分都打在里面。`e2e/chunks.spec.ts` 检查它们没有回到首次下载里。
 
 完整编辑器内部用 React 渲染，Vue 等其他框架的页面同样会加载 React。只要一个不带 React 的最小输入框、不需要拖动手柄和浮动工具栏时，用下文的模块化入口。
 

@@ -29,6 +29,8 @@ const lazyParts = [
 	{ part: "version history overlay", marker: "fo-versions-body" },
 	{ part: "version controller", marker: "the document kept changing during the restore" },
 	{ part: "virtual list", marker: "fo-virtual-spacer" },
+	{ part: "source and split views", marker: "fo-split-divider" },
+	{ part: "find panel", marker: "fo-find-count" },
 ];
 
 // Uses the package build (packages/folio/dist); `pnpm test:e2e` builds it first.
