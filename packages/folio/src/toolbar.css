@@ -1,26 +1,63 @@
 .fo-m-toolbar {
 	display: flex;
-	gap: 6px;
+	gap: 4px;
 	align-items: center;
 	flex-wrap: wrap;
-	padding: 6px 10px;
-	background: color-mix(in srgb, currentColor 5%, transparent);
-}
-.fo-m-toolbar button,
-.fo-m-toolbar input {
-	color: inherit;
-	font: inherit;
-	border: 1px solid var(--fo-modular-border, #8e93a262);
-	border-radius: 6px;
-	background: transparent;
-	padding: 3px 8px;
+	padding: 6px 8px;
+	background: var(
+		--fo-toolbar-bg,
+		color-mix(in srgb, currentColor 4%, transparent)
+	);
+	border-bottom: 1px solid var(--fo-modular-border, #8e93a262);
 }
 .fo-m-toolbar button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 38px;
+	min-height: 38px;
+	padding: 4px 8px;
+	color: inherit;
+	font: inherit;
+	border: 1px solid transparent;
+	border-radius: 8px;
+	background: transparent;
 	cursor: pointer;
+	line-height: 1;
+}
+.fo-m-toolbar svg {
+	width: 18px;
+	height: 18px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
 }
 .fo-m-toolbar button:hover {
-	background: color-mix(in srgb, currentColor 9%, transparent);
+	background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.fo-m-toolbar button[aria-pressed="true"] {
+	color: var(--fo-toolbar-active-fg, currentColor);
+	background: var(
+		--fo-toolbar-active-bg,
+		color-mix(in srgb, currentColor 12%, transparent)
+	);
+	border-color: var(
+		--fo-toolbar-active-border,
+		color-mix(in srgb, currentColor 18%, transparent)
+	);
+}
+.fo-m-toolbar button:focus-visible {
+	outline: 2px solid var(--fo-modular-focus, currentColor);
+	outline-offset: -2px;
 }
 .fo-modular[data-readonly="true"] .fo-m-toolbar {
 	display: none;
+}
+@media (pointer: coarse) {
+	.fo-m-toolbar button {
+		min-width: 44px;
+		min-height: 44px;
+	}
 }

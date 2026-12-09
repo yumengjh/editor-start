@@ -345,6 +345,9 @@ const extensions = [
 // 将 extensions 传给 createModularEditor、FolioModular 或 FolioVue。
 ```
 
+顶部工具栏只渲染配置中列出的命令，需要对应的功能扩展。常见格式有内置 SVG 图标与选区状态；
+可用 `appearance: "text"` 改成文字按钮，自定义命令默认显示文字。省略工具栏扩展及其 CSS 即可不加载这套 UI。
+
 | 独立入口 | 能力及加载时机 |
 | --- | --- |
 | `features/formatting` | 加粗、斜体、删除线、下划线可按配置选择，命令实现首次调用时载入 |
