@@ -61,3 +61,44 @@ jobs:
           tag=latest
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then tag=next; fi
           npm publish --access public --tag "$tag"
+
+  verify-public-install:
+    name: Verify anonymous npm install
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Download and smoke-test the published release
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          unset NODE_AUTH_TOKEN NPM_TOKEN
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          cd "$scratch"
+          printf '%s\n' '{"private":true}' > package.json
+          touch empty-user.npmrc empty-global.npmrc
+          version="${RELEASE_TAG#v}"
+          for attempt in $(seq 1 18); do
+            if npm --userconfig "$scratch/empty-user.npmrc" --globalconfig "$scratch/empty-global.npmrc" --cache "$scratch/cache" --registry https://registry.npmjs.org install "@yumg/yueditor@$version" --ignore-scripts --omit=peer --no-audit --no-fund --fetch-retries=0 --fetch-timeout=10000 --prefer-online; then
+              node --input-type=module -e '
+                import { createModularEditor } from "@yumg/yueditor/modular";
+                import { existsSync, readFileSync } from "node:fs";
+                const root = "node_modules/@yumg/yueditor";
+                const manifest = JSON.parse(readFileSync(root + "/package.json"));
+                if (manifest.version !== process.argv[1] || typeof createModularEditor !== "function") process.exit(1);
+                for (const file of ["modular-react.js", "vue.js", "folio.iife.js", "folio.umd.js", "folio.umd.cjs"]) {
+                  if (!existsSync(root + "/dist/" + file)) throw Error("Missing public artifact: " + file);
+                }
+              ' "$version"
+              exit 0
+            fi
+            if [[ "$attempt" -lt 18 ]]; then sleep 20; fi
+          done
+          echo "::error::Publish returned success, but a fresh anonymous install failed. Rerun only this verification job after checking npm; do not publish the same version again."
+          exit 1
