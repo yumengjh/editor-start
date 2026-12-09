@@ -34,6 +34,37 @@ function emitStyles(): Plugin {
  */
 export default defineConfig(({ mode }) => {
 	const standalone = mode === "standalone";
+	const globals = mode === "globals";
+	if (globals) {
+		return {
+			plugins: [
+				{
+					name: "folio-copy-umd-for-node",
+					generateBundle(_options, bundle) {
+						const umd = bundle["folio.umd.js"];
+						if (umd?.type === "chunk") {
+							this.emitFile({
+								type: "asset",
+								fileName: "folio.umd.cjs",
+								source: umd.code,
+							});
+						}
+					},
+				},
+			],
+			build: {
+				emptyOutDir: false,
+				outDir: "dist",
+				minify: true,
+				lib: {
+					entry: src("modular.ts"),
+					name: "Folio",
+					formats: ["iife", "umd"],
+					fileName: (format) => `folio.${format}.js`,
+				},
+			},
+		};
+	}
 	return {
 		plugins: [react(), emitStyles()],
 		define: standalone
@@ -42,7 +73,7 @@ export default defineConfig(({ mode }) => {
 		build: {
 			outDir: "dist",
 			emptyOutDir: !standalone,
-			sourcemap: true,
+			sourcemap: false,
 			minify: true,
 			lib: standalone
 				? {

@@ -2,7 +2,7 @@
 
 基于块的 Markdown 富文本编辑器，面向超大文档：10 万块（约 500 万字）的文档 0.6 秒打开，输入和滚动都不卡。带版本历史与双栏对比，支持跨块选区。目前只有前端，数据保存在浏览器里。
 
-在线演示：<https://yumengjh.github.io/editor-start/>（英文版在 `/en`；`?bench=100000` 载入一篇 10 万块的生成文档）
+在线演示：<https://yueditor.yumg.cn/>（英文版在 `/en`；`?bench=100000` 载入一篇 10 万块的生成文档）
 
 仓库分为两部分：
 
@@ -128,7 +128,7 @@ defineBlock<{ src: string }>({
 
 ## 部署
 
-推送到 `main` 后，GitHub Actions 的 `Pages` 工作流运行 `pnpm build:pages`，把演示站预渲染成静态页面发布到 GitHub Pages；`CI` 工作流运行检查、单元测试和 Playwright。自己部署时，把 `.output/public` 放到任意静态托管即可，子路径通过 `FOLIO_PAGES_BASE` 设置。
+网站由 Vercel 从 `main` 部署，不再通过 GitHub Pages 自动发布。GitHub Actions 校验提交；从 `main` 打与包版本一致的 `v*` tag 会通过 npm Trusted Publishing 发包。
 
 ## 设计文档
 

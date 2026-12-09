@@ -1,5 +1,5 @@
 {
-  "name": "@folio/editor",
+  "name": "yueditor-folio",
   "version": "0.1.0",
   "description": "A modular block-based Markdown editor with DOM, React and Vue entry points.",
   "license": "MIT",
@@ -77,10 +77,16 @@
       "import": "./dist/features/counter.js"
     },
     "./features/toolbar.css": "./dist/toolbar.css",
-    "./features/counter.css": "./dist/counter.css"
+    "./features/counter.css": "./dist/counter.css",
+    "./iife": "./dist/folio.iife.js",
+    "./umd": {
+      "types": "./dist/types/modular.d.ts",
+      "require": "./dist/folio.umd.cjs",
+      "default": "./dist/folio.umd.js"
+    }
   },
   "scripts": {
-    "build": "vite build && vite build --mode standalone && tsc -p tsconfig.build.json",
+    "build": "vite build && vite build --mode standalone && vite build --mode globals && tsc -p tsconfig.build.json",
     "test": "vitest run"
   },
   "peerDependencies": {
@@ -106,5 +112,15 @@
     "wysiwyg",
     "rich text",
     "react"
-  ]
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yumengjh/editor-start.git",
+    "directory": "packages/folio"
+  },
+  "homepage": "https://yueditor.yumg.cn/",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
 }
