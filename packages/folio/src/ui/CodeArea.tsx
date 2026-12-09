@@ -100,9 +100,9 @@ function CodeAreaImpl(props: CodeAreaProps) {
 								: "fo-ln"
 						}
 						data-n={i + 1}
-						// biome-ignore lint/security/noDangerouslySetInnerHtml: output of our own escaping highlighter
 						// An empty line keeps its height with a zero-width space (escaped so
 						// editors cannot corrupt it into a visible character).
+						// biome-ignore lint/security/noDangerouslySetInnerHtml: output of our own escaping highlighter
 						dangerouslySetInnerHTML={{ __html: html || "\u200b" }}
 					/>
 				))}

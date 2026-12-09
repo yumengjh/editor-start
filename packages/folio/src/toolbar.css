@@ -1,0 +1,26 @@
+.fo-m-toolbar {
+	display: flex;
+	gap: 6px;
+	align-items: center;
+	flex-wrap: wrap;
+	padding: 6px 10px;
+	background: color-mix(in srgb, currentColor 5%, transparent);
+}
+.fo-m-toolbar button,
+.fo-m-toolbar input {
+	color: inherit;
+	font: inherit;
+	border: 1px solid var(--fo-modular-border, #8e93a262);
+	border-radius: 6px;
+	background: transparent;
+	padding: 3px 8px;
+}
+.fo-m-toolbar button {
+	cursor: pointer;
+}
+.fo-m-toolbar button:hover {
+	background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.fo-modular[data-readonly="true"] .fo-m-toolbar {
+	display: none;
+}

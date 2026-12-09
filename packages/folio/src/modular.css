@@ -1,0 +1,27 @@
+.fo-modular {
+	color: inherit;
+	border: 1px solid var(--fo-modular-border, #8e93a262);
+	border-radius: 12px;
+	overflow: hidden;
+}
+.fo-modular:focus-within {
+	border-color: var(--fo-modular-focus, #5b74d8);
+}
+.fo-m-surface {
+	box-sizing: border-box;
+	min-height: var(--fo-modular-min-height, 5.5em);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	padding: 12px;
+	outline: none;
+}
+.fo-modular[data-empty="true"] .fo-m-surface::before {
+	content: attr(data-placeholder);
+	color: inherit;
+	opacity: 0.55;
+	pointer-events: none;
+}
+.fo-m-before:empty,
+.fo-m-after:empty {
+	display: none;
+}

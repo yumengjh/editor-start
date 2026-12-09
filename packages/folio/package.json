@@ -1,10 +1,13 @@
 {
   "name": "@folio/editor",
   "version": "0.1.0",
-  "description": "A minimal, block-based Markdown editor: WYSIWYG, split, source and preview modes. Framework-free API plus a React component.",
+  "description": "A modular block-based Markdown editor with DOM, React and Vue entry points.",
   "license": "MIT",
   "type": "module",
-  "files": ["dist", "README.md"],
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/types/index.d.ts",
@@ -23,7 +26,58 @@
     },
     "./style.css": "./dist/style.css",
     "./standalone": "./dist/folio.standalone.js",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./modular": {
+      "types": "./dist/types/modular.d.ts",
+      "import": "./dist/modular.js"
+    },
+    "./extensions": {
+      "types": "./dist/types/extensions.d.ts",
+      "import": "./dist/extensions.js"
+    },
+    "./modular-react": {
+      "types": "./dist/types/modular-react.d.ts",
+      "import": "./dist/modular-react.js"
+    },
+    "./vue": {
+      "types": "./dist/types/vue.d.ts",
+      "import": "./dist/vue.js"
+    },
+    "./load-full": {
+      "types": "./dist/types/load-full.d.ts",
+      "import": "./dist/load-full.js"
+    },
+    "./modular.css": "./dist/modular.css",
+    "./features/formatting": {
+      "types": "./dist/types/features/formatting.d.ts",
+      "import": "./dist/features/formatting.js"
+    },
+    "./features/lists": {
+      "types": "./dist/types/features/lists.d.ts",
+      "import": "./dist/features/lists.js"
+    },
+    "./features/links": {
+      "types": "./dist/types/features/links.d.ts",
+      "import": "./dist/features/links.js"
+    },
+    "./features/markdown": {
+      "types": "./dist/types/features/markdown.d.ts",
+      "import": "./dist/features/markdown.js"
+    },
+    "./features/snapshots": {
+      "types": "./dist/types/features/snapshots.d.ts",
+      "import": "./dist/features/snapshots.js"
+    },
+    "./features/toolbar": {
+      "types": "./dist/types/features/toolbar.d.ts",
+      "import": "./dist/features/toolbar.js"
+    },
+    "./features/counter": {
+      "types": "./dist/types/features/counter.d.ts",
+      "import": "./dist/features/counter.js"
+    },
+    "./features/toolbar.css": "./dist/toolbar.css",
+    "./features/counter.css": "./dist/counter.css"
   },
   "scripts": {
     "build": "vite build && vite build --mode standalone && tsc -p tsconfig.build.json",
@@ -31,11 +85,26 @@
   },
   "peerDependencies": {
     "react": ">=18.2",
-    "react-dom": ">=18.2"
+    "react-dom": ">=18.2",
+    "vue": ">=3.4 <4"
   },
   "peerDependenciesMeta": {
-    "react": { "optional": true },
-    "react-dom": { "optional": true }
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    },
+    "vue": {
+      "optional": true
+    }
   },
-  "keywords": ["markdown", "editor", "block editor", "wysiwyg", "rich text", "react"]
+  "keywords": [
+    "markdown",
+    "editor",
+    "block editor",
+    "wysiwyg",
+    "rich text",
+    "react"
+  ]
 }
