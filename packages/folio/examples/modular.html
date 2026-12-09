@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Folio · 按需编辑器</title>
+	<link rel="stylesheet" href="../dist/modular.css">
+	<style>
+		:root { color-scheme: light dark; font: 16px/1.6 system-ui, sans-serif; }
+		body { max-width: 740px; margin: 0 auto; padding: 4rem clamp(1rem,5vw,3rem); }
+		h1 { margin: 0; font-size: clamp(2rem,7vw,3.2rem); letter-spacing: -.06em; }
+		p { margin-top: .4rem; }
+		fieldset { border: 0; padding: 0; margin: 1rem 0; display: flex; flex-wrap: wrap; gap: .7rem; }
+		label { font-size: .9rem; display: flex; gap: .25rem; padding: .25rem .6rem; border: 1px solid #8885; border-radius: 100px; }
+		pre { overflow-wrap: anywhere; white-space: pre-wrap; }
+	</style>
+</head>
+<body>
+<main>
+	<h1>一个编辑器，按需装配。</h1>
+	<p>初始只有原生输入；勾选下面的模块，再看 Network 面板。</p>
+	<fieldset id="features">
+		<legend>配置</legend>
+		<label><input type="checkbox" name="marks"> 加粗 / 斜体</label>
+		<label><input type="checkbox" name="lists"> 列表</label>
+		<label><input type="checkbox" name="toolbar"> 工具栏</label>
+		<label><input type="checkbox" name="counter"> 字数</label>
+	</fieldset>
+	<div id="editor"></div>
+	<pre id="result" aria-label="输出"></pre>
+</main>
+<script type="module">
+	import { createModularEditor } from "../dist/modular.js";
+	const featureSet = document.querySelector("#features");
+	const result = document.querySelector("#result");
+	let editor;
+	let sequence = 0;
+	function stylesheet(file, enabled) {
+		const id = `feature-css-${file}`;
+		const existing = document.getElementById(id);
+		if (!enabled) return existing?.remove();
+		if (existing) return;
+		const link = Object.assign(document.createElement("link"), {id, rel:"stylesheet", href:`../dist/${file}.css`});
+		document.head.append(link);
+	}
+	async function mount() {
+		const token = ++sequence;
+		const flags = new Set(Array.from(featureSet.querySelectorAll("input:checked"), (input) => input.name));
+		const specs = [];
+		const buttons = [];
+		if (flags.has("marks")) {
+			specs.push(import("../dist/features/formatting.js").then(({ formatting }) => formatting(["bold", "italic"])));
+			buttons.push({command:"bold",label:"加粗"}, {command:"italic",label:"斜体"});
+		}
+		if (flags.has("lists")) {
+			specs.push(import("../dist/features/lists.js").then(({ lists }) => lists(["bulletList"])));
+			buttons.push({command:"bulletList",label:"列表"});
+		}
+		if (flags.has("toolbar")) specs.push(import("../dist/features/toolbar.js").then(({ toolbar }) => toolbar(buttons)));
+		if (flags.has("counter")) specs.push(import("../dist/features/counter.js").then(({ counter }) => counter("字")));
+		try {
+			const extensions = await Promise.all(specs);
+			if (token !== sequence) return;
+			const html = editor?.getHTML();
+			editor?.destroy();
+			stylesheet("toolbar",flags.has("toolbar"));
+			stylesheet("counter",flags.has("counter"));
+			editor = createModularEditor("#editor", {
+				html, extensions, label: "正文", placeholder: "写一条评论或反馈…",
+				onChange: (content) => { result.textContent = content.html; },
+			});
+			await editor.ready;
+			if (token === sequence) result.textContent = editor.getHTML();
+		} catch (error) {
+			if (token === sequence) result.textContent = String(error);
+		}
+	}
+	featureSet.addEventListener("change", mount);
+	await mount();
+</script>
+</body>
+</html>

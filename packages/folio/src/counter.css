@@ -1,0 +1,12 @@
+.fo-m-footer {
+	display: flex;
+	gap: 6px;
+	align-items: center;
+	flex-wrap: wrap;
+	padding: 6px 10px;
+	background: color-mix(in srgb, currentColor 5%, transparent);
+}
+.fo-m-footer {
+	justify-content: end;
+	font-size: 0.8em;
+}

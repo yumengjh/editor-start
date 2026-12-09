@@ -2,7 +2,7 @@
 
 极简、基于块的 Markdown 编辑器，支持所见即所得、双栏对照、源码、预览四种模式。
 
-- **任何页面都能用**：`createEditor(element, options)` 不需要宿主使用任何框架；React 项目用 `<FolioEditor />`。
+- **任何页面都能用**：完整版 `createEditor(element, options)` 不要求宿主是 React 项目，但内部由 React 渲染；React 宿主也可直接用 `<FolioEditor />`。完全不带 React 时使用模块化入口。
 - **样式全部隔离**：类名带 `fo-` 前缀，CSS 变量带 `--fo-` 前缀，只作用于编辑器根元素和它的浮层，不依赖、也不影响宿主样式（不需要 Tailwind）。
 - **同一页面可以放多个编辑器**：状态、菜单、快捷键、文案都按实例隔离。
 - **内置中英文案**，可以逐条覆盖，也可以接入你自己的 i18n。
@@ -30,7 +30,7 @@ import "@folio/editor/style.css";
 
 编辑器默认撑满父元素高度（`height: 100%`，最小 18rem），请给容器一个高度。
 
-### 原生 JS（不使用任何框架）
+### 原生 JS 宿主（挂载 React 渲染的完整版）
 
 ```ts
 import { createEditor } from "@folio/editor";
@@ -311,3 +311,90 @@ store.getOutline();   // 标题列表；没有标题变化时返回同一个数�
 ```bash
 pnpm build   # dist/{index,react,core}.js（React 为 peer）、dist/folio.standalone.js（内置 React）、dist/style.css、dist/types
 ```
+
+## 按需装配：原生 DOM / React / Vue
+
+`@folio/editor/modular` 是独立的 DOM 入口：只负责编辑、选区和扩展生命周期，
+**不要求 React、React DOM 或 Vue**。评论框只是空扩展数组的一种用法。
+功能和控件是两层。例如，只装加粗但没有工具栏，宿主仍可通过
+`await editor.run("bold")` 或 Ctrl/⌘+B 做格式化。
+
+```ts
+import { createModularEditor } from "@folio/editor/modular";
+import "@folio/editor/modular.css"; // 可选，也可以全部用宿主样式
+
+const editor = createModularEditor("#comment", {
+  label: "评论",
+  placeholder: "写下你的想法…",
+  onChange: ({ text, html }) => { /* 交给宿主表单保存 */ },
+});
+await editor.ready;
+// editor.getText() / editor.getHTML() / editor.destroy()
+```
+
+想加功能和 UI 时，各自显式引入：
+
+```ts
+import { formatting } from "@folio/editor/features/formatting";
+import { toolbar } from "@folio/editor/features/toolbar";
+import "@folio/editor/features/toolbar.css"; // 只有用工具栏才需要
+const extensions = [
+  formatting(["bold", "italic"]),
+  toolbar([{ command: "bold", label: "加粗" }]),
+];
+// 将 extensions 传给 createModularEditor、FolioModular 或 FolioVue。
+```
+
+| 独立入口 | 能力及加载时机 |
+| --- | --- |
+| `features/formatting` | 加粗、斜体、删除线、下划线可按配置选择，命令实现首次调用时载入 |
+| `features/lists` / `features/links` | 列表、链接分别加载；`run("link", "https://…")` 可配自己的 URL 控件 |
+| `features/markdown` | `run("exportMarkdown")` 时才载入序列化器 |
+| `features/snapshots` | `saveSnapshot` / `restoreSnapshot` 为实例内存快照；只有 `compareSnapshot` 才载入差异算法 |
+| `features/toolbar` / `features/counter` | UI 独立选择，挂载时载入；样式也可单独选 |
+| `load-full` | `await mountFullEditor(el, options)` 时才加载现有完整编辑器；需要 React / React DOM 和完整 `style.css` |
+
+`@folio/editor/extensions` 是方便的统一导出；需要直接浏览器 ESM 或最小的依赖图时，
+优先用上面的单模块子路径。一个命令可有自己的 UI，也可以没有 UI。
+宿主可用 `EditorExtension.setup(editor)`、`registerCommand`、`mount("before" | "after", el)`
+接自定义功能；返回清理函数会在销毁时执行。受控数据是规范化 HTML，初始内容也可用纯文本；
+外部更新不重复触发写入回调。扩展配置在挂载时确定，更换配置请重新挂载。
+
+**React（只依赖 React 宿主）**
+
+```tsx
+import { FolioModular } from "@folio/editor/modular-react";
+<FolioModular value={html} onChange={({ html }) => setHtml(html)} extensions={extensions} />;
+```
+
+**Vue 3（无 React 依赖）**
+
+```vue
+<script setup>
+import { ref } from "vue";
+import { FolioVue } from "@folio/editor/vue";
+import "@folio/editor/modular.css";
+const html = ref("");
+</script>
+<template><FolioVue v-model="html" label="反馈" /></template>
+```
+
+模块版不是完整编辑器的皮肤：它不加载虚拟滚动、持久化版本库、双栏长文档引擎，
+这些仍在原完整入口。模块版自带浏览器输入、基础格式及可选内存快照；保存、上传、
+权限和长文档交给宿主或完整入口。发布评论时，服务端仍应校验输出。
+浏览器原生命令依赖 `execCommand`，当前有 Chromium 和 WebKit 的构建产物回归测试。
+
+### 看分包效果
+
+从仓库根目录：
+
+```bash
+pnpm install --frozen-lockfile
+pnpm --dir packages/folio build
+python3 -m http.server 4178 --directory packages/folio
+# 打开 http://localhost:4178/examples/modular.html
+```
+
+开始不勾选任何模块，打开 DevTools → Network，刷新只会请求 DOM 入口和一小块
+HTML 规范化代码；勾选工具栏后，再点「加粗」，可以分别看到 UI 与格式命令的请求。
+`e2e/modular.spec.ts` 会对实际请求做断言。

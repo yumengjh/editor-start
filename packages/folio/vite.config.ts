@@ -11,11 +11,18 @@ function emitStyles(): Plugin {
 	return {
 		name: "folio-emit-styles",
 		generateBundle() {
-			this.emitFile({
-				type: "asset",
-				fileName: "style.css",
-				source: readFileSync(src("style.css"), "utf8"),
-			});
+			for (const fileName of [
+				"style.css",
+				"modular.css",
+				"toolbar.css",
+				"counter.css",
+			]) {
+				this.emitFile({
+					type: "asset",
+					fileName,
+					source: readFileSync(src(fileName), "utf8"),
+				});
+			}
 		},
 	};
 }
@@ -36,7 +43,7 @@ export default defineConfig(({ mode }) => {
 			outDir: "dist",
 			emptyOutDir: !standalone,
 			sourcemap: true,
-			minify: standalone,
+			minify: true,
 			lib: standalone
 				? {
 						entry: src("index.ts"),
@@ -48,12 +55,25 @@ export default defineConfig(({ mode }) => {
 							index: src("index.ts"),
 							react: src("react.ts"),
 							core: src("core.ts"),
+							modular: src("modular.ts"),
+							extensions: src("extensions.ts"),
+							"features/formatting": src("features/formatting.ts"),
+							"features/lists": src("features/lists.ts"),
+							"features/links": src("features/links.ts"),
+							"features/markdown": src("features/markdown.ts"),
+							"features/snapshots": src("features/snapshots.ts"),
+							"features/toolbar": src("features/toolbar.ts"),
+							"features/counter": src("features/counter.ts"),
+
+							"modular-react": src("modular-react.tsx"),
+							vue: src("vue.ts"),
+							"load-full": src("load-full.ts"),
 						},
 						formats: ["es"],
 					},
 			rollupOptions: standalone
 				? {}
-				: { external: [/^react($|\/)/, /^react-dom($|\/)/] },
+				: { external: [/^react($|\/)/, /^react-dom($|\/)/, /^vue($|\/)/] },
 		},
 	};
 });

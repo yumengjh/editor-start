@@ -1,8 +1,8 @@
 /**
  * Folio — a block-based Markdown editor.
  *
- * Main entry, framework-free: `createEditor(element, options)` mounts an
- * editor into any page. React apps can use `@folio/editor/react` instead.
+ * Full entry: `createEditor(element, options)` mounts the React-backed UI
+ * into any page. For an editor without React use `@folio/editor/modular`.
  */
 export * from "./core";
 export {
