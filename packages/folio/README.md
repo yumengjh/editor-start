@@ -114,7 +114,7 @@ function PostEditor({ post }) {
 | `markdownShortcuts` | 行首 `# ` `- ` `> ` 等自动转换 | `true` |
 | `shortcuts` | 编辑器级快捷键（`Ctrl+S` `Ctrl+/` `Ctrl+Shift+1–4`），只在编辑器内生效 | `true` |
 | `dropImport` | 拖入 `.md` 文件导入 | `true` |
-| `storageKey` | 用 localStorage 自动保存文档、模式、设置和主题（停止输入 0.5 秒后在浏览器空闲时保存，文档没变则跳过）；不传则由你通过 `onChange` 自行保存 | — |
+| `storageKey` | 自动将文档按块保存到 IndexedDB，模式、设置和主题保存在 localStorage。首次加载时会导入同键的旧草稿。保存会在停止输入约 0.5 秒后调度。不传则由你通过 `onChange` 自行保存 | — |
 | `onSave(editor)` | `Ctrl/⌘+S`；用 `editor.getMarkdown()` 读取全文 | 有 `storageKey` 时保存到本地 |
 | `uploadImage(file)` | 粘贴、拖入、选择的图片如何变成 URL | 转为 data URL |
 | `confirm(message)` | 新建、导入前的确认，可返回 Promise | `window.confirm` |
