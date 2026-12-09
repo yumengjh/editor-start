@@ -170,7 +170,9 @@ ESM 构建（`@yumg/yueditor`、`@yumg/yueditor/react`）把较重的部分拆�
 | 源码 / 双栏视图 | 第一次切换到这两种模式时 | `modes` 里没有 `source` 和 `split` |
 | 查找面板 | 第一次按 `Ctrl/⌘+F` 时 | `shortcuts: false` |
 
-首次下载（不含 React）从 463 KB 降到 347 KB，gzip 后从 135 KB 降到 104 KB。`folio.standalone.js` 仍是一个文件，这些部分都打在里面。`e2e/chunks.spec.ts` 检查它们没有回到首次下载里。
+网络慢或断开时：下载超过 0.3 秒会在原位置显示“正在加载…”，超过 6 秒提示网络较慢；下载失败显示原因和“重试”按钮，编辑器其余部分照常可用，内容不受影响。浏览器会记住下载失败的模块，重试时会带上新的查询参数重新下载。提示文案在 `lazy` 下，可以用 `messages` 覆盖。
+
+首次下载（不含 React）从 463 KB 降到 352 KB，gzip 后从 135 KB 降到 105 KB。`folio.standalone.js` 仍是一个文件，这些部分都打在里面。`e2e/chunks.spec.ts` 检查它们没有回到首次下载里，`e2e/lazy-loading.spec.ts` 模拟慢网络和下载失败。
 
 完整编辑器内部用 React 渲染，Vue 等其他框架的页面同样会加载 React。只要一个不带 React 的最小输入框、不需要拖动手柄和浮动工具栏时，用下文的模块化入口。
 

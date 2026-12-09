@@ -23,6 +23,7 @@ import { BlockMenu } from "./BlockMenu";
 import { BlockView } from "./BlockView";
 import { startBlockDrag } from "./blockDrag";
 import { useEditor, useRuntime } from "./context";
+import { LoadNotice } from "./LazyPart";
 import { TextSelectionController } from "./selection/controller";
 import {
 	blockIdAtNode,
@@ -64,7 +65,11 @@ export function BlockList(props: Props) {
 	const wantVirtual =
 		options.virtualize === true ||
 		(options.virtualize !== false && blocks.length > AUTO_VIRTUALIZE_AFTER);
-	const runtime = useVirtualRuntime(
+	const {
+		runtime,
+		failed: virtualFailed,
+		retry: retryVirtual,
+	} = useVirtualRuntime(
 		options.virtualize === true ||
 			(options.virtualize !== false && blocks.length > PRELOAD_VIRTUAL_AFTER),
 	);
@@ -628,7 +633,14 @@ export function BlockList(props: Props) {
 					scrollTarget={findEditorScroller}
 				/>
 			) : loadingVirtual && blocks.length > PLAIN_WHILE_LOADING_UP_TO ? (
-				<div className="fo-blocks" data-loading="" />
+				<div className="fo-blocks" data-loading="">
+					<LoadNotice
+						part="longDoc"
+						kind="inline"
+						failed={virtualFailed}
+						onRetry={retryVirtual}
+					/>
+				</div>
 			) : (
 				<div
 					className="fo-blocks"

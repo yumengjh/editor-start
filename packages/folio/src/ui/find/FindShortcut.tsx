@@ -1,15 +1,13 @@
-import {
-	lazy,
-	Suspense,
-	useCallback,
-	useEffect,
-	useRef,
-	useState,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useEditor, useRuntime } from "../context";
+import { LazyBoundary, lazyPart } from "../LazyPart";
+import { retryableImport } from "../lazyImport";
 
 // Only load the panel after a find shortcut opens it.
-const FindPanel = lazy(() => import("./FindPanel"));
+const importPanel = retryableImport(() => import("./FindPanel"));
+const FindPanel = lazyPart(() =>
+	importPanel().then((module) => module.default),
+);
 
 export function FindShortcut() {
 	const mode = useEditor((state) => state.mode);
@@ -72,8 +70,8 @@ function BlockFind() {
 	}, [close, layer, root]);
 
 	return open ? (
-		<Suspense fallback={null}>
+		<LazyBoundary part="find" kind="floating" onClose={close}>
 			<FindPanel close={close} panel={panel} input={input} />
-		</Suspense>
+		</LazyBoundary>
 	) : null;
 }

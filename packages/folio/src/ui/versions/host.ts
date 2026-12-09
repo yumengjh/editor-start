@@ -6,6 +6,7 @@ import type {
 	VersionInfo,
 	VersionPatch,
 } from "../../versions/store/versionStore";
+import { retryableImport } from "../lazyImport";
 
 export interface VersionsSettings {
 	enabled: boolean;
@@ -23,8 +24,9 @@ interface Preferences {
 }
 
 type Runtime = typeof import("../../versions/integration/versionsRuntime");
-const loadRuntime = (): Promise<Runtime> =>
-	import("../../versions/integration/versionsRuntime");
+const loadRuntime: () => Promise<Runtime> = retryableImport(
+	() => import("../../versions/integration/versionsRuntime"),
+);
 
 const prefsKey = (storageKey?: string) =>
 	`${storageKey ?? "folio"}:versions:prefs`;
@@ -67,6 +69,8 @@ export interface VersionsView {
 	readonly persistent: boolean;
 	/** Bumps when the controller changes (connected, disconnected). */
 	readonly generation: number;
+	/** The versions code failed to download; `retry()` tries again. */
+	readonly failed: boolean;
 }
 
 const hosts = new WeakMap<EditorStore, VersionsHost>();
@@ -113,6 +117,8 @@ export class VersionsHost {
 	private storageKey?: string;
 	/** Set when the versions code failed to load; calls reject with it. */
 	private failure: Error | null = null;
+	/** Downloads the versions code again after a failure. */
+	private reload: (() => void) | null = null;
 
 	constructor(
 		readonly store: EditorStore,
@@ -129,6 +135,7 @@ export class VersionsHost {
 			...readPreferences(settings.storageKey),
 			persistent: Boolean(settings.storageKey),
 			generation: 0,
+			failed: false,
 		};
 	}
 
@@ -239,20 +246,28 @@ export class VersionsHost {
 		}
 		let stopped = false;
 		let teardown: (() => void) | undefined;
-		this.failure = null;
-		loadRuntime().then(
-			(runtime) => {
-				if (!stopped) teardown = this.attach(runtime, settings);
-			},
-			(reason: unknown) => {
-				if (stopped) return;
-				this.failure =
-					reason instanceof Error ? reason : new Error(String(reason));
-				this.rejectWaiting(this.failure);
-			},
-		);
+		const start = () => {
+			this.failure = null;
+			this.reload = null;
+			if (this.view.failed) this.setView({ failed: false });
+			loadRuntime().then(
+				(runtime) => {
+					if (!stopped) teardown = this.attach(runtime, settings);
+				},
+				(reason: unknown) => {
+					if (stopped) return;
+					this.failure =
+						reason instanceof Error ? reason : new Error(String(reason));
+					this.reload = start;
+					this.setView({ failed: true });
+					this.rejectWaiting(this.failure);
+				},
+			);
+		};
+		start();
 		return () => {
 			stopped = true;
+			this.reload = null;
 			teardown?.();
 		};
 	}
@@ -307,6 +322,11 @@ export class VersionsHost {
 					database.close();
 				});
 		};
+	}
+
+	/** Download the versions code again after it failed. */
+	retry() {
+		this.reload?.();
 	}
 
 	private rejectWaiting(error: Error) {

@@ -1,10 +1,7 @@
-import {
-	lazy,
-	type KeyboardEvent as ReactKeyboardEvent,
-	Suspense,
-	useEffect,
-} from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, useEffect } from "react";
 import { useRuntime } from "../context";
+import { LazyBoundary, LoadNotice, lazyPart } from "../LazyPart";
+import { retryableImport } from "../lazyImport";
 import { useVersionsView, type VersionsHost, versionsHostOf } from "./host";
 import { VersionIcons } from "./icons";
 
@@ -14,9 +11,9 @@ import { VersionIcons } from "./icons";
  * is a separate chunk, fetched the first time the history opens; hovering
  * or focusing the button fetches it ahead.
  */
-const loadOverlay = () => import("./VersionsOverlay");
-const LazyOpenOverlay = lazy(() =>
-	loadOverlay().then((module) => ({ default: module.OpenOverlay })),
+const loadOverlay = retryableImport(() => import("./VersionsOverlay"));
+const LazyOpenOverlay = lazyPart(() =>
+	loadOverlay().then((module) => module.OpenOverlay),
 );
 const preload = () => {
 	void loadOverlay().catch(() => undefined);
@@ -54,9 +51,21 @@ function Overlay({
 	}, [root, host, shortcuts, view.enabled]);
 
 	const controller = host.current;
-	if (!view.open || !controller) return null;
+	if (!view.open) return null;
+	const close = () => host.close();
+	// Opened before the controller code arrived (or after it failed to).
+	if (!controller)
+		return (
+			<LoadNotice
+				part="versions"
+				kind="overlay"
+				failed={view.failed}
+				onRetry={() => host.retry()}
+				onClose={close}
+			/>
+		);
 	return (
-		<Suspense fallback={null}>
+		<LazyBoundary part="versions" kind="overlay" onClose={close}>
 			<LazyOpenOverlay
 				key={view.generation}
 				host={host}
@@ -64,7 +73,7 @@ function Overlay({
 				view={view}
 				confirm={confirm}
 			/>
-		</Suspense>
+		</LazyBoundary>
 	);
 }
 

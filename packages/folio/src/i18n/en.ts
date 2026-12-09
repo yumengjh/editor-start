@@ -321,6 +321,19 @@ export const en = {
 		next: "Next match",
 		close: "Close find",
 	},
+	lazy: {
+		loading: "Loading {{part}}…",
+		slow: "Still loading {{part}}. The connection seems slow.",
+		failed: "Couldn't load {{part}}. Check your connection and try again.",
+		retry: "Retry",
+		close: "Close",
+		parts: {
+			versions: "version history",
+			source: "the source view",
+			find: "find",
+			longDoc: "the long-document view",
+		},
+	},
 } as const;
 
 /** Shape of a full message table (all strings). */

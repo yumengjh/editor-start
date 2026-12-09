@@ -317,4 +317,17 @@ export const zh: Messages = {
 		next: "下一个匹配项",
 		close: "关闭查找",
 	},
+	lazy: {
+		loading: "正在加载{{part}}…",
+		slow: "{{part}}还在加载，网络似乎较慢。",
+		failed: "{{part}}加载失败，请检查网络后重试。",
+		retry: "重试",
+		close: "关闭",
+		parts: {
+			versions: "版本历史",
+			source: "源码视图",
+			find: "查找",
+			longDoc: "长文档视图",
+		},
+	},
 };

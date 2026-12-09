@@ -2040,6 +2040,92 @@ body.fo-dragging-blocks * {
 }
 
 /* ==================================================================== */
+/* Parts loaded on first use: loading and failure notices                */
+/* ==================================================================== */
+
+.fo-load-notice {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	pointer-events: none;
+}
+.fo-load-notice.overlay {
+	position: absolute;
+	inset: 0;
+	z-index: 60;
+	background: color-mix(in srgb, var(--fo-bg) 72%, transparent);
+}
+.fo-load-notice.fill {
+	position: absolute;
+	inset: 0;
+	z-index: 1;
+	background: var(--fo-bg);
+}
+.fo-load-notice.inline {
+	min-height: 12rem;
+}
+.fo-load-notice.floating {
+	position: absolute;
+	inset-block-start: 3.25rem;
+	inset-inline-end: 1rem;
+	z-index: 20;
+	max-width: calc(100% - 2rem);
+}
+.fo-load-notice[data-state="hidden"] {
+	background: transparent;
+}
+.fo-load-card {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 0.6rem;
+	max-width: 26rem;
+	padding: 0.6rem 0.85rem;
+	border: 1px solid var(--fo-border);
+	border-radius: 8px;
+	background: var(--fo-elev);
+	box-shadow: var(--fo-shadow);
+	color: var(--fo-text-2);
+	font-size: 0.8125rem;
+	pointer-events: auto;
+}
+.fo-load-card p {
+	margin: 0;
+}
+.fo-load-actions {
+	display: flex;
+	gap: 0.4rem;
+}
+.fo-load-notice .fo-text-btn.primary {
+	border-color: var(--fo-primary);
+	background: var(--fo-primary);
+	color: var(--fo-primary-text);
+}
+.fo-load-notice .fo-text-btn.primary:hover {
+	border-color: var(--fo-primary-hover);
+	background: var(--fo-primary-hover);
+}
+.fo-load-spinner {
+	flex: none;
+	width: 14px;
+	height: 14px;
+	border: 2px solid var(--fo-border);
+	border-top-color: var(--fo-primary);
+	border-radius: 50%;
+	animation: fo-spin 0.8s linear infinite;
+}
+@keyframes fo-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.fo-load-spinner {
+		animation-duration: 2.4s;
+	}
+}
+
+/* ==================================================================== */
 /* Compact layout: an input-like box for comments and short forms        */
 /* ==================================================================== */
 
@@ -2053,9 +2139,6 @@ body.fo-dragging-blocks * {
 }
 .folio[data-layout="compact"][data-handles] {
 	--gutter: 2.5rem;
-}
-.folio[data-layout="compact"]:focus-within {
-	border-color: var(--fo-primary);
 }
 .folio[data-layout="compact"] .fo-topbar {
 	height: 2.5rem;

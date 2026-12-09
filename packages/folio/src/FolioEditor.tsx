@@ -2,9 +2,7 @@ import "./blocks";
 import {
 	type CSSProperties,
 	forwardRef,
-	lazy,
 	type ReactNode,
-	Suspense,
 	useCallback,
 	useEffect,
 	useId,
@@ -56,6 +54,7 @@ import { FormatToolbar } from "./ui/FormatToolbar";
 import { FindShortcut } from "./ui/find/FindShortcut";
 import { InlineToolbar } from "./ui/InlineToolbar";
 import { Icons } from "./ui/icons";
+import { LazyBoundary, lazyPart } from "./ui/LazyPart";
 import { richControllers } from "./ui/RichText";
 import { SlashMenu } from "./ui/SlashMenu";
 import { loadSourceViews } from "./ui/sourceViewLoader";
@@ -661,9 +660,12 @@ function Frame({
 	);
 }
 
-const SourceViews = lazy(loadSourceViews);
+const SourceViews = lazyPart(() =>
+	loadSourceViews().then((module) => module.default),
+);
 
 function Body({ toolbarItems }: { toolbarItems: ToolbarItem[] }) {
+	const { store } = useRuntime();
 	const mode = useEditor((s) => s.mode);
 	const settings = useEditor((s) => s.settings);
 	const showOutline = settings.outline && mode !== "split";
@@ -677,20 +679,13 @@ function Body({ toolbarItems }: { toolbarItems: ToolbarItem[] }) {
 				<main className="fo-stage">
 					{mode === "wysiwyg" ? <WysiwygView /> : null}
 					{mode === "split" || mode === "source" ? (
-						<Suspense
-							fallback={
-								<div
-									className="fo-scroller fo-source-scroller"
-									aria-busy="true"
-								>
-									<div className="fo-page fo-source-page">
-										<div className="fo-md-source" />
-									</div>
-								</div>
-							}
+						<LazyBoundary
+							part="source"
+							kind="fill"
+							onClose={() => store.setMode("wysiwyg")}
 						>
 							<SourceViews split={mode === "split"} />
-						</Suspense>
+						</LazyBoundary>
 					) : null}
 					{mode === "preview" ? <PreviewView /> : null}
 				</main>

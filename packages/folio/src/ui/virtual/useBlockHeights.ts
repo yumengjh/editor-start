@@ -8,6 +8,7 @@ import {
 } from "react";
 import type { Block } from "../../model/types";
 import type { EditorStore } from "../../store/store";
+import { retryableImport } from "../lazyImport";
 import type { HeightEstimator } from "./estimator";
 import type { Measurement } from "./types";
 import type { VirtualListHandle } from "./VirtualList";
@@ -17,10 +18,11 @@ import type { VirtualListHandle } from "./VirtualList";
  * that never reach the virtualization threshold never download it.
  */
 export type VirtualRuntime = typeof import("./virtualRuntime");
+const importRuntime = retryableImport(() => import("./virtualRuntime"));
 let loaded: VirtualRuntime | null = null;
 let pending: Promise<VirtualRuntime> | null = null;
 function loadRuntime(): Promise<VirtualRuntime> {
-	pending ??= import("./virtualRuntime").then(
+	pending ??= importRuntime().then(
 		(runtime) => {
 			loaded = runtime;
 			return runtime;
@@ -33,23 +35,39 @@ function loadRuntime(): Promise<VirtualRuntime> {
 	return pending;
 }
 
-/** The windowing code once loaded; starts loading when `needed`. */
-export function useVirtualRuntime(needed: boolean): VirtualRuntime | null {
+/**
+ * The windowing code once loaded; starts loading when `needed`. `failed` is
+ * set when the download failed, and `retry` starts it again.
+ */
+export function useVirtualRuntime(needed: boolean): {
+	runtime: VirtualRuntime | null;
+	failed: boolean;
+	retry(): void;
+} {
 	const [runtime, setRuntime] = useState(loaded);
+	const [failed, setFailed] = useState(false);
+	const [attempt, setAttempt] = useState(0);
 	useEffect(() => {
 		if (!needed || runtime) return;
+		void attempt;
 		let active = true;
 		loadRuntime().then(
 			(value) => {
 				if (active) setRuntime(value);
 			},
-			() => undefined,
+			() => {
+				if (active) setFailed(true);
+			},
 		);
 		return () => {
 			active = false;
 		};
-	}, [needed, runtime]);
-	return runtime;
+	}, [needed, runtime, attempt]);
+	const retry = useCallback(() => {
+		setFailed(false);
+		setAttempt((value) => value + 1);
+	}, []);
+	return { runtime, failed, retry };
 }
 
 const ESTIMATOR_OPTIONS = {
