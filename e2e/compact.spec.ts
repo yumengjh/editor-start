@@ -64,3 +64,49 @@ createEditor("#page", { locale: "zh", header: false, versions: false });
 	expect(await toolbar.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true);
 	expect(errors).toEqual([]);
 });
+
+// Server rendering outputs only a placeholder; for a compact box it should
+// already have about the mounted height, so the page does not jump.
+test("the server-rendered placeholder of a compact box keeps its mounted height", async ({ page }) => {
+	test.skip(!existsSync(new URL("react.js", dist)), "run `pnpm --dir packages/folio build` first");
+	const { createElement } = await import("react");
+	const { renderToString } = await import("react-dom/server");
+	const { FolioEditor } = await import(new URL("react.js", dist).href);
+	const options = { locale: "zh", layout: "compact", header: false, statusbar: false, blockHandles: false,
+		slashMenu: false, versions: false, toolbar: ["bold", "italic", "link"] };
+	const placeholder = renderToString(createElement(FolioEditor, options));
+	expect(placeholder).toContain("folio-loading");
+	expect(placeholder).toContain('data-layout="compact"');
+	expect(placeholder).not.toContain("fo-rich");
+	const noToolbar = renderToString(createElement(FolioEditor, { ...options, toolbar: false }));
+
+	await page.setViewportSize({ width: 640, height: 900 });
+	await page.route("http://folio.test/**", (route) => {
+		const name = new URL(route.request().url()).pathname.slice(1);
+		if (name === "") {
+			return route.fulfill({
+				contentType: "text/html",
+				body: `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/style.css"><style>body{margin:16px}</style></head><body>
+<div id="ssr">${placeholder}</div><div id="ssr-plain">${noToolbar}</div><div id="live"></div><div id="live-plain"></div>
+<script type="module">
+import { createEditor } from "/folio.standalone.js";
+const options = ${JSON.stringify(options)};
+createEditor("#live", options);
+createEditor("#live-plain", { ...options, toolbar: false });
+</script></body></html>`,
+			});
+		}
+		return route.fulfill({
+			contentType: name.endsWith(".css") ? "text/css" : "text/javascript",
+			body: readFileSync(new URL(name, dist)),
+		});
+	});
+	await page.goto("http://folio.test/");
+	await expect(page.locator("#live .fo-rich").first()).toBeVisible();
+	await expect(page.locator("#live-plain .fo-rich").first()).toBeVisible();
+	const height = async (selector: string) => (await page.locator(`${selector} > .folio`).boundingBox())!.height;
+	expect(Math.abs((await height("#ssr")) - (await height("#live")))).toBeLessThan(8);
+	expect(Math.abs((await height("#ssr-plain")) - (await height("#live-plain")))).toBeLessThan(8);
+	// After a moment the placeholder says the editor is loading.
+	await expect(page.locator("#ssr .fo-editor-loading")).toHaveAttribute("aria-busy", "true");
+});

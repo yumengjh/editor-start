@@ -235,6 +235,19 @@
 .folio-loading {
 	min-height: 18rem;
 }
+/* Reserve the compact box's height (text area, plus the toolbar when shown). */
+.folio.folio-loading[data-layout="compact"] {
+	min-height: calc(var(--fo-min-height, 6rem) + 1.25rem);
+}
+.folio.folio-loading[data-layout="compact"][data-toolbar] {
+	min-height: calc(var(--fo-min-height, 6rem) + 3.75rem);
+}
+.fo-editor-loading {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-height: inherit;
+}
 
 /* ==================================================================== */
 /* Layout                                                                */

@@ -1,4 +1,10 @@
 import type { EditorExtension } from "../modular";
+import { retryableImport } from "../ui/lazyImport";
+
+// A failed download can be retried: see retryableImport.
+const importToolbar = retryableImport(
+	() => import("../modular/plugins/toolbar"),
+);
 
 export interface ToolbarItem {
 	command: string;
@@ -12,7 +18,7 @@ export function toolbar(items: readonly ToolbarItem[]): EditorExtension {
 	return {
 		id: "toolbar",
 		async setup(editor) {
-			const { mountToolbar } = await import("../modular/plugins/toolbar");
+			const { mountToolbar } = await importToolbar();
 			return mountToolbar(editor, items);
 		},
 	};

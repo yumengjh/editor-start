@@ -63,7 +63,11 @@ import { HistoryButton, useVersionsHost, VersionsOverlay } from "./ui/versions";
 
 export interface FolioEditorProps extends FolioOptions {
 	style?: CSSProperties;
-	/** Rendered until the editor mounts on the client (SSR / first paint). */
+	/**
+	 * Rendered until the editor mounts on the client (SSR, first paint) and
+	 * while a `storageKey` draft is read. Default: "Loading the editor…"
+	 * after 0.3 s; `null` shows nothing.
+	 */
 	fallback?: ReactNode;
 	/** Mount on the first render (client-only hosts; no SSR placeholder). */
 	immediate?: boolean;
@@ -111,9 +115,19 @@ export const FolioEditor = forwardRef<FolioAPI, FolioEditorProps>(
 			<div
 				className={`folio folio-loading ${props.className ?? ""}`}
 				data-theme={theme}
+				data-layout={props.layout ?? "page"}
+				data-toolbar={props.toolbar === false ? undefined : ""}
 				style={props.style}
 			>
-				{props.fallback ?? null}
+				{props.fallback === undefined ? (
+					<EditorLoading
+						locale={props.locale}
+						messages={props.messages}
+						translate={props.translate}
+					/>
+				) : (
+					props.fallback
+				)}
 			</div>
 		);
 		if (!mounted) return fallback;
@@ -131,6 +145,28 @@ export const FolioEditor = forwardRef<FolioAPI, FolioEditorProps>(
 		return <EditorRoot {...props} apiRef={ref} />;
 	},
 );
+
+/** Shown while the editor mounts; quiet for a quick mount. */
+function EditorLoading(
+	props: Pick<FolioOptions, "locale" | "messages" | "translate">,
+) {
+	const [visible, setVisible] = useState(false);
+	useEffect(() => {
+		const timer = setTimeout(() => setVisible(true), 300);
+		return () => clearTimeout(timer);
+	}, []);
+	const t = createTranslator(props);
+	return (
+		<output className="fo-editor-loading" aria-busy="true">
+			{visible ? (
+				<span className="fo-load-card">
+					<span className="fo-load-spinner" aria-hidden="true" />
+					{t("lazy.loading", { part: t("lazy.parts.editor") })}
+				</span>
+			) : null}
+		</output>
+	);
+}
 
 type ApiRef = React.ForwardedRef<FolioAPI>;
 type EditorRootProps = FolioEditorProps & { apiRef: ApiRef };

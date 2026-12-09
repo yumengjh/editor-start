@@ -1,4 +1,10 @@
 import type { EditorCommand, EditorExtension } from "../modular";
+import { retryableImport } from "../ui/lazyImport";
+
+// A failed download can be retried: see retryableImport.
+const importSnapshots = retryableImport(
+	() => import("../modular/plugins/snapshots"),
+);
 
 export function snapshots(): EditorExtension {
 	return {
@@ -11,7 +17,7 @@ export function snapshots(): EditorExtension {
 				"compareSnapshot",
 			].map((name) =>
 				editor.registerCommand(name, async (value) => {
-					pending ??= import("../modular/plugins/snapshots")
+					pending ??= importSnapshots()
 						.then(({ commands }) => commands(editor))
 						.catch((error: unknown) => {
 							pending = undefined;

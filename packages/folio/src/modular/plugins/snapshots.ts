@@ -1,4 +1,7 @@
 import type { EditorCommand, ModularEditor } from "../../modular";
+import { retryableImport } from "../../ui/lazyImport";
+
+const importDiff = retryableImport(() => import("../../versions/inlineDiff"));
 
 export function commands(editor: ModularEditor): Record<string, EditorCommand> {
 	const snapshots = new Map<string, { text: string; html: string }>();
@@ -18,7 +21,7 @@ export function commands(editor: ModularEditor): Record<string, EditorCommand> {
 			const saved = name && snapshots.get(name);
 			if (!saved) return undefined;
 			const after = editor.getText();
-			const { diffText } = await import("../../versions/inlineDiff");
+			const { diffText } = await importDiff();
 			return diffText(saved.text, after);
 		},
 	};

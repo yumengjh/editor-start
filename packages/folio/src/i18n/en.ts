@@ -328,6 +328,7 @@ export const en = {
 		retry: "Retry",
 		close: "Close",
 		parts: {
+			editor: "the editor",
 			versions: "version history",
 			source: "the source view",
 			find: "find",

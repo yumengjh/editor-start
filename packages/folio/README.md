@@ -1,36 +1,37 @@
 # @yumg/yueditor
 
-极简、基于块的 Markdown 编辑器，支持所见即所得、双栏对照、源码、预览四种模式。
+基于块的 Markdown 编辑器，支持所见即所得、双栏对照、源码、预览四种模式，10 万块的文档也能流畅编辑。带版本历史与对比、跨块选区、虚拟滚动，较重的部分第一次用到时才下载。
 
-- **任何页面都能用**：完整版 `createEditor(element, options)` 不要求宿主是 React 项目，但内部由 React 渲染；React 宿主也可直接用 `<FolioEditor />`。完全不带 React 时使用模块化入口。
-- **样式全部隔离**：类名带 `fo-` 前缀，CSS 变量带 `--fo-` 前缀，只作用于编辑器根元素和它的浮层，不依赖、也不影响宿主样式（不需要 Tailwind）。
+- **任何页面都能用**：原生页面用 `createEditor(element, options)`，React 用 `<FolioEditor />`，Vue 等其他框架用 `createEditor()` 包一层。内部由 React 渲染，宿主不必是 React 项目。
+- **按场景开关功能**：顶栏、工具栏按钮、左侧拖动手柄、选中文字浮动工具栏、斜杠菜单、Markdown 快捷输入、状态栏、版本历史都能单独开关，`layout: "compact"` 给出评论框样式。
+- **按需加载**：版本历史、虚拟滚动、源码视图、查找面板拆成单独的文件，关掉的不下载，开着的第一次用到才下载；网络慢时显示加载提示，下载失败可以重试。
+- **样式全部隔离**：类名带 `fo-` 前缀，CSS 变量带 `--fo-` 前缀，只作用于编辑器根元素和它的浮层，不依赖、也不影响宿主样式。
 - **同一页面可以放多个编辑器**：状态、菜单、快捷键、文案都按实例隔离。
-- **内置中英文案**，可以逐条覆盖，也可以接入你自己的 i18n。
-- **可配置**：顶栏、工具栏、斜杠菜单、块类型、主题、存储、图片上传都能配置或替换。
-- **核心不依赖框架**：`@yumg/yueditor/core` 只有文档模型、Markdown 转换、状态和撤销栈，可以在 Node 或 Worker 里使用，也可以接自己的视图层。
+- **内置中英文案和浅色、深色主题**，可以运行中切换，文案可以逐条覆盖或接入你自己的 i18n。
+- **核心不依赖框架**：`@yumg/yueditor/core` 只有文档模型、Markdown 转换、状态和撤销栈，可以在 Node 或 Worker 里使用。
 
-```
-packages/folio/src
-├── core.ts / index.ts / react.ts   三个入口：纯逻辑 / 原生挂载 / React 组件
-├── model/  markdown/  store/  i18n/  blocks/schemas.ts    ← 纯 TypeScript，不含 React
-├── blocks/*.tsx  ui/  dom/                                 ← 视图层（内部使用 React）
-├── FolioEditor.tsx  vanilla.tsx  define.tsx  options.ts   ← 组件、原生挂载、自定义块、配置类型
-└── style.css                                               ← 唯一的样式文件
-```
+包里另有一套**模块化入口**（`@yumg/yueditor/modular`），是不依赖 React 的最小 contentEditable 编辑器，见文末“模块化入口”。
+
+| 需要 | 用 |
+| --- | --- |
+| 文档、公告、知识库等完整编辑 | 完整编辑器，默认配置 |
+| 评论框、回复框、短表单 | 完整编辑器，`layout: "compact"` 并关掉不需要的界面（见“按场景开关功能”） |
+| 不经过构建工具的页面 | `folio.standalone.js`，内置 React 的单文件版 |
+| 页面里完全不能有 React、只要加粗列表等基础格式 | 模块化入口 |
 
 ## 安装与引入
 
 ```bash
-pnpm add @yumg/yueditor react react-dom   # 原生用法也需要 react / react-dom（作为运行时）
+pnpm add @yumg/yueditor react react-dom   # 原生和 Vue 页面也需要 react、react-dom 作为运行时
 ```
 
 ```ts
 import "@yumg/yueditor/style.css";
 ```
 
-编辑器默认撑满父元素高度（`height: 100%`，最小 18rem），请给容器一个高度。
+`layout: "page"`（默认）时编辑器撑满父元素高度（`height: 100%`，最小 18rem），请给容器一个高度；`layout: "compact"` 时高度随内容变化。
 
-### 原生 JS 宿主（挂载 React 渲染的完整版）
+### 原生 JS
 
 ```ts
 import { createEditor } from "@yumg/yueditor";
@@ -46,11 +47,11 @@ const editor = createEditor("#editor", {
 
 editor.getMarkdown();
 editor.setMode("split");
-editor.update({ theme: "dark" });  // 运行时修改任意配置
+editor.update({ theme: "dark", blockHandles: false }); // 运行中修改任意配置，只传要改的项
 editor.destroy();
 ```
 
-不经过构建工具时，可以直接引入已打包 React 的单文件版本：
+不经过构建工具时，可以直接引入内置 React 的单文件版本（它不分包，所有功能都在这一个文件里）：
 
 ```html
 <link rel="stylesheet" href="/folio/style.css" />
@@ -85,7 +86,33 @@ function PostEditor({ post }) {
 }
 ```
 
-服务端渲染时组件只输出一个占位容器（可以用 `fallback` 指定占位内容），挂载到客户端后才创建编辑器，所以不需要再包一层 `lazy` 或 `ClientOnly`。
+修改 props 即可更新配置，不会重新挂载。组件只多两个 props：`fallback`（挂载前的占位内容，见“服务端渲染与加载状态”）和 `immediate`（纯客户端页面在第一次渲染就挂载，不经过占位）。
+
+### Vue
+
+完整编辑器没有单独的 Vue 组件，用 `createEditor()` 包一层即可：
+
+```js
+import { createEditor } from "@yumg/yueditor";
+import "@yumg/yueditor/style.css";
+import { defineComponent, h, onBeforeUnmount, onMounted, ref, watch } from "vue";
+
+export const FolioEditor = defineComponent({
+	props: { options: { type: Object, required: true } },
+	emits: ["ready"],
+	setup(props, { emit }) {
+		const element = ref(null);
+		let editor;
+		onMounted(() => {
+			editor = createEditor(element.value, props.options);
+			emit("ready", editor);
+		});
+		watch(() => props.options, (options) => editor?.update(options), { deep: true });
+		onBeforeUnmount(() => editor?.destroy());
+		return () => h("div", { ref: element });
+	},
+});
+```
 
 ## 配置项
 
@@ -97,7 +124,7 @@ function PostEditor({ post }) {
 | `onReady(editor)` | 挂载完成 | — |
 | `mode` / `defaultMode` / `onModeChange` | 视图模式：`wysiwyg` `split` `source` `preview` | `wysiwyg` |
 | `modes` | 模式切换中提供哪些模式 | 全部四种 |
-| `theme` / `defaultTheme` / `onThemeChange` | `light` `dark` `auto` | `auto` |
+| `theme` / `defaultTheme` / `onThemeChange` | `light` `dark` `auto`。`theme` 是受控值，要同时传 `onThemeChange`，否则顶栏的主题按钮点了不变；只给初始值用 `defaultTheme`（见“主题与语言”） | `auto` |
 | `settings` | 初始显示设置：`width` `font` `outline` `focusMode` `typewriter` `syncScroll` `toolbar` `inlineToolbar` | — |
 | `locale` | `zh`、`en` 或用 `registerLocale` 注册的语言 | `en` |
 | `messages` | 覆盖任意文案（部分对象即可） | — |
@@ -108,19 +135,21 @@ function PostEditor({ post }) {
 | `statusbar` | 底部状态栏 | `true` |
 | `logo` | 顶栏 Logo：SVG 字符串 / React 元素 / `false` | 内置 |
 | `readOnly` | 只读 | `false` |
+| `virtualize` | 只渲染视口附近的块：`"auto"` 超过 300 块时启用，`true` 总是启用，`false` 不启用（也不会下载这部分代码） | `"auto"`；`compact` 布局为 `false` |
 | `slashMenu` | `/` 菜单；传 id 数组只提供这些块，如 `["paragraph","h1","bulleted"]` | `true` |
 | `inlineToolbar` | 是否提供选中文字时的浮动工具栏（用户还可以在“显示设置”里开关，设置会持久化） | `true` |
 | `blockHandles` | 块左侧的拖动手柄和 `+` | `true` |
 | `markdownShortcuts` | 行首 `# ` `- ` `> ` 等自动转换 | `true` |
-| `shortcuts` | 编辑器级快捷键（`Ctrl+S` `Ctrl+/` `Ctrl+Shift+1–4`），只在编辑器内生效 | `true` |
+| `shortcuts` | 编辑器级快捷键（`Ctrl+S` `Ctrl+/` `Ctrl+Shift+1–4` `Ctrl+F`），只在编辑器内生效。`false` 时没有查找面板 | `true` |
 | `dropImport` | 拖入 `.md` 文件导入 | `true` |
 | `storageKey` | 自动将文档按块保存到 IndexedDB，模式、设置和主题保存在 localStorage。首次加载时会导入同键的旧草稿。保存会在停止输入约 0.5 秒后调度。不传则由你通过 `onChange` 自行保存 | — |
 | `onSave(editor)` | `Ctrl/⌘+S`；用 `editor.getMarkdown()` 读取全文 | 有 `storageKey` 时保存到本地 |
 | `uploadImage(file)` | 粘贴、拖入、选择的图片如何变成 URL | 转为 data URL |
 | `confirm(message)` | 新建、导入前的确认，可返回 Promise | `window.confirm` |
-| `versions` | 版本历史（见下文“版本历史”）：`true` / `false` / `{ auto: false }`（不自动保存，只保留手动保存的版本） | `true` |
+| `versions` | 版本历史（见下文“版本历史”）：`true` / `false` / `{ auto: false }`（不自动保存，只保留手动保存的版本）。`false` 时不下载版本相关的代码 | `true` |
 | `layout` | `page`：撑满容器高度的文档工作台；`compact`：评论、回复等短内容用的输入框样式，自带边框、留白小，高度随内容在 `--fo-min-height`（默认 `6rem`）和 `--fo-max-height`（默认不限）之间变化，默认不虚拟滚动 | `page` |
 | `className` / `style` | 根元素的类名 / 样式（`style` 仅 React） | — |
+| `fallback` / `immediate` | 仅 React：挂载前的占位内容（`null` 不显示）/ 第一次渲染就挂载 | 0.3 秒后显示“正在加载编辑器…” / `false` |
 
 ### 按场景开关功能
 
@@ -139,7 +168,7 @@ function PostEditor({ post }) {
 | 版本历史 | `versions` | `false` | `{ auto: true }` |
 | 模式 | `modes` | 只用默认的所见即所得 | `["wysiwyg", "preview"]` |
 
-这些开关都能在运行中修改：原生用 `editor.update({ blockHandles: false })`，React 改 props，不需要重新挂载。
+这些开关都能在运行中修改：原生用 `editor.update({ blockHandles: false })`，React 改 props，Vue 改传给包装组件的选项，都不需要重新挂载。
 
 ```ts
 const comment = createEditor("#comment", {
@@ -158,23 +187,67 @@ const comment = createEditor("#comment", {
 // 发布：comment.getHTML() 或 comment.getMarkdown()，然后 comment.setMarkdown("", { history: false }) 清空
 ```
 
-### 按需加载
+### 主题与语言
 
-ESM 构建（`@yumg/yueditor`、`@yumg/yueditor/react`）把较重的部分拆成单独的文件，关掉的功能不下载，开着的功能第一次用到时才下载。配置和 API 不变，不需要额外设置。
+主题（`light`、`dark`、`auto` 跟随系统）和语言（`zh`、`en` 或用 `registerLocale` 注册的语言）都能在运行中切换，编辑器的界面、菜单、浮层和加载提示一起变，文档内容不变。
+
+```ts
+// 宿主页面有自己的主题、语言开关时：传受控值，并接住编辑器顶栏主题按钮的改动
+const editor = createEditor("#editor", {
+	theme: page.theme,
+	locale: page.locale,
+	onThemeChange: (theme) => page.setTheme(theme), // 不传的话，顶栏的主题按钮点了不会变
+});
+page.onChange(({ theme, locale }) => editor.update({ theme, locale }));
+
+// 只想给初始值、让编辑器自己记住：
+createEditor("#editor", { defaultTheme: "dark", storageKey: "post-42" });
+```
+
+- `theme` 是受控值：传了它，编辑器只显示这个主题，顶栏的主题按钮通过 `onThemeChange` 告诉你用户想切到哪个，由你更新 `theme`。不需要受控时用 `defaultTheme`，设置了 `storageKey` 时编辑器会把用户的选择存在 localStorage。
+- 编辑器顶栏只有主题按钮（顶栏项 `theme`），没有语言按钮；语言由宿主通过 `locale` 决定。
+- 同一页面多个编辑器时，每个编辑器的主题和语言互相独立，宿主统一传值即可保持一致。
+- 深色下的颜色可以在 `.folio[data-theme="dark"]` 上覆盖 CSS 变量，见“主题与样式”。
+
+### 分包与按需加载
+
+ESM 构建（`@yumg/yueditor`、`@yumg/yueditor/react`）把较重的部分拆成单独的文件。不需要任何设置：关掉的功能不下载，开着的功能第一次用到时才下载。
 
 | 部分 | 什么时候下载 | 不会下载的情况 |
 | --- | --- | --- |
-| 版本控制器（自动保存、IndexedDB） | 编辑器挂载后；此前调用 `saveVersion()` 等会等它加载完 | `versions: false` |
-| 版本历史面板与对比 | 第一次打开历史时，鼠标移到历史按钮上会提前下载 | 不打开历史 |
+| 版本控制器（自动保存、IndexedDB） | 挂载后立即开始；此前调用 `saveVersion()` 等方法会等它下载完 | `versions: false` |
+| 版本历史面板与对比 | 第一次打开历史时；鼠标移到历史按钮上会提前下载 | 不打开历史 |
 | 虚拟滚动 | 文档超过 200 块时提前下载，超过 300 块启用 | 文档一直不长，或 `virtualize: false` |
-| 源码 / 双栏视图 | 第一次切换到这两种模式时 | `modes` 里没有 `source` 和 `split` |
-| 查找面板 | 第一次按 `Ctrl/⌘+F` 时 | `shortcuts: false` |
+| 源码与双栏视图 | 第一次切换到这两种模式时 | `modes` 里没有 `source` 和 `split` |
+| 查找面板 | 第一次按 `Ctrl/⌘ + F` 时 | `shortcuts: false` |
 
-网络慢或断开时：下载超过 0.3 秒会在原位置显示“正在加载…”，超过 6 秒提示网络较慢；下载失败显示原因和“重试”按钮，编辑器其余部分照常可用，内容不受影响。浏览器会记住下载失败的模块，重试时会带上新的查询参数重新下载。提示文案在 `lazy` 下，可以用 `messages` 覆盖。
+首次下载（不含 React）约 352 KB，gzip 后约 105 KB；拆分前是 463 KB 和 135 KB。单文件版 `folio.standalone.js` 不分包，这些部分都在里面。
 
-首次下载（不含 React）从 463 KB 降到 352 KB，gzip 后从 135 KB 降到 105 KB。`folio.standalone.js` 仍是一个文件，这些部分都打在里面。`e2e/chunks.spec.ts` 检查它们没有回到首次下载里，`e2e/lazy-loading.spec.ts` 模拟慢网络和下载失败。
+**网络慢或下载失败时**：
 
-完整编辑器内部用 React 渲染，Vue 等其他框架的页面同样会加载 React。只要一个不带 React 的最小输入框、不需要拖动手柄和浮动工具栏时，用下文的模块化入口。
+- 下载在 0.3 秒内完成时不显示任何东西；超过 0.3 秒，在那部分原本出现的位置显示“正在加载版本历史…”；超过 6 秒提示网络较慢，并可以关闭。
+- 下载失败显示“版本历史加载失败，请检查网络后重试”，带“重试”和“关闭”。源码视图点关闭会回到所见即所得。
+- 编辑区和其他功能始终可用，文档内容不受影响。版本控制器下载失败期间，`saveVersion()` 等方法会 reject。
+- 浏览器会记住下载失败的模块，同一地址再导入会直接报错。重试时编辑器给地址加上查询参数，让浏览器重新下载。
+- 提示文案在 `lazy` 下，可以用 `messages` 覆盖，例如 `messages: { lazy: { retry: "再试一次" } }`；样式类是 `.fo-load-notice`，颜色跟随主题。
+
+实现细节和检查方法见 [分包、按需加载与加载失败的处理](https://github.com/yumengjh/editor-start/blob/main/docs/design/2026-12-10-code-splitting.md)。
+
+### 服务端渲染与加载状态
+
+编辑器的加载分两段，分别由宿主和编辑器负责：
+
+- **下载编辑器本身的 JS 和 CSS**：这时编辑器的代码还不在页面上，只能由宿主显示骨架或提示，例如给容器放一段占位内容，或者用 `React.lazy(() => import("./PostEditor"))` 配合 `Suspense` 的 `fallback`。
+- **代码到了以后**：`<FolioEditor />` 第一次渲染只输出一个占位容器，挂载到浏览器后才创建编辑器；设置了 `storageKey` 时，从 IndexedDB 读草稿期间也显示这个占位。占位默认在 0.3 秒后显示“正在加载编辑器…”，用 `fallback` 换成自己的内容，`fallback={null}` 什么也不显示。占位按 `layout` 预留高度，`compact` 评论框挂载前后高度基本一致，页面不会跳动。之后按需下载的部分由上一节的提示负责。
+
+服务端渲染（Next.js、TanStack Start 等）时，组件在服务端只输出这个占位，不渲染正文，也不访问 `window`，所以不需要包一层 `lazy` 或 `ClientOnly`。需要把正文输出给搜索引擎时，在服务端用核心生成 HTML：
+
+```ts
+import { parseMarkdown, serializeHtml } from "@yumg/yueditor/core";
+const html = serializeHtml(parseMarkdown(post.body));
+```
+
+`createEditor()` 是浏览器 API，调用时同步挂载，没有占位阶段，在服务端不要调用。
 
 ## 实例方法（`FolioAPI`）
 
@@ -312,6 +385,8 @@ createEditor(el, {
 });
 ```
 
+内置顶栏项：`logo` `title` `mode` `undo` `redo` `toolbar` `outline` `focus` `file` `history` `settings` `help` `theme`。
+
 内置工具栏项：`insert` `undo` `redo` `painter` `clearFormat` `blockType` `fontSize` `bold` `italic` `strike` `code` `color` `highlight` `align` `bulleted` `numbered` `indent` `outdent` `lineHeight` `todo` `link` `quote` `callout` `codeBlock` `table` `image` `divider`，`"|"` 为分隔线。
 
 ### Markdown 里的样式
@@ -320,7 +395,6 @@ Markdown 没有颜色、字号、对齐的语法，Folio 用两种在其他渲�
 
 - 文字颜色 / 背景色 / 字号：`<span style="color: #245bdb; background-color: #ffd00059; font-size: 19px">文字</span>`
 - 对齐 / 行高 / 正文缩进：写在块末尾的注释里，`正文 <!-- indent: 1; align: center; line-height: 2 -->`，其他渲染器不会显示它。
-内置顶栏项：`logo` `title` `mode` `undo` `redo` `toolbar` `outline` `focus` `file` `history` `settings` `help` `theme`。
 
 ### 自定义块
 
@@ -364,111 +438,113 @@ store.getOutline();   // 标题列表；没有标题变化时返回同一个数�
 ## 构建
 
 ```bash
-pnpm build   # dist/{index,react,core}.js（React 为 peer）、dist/folio.standalone.js（内置 React）、dist/style.css、dist/types
+pnpm build
 ```
 
-## 按需装配：原生 DOM / React / Vue
+| 产物 | 内容 |
+| --- | --- |
+| `dist/index.js`、`dist/react.js`、`dist/core.js` 及分出的文件 | ESM，React 为 peer 依赖；完整编辑器按需加载的部分是单独的文件 |
+| `dist/folio.standalone.js` | 内置 React 的单文件 ESM，不分包 |
+| `dist/modular.js`、`dist/modular-react.js`、`dist/vue.js`、`dist/load-full.js`、`dist/features/*` | 模块化入口 |
+| `dist/folio.iife.js`、`dist/folio.umd.js` | 模块化入口的 DOM 底座，暴露 `window.Folio.createModularEditor` |
+| `dist/style.css`、`dist/modular.css`、`dist/features/*.css` | 样式，JS 不会自动导入 |
+| `dist/types` | 类型声明 |
 
-> 这是另一套轻量编辑器（基于浏览器的 contentEditable 原生命令），不是完整编辑器的拆分版：没有块模型、标题、拖动手柄、浮动工具栏、斜杠菜单和 Markdown 快捷输入。需要这些时用完整编辑器并按上文“按场景开关功能”配置。
+## 模块化入口
 
-完整参数和操作见[配置与使用手册](https://github.com/yumengjh/editor-start/blob/main/docs/modular-editor-configuration.md)，实现与分包边界见[设计与改动记录](https://github.com/yumengjh/editor-start/blob/main/docs/design/modular-editor.md)。
+`@yumg/yueditor/modular` 是另一套编辑器，不是完整编辑器的拆分版：基于浏览器的 contentEditable 和原生格式命令，**不依赖 React、React DOM 或 Vue**，没有块模型、标题、拖动手柄、浮动工具栏、斜杠菜单和 Markdown 快捷输入，内容是规范化的 HTML。只有页面里完全不能有 React、又只需要加粗列表这类基础格式时才用它；评论框等场景一般用完整编辑器的 `layout: "compact"`。
 
-`@yumg/yueditor/modular` 是独立的 DOM 入口：只负责编辑、选区和扩展生命周期，
-**不要求 React、React DOM 或 Vue**。评论框只是空扩展数组的一种用法。
-功能和控件是两层。例如，只装加粗但没有工具栏，宿主仍可通过
-`await editor.run("bold")` 或 Ctrl/⌘+B 做格式化。
+| 宿主 | 导入 | 依赖 |
+| --- | --- | --- |
+| 原生页面 | `@yumg/yueditor/modular` 的 `createModularEditor` | 无 |
+| React | `@yumg/yueditor/modular-react` 的 `FolioModular` | 宿主的 React |
+| Vue 3 | `@yumg/yueditor/vue` 的 `FolioVue` | 宿主的 Vue，不需要 React |
+| 需要时再换成完整编辑器 | `@yumg/yueditor/load-full` 的 `mountFullEditor` | React、React DOM 和 `style.css` |
+| 不经过构建工具 | `dist/folio.iife.js` 或 `dist/folio.umd.js`，`window.Folio.createModularEditor` | 无，只有 DOM 底座 |
+
+### 功能和界面分开选择
+
+不传 `extensions` 就是纯文本输入框，不请求任何可选代码。功能和界面是两层，都要显式选择：只装加粗不装工具栏时，仍可以用 `Ctrl/⌘ + B` 或 `await editor.run("bold")`；只装工具栏不装功能时，按钮调用的命令不存在。
 
 ```ts
 import { createModularEditor } from "@yumg/yueditor/modular";
-import "@yumg/yueditor/modular.css"; // 可选，也可以全部用宿主样式
-
-const editor = createModularEditor("#comment", {
-  label: "评论",
-  placeholder: "写下你的想法…",
-  onChange: ({ text, html }) => { /* 交给宿主表单保存 */ },
-});
-await editor.ready;
-// editor.getText() / editor.getHTML() / editor.destroy()
-```
-
-想加功能和 UI 时，各自显式引入：
-
-```ts
 import { formatting } from "@yumg/yueditor/features/formatting";
 import { toolbar } from "@yumg/yueditor/features/toolbar";
-import "@yumg/yueditor/features/toolbar.css"; // 只有用工具栏才需要
-const extensions = [
-  formatting(["bold", "italic"]),
-  toolbar([{ command: "bold", label: "加粗" }]),
-];
-// 将 extensions 传给 createModularEditor、FolioModular 或 FolioVue。
+import "@yumg/yueditor/modular.css";          // 可选：输入区边框和占位文字
+import "@yumg/yueditor/features/toolbar.css"; // 用默认工具栏时才需要
+
+const editor = createModularEditor("#comment", {
+	label: "评论正文",
+	placeholder: "写下你的想法…",
+	extensions: [
+		formatting(["bold", "italic"]),
+		toolbar([
+			{ command: "bold", label: "加粗" },
+			{ command: "italic", label: "斜体", appearance: "text" },
+		]),
+	],
+	onChange: ({ text, html }) => form.setBody(html),
+});
+await editor.ready;
 ```
 
-顶部工具栏只渲染配置中列出的命令，需要对应的功能扩展。常见格式有内置 SVG 图标与选区状态；
-可用 `appearance: "text"` 改成文字按钮，自定义命令默认显示文字。省略工具栏扩展及其 CSS 即可不加载这套 UI。
+| 子路径 | 参数 | 作用与下载时机 |
+| --- | --- | --- |
+| `features/formatting` | `formatting(marks = ["bold", "italic", "strike"])`，可选 `underline` | 只注册所列格式，支持 `Ctrl/⌘ + B/I/U`；第一次使用时下载实现 |
+| `features/lists` | `lists(kinds = ["bulletList", "orderedList"])` | 无序、有序列表；第一次使用时下载 |
+| `features/links` | `links()` | `run("link", url)`、`run("unlink")`，只接受 http、https、mailto；没有输入框，地址由宿主提供 |
+| `features/markdown` | `markdown()` | `await run("exportMarkdown")` 返回 Markdown；调用时下载序列化器。不是 Markdown 输入模式 |
+| `features/snapshots` | `snapshots()` | `saveSnapshot`、`restoreSnapshot`、`compareSnapshot`，参数是快照名；快照只存在当前实例的内存里，对比时才下载对比算法 |
+| `features/toolbar` | `toolbar(items)` | 顶部工具栏（不是选中浮动栏），挂载时下载 |
+| `features/counter` | `counter(label = "characters")` | 编辑区下方的字符数，挂载时下载 |
 
-| 独立入口 | 能力及加载时机 |
+工具栏的每一项是 `{ command, label, value?, appearance? }`：`command` 是已安装的命令名，`label` 是无障碍名称和提示，`value` 是固定传给命令的参数（如链接地址），`appearance` 默认用内置图标，`"text"` 显示文字；没有内置图标的命令显示文字，暂不支持传自定义图标，需要完全自己画的界面时不装工具栏，用自己的按钮调用 `editor.run()`（`mousedown` 时 `preventDefault()`，避免编辑区失去选区）。
+
+`@yumg/yueditor/extensions` 统一导出了以上所有功能，方便但会把它们都打进同一个依赖图；在意首屏体积时用单独的子路径，并且只导入真正要用的功能。
+
+### 选项与实例方法
+
+| 选项 | 说明 |
 | --- | --- |
-| `features/formatting` | 加粗、斜体、删除线、下划线可按配置选择，命令实现首次调用时载入 |
-| `features/lists` / `features/links` | 列表、链接分别加载；`run("link", "https://…")` 可配自己的 URL 控件 |
-| `features/markdown` | `run("exportMarkdown")` 时才载入序列化器 |
-| `features/snapshots` | `saveSnapshot` / `restoreSnapshot` 为实例内存快照；只有 `compareSnapshot` 才载入差异算法 |
-| `features/toolbar` / `features/counter` | UI 独立选择，挂载时载入；样式也可单独选 |
-| `load-full` | `await mountFullEditor(el, options)` 时才加载现有完整编辑器；需要 React / React DOM 和完整 `style.css` |
+| `extensions` | 功能和界面，挂载时确定，更换需要重新挂载（先 `getHTML()` 保存，换 `key` 后作为初值传回） |
+| `label` | 编辑区的无障碍名称，默认 `"Editor"` |
+| `placeholder`、`readOnly` | 占位文字、只读；运行中可用 `update()` 修改 |
+| `text`、`html` | 原生入口的初始内容，`html` 优先；纯文本模式会去掉格式 |
+| `onChange({ text, html })` | 用户编辑后回调；初始化、`setText()` 和默认的 `setHTML()` 不回调 |
 
-`@yumg/yueditor/extensions` 是方便的统一导出；需要直接浏览器 ESM 或最小的依赖图时，
-优先用上面的单模块子路径。一个命令可有自己的 UI，也可以没有 UI。
-宿主可用 `EditorExtension.setup(editor)`、`registerCommand`、`mount("before" | "after", el)`
-接自定义功能；返回清理函数会在销毁时执行。受控数据是规范化 HTML，初始内容也可用纯文本；
-外部更新不重复触发写入回调。扩展配置在挂载时确定，更换配置请重新挂载。
+React 的 `FolioModular` 另有 `value`（受控 HTML）、`defaultValue`、`className`、`onReady(editor)`、`onError(error)`；Vue 的 `FolioVue` 支持 `v-model`、`defaultValue`，事件为 `update:modelValue`、`change`、`ready`、`error`，组件引用上也有 `editor`。
 
-**React（只依赖 React 宿主）**
+| 方法 | 说明 |
+| --- | --- |
+| `ready` | 扩展装好后 resolve；工具栏、字数统计下载失败时 reject |
+| `getText()`、`getHTML()`、`getContent()` | 读取纯文本、规范化 HTML、`{ text, html }` |
+| `setText(value)`、`setHTML(value, { notify? })` | 替换内容；`notify: true` 时触发 `onChange` |
+| `update({ label?, placeholder?, readOnly? })`、`focus()` | 修改这三项、聚焦 |
+| `hasCommand(name)`、`run(name, value?)` | 检查、执行命令；`run` 返回 Promise，命令实现下载失败时 reject，再次调用会重新下载 |
+| `registerCommand(name, run)`、`mount("before" \| "after", node)`、`subscribe(listener)` | 写自定义扩展用：注册命令、在编辑区前后插入元素、订阅内容变化；都返回取消函数 |
+| `destroy()` | 移除事件和 DOM，执行扩展的清理函数 |
 
-```tsx
-import { FolioModular } from "@yumg/yueditor/modular-react";
-<FolioModular value={html} onChange={({ html }) => setHtml(html)} extensions={extensions} />;
-```
+自定义扩展是 `{ id, rich?, setup(editor) }`：`id` 在同一编辑器里唯一，`rich: true` 表示需要富文本（没有任何扩展设为 `true` 时编辑区是纯文本），`setup` 可以是异步的，返回的函数在销毁时调用。
 
-**Vue 3（无 React 依赖）**
+### 样式
 
-```vue
-<script setup>
-import { ref } from "vue";
-import { FolioVue } from "@yumg/yueditor/vue";
-import "@yumg/yueditor/modular.css";
-const html = ref("");
-</script>
-<template><FolioVue v-model="html" label="反馈" /></template>
-```
+样式文件都要宿主自己导入，也可以完全不用，自己给 `.fo-m-surface`、`.fo-m-toolbar` 写样式。只改颜色时覆盖变量：输入区 `--fo-modular-border`、`--fo-modular-focus`、`--fo-modular-min-height`（默认 `5.5em`），工具栏 `--fo-toolbar-bg`、`--fo-toolbar-active-fg`、`--fo-toolbar-active-bg`、`--fo-toolbar-active-border`。
 
-模块版不是完整编辑器的皮肤：它不加载虚拟滚动、持久化版本库、双栏长文档引擎，
-这些仍在原完整入口。模块版自带浏览器输入、基础格式及可选内存快照；保存、上传、
-权限和长文档交给宿主或完整入口。发布评论时，服务端仍应校验输出。
-浏览器原生命令依赖 `execCommand`，当前有 Chromium 和 WebKit 的构建产物回归测试。
+### 加载与失败
+
+模块化入口没有自己的加载提示：命令实现下载失败时 `run()` reject，工具栏或字数统计下载失败时 `ready` reject，由宿主提示用户。注意只有宿主按需导入（例如用户选了“公告”才 `import("@yumg/yueditor/features/lists")`）才真正按需；静态导入了所有功能的页面会把它们都放进首屏。
+
+格式命令依赖浏览器的 `execCommand`，目前有 Chromium 和 WebKit 的构建产物测试。前端的 HTML 白名单不能代替服务端校验。
 
 ### 看分包效果
 
-从仓库根目录：
-
 ```bash
-pnpm install --frozen-lockfile
 pnpm --dir packages/folio build
 python3 -m http.server 4178 --directory packages/folio
 # 打开 http://localhost:4178/examples/modular.html
 ```
 
-开始不勾选任何模块，打开 DevTools → Network，刷新只会请求 DOM 入口和一小块
-HTML 规范化代码；勾选工具栏后，再点「加粗」，可以分别看到 UI 与格式命令的请求。
-`e2e/modular.spec.ts` 会对实际请求做断言。
-
-
-### IIFE 与 UMD
-
-`@yumg/yueditor` 的 ESM 子路径保留按需拆包。普通 HTML 不想用构建工具时，可直接给
-`<script>` 引入包内 `dist/folio.iife.js`（或 `dist/folio.umd.js`），两者提供
-`window.Folio.createModularEditor(...)`。它们只有 DOM 核心，不会把 React 或全部功能塞进来。
-需要可选功能时，用 `import()` 加载相应 ESM 子路径，再把扩展配置传给同一个挂载 API。
-CommonJS 环境可 `require("@yumg/yueditor/umd")`；挂载仍需要浏览器 DOM。
+打开开发者工具的 Network 面板：不勾选任何模块时只请求 DOM 底座和一小块 HTML 规范化代码；勾选工具栏后请求界面，第一次点“加粗”时才请求格式命令。`e2e/modular.spec.ts` 对这些请求做了断言。
 
 ### 发包
 

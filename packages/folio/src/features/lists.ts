@@ -1,5 +1,9 @@
 import type { EditorExtension } from "../modular";
 import { lazyCommands } from "../modular/lazy-command";
+import { retryableImport } from "../ui/lazyImport";
+
+// A failed download can be retried: see retryableImport.
+const importLists = retryableImport(() => import("../modular/plugins/lists"));
 
 export function lists(
 	kinds: readonly ("bulletList" | "orderedList")[] = [
@@ -8,6 +12,6 @@ export function lists(
 	],
 ): EditorExtension {
 	return lazyCommands("lists", [...new Set(kinds)], kinds.length > 0, () =>
-		import("../modular/plugins/lists").then((module) => module.runList),
+		importLists().then((module) => module.runList),
 	);
 }

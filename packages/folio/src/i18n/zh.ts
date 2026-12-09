@@ -324,6 +324,7 @@ export const zh: Messages = {
 		retry: "重试",
 		close: "关闭",
 		parts: {
+			editor: "编辑器",
 			versions: "版本历史",
 			source: "源码视图",
 			find: "查找",

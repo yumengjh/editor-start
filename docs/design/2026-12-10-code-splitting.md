@@ -1,0 +1,127 @@
+# 分包、按需加载与加载失败的处理
+
+本文给维护者看：编辑器包拆成了哪些文件，每部分什么时候下载，哪些是自动的、哪些能配置，网络慢或下载失败时界面怎样反应，以及怎样确认这些边界没有退化。使用者需要的配置写在 [包 README](../../packages/folio/README.md)。
+
+## 两套编辑器
+
+`@yumg/yueditor` 里有两套互相独立的编辑器，分包方式不同。
+
+**完整编辑器**（`@yumg/yueditor`、`@yumg/yueditor/react`）是块模型的 Markdown 编辑器，内部用 React 渲染，原生页面通过 `createEditor()` 使用，React 页面用 `<FolioEditor />`，Vue 等其他框架用 `createEditor()` 包一层。评论框、公告编辑这类场景也用它，靠配置关掉不需要的界面（`layout: "compact"`、`header: false`、`blockHandles: false`、`inlineToolbar: false` 等）。分包由编辑器自己决定，使用者不用写 `import()`。
+
+**模块化入口**（`@yumg/yueditor/modular`、`/modular-react`、`/vue`、`/features/*`）是另一套基于 contentEditable 和浏览器原生命令的最小编辑器，不依赖 React，没有块模型、拖动手柄、浮动工具栏和斜杠菜单。它的每个功能是一个单独的子路径，宿主选了哪些就打包哪些，命令实现在第一次调用时才下载。
+
+两套之间没有依赖：模块化入口不会把完整编辑器带进来，完整编辑器也不使用模块化入口的代码。`@yumg/yueditor/load-full` 是模块化页面在需要时再加载完整编辑器的入口。
+
+## 完整编辑器的分包
+
+ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 9 个文件，约 352 KB，gzip 后约 105 KB（不含 React）。拆分前是 463 KB，gzip 后 135 KB。以下几部分拆成单独的文件，文件名按内容命名，方便在 Network 面板里辨认：
+
+| 部分 | 文件 | 大小（gzip） | 什么时候下载 | 怎样关掉 |
+| --- | --- | --- | --- | --- |
+| 版本控制器（自动保存、IndexedDB、块级对比） | `versionsRuntime-*.js`、`compare-*.js` | 约 12 KB | 挂载后立即开始；此前调用 `saveVersion()` 等方法会等它下载完 | `versions: false` |
+| 版本历史面板与对比视图 | `VersionsOverlay-*.js`、`inlineDiff-*.js` | 约 20 KB | 第一次打开历史时；鼠标移到历史按钮上或按钮获得焦点时提前下载 | 不打开历史，或 `versions: false` |
+| 虚拟滚动 | `virtualRuntime-*.js`、`VirtualList-*.js` | 约 7 KB | 文档超过 200 块时提前下载，超过 300 块启用 | `virtualize: false`；`layout: "compact"` 默认不启用 |
+| 源码与双栏视图 | `SourceViews-*.js` | 约 4 KB | 第一次切换到源码或双栏模式时 | `modes` 里不放 `source` 和 `split` |
+| 查找面板 | `FindPanel-*.js` | 约 2 KB | 第一次按 `Ctrl/⌘ + F` 时 | `shortcuts: false` |
+
+所以按需加载分两类。一类完全自动：历史面板、源码视图、查找面板在用户第一次用到时才下载，虚拟滚动按文档长度决定，使用者不需要任何设置。另一类由配置决定是否存在：关掉对应的选项，那部分代码就不会被下载。没有"全部提前下载"的选项，也没有公开的预加载 API；需要时可以让用户先打开一次对应功能。
+
+版本控制器是唯一挂载后立即下载的部分，因为自动保存从挂载时就开始计时。它和历史面板分开：只用自动保存、从不打开历史的页面不会下载面板。
+
+虚拟滚动的代码在下载期间，不超过 1000 块的文档先完整渲染，下载完再切换到虚拟列表；超过 1000 块时完整渲染太慢，会显示加载提示，下载完再渲染。
+
+`dist/folio.standalone.js` 是给不经过构建工具的页面用的单文件版，内置 React，构建时设置 `inlineDynamicImports`，所有部分都打在这一个文件里（约 744 KB，gzip 后约 203 KB），没有按需下载，也就不会出现下面的加载提示。
+
+### 实现位置
+
+懒加载的入口都放在主包里一个很小的文件中，重的部分只通过 `import()` 引用：
+
+| 部分 | 主包里的入口 | 被懒加载的模块 |
+| --- | --- | --- |
+| 版本控制器 | `ui/versions/host.ts`（`VersionsHost.connect`） | `versions/integration/versionsRuntime.ts` |
+| 历史面板 | `ui/versions/entry.tsx`（`HistoryButton`、`VersionsOverlay`） | `ui/versions/VersionsOverlay.tsx` |
+| 虚拟滚动 | `ui/virtual/useBlockHeights.ts`（`useVirtualRuntime`）、`ui/BlockList.tsx` | `ui/virtual/virtualRuntime.ts` |
+| 源码与双栏 | `ui/sourceViewLoader.ts`、`FolioEditor.tsx` 的 `Body` | `ui/SourceViews.tsx` |
+| 查找 | `ui/find/FindShortcut.tsx` | `ui/find/FindPanel.tsx` |
+
+主包里的代码不能静态导入这些模块，连只为了一个常量也不行，否则打包工具会把整个模块并回主包。只需要类型时用 `import type`。
+
+## 网络慢和下载失败
+
+懒加载的部分都通过 `ui/LazyPart.tsx` 显示加载状态：
+
+- 下载在 0.3 秒内完成时不显示任何东西，避免闪一下。
+- 超过 0.3 秒，在那部分原本出现的位置显示"正在加载版本历史…"（`role="status"`）。历史面板盖在编辑区上，源码视图占满视图区，查找提示浮在右上角，长文档提示在块列表里。
+- 超过 6 秒，改为"版本历史还在加载，网络似乎较慢"，并给出"关闭"。
+- 下载失败显示"版本历史加载失败，请检查网络后重试"（`role="alert"`），带"重试"和"关闭"。源码视图点关闭回到所见即所得。
+- 编辑区和其他功能始终可用，文档内容不受影响。失败原因用 `console.error` 输出（"Folio: a part of the editor failed to load"），方便排查。
+
+文案在 `lazy` 下（`lazy.loading`、`lazy.slow`、`lazy.failed`、`lazy.retry`、`lazy.close`、`lazy.parts.*`），跟随 `locale`，可以用 `messages` 覆盖。样式类是 `.fo-load-notice` 和 `.fo-load-card`，颜色用编辑器的 CSS 变量，跟随主题。
+
+### 重试为什么要换地址
+
+浏览器会记住下载失败的模块：同一个地址再 `import()` 会直接报错，不发请求，直到刷新页面。所以只是重新调用 `import()` 并不能重试。`ui/lazyImport.ts` 的 `retryableImport` 在第一次失败时从错误信息里取出模块地址（Chrome 和 Firefox 的错误信息里有），重试时在地址后加 `?folio-retry=N`，浏览器会当成新模块重新下载。错误信息里没有地址时，重试退回到再调用一次原来的 `import()`。Safari 的错误信息不带地址，这条退路在 Safari 上能否重试还没有验证。
+
+各部分的重试接在不同的地方：
+
+- **历史面板、源码视图、查找面板**：用 `lazyPart(load)` 包装的 React 懒组件，外面套 `LazyBoundary`（错误边界加 `Suspense`）。React 会一直记住失败的懒组件，所以 `lazyPart` 在失败后登记自己，点重试或重新打开那部分时换成新的懒组件。
+- **版本控制器**：`VersionsHost` 记下失败（`view.failed`），`retry()` 重新下载。失败期间打开历史显示失败提示，`saveVersion()` 等方法以这个错误 reject。
+- **虚拟滚动**：`useVirtualRuntime` 返回 `{ runtime, failed, retry }`。不超过 1000 块时失败也不影响，继续完整渲染；超过 1000 块时显示失败提示和重试。
+
+### 编辑器本身的加载
+
+编辑器自己的 JS 和 CSS 还没下载时，编辑器的代码不在页面上，什么也显示不了，这一段只能由宿主处理：给容器放一个骨架或提示，或者用 `React.lazy` 的 `fallback`。
+
+代码到了以后，React 组件 `<FolioEditor />` 第一次渲染只输出占位容器 `.folio-loading`，挂载到浏览器后才创建编辑器；设置了 `storageKey` 时，从 IndexedDB 读草稿期间也显示这个占位。占位默认在 0.3 秒后显示"正在加载编辑器…"，`fallback` 可以换成别的内容，`fallback={null}` 不显示任何东西。占位按 `layout` 预留高度：`page` 至少 18rem，`compact` 是文字区最小高度加上工具栏（有工具栏时），和挂载后的高度基本一致，页面不会跳动。
+
+服务端渲染时也是这样：服务端只输出这个占位，不渲染正文，也不访问 `window`，所以不需要包 `ClientOnly`。需要把正文输出给搜索引擎时，在服务端用 `@yumg/yueditor/core` 的 `serializeHtml(parseMarkdown(markdown))` 生成 HTML。`createEditor()` 是浏览器 API，同步挂载，没有占位阶段。
+
+## 模块化入口的分包
+
+```text
+宿主页面 ── @yumg/yueditor/modular（DOM 编辑底座，约 2 KB gzip）
+   │            ├── modular-react / vue：框架适配，框架依赖只在各自入口
+   │            └── extensions: [...]：宿主选择的功能
+   │
+   ├── features/formatting、lists、links、markdown、snapshots
+   │       注册命令；第一次 run() 时才下载命令实现
+   └── features/toolbar、counter
+           界面；挂载时下载，CSS 另行导入
+```
+
+- `createModularEditor` 只负责编辑区、输入、选区、命令注册、HTML 规范化和销毁，不静态依赖框架、界面、默认 CSS 或完整编辑器。
+- 功能扩展在 `setup` 里只注册命令名，实现放在 `modular/plugins/*`，第一次调用该命令时下载。加粗、斜体、删除线、下划线共用一个实现文件，不是每个按钮一个请求。快照的对比算法在第一次 `compareSnapshot` 时再单独下载。
+- 工具栏和字数统计在挂载时下载。工具栏只负责显示按钮，点击时调用 `run()`，命令仍需要对应的功能扩展。
+- 样式是独立文件（`modular.css`、`features/toolbar.css`、`features/counter.css`），JS 不会自动导入，宿主可以不用。
+- IIFE 和 UMD 构建（`dist/folio.iife.js`、`dist/folio.umd.js`）只有 DOM 底座，暴露 `window.Folio.createModularEditor`。
+
+按需的前提是宿主自己按需导入：页面如果静态导入了所有 `features/*`，打包工具会把它们都放进首屏，只是不调用而已。
+
+模块化入口没有内置的加载提示，因为它没有自己的界面层。命令实现下载失败时 `run()` 以错误 reject，工具栏或字数统计下载失败时 `editor.ready` reject，由宿主决定怎样提示。下载同样经过 `retryableImport`：再次调用命令会重新下载；挂载阶段失败时重新挂载即可。
+
+## 怎样确认边界没有退化
+
+| 检查 | 内容 |
+| --- | --- |
+| `e2e/chunks.spec.ts` | 从 `dist/index.js` 和 `dist/react.js` 沿静态 `import` 走一遍，每个懒加载部分的特征字符串不能出现在首次下载里，但要能经 `import()` 找到；单文件版里不能有 `import("./`。 |
+| `e2e/lazy-loading.spec.ts` | 在演示站上用 `page.route` 拖慢或中断各部分的文件：历史面板、源码视图、查找、长文档的加载提示、失败提示、重试和关闭，以及下载很快时不出现提示。 |
+| `e2e/compact.spec.ts` | 紧凑布局的高度变化；服务端渲染的占位和挂载后的高度基本一致。 |
+| `e2e/modular.spec.ts`、`e2e/modular-adapters.spec.ts` | 模块化入口的实际请求：空底座不请求框架、功能和完整编辑器；界面在挂载时、格式命令在第一次使用时下载；React 和 Vue 适配器能挂载和销毁。 |
+| `scripts/check-npm-artifacts.mjs` | 包的 ESM 导出、IIFE 和 UMD 全局变量、UMD 的 CommonJS 用法。 |
+
+在浏览器里看：打开开发者工具的 Network 面板，按上表的文件名观察什么时候出现；网速选 Slow 4G 可以看到加载提示，勾选 Offline 可以看到失败提示和重试。演示项目 `yueditor-examples` 的"文档编辑与按需加载"一节把这些按钮和下载记录放在了一起。
+
+## 新增一个懒加载部分
+
+1. 把重的代码放进单独的模块，用默认导出或命名导出暴露组件或函数。
+2. 在主包里写一个很小的入口：`const importX = retryableImport(() => import("./X"))`；React 组件再用 `lazyPart(() => importX().then((m) => m.default))` 包装，渲染时套上 `LazyBoundary`，指定 `part` 和提示的位置 `kind`。
+3. 在 `i18n/en.ts` 和 `i18n/zh.ts` 的 `lazy.parts` 里加上这部分的名字。
+4. 在 `e2e/chunks.spec.ts` 的 `lazyParts` 里登记一个只在这部分代码里出现的字符串，在 `e2e/lazy-loading.spec.ts` 里加一条慢网和失败的用例。
+5. 在包 README 的"分包与按需加载"表格和本文的表格里补上一行。
+
+## 已知限制
+
+- 重试在 Chrome 中验证过；Safari 的错误信息不带模块地址，重试能否成功还没有验证，最坏情况下需要刷新页面。
+- 没有公开的预加载 API，也没有"全部提前下载"的选项。
+- 完整编辑器内部用 React 渲染，Vue 等其他框架的页面使用它时同样会下载 React。
+- 单文件版 `folio.standalone.js` 不分包。
