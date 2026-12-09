@@ -118,6 +118,29 @@ describe("imperative scroll settling", () => {
 		expect(tracker.scrolling).toBe(false);
 	});
 
+	it("keeps the aligned row in place through later resizes until the user scrolls", () => {
+		const model = list(["a", "b", "c", "d", "e"], [80, 80, 80, 80, 80]);
+		const tracker = new AnchorTracker();
+		let scrollTop = 100;
+		const write = (top: number) => {
+			scrollTop = top;
+			return top;
+		};
+		tracker.finishScroll("d", scrollTop, 0, model);
+		model.heights.set(2, 180);
+		expect(tracker.sync(scrollTop, 0, 200, model, write)).toBe(true);
+		expect(scrollTop).toBe(200);
+
+		tracker.observe(scrollTop, 0, model);
+		model.heights.set(2, 200);
+		expect(tracker.sync(scrollTop, 0, 200, model, write)).toBe(true);
+		expect(scrollTop).toBe(220);
+
+		tracker.observe(20, 0, model);
+		model.heights.set(2, 240);
+		expect(tracker.sync(20, 0, 200, model, unchanged)).toBe(false);
+	});
+
 	it("leaves an already visible automatic target in place", () => {
 		const model = list(["a", "b", "c", "d"], [20, 100, 20, 20]);
 		const tracker = new AnchorTracker();
