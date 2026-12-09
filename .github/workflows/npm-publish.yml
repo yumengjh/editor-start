@@ -41,7 +41,20 @@ jobs:
       - run: pnpm test
       - run: pnpm --dir packages/folio build
       - run: node scripts/check-npm-artifacts.mjs
+      - name: Bootstrap the first npm release with a repository secret
+        if: github.ref_name == 'v0.1.0'
+        working-directory: packages/folio
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        shell: bash
+        run: |
+          if [[ -z "$NODE_AUTH_TOKEN" ]]; then
+            echo "::error::Set the NPM_TOKEN repository secret for the first release."
+            exit 1
+          fi
+          npm publish --access public --tag latest
       - name: Publish using npm Trusted Publishing
+        if: github.ref_name != 'v0.1.0'
         working-directory: packages/folio
         shell: bash
         run: |
