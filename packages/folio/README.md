@@ -118,6 +118,7 @@ function PostEditor({ post }) {
 | `onSave(editor)` | `Ctrl/⌘+S`；用 `editor.getMarkdown()` 读取全文 | 有 `storageKey` 时保存到本地 |
 | `uploadImage(file)` | 粘贴、拖入、选择的图片如何变成 URL | 转为 data URL |
 | `confirm(message)` | 新建、导入前的确认，可返回 Promise | `window.confirm` |
+| `versions` | 版本历史（见下文“版本历史”）：`true` / `false` / `{ auto: false }`（不自动保存，只保留手动保存的版本） | `true` |
 | `className` / `style` | 根元素的类名 / 样式（`style` 仅 React） | — |
 
 ## 实例方法（`FolioAPI`）
@@ -133,6 +134,7 @@ React 中通过 `ref` 获取，原生用法由 `createEditor` 返回（另有 `u
 | `focus("start" \| "end")`、`undo()`、`redo()` | 编辑 |
 | `insertBlock(type, props?)`、`setBlockType(type, props?)`、`toggleMark("bold")` | 和工具栏按钮相同的操作 |
 | `download("md" \| "html")`、`openImport()`、`openHelp()` | 文件与帮助 |
+| `saveVersion(name?)`、`listVersions()`、`openHistory()`、`restoreVersion(id)` | 版本历史：保存版本（可命名）、列出版本（新的在前）、打开历史面板、恢复版本（算一个撤销步骤；文档已经和这个版本相同时返回 `false`）。关闭了版本历史时，三个异步方法都会 reject |
 | `subscribe(listener)` | 监听文档变化，`listener(change)` 的参数与 `onChange` 相同；返回取消函数 |
 | `store` | 底层 `EditorStore`，需要更细的控制时使用 |
 
@@ -165,6 +167,25 @@ createEditor(el, {
 - `subscribe((markdown) => …)` 改为 `subscribe((change) => …)`。
 - `EditorState` 去掉了 `markdown` 和 `ranges`，改用 `store.getMarkdown()`、`store.getRanges()`、`store.rangeOf(id)`、`store.getLineCount()`。
 - `useEditor(selector)` 现在只在选择器读到的状态字段（`blocks`、`mode`、`settings`…）变化时才重新执行，所以选择器要通过参数读取状态（`useEditor((s) => s.mode)`），不要在里面读 `store.state`。
+
+## 版本历史
+
+编辑器会自动保存版本，也可以手动保存命名版本，随时和当前文档对比、恢复。
+
+- **打开**：顶栏的“版本历史”按钮（顶栏项 `history`），或 `Ctrl+Alt+Shift+H`（macOS 上是 `⌘⌥⇧H`），也可以调用 `editor.openHistory()`。
+- **自动版本**：停止编辑 5 分钟后保存；一直在编辑时，每 30 分钟保存一次；页面隐藏时（比如切换标签页）也保存。内容和最新的版本相同时不重复保存。
+- **安全点**：以下操作之后，立即把操作之前的文档存成一个版本：整篇替换（`setMarkdown`、`setBlocks`、受控 `value` 的外部变化、导入、新建文档）、一次改动超过 200 个块（比如删除或粘贴一大段，源码模式里的一次修改也算）、恢复版本。
+- **存储**：设置了 `storageKey` 时存在 IndexedDB（按 `storageKey` 分库），刷新后还在；不设置时只存在内存里，关闭页面就没有了。块按内容去重，只保存改动过的部分。手动版本一直保留；自动版本一天之内的全部保留，更早的每小时（一周内）、每天（30 天内）、每周各留最新的一个。
+- **历史面板**：版本按天分组，新的在前；连续的自动版本折叠在一起。可以保存当前文档（可命名），重命名和删除手动版本。
+- **对比**：默认和当前文档对比，也可以和上一个版本对比。新增的块标绿，删除的块标红并加删除线，修改的块在行内标出增删，属性变化（标题级别、待办勾选、代码语言等）显示为标签，表格标出变化的单元格，移动的块标出原来的位置。连续未变化的块折叠成一行，可以展开。用“上一处 / 下一处”或 `Alt/⌥+↑/↓` 在改动之间跳转。
+- **恢复**：“恢复此版本”把整篇文档恢复成这个版本，算一个撤销步骤，撤销一次就回到恢复之前。和当前文档对比时，每个改动的块上还有“恢复此块”：放回删掉的块，把修改过的块恢复原样，删掉新加的块，把移动过的块放回原处。
+- **只读**：`readOnly` 时可以查看和对比版本，不能保存和恢复。
+
+```ts
+const version = await editor.saveVersion("提交审阅前");
+const versions = await editor.listVersions(); // [{ id, createdAt, kind, name, trigger, blocks, characters }, …]
+await editor.restoreVersion(version.id);
+```
 
 ## 自定义
 
@@ -237,7 +258,7 @@ Markdown 没有颜色、字号、对齐的语法，Folio 用两种在其他渲�
 
 - 文字颜色 / 背景色 / 字号：`<span style="color: #245bdb; background-color: #ffd00059; font-size: 19px">文字</span>`
 - 对齐 / 行高 / 正文缩进：写在块末尾的注释里，`正文 <!-- indent: 1; align: center; line-height: 2 -->`，其他渲染器不会显示它。
-内置顶栏项：`logo` `title` `mode` `undo` `redo` `toolbar` `outline` `focus` `file` `settings` `help` `theme`。
+内置顶栏项：`logo` `title` `mode` `undo` `redo` `toolbar` `outline` `focus` `file` `history` `settings` `help` `theme`。
 
 ### 自定义块
 

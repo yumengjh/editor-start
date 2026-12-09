@@ -57,6 +57,7 @@ import { Icons } from "./ui/icons";
 import { richControllers } from "./ui/RichText";
 import { SlashMenu } from "./ui/SlashMenu";
 import { PreviewView, SourceView, SplitView, WysiwygView } from "./ui/Views";
+import { HistoryButton, useVersionsHost, VersionsOverlay } from "./ui/versions";
 
 export interface FolioEditorProps extends FolioOptions {
 	style?: CSSProperties;
@@ -215,6 +216,15 @@ function EditorRoot({
 		return s;
 	});
 
+	/* ------------------------------ versions ------------------------------ */
+	const versionsOption = props.versions ?? true;
+	const versions = useVersionsHost(store, {
+		enabled: versionsOption !== false,
+		auto:
+			typeof versionsOption === "object" ? versionsOption.auto !== false : true,
+		storageKey: props.storageKey,
+	});
+
 	/* ------------------------------- theme -------------------------------- */
 	const [themeState, setThemeState] = useState<Theme>(
 		() => storage?.loadTheme() ?? props.defaultTheme ?? "auto",
@@ -360,6 +370,10 @@ function EditorRoot({
 			},
 			openImport: () => fileInput.current?.click(),
 			openHelp: () => setHelp(true),
+			saveVersion: (name) => versions.saveVersion(name),
+			listVersions: () => versions.listVersions(),
+			openHistory: () => versions.openHistory(),
+			restoreVersion: (id) => versions.restoreVersion(id),
 			subscribe: (listener) => store.subscribeChanges(listener),
 		};
 		return handle;
@@ -560,6 +574,10 @@ function EditorRoot({
 				<InlineToolbar />
 				<LanguageList />
 				{help ? <ShortcutsDialog onClose={() => setHelp(false)} /> : null}
+				<VersionsOverlay
+					confirm={confirmAction}
+					shortcuts={props.shortcuts !== false}
+				/>
 				{dragFile ? (
 					<div className="fo-drop-overlay">{t("file.drop")}</div>
 				) : null}
@@ -792,6 +810,8 @@ function Header(props: {
 						readOnly={options.readOnly}
 					/>
 				);
+			case "history":
+				return <HistoryButton key={item} />;
 			default:
 				return null;
 		}
