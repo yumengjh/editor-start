@@ -420,6 +420,15 @@ test("compares two stored versions and swaps them", async ({ page }) => {
 	);
 	await expect(page.locator(".fo-versions-row-restore")).toHaveCount(0);
 
+	// Escape closes an open item menu and leaves the history open.
+	const first = versionRow(page, "First");
+	await first.hover();
+	await first.getByRole("button", { name: "更多" }).click();
+	await expect(page.getByRole("menu")).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(page.getByRole("menu")).toHaveCount(0);
+	await expect(page.locator(".fo-versions")).toBeVisible();
+
 	await page.getByRole("button", { name: "交换左右" }).click();
 	await expect(columns.locator(".is-base")).toContainText("Second");
 	await expect(columns.locator(".is-target")).toContainText("First");

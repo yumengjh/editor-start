@@ -555,32 +555,34 @@ export function HistoryPanel({
 											</span>
 										</span>
 									</button>
-									{readOnly || picking ? null : (
+									{picking ? null : (
 										<div className="fo-versions-item-actions">
-											<button
-												type="button"
-												className={`fo-icon-btn sm${version.pinned ? " on" : ""}`}
-												title={
-													version.pinned
-														? t("versions.unpin")
-														: t("versions.pin")
-												}
-												aria-label={
-													version.pinned
-														? t("versions.unpin")
-														: t("versions.pin")
-												}
-												aria-pressed={Boolean(version.pinned)}
-												onClick={() =>
-													run(
-														controller.update(version.id, {
-															pinned: !version.pinned,
-														}),
-													)
-												}
-											>
-												<VersionIcons.Pin size={14} />
-											</button>
+											{readOnly ? null : (
+												<button
+													type="button"
+													className={`fo-icon-btn sm${version.pinned ? " on" : ""}`}
+													title={
+														version.pinned
+															? t("versions.unpin")
+															: t("versions.pin")
+													}
+													aria-label={
+														version.pinned
+															? t("versions.unpin")
+															: t("versions.pin")
+													}
+													aria-pressed={Boolean(version.pinned)}
+													onClick={() =>
+														run(
+															controller.update(version.id, {
+																pinned: !version.pinned,
+															}),
+														)
+													}
+												>
+													<VersionIcons.Pin size={14} />
+												</button>
+											)}
 											<Dropdown
 												className="fo-versions-menu"
 												trigger={({ ref, open, toggle }) => (
@@ -593,6 +595,11 @@ export function HistoryPanel({
 														aria-haspopup="menu"
 														aria-expanded={open}
 														onClick={toggle}
+														onKeyDown={(e) => {
+															// Escape closes the menu, not the history.
+															if (open && e.key === "Escape")
+																e.preventDefault();
+														}}
 													>
 														<VersionIcons.More size={14} />
 													</button>
@@ -600,14 +607,16 @@ export function HistoryPanel({
 											>
 												{(close) => (
 													<>
-														<MenuItem
-															icon={<VersionIcons.Pen size={15} />}
-															label={t("versions.edit")}
-															onClick={() => {
-																close();
-																setEditing(version.id);
-															}}
-														/>
+														{readOnly ? null : (
+															<MenuItem
+																icon={<VersionIcons.Pen size={15} />}
+																label={t("versions.edit")}
+																onClick={() => {
+																	close();
+																	setEditing(version.id);
+																}}
+															/>
+														)}
 														<MenuItem
 															icon={<VersionIcons.Compare size={15} />}
 															label={
@@ -629,15 +638,17 @@ export function HistoryPanel({
 																exportVersion(version);
 															}}
 														/>
-														<MenuItem
-															icon={<VersionIcons.Trash size={15} />}
-															label={t("versions.delete")}
-															danger
-															onClick={() => {
-																close();
-																void remove(version);
-															}}
-														/>
+														{readOnly ? null : (
+															<MenuItem
+																icon={<VersionIcons.Trash size={15} />}
+																label={t("versions.delete")}
+																danger
+																onClick={() => {
+																	close();
+																	void remove(version);
+																}}
+															/>
+														)}
 													</>
 												)}
 											</Dropdown>
