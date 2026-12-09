@@ -4,12 +4,16 @@ import {
 	type Ref,
 	type SyntheticEvent,
 	type UIEvent,
+	useLayoutEffect,
 	useMemo,
+	useRef,
 } from "react";
+import type { SourceEdit } from "../source";
 
 interface CodeAreaProps {
 	value: string;
-	onChange(value: string): void;
+	onChange(value: string, edit?: SourceEdit): void;
+	trackEdits?: boolean;
 	/** Returns one HTML string per line. */
 	highlight(value: string): string[];
 	textareaRef?: Ref<HTMLTextAreaElement>;
@@ -28,11 +32,57 @@ interface CodeAreaProps {
 	ariaLabel?: string;
 }
 
+interface TextareaEdit {
+	length: number;
+	from: number;
+	to: number;
+	inputType: string;
+}
+
+function textareaSplice(
+	before: TextareaEdit,
+	value: string,
+): SourceEdit | undefined {
+	let { from, to } = before;
+	const removed = before.length - value.length;
+	if (from === to && removed > 0 && before.inputType.startsWith("delete")) {
+		if (before.inputType.endsWith("Backward")) from -= removed;
+		if (before.inputType.endsWith("Forward")) to += removed;
+	}
+	const insertEnd = value.length - (before.length - to);
+	if (from < 0 || to > before.length || insertEnd < from) return;
+	return { from, to, insert: value.slice(from, insertEnd) };
+}
+
 function CodeAreaImpl(props: CodeAreaProps) {
-	const { value, highlight, activeLines } = props;
+	const { value, highlight, activeLines, trackEdits } = props;
+	const area = useRef<HTMLDivElement>(null);
+	const beforeEdit = useRef<TextareaEdit | null>(null);
+
+	useLayoutEffect(() => {
+		const element = area.current;
+		if (!trackEdits || !element) return;
+		// Use the browser event for deletion and composition as well as text insertion.
+		const captureEdit = (event: InputEvent) => {
+			const ta = event.target;
+			if (!(ta instanceof HTMLTextAreaElement)) return;
+			beforeEdit.current = {
+				length: ta.value.length,
+				from: ta.selectionStart,
+				to: ta.selectionEnd,
+				inputType: event.inputType,
+			};
+		};
+		element.addEventListener("beforeinput", captureEdit);
+		return () => {
+			element.removeEventListener("beforeinput", captureEdit);
+			beforeEdit.current = null;
+		};
+	}, [trackEdits]);
 	const lines = useMemo(() => highlight(value), [value, highlight]);
 	return (
 		<div
+			ref={area}
 			className={`fo-code-area${props.lineNumbers ? " with-numbers" : ""} ${props.className ?? ""}`}
 		>
 			<div
@@ -51,7 +101,7 @@ function CodeAreaImpl(props: CodeAreaProps) {
 						}
 						data-n={i + 1}
 						// biome-ignore lint/security/noDangerouslySetInnerHtml: output of our own escaping highlighter
-						dangerouslySetInnerHTML={{ __html: html || "​" }}
+						dangerouslySetInnerHTML={{ __html: html || "�" }}
 					/>
 				))}
 			</div>
@@ -60,7 +110,20 @@ function CodeAreaImpl(props: CodeAreaProps) {
 				className="fo-code-area-input"
 				rows={1}
 				value={value}
-				onChange={(e) => props.onChange(e.target.value)}
+				onChange={(e) => {
+					const next = e.currentTarget.value;
+					const before = beforeEdit.current;
+					beforeEdit.current = null;
+					const event = e.nativeEvent;
+					const edit =
+						before &&
+						event instanceof InputEvent &&
+						event.inputType === before.inputType &&
+						!before.inputType.startsWith("history")
+							? textareaSplice(before, next)
+							: undefined;
+					props.onChange(next, edit);
+				}}
 				onKeyDown={props.onKeyDown}
 				onSelect={props.onSelect}
 				onFocus={props.onFocus}

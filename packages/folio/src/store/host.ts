@@ -3,8 +3,8 @@
  * and persists the document, mode and settings to a `Storage`. Kept apart
  * from the React component so it can be tested without a DOM.
  */
-import type { Block, ViewMode } from "../model/types";
-import type { Storage } from "./persist";
+import type { ViewMode } from "../model/types";
+import type { DocumentSaveHint, Storage } from "./persist";
 import { idleDebounce } from "./schedule";
 import type { EditorChange, EditorStore } from "./store";
 
@@ -21,63 +21,101 @@ export interface HostCallbacks {
 export interface HostConnection {
 	/** Save the document now (Ctrl/⌘+S), even if it has not changed. */
 	save(): void;
-	/** Stop listening; a pending autosave is written first. */
+	/** Stop listening and submit any pending autosave. */
 	dispose(): void;
 }
 
 export interface HostOptions {
 	/** Quiet time before an autosave, in ms. */
 	autosaveDelay?: number;
-}
-
-/** Same blocks, even if `commit()` received a copied array. */
-function sameBlocks(a: Block[], b: Block[]) {
-	if (a === b) return true;
-	if (a.length !== b.length) return false;
-	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-	return true;
+	/** The editor may have mounted with defaults after a draft load error. */
+	initialSaveState?: "saved" | "error";
 }
 
 /**
  * Forward store events to `host` and persist to `storage` (when given).
  * The document is autosaved once edits pause for `autosaveDelay` ms, at the
- * next idle moment, and only if its blocks differ from the last saved ones.
+ * next idle moment. Only the most recent save can report its outcome.
  */
 export function connectHost(
 	store: EditorStore,
 	storage: Storage | null,
 	host: HostCallbacks,
-	{ autosaveDelay = 500 }: HostOptions = {},
+	{ autosaveDelay = 500, initialSaveState = "saved" }: HostOptions = {},
 ): HostConnection {
-	/** The blocks known to match what storage holds. */
-	let saved = store.state.blocks;
+	let requested = store.state.blocks;
+	let observedRevision = store.state.revision;
+	let changedIds: Set<string> | null = new Set();
+	let lastSave: SaveState = initialSaveState;
+	let request = 0;
 	let disposed = false;
 
-	const write = (notify: boolean) => {
-		if (!storage) return;
+	const unchanged = (compareUnknown = false) => {
+		if (lastSave === "error") return false;
 		const blocks = store.state.blocks;
-		const ok = storage.saveDoc(blocks);
-		if (ok) saved = blocks;
-		if (notify) host.onSaveState?.(ok ? "saved" : "error");
+		if (blocks === requested || changedIds?.size === 0) return true;
+		return (
+			compareUnknown &&
+			changedIds === null &&
+			blocks.length === requested.length &&
+			blocks.every((block, index) => block === requested[index])
+		);
+	};
+
+	const write = () => {
+		if (!storage) return;
+		const { blocks, revision } = store.state;
+		let hint: DocumentSaveHint | undefined;
+		if (changedIds && observedRevision === revision) {
+			const positions = new Map<string, number>();
+			for (const id of changedIds) positions.set(id, store.indexOf(id));
+			hint = { previous: requested, positions };
+		}
+		requested = blocks;
+		observedRevision = revision;
+		changedIds = new Set();
+		lastSave = "saving";
+		const current = ++request;
+		const finish = (ok: boolean) => {
+			if (current !== request) return;
+			lastSave = ok ? "saved" : "error";
+			if (!disposed && !autosave.pending) host.onSaveState?.(lastSave);
+		};
+		try {
+			void storage.saveDoc(blocks, hint).then(finish, () => finish(false));
+		} catch {
+			finish(false);
+		}
 	};
 	const autosave = idleDebounce(() => {
-		if (sameBlocks(store.state.blocks, saved)) {
-			saved = store.state.blocks;
-			host.onSaveState?.("saved");
-			return;
+		if (unchanged(true)) {
+			changedIds = new Set();
+			host.onSaveState?.(lastSave);
+		} else {
+			write();
 		}
-		write(true);
 	}, autosaveDelay);
 
 	const offChanges = store.subscribeChanges((change) => {
 		if (storage) {
-			if (store.state.blocks === saved) {
-				// Back to the saved document (e.g. undo): nothing to write.
+			const revision = store.state.revision;
+			if (
+				!change.blockIds ||
+				change.revision !== observedRevision + 1 ||
+				change.revision !== revision
+			) {
+				changedIds = null;
+			} else if (changedIds) {
+				for (const id of change.blockIds) changedIds.add(id);
+			}
+			observedRevision = revision;
+			if (unchanged()) {
+				changedIds = new Set();
 				autosave.cancel();
-				host.onSaveState?.("saved");
+				host.onSaveState?.(lastSave);
 			} else {
-				host.onSaveState?.("saving");
 				autosave.schedule();
+				host.onSaveState?.("saving");
 			}
 		}
 		host.onChange?.(change);
@@ -94,9 +132,10 @@ export function connectHost(
 
 	return {
 		save() {
-			if (disposed) return;
+			if (disposed || !storage) return;
 			autosave.cancel();
-			write(true);
+			host.onSaveState?.("saving");
+			write();
 		},
 		dispose() {
 			if (disposed) return;
@@ -105,7 +144,7 @@ export function connectHost(
 			offState();
 			if (autosave.pending) {
 				autosave.cancel();
-				if (!sameBlocks(store.state.blocks, saved)) write(false);
+				if (!unchanged(true)) write();
 			}
 		},
 	};

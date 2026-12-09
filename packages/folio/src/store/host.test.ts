@@ -8,9 +8,9 @@ import { type EditorChange, EditorStore } from "./store";
 
 function memoryStorage(ok = true) {
 	const docs: Block[][] = [];
-	const storage: Storage = {
-		loadDoc: () => docs.at(-1) ?? null,
-		saveDoc: vi.fn((blocks: Block[]) => {
+	const storage = {
+		loadDoc: async () => docs.at(-1) ?? null,
+		saveDoc: vi.fn<Storage["saveDoc"]>(async (blocks) => {
 			docs.push(blocks);
 			return ok;
 		}),
@@ -20,7 +20,7 @@ function memoryStorage(ok = true) {
 		saveMode: vi.fn(),
 		loadTheme: () => null,
 		saveTheme: vi.fn(),
-	};
+	} satisfies Storage;
 	return { storage, docs };
 }
 
@@ -87,37 +87,54 @@ describe("connectHost", () => {
 		expect(storage.saveDoc).not.toHaveBeenCalled();
 	});
 
-	it("autosaves once after the edits pause, in idle time", () => {
+	it("autosaves once after the edits pause, with the accumulated block hints", async () => {
 		const { store, storage, docs, states, type } = setup();
+		const previous = store.state.blocks;
+		const [a, b] = previous;
 		for (let i = 0; i < 10; i++) {
 			type(`a${i}`);
 			vi.advanceTimersByTime(100);
 		}
+		store.updateProps(b.id, { indent: 1 });
 		expect(storage.saveDoc).not.toHaveBeenCalled();
 		expect(states.at(-1)).toBe("saving");
-		vi.advanceTimersByTime(500);
+		await vi.advanceTimersByTimeAsync(501);
 		expect(storage.saveDoc).toHaveBeenCalledTimes(1);
+		expect(storage.saveDoc).toHaveBeenCalledWith(store.state.blocks, {
+			previous,
+			positions: new Map([
+				[a.id, 0],
+				[b.id, 1],
+			]),
+		});
 		expect(docs[0]).toBe(store.state.blocks);
 		expect(states.at(-1)).toBe("saved");
 	});
 
-	it("skips saving when the blocks did not change", () => {
+	it("skips saving when the blocks did not change", async () => {
 		const { store, storage, states, type } = setup();
 		type("changed");
 		store.undo();
 		expect(states).toEqual(["saving", "saved"]);
 		// update() of an unknown id commits a copy of the same blocks.
 		store.update("missing", (b) => b);
-		vi.advanceTimersByTime(2000);
+		store.commit(store.state.blocks.slice());
+		await vi.advanceTimersByTimeAsync(2000);
 		expect(storage.saveDoc).not.toHaveBeenCalled();
 		expect(states.at(-1)).toBe("saved");
 	});
 
-	it("saves on request, reports errors and writes pending changes on dispose", () => {
+	it("saves on request, reports errors and writes pending changes on dispose", async () => {
 		const failing = setup(false);
 		failing.host.save();
 		expect(failing.storage.saveDoc).toHaveBeenCalledTimes(1);
-		expect(failing.states).toEqual(["error"]);
+		expect(failing.states).toEqual(["saving"]);
+		await Promise.resolve();
+		expect(failing.states).toEqual(["saving", "error"]);
+		failing.storage.saveDoc.mockResolvedValueOnce(true);
+		failing.host.save();
+		await Promise.resolve();
+		expect(failing.states.at(-1)).toBe("saved");
 
 		const { store, storage, docs, changes, host, type } = setup();
 		host.save();
@@ -130,6 +147,30 @@ describe("connectHost", () => {
 		vi.advanceTimersByTime(2000);
 		expect(storage.saveDoc).toHaveBeenCalledTimes(2);
 		expect(changes).toHaveLength(1);
+	});
+
+	it("falls back after undo and ignores completion of an older save", async () => {
+		const { store, storage, states, type } = setup();
+		const original = store.state.blocks;
+		let finishFirst!: (ok: boolean) => void;
+		storage.saveDoc.mockImplementationOnce(
+			() =>
+				new Promise<boolean>((resolve) => {
+					finishFirst = resolve;
+				}),
+		);
+		type("edited");
+		await vi.advanceTimersByTimeAsync(501);
+		expect(storage.saveDoc).toHaveBeenCalledTimes(1);
+		expect(states.at(-1)).toBe("saving");
+
+		store.undo();
+		await vi.advanceTimersByTimeAsync(501);
+		expect(storage.saveDoc).toHaveBeenLastCalledWith(original, undefined);
+		expect(states.at(-1)).toBe("saved");
+		finishFirst(false);
+		await Promise.resolve();
+		expect(states.at(-1)).toBe("saved");
 	});
 
 	it("only forwards events without storage", () => {

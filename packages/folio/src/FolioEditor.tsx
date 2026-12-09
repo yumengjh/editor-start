@@ -104,14 +104,14 @@ function download(name: string, content: string, type: string) {
 
 const EXPORT_CSS = `body{max-width:46rem;margin:3rem auto;padding:0 1.25rem;font:16px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;color:#1d1d1f}h1,h2,h3{line-height:1.25;letter-spacing:-.02em}pre{background:#f5f5f7;padding:1rem;border-radius:10px;overflow:auto}code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em}:not(pre)>code{background:#f2f2f4;padding:.1em .35em;border-radius:5px}blockquote{margin:0;padding-left:1rem;border-left:3px solid #d2d2d7;color:#6e6e73}table{border-collapse:collapse}th,td{border:1px solid #e3e3e8;padding:.4rem .7rem}img{max-width:100%;border-radius:8px}figure{margin:1.5rem 0}figcaption{color:#6e6e73;font-size:.875rem;text-align:center}.callout{padding:.75rem 1rem;border-radius:10px;background:#f2f6ff}.callout-tip{background:#effaf3}.callout-warning{background:#fff8e6}.callout-danger{background:#fff0f0}.callout p{margin:0}.task-list{list-style:none;padding-left:1.2rem}hr{border:0;border-top:1px solid #e3e3e8;margin:2rem 0}`;
 
-function initialBlocks(props: FolioOptions, storage: Storage | null): Block[] {
+function initialBlocks(props: FolioOptions, saved: Block[] | null): Block[] {
 	// A controlled value always wins; otherwise the saved draft, then the defaults.
 	if (props.value !== undefined) return parseMarkdown(props.value);
-	const saved = storage?.loadDoc();
 	if (saved?.length) return saved;
 	if (props.defaultBlocks?.length) return props.defaultBlocks;
-	const md = props.value ?? props.defaultValue;
-	return md ? parseMarkdown(md) : [createBlock("paragraph")];
+	return props.defaultValue
+		? parseMarkdown(props.defaultValue)
+		: [createBlock("paragraph")];
 }
 
 /**
@@ -123,15 +123,25 @@ export const FolioEditor = forwardRef<FolioAPI, FolioEditorProps>(
 		const [mounted, setMounted] = useState(Boolean(props.immediate));
 		useEffect(() => setMounted(true), []);
 		const theme = props.theme ?? props.defaultTheme ?? "auto";
-		if (!mounted) {
+		const fallback = (
+			<div
+				className={`folio folio-loading ${props.className ?? ""}`}
+				data-theme={theme}
+				style={props.style}
+			>
+				{props.fallback ?? null}
+			</div>
+		);
+		if (!mounted) return fallback;
+		if (props.storageKey) {
 			return (
-				<div
-					className={`folio folio-loading ${props.className ?? ""}`}
-					data-theme={theme}
-					style={props.style}
-				>
-					{props.fallback ?? null}
-				</div>
+				<StoredEditor
+					key={props.storageKey}
+					{...props}
+					apiRef={ref}
+					storageKey={props.storageKey}
+					loading={fallback}
+				/>
 			);
 		}
 		return <EditorRoot {...props} apiRef={ref} />;
@@ -139,23 +149,67 @@ export const FolioEditor = forwardRef<FolioAPI, FolioEditorProps>(
 );
 
 type ApiRef = React.ForwardedRef<FolioAPI>;
+type EditorRootProps = FolioEditorProps & { apiRef: ApiRef };
 
-function EditorRoot(props: FolioEditorProps & { apiRef: ApiRef }) {
+interface Draft {
+	blocks: Block[] | null;
+	error: boolean;
+}
+
+function StoredEditor({
+	loading,
+	storageKey,
+	...props
+}: EditorRootProps & { storageKey: string; loading: ReactNode }) {
+	const [storage] = useState(() => createStorage(storageKey));
+	const [draft, setDraft] = useState<Draft | null>(null);
+	const load = useRef<Promise<Block[] | null> | null>(null);
+	useEffect(() => {
+		let active = true;
+		load.current ??= storage.loadDoc();
+		void load.current.then(
+			(blocks) => {
+				if (active) setDraft({ blocks, error: false });
+			},
+			() => {
+				if (active) setDraft({ blocks: null, error: true });
+			},
+		);
+		return () => {
+			active = false;
+		};
+	}, [storage]);
+	if (!draft) return loading;
+	return (
+		<EditorRoot
+			{...props}
+			storageKey={storageKey}
+			storage={storage}
+			draft={draft}
+		/>
+	);
+}
+
+function EditorRoot({
+	storage = null,
+	draft,
+	...props
+}: EditorRootProps & { storage?: Storage | null; draft?: Draft }) {
 	const propsRef = useRef(props);
 	propsRef.current = props;
 	const instanceId = useId().replace(/[^\w-]/g, "");
 
 	/* ------------------------------- store -------------------------------- */
-	const [storage] = useState(() =>
-		props.storageKey ? createStorage(props.storageKey) : null,
-	);
 	const [store] = useState(() => {
 		const settings = {
 			...defaultSettings,
 			...props.settings,
 			...storage?.loadSettings(),
 		};
-		const s = new EditorStore(initialBlocks(props, storage), settings);
+		const s = new EditorStore(
+			initialBlocks(props, draft?.blocks ?? null),
+			settings,
+		);
 		const modes = props.modes?.length ? props.modes : ALL_MODES;
 		const mode = props.mode ?? storage?.loadMode() ?? props.defaultMode;
 		if (mode && modes.includes(mode)) s.setMode(mode);
@@ -367,22 +421,32 @@ function EditorRoot(props: FolioEditorProps & { apiRef: ApiRef }) {
 	}, [props.mode, store]);
 
 	/* ----------------------------- store → host ---------------------------- */
-	const [saved, setSaved] = useState<SaveState>("saved");
+	const initialSaveState = draft?.error ? "error" : "saved";
+	const [saved, setSaved] = useState<SaveState>(initialSaveState);
 	const hostRef = useRef<HostConnection | null>(null);
 	useEffect(() => {
 		// Change events carry no Markdown: hosts read it on demand.
-		const host = connectHost(store, storage, {
-			onChange: (change) => propsRef.current.onChange?.(change, api),
-			onModeChange: (mode) => propsRef.current.onModeChange?.(mode),
-			onSaveState: setSaved,
-		});
+		const host = connectHost(
+			store,
+			storage,
+			{
+				onChange: (change) => propsRef.current.onChange?.(change, api),
+				onModeChange: (mode) => propsRef.current.onModeChange?.(mode),
+				onSaveState: setSaved,
+			},
+			{ initialSaveState },
+		);
 		hostRef.current = host;
-		propsRef.current.onReady?.(api);
+		// Wait until the effect is live so Strict Mode's first setup cannot edit
+		// the document just before its autosave connection is disposed.
+		queueMicrotask(() => {
+			if (hostRef.current === host) propsRef.current.onReady?.(api);
+		});
 		return () => {
 			hostRef.current = null;
 			host.dispose();
 		};
-	}, [store, api, storage]);
+	}, [store, api, storage, initialSaveState]);
 
 	const save = useCallback(() => {
 		const { onSave } = propsRef.current;
