@@ -17,6 +17,7 @@
     "generate:site-assets": "node scripts/generate-site-assets.mjs",
     "prebuild": "pnpm generate:site-assets",
     "build": "vite build",
+    "build:pages": "pnpm generate:site-assets && FOLIO_PAGES_BASE=${FOLIO_PAGES_BASE:-/editor-start/} vite build && node scripts/finish-pages.mjs",
     "start": "node .output/server/index.mjs",
     "preview": "vite preview",
     "test": "vitest run",
