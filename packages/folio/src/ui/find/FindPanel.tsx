@@ -1,87 +1,10 @@
-import {
-	type RefObject,
-	useCallback,
-	useEffect,
-	useLayoutEffect,
-	useMemo,
-	useRef,
-	useState,
-} from "react";
+import { type RefObject, useLayoutEffect, useMemo, useState } from "react";
 import { useEditor, useRuntime } from "../context";
 import { Icons } from "../icons";
 import { watchMatch } from "./highlights";
 import { findMatches } from "./search";
 
-export function FindPanel({ enabled = true }: { enabled?: boolean }) {
-	const mode = useEditor((state) => state.mode);
-	return enabled && (mode === "wysiwyg" || mode === "split") ? (
-		<BlockFind key={mode} />
-	) : null;
-}
-
-function BlockFind() {
-	const { layer, root } = useRuntime();
-	const [open, setOpen] = useState(false);
-	const panel = useRef<HTMLElement>(null);
-	const input = useRef<HTMLInputElement>(null);
-	const opener = useRef<HTMLElement | null>(null);
-
-	const close = useCallback(() => {
-		const active = layer.ownerDocument.activeElement;
-		if (panel.current?.contains(active)) {
-			const target = opener.current?.isConnected
-				? opener.current
-				: root.current?.querySelector<HTMLElement>(
-						":scope > .fo-workspace .fo-block-list",
-					);
-			target?.focus({ preventScroll: true });
-		}
-		opener.current = null;
-		setOpen(false);
-	}, [layer, root]);
-
-	useLayoutEffect(() => {
-		if (open) input.current?.focus({ preventScroll: true });
-	}, [open]);
-
-	useEffect(() => {
-		const doc = layer.ownerDocument;
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.defaultPrevented || event.isComposing) return;
-			const active = doc.activeElement as HTMLElement | null;
-			const owner = active?.closest(".folio, .folio-layer");
-			if (!owner || (owner !== root.current && owner !== layer)) return;
-
-			if (event.key === "Escape" && panel.current) {
-				event.preventDefault();
-				event.stopPropagation();
-				close();
-			} else if (
-				(event.metaKey || event.ctrlKey) &&
-				!event.altKey &&
-				!event.shiftKey &&
-				event.key.toLowerCase() === "f"
-			) {
-				event.preventDefault();
-				if (input.current) {
-					input.current.focus({ preventScroll: true });
-					input.current.select();
-				} else {
-					opener.current = active;
-					setOpen(true);
-				}
-			}
-		};
-		doc.addEventListener("keydown", onKeyDown, true);
-		return () => doc.removeEventListener("keydown", onKeyDown, true);
-	}, [close, layer, root]);
-
-	return open ? (
-		<FindControls close={close} panel={panel} input={input} />
-	) : null;
-}
-
-function FindControls({
+export default function FindPanel({
 	close,
 	panel,
 	input,
@@ -90,7 +13,15 @@ function FindControls({
 	panel: RefObject<HTMLElement | null>;
 	input: RefObject<HTMLInputElement | null>;
 }) {
-	const { root, store, t } = useRuntime();
+	const { layer, root, store, t } = useRuntime();
+	useLayoutEffect(() => {
+		const owner = layer.ownerDocument.activeElement?.closest(
+			".folio, .folio-layer",
+		);
+		if (owner && (owner === root.current || owner === layer)) {
+			input.current?.focus({ preventScroll: true });
+		}
+	}, [input, layer, root]);
 	const blocks = useEditor((state) => state.blocks);
 	const [query, setQuery] = useState("");
 	const [selected, setSelected] = useState<{
@@ -125,22 +56,41 @@ function FindControls({
 	};
 
 	useLayoutEffect(() => {
-		const scroller = root.current?.querySelector<HTMLElement>(
-			":scope > .fo-workspace .fo-editor-scroller",
-		);
-		if (!scroller || !active) return;
-		const match = watchMatch(scroller, active);
-		if (!match) return;
-		const reveal =
-			panel.current?.contains(scroller.ownerDocument.activeElement) ?? false;
-		// The row can mount before its neighbors have been measured and aligned.
-		if (
-			reveal &&
-			!store.scrollToBlock(active.block.id, "center", match.reveal)
-		) {
-			match.reveal();
-		}
-		return match.dispose;
+		const workspace = root.current?.querySelector(":scope > .fo-workspace");
+		if (!workspace || !active) return;
+		const getScroller = () =>
+			workspace.querySelector<HTMLElement>(".fo-editor-scroller");
+		const watch = (scroller: HTMLElement) => {
+			const match = watchMatch(scroller, active);
+			if (!match) return;
+			const reveal = panel.current?.contains(
+				scroller.ownerDocument.activeElement,
+			);
+			// The row can mount before its neighbors have been measured and aligned.
+			if (
+				reveal &&
+				!store.scrollToBlock(active.block.id, "center", match.reveal)
+			) {
+				match.reveal();
+			}
+			return match.dispose;
+		};
+		const scroller = getScroller();
+		if (scroller) return watch(scroller);
+
+		// Find can open from the mode switch while the split view is still loading.
+		let dispose: (() => void) | undefined;
+		const observer = new MutationObserver(() => {
+			const scroller = getScroller();
+			if (!scroller) return;
+			observer.disconnect();
+			dispose = watch(scroller);
+		});
+		observer.observe(workspace, { childList: true, subtree: true });
+		return () => {
+			observer.disconnect();
+			dispose?.();
+		};
 	}, [active, panel, root, store]);
 
 	return (

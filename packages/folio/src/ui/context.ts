@@ -7,7 +7,6 @@ import {
 	useSyncExternalStore,
 } from "react";
 import type { Translate } from "../i18n";
-import type { LineRange } from "../markdown";
 import type { FolioAPI } from "../options";
 import { idleThrottle } from "../store/schedule";
 import type { EditorState, EditorStore } from "../store/store";
@@ -129,12 +128,9 @@ function useDocValue<T>(read: (store: EditorStore) => T): T {
 }
 
 const readMarkdown = (store: EditorStore) => store.getMarkdown();
-const readRanges = (store: EditorStore) => store.getRanges();
 
 /** The document's Markdown. Only for views that show it: it is generated on demand. */
 export const useMarkdown = (): string => useDocValue(readMarkdown);
-/** Source line range of each block, aligned with `state.blocks`. */
-export const useLineRanges = (): LineRange[] => useDocValue(readRanges);
 
 /**
  * A value derived from the document that may lag behind it, for views that

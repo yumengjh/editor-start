@@ -141,6 +141,8 @@ function PostEditor({ post }) {
 
 这些开关都能在运行中修改：原生用 `editor.update({ blockHandles: false })`，React 改 props，不需要重新挂载。
 
+在 ESM 构建中，首次进入源码或双栏模式时才加载源码视图。查找面板在所见即所得或双栏模式下首次按 `Ctrl/⌘+F` 时加载。设置 `shortcuts: false` 可关闭查找快捷键。
+
 ```ts
 const comment = createEditor("#comment", {
 	locale: "zh",
