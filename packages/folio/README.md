@@ -1,4 +1,4 @@
-# yueditor-folio
+# @yumg/yueditor
 
 极简、基于块的 Markdown 编辑器，支持所见即所得、双栏对照、源码、预览四种模式。
 
@@ -7,7 +7,7 @@
 - **同一页面可以放多个编辑器**：状态、菜单、快捷键、文案都按实例隔离。
 - **内置中英文案**，可以逐条覆盖，也可以接入你自己的 i18n。
 - **可配置**：顶栏、工具栏、斜杠菜单、块类型、主题、存储、图片上传都能配置或替换。
-- **核心不依赖框架**：`yueditor-folio/core` 只有文档模型、Markdown 转换、状态和撤销栈，可以在 Node 或 Worker 里使用，也可以接自己的视图层。
+- **核心不依赖框架**：`@yumg/yueditor/core` 只有文档模型、Markdown 转换、状态和撤销栈，可以在 Node 或 Worker 里使用，也可以接自己的视图层。
 
 ```
 packages/folio/src
@@ -21,11 +21,11 @@ packages/folio/src
 ## 安装与引入
 
 ```bash
-pnpm add yueditor-folio react react-dom   # 原生用法也需要 react / react-dom（作为运行时）
+pnpm add @yumg/yueditor react react-dom   # 原生用法也需要 react / react-dom（作为运行时）
 ```
 
 ```ts
-import "yueditor-folio/style.css";
+import "@yumg/yueditor/style.css";
 ```
 
 编辑器默认撑满父元素高度（`height: 100%`，最小 18rem），请给容器一个高度。
@@ -33,8 +33,8 @@ import "yueditor-folio/style.css";
 ### 原生 JS 宿主（挂载 React 渲染的完整版）
 
 ```ts
-import { createEditor } from "yueditor-folio";
-import "yueditor-folio/style.css";
+import { createEditor } from "@yumg/yueditor";
+import "@yumg/yueditor/style.css";
 
 const editor = createEditor("#editor", {
 	defaultValue: "# 你好\n\n开始写作…",
@@ -64,8 +64,8 @@ editor.destroy();
 ### React
 
 ```tsx
-import { FolioEditor, type FolioAPI } from "yueditor-folio/react";
-import "yueditor-folio/style.css";
+import { FolioEditor, type FolioAPI } from "@yumg/yueditor/react";
+import "@yumg/yueditor/style.css";
 
 function PostEditor({ post }) {
 	const ref = useRef<FolioAPI>(null);
@@ -205,7 +205,7 @@ createEditor(el, {
 });
 
 // 新增语言：传入完整的文案表（以内置 en 为模板）
-import { en, registerLocale } from "yueditor-folio";
+import { en, registerLocale } from "@yumg/yueditor";
 registerLocale("ja", { ...en, untitled: "無題" /* … */ });
 
 // 或者完全交给 i18next 等库
@@ -237,7 +237,7 @@ createEditor(el, { translate: (key, vars) => (i18n.exists(`folio.${key}`) ? i18n
 两者都接受数组：内置项用字符串，`"|"` 是分隔线，顶栏里的 `"spacer"` 把后面的项推到右侧。自定义按钮的 `icon` 用 SVG 字符串（React 中也可以传元素）：
 
 ```ts
-import { DEFAULT_HEADER, DEFAULT_TOOLBAR } from "yueditor-folio";
+import { DEFAULT_HEADER, DEFAULT_TOOLBAR } from "@yumg/yueditor";
 
 createEditor(el, {
 	header: ["title", "spacer", "undo", "redo", "|", "mode", "settings"],
@@ -272,7 +272,7 @@ Markdown 没有颜色、字号、对齐的语法，Folio 用两种在其他渲�
 `defineBlock` 同时注册数据结构、Markdown 转换、视图和斜杠菜单项，原生用法和 React 用法都适用。视图可以用纯 DOM 渲染：
 
 ```ts
-import { defineBlock } from "yueditor-folio";
+import { defineBlock } from "@yumg/yueditor";
 
 defineBlock<{ src: string }>({
 	type: "video",
@@ -289,14 +289,14 @@ defineBlock<{ src: string }>({
 });
 ```
 
-也可以用 React 组件（从 `yueditor-folio/react` 引入）：`defineBlock({ type, component: MyBlock })`，组件接收 `{ block, readOnly }`，通过 `useStore().updateProps(block.id, …)` 修改数据。需要知道自己是否被选中或聚焦时用 `useIsSelected(block.id)`、`useIsActive(block.id)`：只有这个块的状态变化时才会重新渲染。
+也可以用 React 组件（从 `@yumg/yueditor/react` 引入）：`defineBlock({ type, component: MyBlock })`，组件接收 `{ block, readOnly }`，通过 `useStore().updateProps(block.id, …)` 修改数据。需要知道自己是否被选中或聚焦时用 `useIsSelected(block.id)`、`useIsActive(block.id)`：只有这个块的状态变化时才会重新渲染。
 
 Markdown 转换：不写 `schema.toMarkdown` 时，块会以 ```` ```block:video ```` 加 JSON 的形式无损保存；需要自定义语法时，提供 `schema.toMarkdown`、`schema.toHtml` 和 `schema.parsers`。含行内文本的块设 `schema.content: true`，再用 `registerTextBlock` 复用富文本编辑器。
 
 ### 只用核心
 
 ```ts
-import { EditorStore, parseMarkdown, serializeHtml } from "yueditor-folio/core";
+import { EditorStore, parseMarkdown, serializeHtml } from "@yumg/yueditor/core";
 
 const html = serializeHtml(parseMarkdown(markdown));   // 服务端渲染文章
 const store = new EditorStore(parseMarkdown(markdown)); // 带撤销栈的文档状态
@@ -314,14 +314,14 @@ pnpm build   # dist/{index,react,core}.js（React 为 peer）、dist/folio.stand
 
 ## 按需装配：原生 DOM / React / Vue
 
-`yueditor-folio/modular` 是独立的 DOM 入口：只负责编辑、选区和扩展生命周期，
+`@yumg/yueditor/modular` 是独立的 DOM 入口：只负责编辑、选区和扩展生命周期，
 **不要求 React、React DOM 或 Vue**。评论框只是空扩展数组的一种用法。
 功能和控件是两层。例如，只装加粗但没有工具栏，宿主仍可通过
 `await editor.run("bold")` 或 Ctrl/⌘+B 做格式化。
 
 ```ts
-import { createModularEditor } from "yueditor-folio/modular";
-import "yueditor-folio/modular.css"; // 可选，也可以全部用宿主样式
+import { createModularEditor } from "@yumg/yueditor/modular";
+import "@yumg/yueditor/modular.css"; // 可选，也可以全部用宿主样式
 
 const editor = createModularEditor("#comment", {
   label: "评论",
@@ -335,9 +335,9 @@ await editor.ready;
 想加功能和 UI 时，各自显式引入：
 
 ```ts
-import { formatting } from "yueditor-folio/features/formatting";
-import { toolbar } from "yueditor-folio/features/toolbar";
-import "yueditor-folio/features/toolbar.css"; // 只有用工具栏才需要
+import { formatting } from "@yumg/yueditor/features/formatting";
+import { toolbar } from "@yumg/yueditor/features/toolbar";
+import "@yumg/yueditor/features/toolbar.css"; // 只有用工具栏才需要
 const extensions = [
   formatting(["bold", "italic"]),
   toolbar([{ command: "bold", label: "加粗" }]),
@@ -354,7 +354,7 @@ const extensions = [
 | `features/toolbar` / `features/counter` | UI 独立选择，挂载时载入；样式也可单独选 |
 | `load-full` | `await mountFullEditor(el, options)` 时才加载现有完整编辑器；需要 React / React DOM 和完整 `style.css` |
 
-`yueditor-folio/extensions` 是方便的统一导出；需要直接浏览器 ESM 或最小的依赖图时，
+`@yumg/yueditor/extensions` 是方便的统一导出；需要直接浏览器 ESM 或最小的依赖图时，
 优先用上面的单模块子路径。一个命令可有自己的 UI，也可以没有 UI。
 宿主可用 `EditorExtension.setup(editor)`、`registerCommand`、`mount("before" | "after", el)`
 接自定义功能；返回清理函数会在销毁时执行。受控数据是规范化 HTML，初始内容也可用纯文本；
@@ -363,7 +363,7 @@ const extensions = [
 **React（只依赖 React 宿主）**
 
 ```tsx
-import { FolioModular } from "yueditor-folio/modular-react";
+import { FolioModular } from "@yumg/yueditor/modular-react";
 <FolioModular value={html} onChange={({ html }) => setHtml(html)} extensions={extensions} />;
 ```
 
@@ -372,8 +372,8 @@ import { FolioModular } from "yueditor-folio/modular-react";
 ```vue
 <script setup>
 import { ref } from "vue";
-import { FolioVue } from "yueditor-folio/vue";
-import "yueditor-folio/modular.css";
+import { FolioVue } from "@yumg/yueditor/vue";
+import "@yumg/yueditor/modular.css";
 const html = ref("");
 </script>
 <template><FolioVue v-model="html" label="反馈" /></template>
@@ -402,11 +402,11 @@ HTML 规范化代码；勾选工具栏后，再点「加粗」，可以分别看
 
 ### IIFE 与 UMD
 
-`yueditor-folio` 的 ESM 子路径保留按需拆包。普通 HTML 不想用构建工具时，可直接给
+`@yumg/yueditor` 的 ESM 子路径保留按需拆包。普通 HTML 不想用构建工具时，可直接给
 `<script>` 引入包内 `dist/folio.iife.js`（或 `dist/folio.umd.js`），两者提供
 `window.Folio.createModularEditor(...)`。它们只有 DOM 核心，不会把 React 或全部功能塞进来。
 需要可选功能时，用 `import()` 加载相应 ESM 子路径，再把扩展配置传给同一个挂载 API。
-CommonJS 环境可 `require("yueditor-folio/umd")`；挂载仍需要浏览器 DOM。
+CommonJS 环境可 `require("@yumg/yueditor/umd")`；挂载仍需要浏览器 DOM。
 
 ### 发包
 
