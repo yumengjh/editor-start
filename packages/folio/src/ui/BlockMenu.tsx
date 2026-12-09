@@ -5,10 +5,10 @@ import { serializeMarkdown } from "../markdown";
 import { getSchema } from "../model/schema";
 import {
 	deleteBlocks,
+	deleteSelectedBlocks,
 	duplicateBlocks,
 	insertBelow,
 	moveBy,
-	selectedBlocks,
 	turnInto,
 } from "../store/commands";
 import { useRuntime } from "./context";
@@ -38,7 +38,7 @@ export function BlockMenu({ id, rect, onClose }: Props) {
 	const block = store.get(id);
 	if (!block || typeof document === "undefined") return null;
 
-	const ids = store.state.selected.includes(id) ? store.state.selected : [id];
+	const ids = store.isSelected(id) ? store.selectedIds() : [id];
 	const canTurn = getSchema(block.type)?.content || block.type === "code";
 	const items = getSlashItems().filter(
 		(i) =>
@@ -180,10 +180,9 @@ export function BlockMenu({ id, rect, onClose }: Props) {
 				danger
 				onClick={() =>
 					run(() =>
-						deleteBlocks(
-							store,
-							selectedBlocks(store).length ? store.state.selected : ids,
-						),
+						store.blockRange()
+							? deleteSelectedBlocks(store)
+							: deleteBlocks(store, ids),
 					)
 				}
 			/>

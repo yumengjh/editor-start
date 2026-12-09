@@ -43,6 +43,13 @@ import {
 	type ToggleMark,
 } from "../model/types";
 import { useRuntime } from "./context";
+import {
+	applySelectionMarks,
+	hasTextSelection,
+	selectionState,
+	setSelectionMark,
+	toggleSelectionMark,
+} from "./selection/commands";
 
 export interface RichApi {
 	el: HTMLDivElement;
@@ -57,6 +64,11 @@ export interface RichTextHandle {
 	el(): HTMLDivElement | null;
 }
 
+/**
+ * What the toolbars and the cross-block selection drive. While a cross-block
+ * text selection is active, the formatting methods and `state()` act on the
+ * whole range (focus stays in the range's start block).
+ */
 export interface RichController {
 	readOnly: boolean;
 	toggle(key: ToggleMark): void;
@@ -76,6 +88,17 @@ export interface RichController {
 		link?: string;
 		collapsed: boolean;
 	};
+	/**
+	 * Show `runs` and put the caret at `caret` now, without notifying
+	 * `onChange`: the caller commits the same array, so the next render with
+	 * it does not repaint (a cross-block deletion right before an IME
+	 * composition starts in this block).
+	 */
+	replace(runs: Run[], caret: number): void;
+	/** Insert text at the selection with the typing marks, like typing it. */
+	insertText(text: string): void;
+	/** Paste clipboard content at the selection. */
+	paste(payload: PastePayload): void;
 }
 
 /** Lets the floating toolbar reach the editable that owns the selection. */
@@ -145,6 +168,16 @@ function RichTextImpl(props: RichTextProps) {
 	const ref = useRef<HTMLDivElement>(null);
 	const lastRuns = useRef<Run[] | null>(null);
 	const composing = useRef(false);
+	/**
+	 * A composition ended but the browser may not have written the committed
+	 * text yet (WebKit fires compositionend first): read the DOM on the next
+	 * input, keydown, compositionstart, pointer press, new value or task.
+	 */
+	const pendingCommit = useRef(false);
+	/** Block text and selection when the composition started. */
+	const compStart = useRef<{ pre: string; from: number; to: number } | null>(
+		null,
+	);
 	const pendingMarks = useRef<Marks | null>(null);
 	const propsRef = useRef(props);
 	propsRef.current = props;
@@ -175,26 +208,6 @@ function RichTextImpl(props: RichTextProps) {
 			},
 		};
 	}, [emit, render]);
-
-	// Sync external value changes into the DOM.
-	useLayoutEffect(() => {
-		const el = ref.current;
-		if (!el) return;
-		const value = props.value;
-		if (lastRuns.current === value) return;
-		if (lastRuns.current && runsEqual(lastRuns.current, value)) {
-			lastRuns.current = value;
-			return;
-		}
-		const focused = document.activeElement === el;
-		const sel = focused ? getOffsets(el) : null;
-		lastRuns.current = value;
-		render(value);
-		if (sel) {
-			const len = lengthOf(value);
-			setOffsets(el, Math.min(sel.start, len), Math.min(sel.end, len));
-		}
-	}, [props.value, render]);
 
 	/** Read the DOM back into runs after a native edit. */
 	const sync = useCallback(
@@ -241,8 +254,79 @@ function RichTextImpl(props: RichTextProps) {
 		[emit, render],
 	);
 
+	/** Read an ended composition's text into the model (see `pendingCommit`). */
+	const flushComposition = useCallback(() => {
+		if (!pendingCommit.current) return;
+		pendingCommit.current = false;
+		const start = compStart.current;
+		compStart.current = null;
+		const el = ref.current;
+		if (!el) return;
+		const external = propsRef.current.value;
+		const base = lastRuns.current;
+		if (!start || !base || external === base || runsEqual(external, base)) {
+			sync("insertCompositionText");
+			return;
+		}
+		// The value changed during the composition: insert the composed text
+		// (what the DOM gained between the old head and tail) into it.
+		const dom = textOf(domToRuns(el));
+		const head = start.pre.slice(0, start.from);
+		const tail = start.pre.slice(start.to);
+		const composed =
+			dom.length >= head.length + tail.length &&
+			dom.startsWith(head) &&
+			dom.endsWith(tail)
+				? dom.slice(head.length, dom.length - tail.length)
+				: "";
+		const at = Math.min(start.from, lengthOf(external));
+		const next = composed
+			? insertText(external, at, composed, typingMarksAt(external, at))
+			: external;
+		render(next);
+		if (document.activeElement === el) setOffsets(el, at + composed.length);
+		if (next === external) lastRuns.current = external;
+		else
+			emit(next, {
+				caret: at + composed.length,
+				inputType: "insertCompositionText",
+				data: composed,
+			});
+	}, [emit, render, sync]);
+
+	// Sync external value changes into the DOM. Never while composing:
+	// repainting the composing block restarts the composition. The new value
+	// is merged when the composition's text is read (flushComposition).
+	useLayoutEffect(() => {
+		const el = ref.current;
+		if (!el) return;
+		const value = props.value;
+		if (lastRuns.current === value) return;
+		if (composing.current) return;
+		if (pendingCommit.current) {
+			flushComposition();
+			return;
+		}
+		if (lastRuns.current && runsEqual(lastRuns.current, value)) {
+			lastRuns.current = value;
+			return;
+		}
+		const focused = document.activeElement === el;
+		const sel = focused ? getOffsets(el) : null;
+		lastRuns.current = value;
+		render(value);
+		if (sel) {
+			const len = lengthOf(value);
+			setOffsets(el, Math.min(sel.start, len), Math.min(sel.end, len));
+		}
+	}, [props.value, render, flushComposition]);
+
 	const toggle = useCallback(
 		(key: ToggleMark) => {
+			if (hasTextSelection(runtime.store)) {
+				toggleSelectionMark(runtime.store, key);
+				return;
+			}
 			const el = ref.current;
 			if (!el) return;
 			const sel = getOffsets(el);
@@ -263,11 +347,15 @@ function RichTextImpl(props: RichTextProps) {
 				sel.end,
 			);
 		},
-		[api],
+		[api, runtime],
 	);
 
 	const setLink = useCallback(
 		(href: string | null) => {
+			if (hasTextSelection(runtime.store)) {
+				setSelectionMark(runtime.store, "link", href || undefined);
+				return;
+			}
 			const el = ref.current;
 			if (!el) return;
 			const sel = getOffsets(el);
@@ -279,11 +367,15 @@ function RichTextImpl(props: RichTextProps) {
 				sel.end,
 			);
 		},
-		[api],
+		[api, runtime],
 	);
 
 	const applyMarks = useCallback(
 		(marks: Marks | null) => {
+			if (hasTextSelection(runtime.store)) {
+				applySelectionMarks(runtime.store, marks);
+				return;
+			}
 			const el = ref.current;
 			if (!el) return;
 			const sel = getOffsets(el);
@@ -311,11 +403,15 @@ function RichTextImpl(props: RichTextProps) {
 			}
 			api().apply(next, sel.start, sel.end);
 		},
-		[api],
+		[api, runtime],
 	);
 
 	const setStyle = useCallback(
 		(key: StyleMark, value: string | undefined) => {
+			if (hasTextSelection(runtime.store)) {
+				setSelectionMark(runtime.store, key, value);
+				return;
+			}
 			const el = ref.current;
 			if (!el) return;
 			const sel = getOffsets(el);
@@ -336,6 +432,55 @@ function RichTextImpl(props: RichTextProps) {
 				sel.end,
 			);
 		},
+		[api, runtime],
+	);
+
+	/** Paste clipboard content at the selection (also used after a cross-block deletion). */
+	const pastePayload = useCallback(
+		(payload: PastePayload) => {
+			const a = api();
+			const props = propsRef.current;
+			if (props.onPaste?.(payload, a)) return;
+			const sel = a.offsets();
+			if (!sel) return;
+			const runs = a.runs();
+			if (payload.kind === "text") {
+				let text = payload.text;
+				if (!props.multiline) text = text.replace(/\n+/g, " ");
+				// Pasting a URL over a selection turns it into a link.
+				if (sel.start !== sel.end && /^https?:\/\/\S+$/.test(text.trim())) {
+					a.apply(
+						setMark(runs, sel.start, sel.end, "link", text.trim()),
+						sel.start,
+						sel.end,
+					);
+					return;
+				}
+				const next = insertText(
+					deleteRange(runs, sel.start, sel.end),
+					sel.start,
+					text,
+					typingMarksAt(runs, sel.start),
+				);
+				a.apply(next, sel.start + text.length);
+				return;
+			}
+			if (payload.kind === "blocks") {
+				const inserted: Run[] = [];
+				payload.blocks.forEach((b, i) => {
+					if (i > 0) inserted.push({ text: props.multiline ? "\n" : " " });
+					inserted.push(
+						...(b.content ?? [{ text: String(b.props.code ?? "") }]),
+					);
+				});
+				const next = insertRuns(
+					deleteRange(runs, sel.start, sel.end),
+					sel.start,
+					inserted,
+				);
+				a.apply(next, sel.start + lengthOf(inserted));
+			}
+		},
 		[api],
 	);
 
@@ -351,7 +496,38 @@ function RichTextImpl(props: RichTextProps) {
 			setLink,
 			applyMarks,
 			setStyle,
+			replace(runs, caret) {
+				pendingMarks.current = null;
+				lastRuns.current = runs;
+				if (el.innerHTML !== runsToHtml(runs)) render(runs);
+				else el.toggleAttribute("data-empty", lengthOf(runs) === 0);
+				if (document.activeElement !== el) el.focus({ preventScroll: true });
+				setOffsets(el, Math.min(caret, lengthOf(runs)));
+			},
+			insertText(text) {
+				const sel = getOffsets(el);
+				if (!sel || !text) return;
+				const runs = lastRuns.current ?? [];
+				const marks =
+					pendingMarks.current ??
+					(sel.start === sel.end
+						? typingMarksAt(runs, sel.start)
+						: marksAt(runs, sel.start + 1));
+				pendingMarks.current = null;
+				api().apply(
+					insertText(
+						deleteRange(runs, sel.start, sel.end),
+						sel.start,
+						text,
+						marks,
+					),
+					sel.start + text.length,
+				);
+			},
+			paste: pastePayload,
 			state() {
+				const cross = selectionState(runtime.store);
+				if (cross) return cross;
 				const sel = getOffsets(el);
 				const runs = lastRuns.current ?? [];
 				const s = sel?.start ?? 0;
@@ -448,22 +624,47 @@ function RichTextImpl(props: RichTextProps) {
 		};
 
 		const onCompositionStart = () => {
+			flushComposition();
 			composing.current = true;
+			const sel = getOffsets(el);
+			const pre = textOf(domToRuns(el));
+			compStart.current = {
+				pre,
+				from: sel?.start ?? pre.length,
+				to: sel?.end ?? pre.length,
+			};
 		};
+		let timer = 0;
 		const onCompositionEnd = () => {
 			composing.current = false;
-			sync("insertCompositionText");
+			pendingCommit.current = true;
+			window.clearTimeout(timer);
+			timer = window.setTimeout(flushComposition, 0);
 		};
 		el.addEventListener("beforeinput", onBeforeInput);
 		el.addEventListener("compositionstart", onCompositionStart);
 		el.addEventListener("compositionend", onCompositionEnd);
+		el.addEventListener("pointerdown", flushComposition);
 		return () => {
+			window.clearTimeout(timer);
 			el.removeEventListener("beforeinput", onBeforeInput);
 			el.removeEventListener("compositionstart", onCompositionStart);
 			el.removeEventListener("compositionend", onCompositionEnd);
+			el.removeEventListener("pointerdown", flushComposition);
 			richControllers.delete(el);
 		};
-	}, [api, render, setLink, sync, toggle, applyMarks, setStyle]);
+	}, [
+		api,
+		render,
+		setLink,
+		sync,
+		toggle,
+		applyMarks,
+		setStyle,
+		flushComposition,
+		pastePayload,
+		runtime,
+	]);
 
 	useImperativeHandle(
 		props.handle,
@@ -495,8 +696,11 @@ function RichTextImpl(props: RichTextProps) {
 	);
 
 	const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+		flushComposition();
 		if (props.readOnly || e.nativeEvent.isComposing || composing.current)
 			return;
+		// Safari sends Enter as keyCode 229 after an IME commits with it: not a new line.
+		if (e.key === "Enter" && e.keyCode === 229) return;
 		const mod = e.metaKey || e.ctrlKey;
 		const key = e.key.toLowerCase();
 		if (mod && !e.altKey) {
@@ -539,50 +743,15 @@ function RichTextImpl(props: RichTextProps) {
 		if (props.readOnly) return;
 		const payload = readClipboard(e.clipboardData);
 		e.preventDefault();
-		if (!payload) return;
-		const a = api();
-		if (props.onPaste?.(payload, a)) return;
-		const sel = a.offsets();
-		if (!sel) return;
-		const runs = a.runs();
-		if (payload.kind === "text") {
-			let text = payload.text;
-			if (!props.multiline) text = text.replace(/\n+/g, " ");
-			// Pasting a URL over a selection turns it into a link.
-			if (sel.start !== sel.end && /^https?:\/\/\S+$/.test(text.trim())) {
-				a.apply(
-					setMark(runs, sel.start, sel.end, "link", text.trim()),
-					sel.start,
-					sel.end,
-				);
-				return;
-			}
-			const next = insertText(
-				deleteRange(runs, sel.start, sel.end),
-				sel.start,
-				text,
-				typingMarksAt(runs, sel.start),
-			);
-			a.apply(next, sel.start + text.length);
-			return;
-		}
-		if (payload.kind === "blocks") {
-			const inserted: Run[] = [];
-			payload.blocks.forEach((b, i) => {
-				if (i > 0) inserted.push({ text: props.multiline ? "\n" : " " });
-				inserted.push(...(b.content ?? [{ text: String(b.props.code ?? "") }]));
-			});
-			const next = insertRuns(
-				deleteRange(runs, sel.start, sel.end),
-				sel.start,
-				inserted,
-			);
-			a.apply(next, sel.start + lengthOf(inserted));
-		}
+		if (payload) pastePayload(payload);
 	};
 
 	const onInput = (e: React.FormEvent<HTMLDivElement>) => {
 		const native = e.nativeEvent as InputEvent;
+		if (pendingCommit.current) {
+			flushComposition();
+			return;
+		}
 		if (native.isComposing) return;
 		sync(native.inputType, native.data);
 	};

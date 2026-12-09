@@ -66,6 +66,36 @@ export function rangeForOffsets(root: HTMLElement, start: number, end = start) {
 	return range;
 }
 
+/**
+ * Anchor and focus offsets of the browser selection inside `root` (unlike
+ * `getOffsets`, keeps the direction).
+ */
+export function getAnchorFocus(
+	root: HTMLElement,
+): { anchor: number; focus: number } | null {
+	const sel = root.ownerDocument.getSelection();
+	const { anchorNode, focusNode } = sel ?? {};
+	if (!sel || !anchorNode || !focusNode) return null;
+	if (!root.contains(anchorNode) || !root.contains(focusNode)) return null;
+	return {
+		anchor: offsetOf(root, anchorNode, sel.anchorOffset),
+		focus: offsetOf(root, focusNode, sel.focusOffset),
+	};
+}
+
+/** Select from `anchor` to `focus` inside `root`, keeping the direction. */
+export function setAnchorFocus(
+	root: HTMLElement,
+	anchor: number,
+	focus: number,
+) {
+	const sel = root.ownerDocument.getSelection();
+	if (!sel) return;
+	const [an, ao] = pointAt(root, anchor);
+	const [fn, fo] = pointAt(root, focus);
+	sel.setBaseAndExtent(an, ao, fn, fo);
+}
+
 export function setOffsets(root: HTMLElement, start: number, end = start) {
 	const sel = window.getSelection();
 	if (!sel) return;
@@ -100,8 +130,41 @@ export function caretRect(root?: HTMLElement): DOMRect | null {
 	);
 }
 
-function lineHeight(el: HTMLElement) {
+export function lineHeight(el: HTMLElement) {
 	return Number.parseFloat(getComputedStyle(el).lineHeight) || 24;
+}
+
+/** Client rect of a collapsed caret at text offset `offset` in `root`. */
+export function pointRect(root: HTMLElement, offset: number): DOMRect {
+	const range = rangeForOffsets(root, offset);
+	const rects = range.getClientRects();
+	if (rects.length > 0) return rects[rects.length - 1];
+	const rect = range.getBoundingClientRect();
+	if (rect.width || rect.height) return rect;
+	const box = root.getBoundingClientRect();
+	const style = getComputedStyle(root);
+	return new DOMRect(
+		box.left + (Number.parseFloat(style.paddingLeft) || 0),
+		box.top + (Number.parseFloat(style.paddingTop) || 0),
+		1,
+		lineHeight(root),
+	);
+}
+
+/** Whether text offset `offset` sits on the first visual line of `el`. */
+export function offsetOnFirstLine(el: HTMLElement, offset: number): boolean {
+	const rect = pointRect(el, offset);
+	const box = el.getBoundingClientRect();
+	const pad = Number.parseFloat(getComputedStyle(el).paddingTop) || 0;
+	return rect.top - (box.top + pad) < lineHeight(el) * 0.6;
+}
+
+/** Whether text offset `offset` sits on the last visual line of `el`. */
+export function offsetOnLastLine(el: HTMLElement, offset: number): boolean {
+	const rect = pointRect(el, offset);
+	const box = el.getBoundingClientRect();
+	const pad = Number.parseFloat(getComputedStyle(el).paddingBottom) || 0;
+	return box.bottom - pad - rect.bottom < lineHeight(el) * 0.6;
 }
 
 /** Whether the caret sits on the first visual line of `el`. */
@@ -154,17 +217,27 @@ export function offsetFromPoint(
 	return offsetOf(root, node, offset);
 }
 
+/** Text offset at x on the first / last line of `el` (no focus change). */
+export function offsetAtX(
+	el: HTMLElement,
+	x: number,
+	edge: "top" | "bottom",
+): number {
+	const box = el.getBoundingClientRect();
+	const lh = lineHeight(el);
+	const y = edge === "top" ? box.top + lh / 2 + 2 : box.bottom - lh / 2 - 2;
+	const offset = offsetFromPoint(el, x, y);
+	const len = (el.textContent ?? "").length;
+	return offset ?? (edge === "top" ? 0 : len);
+}
+
 /** Focus `el` and place the caret at the same x on its first / last line. */
 export function placeCaretAtX(
 	el: HTMLElement,
 	x: number,
 	edge: "top" | "bottom",
 ) {
-	const box = el.getBoundingClientRect();
-	const lh = lineHeight(el);
-	const y = edge === "top" ? box.top + lh / 2 + 2 : box.bottom - lh / 2 - 2;
-	const offset = offsetFromPoint(el, x, y);
+	const offset = offsetAtX(el, x, edge);
 	el.focus({ preventScroll: true });
-	const len = (el.textContent ?? "").length;
-	setOffsets(el, offset ?? (edge === "top" ? 0 : len));
+	setOffsets(el, offset);
 }

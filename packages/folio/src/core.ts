@@ -67,6 +67,12 @@ export * from "./model/types";
 export * as commands from "./store/commands";
 export type { DocStats, OutlineItem } from "./store/derived";
 export { createStorage, type Storage } from "./store/persist";
+export type {
+	BlockSelection,
+	EditorSelection,
+	TextPoint,
+	TextSelection,
+} from "./store/selection";
 export {
 	type ChangeOrigin,
 	type CommitOptions,

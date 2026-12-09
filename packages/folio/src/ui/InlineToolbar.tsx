@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { getOffsets, type Offsets, setOffsets } from "../dom/selection";
+import {
+	getOffsets,
+	type Offsets,
+	rangeForOffsets,
+	setOffsets,
+} from "../dom/selection";
 import type { MarkKey } from "../model/types";
 import { owns, type Runtime, useRuntime } from "./context";
 import { type Anchor, useFloating } from "./floating";
@@ -38,7 +43,16 @@ function currentSelection(runtime: Runtime): ToolbarState | null {
 	if (!host.contains(range.endContainer)) return null;
 	const state = controller.state();
 	if (state.collapsed) return null;
-	const rect = range.getBoundingClientRect();
+	// A cross-block selection keeps a collapsed caret at its start: anchor
+	// above the selected text of the start block instead.
+	const cross = runtime.store.textRange();
+	const hostId = host.closest<HTMLElement>("[data-block-id]")?.dataset.blockId;
+	const crossRange =
+		cross && cross.start.blockId === hostId
+			? rangeForOffsets(host, cross.start.offset, host.textContent?.length ?? 0)
+			: null;
+	const crossRect = crossRange?.getBoundingClientRect();
+	const rect = crossRect?.width ? crossRect : range.getBoundingClientRect();
 	return {
 		el: host,
 		controller,

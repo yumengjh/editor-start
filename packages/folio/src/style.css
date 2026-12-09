@@ -2717,3 +2717,39 @@ body.fo-dragging-blocks * {
 	background-color: #ffe482;
 	color: #211900;
 }
+
+/* ==================================================================== */
+/* Cross-block text selection (ui/selection)                             */
+/* ==================================================================== */
+
+.folio ::highlight(fo-selection) {
+	background-color: var(--fo-sel);
+}
+/* Focus waits at the range start with a collapsed native caret: hide it. */
+.fo-block-list[data-text-selection] .fo-rich {
+	caret-color: transparent;
+}
+.fo-block-list[data-text-selection] .fo-rich::selection {
+	background: transparent;
+}
+/* Blocks covered whole: non-text blocks, and empty lines inside the range. */
+.fo-blk[data-text-selected]::after {
+	content: "";
+	position: absolute;
+	inset: 0 -0.35rem;
+	border-radius: 6px;
+	background: var(--fo-sel);
+	opacity: 0.6;
+	pointer-events: none;
+}
+/* Fallback drawing without the Highlight API: rectangles over the text. */
+.fo-selection-overlay {
+	position: relative;
+	height: 0;
+	pointer-events: none;
+}
+.fo-selection-overlay > div {
+	position: absolute;
+	background: var(--fo-sel);
+	opacity: 0.6;
+}

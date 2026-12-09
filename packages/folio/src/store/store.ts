@@ -23,6 +23,12 @@ import {
 import { reconcileSourceBlocks } from "../source/align";
 import type { DocStats, OutlineItem } from "./derived";
 import { type BlockSpan, DocumentIndex } from "./documentIndex";
+import {
+	type EditorSelection,
+	type OrderedTextRange,
+	sameSelection,
+	type TextPoint,
+} from "./selection";
 import { StateWatchers } from "./watch";
 
 export interface SlashState {
@@ -64,8 +70,12 @@ export interface EditorState {
 	blocks: Block[];
 	mode: ViewMode;
 	settings: Settings;
-	/** Block ids in block-selection mode, in document order. */
-	selected: string[];
+	/**
+	 * The editor-managed selection: a block range, or a text range across
+	 * blocks. Null while the browser's own selection (inside one block) is
+	 * in use.
+	 */
+	selection: EditorSelection | null;
 	/** Block whose editor currently holds focus. */
 	activeId: string | null;
 	slash: SlashState | null;
@@ -113,6 +123,11 @@ export interface CommitOptions {
 	source?: { markdown: string; ranges: LineRange[] };
 	/** Skip the undo history (e.g. loading a document). */
 	history?: false;
+	/**
+	 * The next commit with this coalesce key joins this undo step however
+	 * late it comes (a deletion followed by the IME text that replaces it).
+	 */
+	joinNext?: string;
 	/** What caused the change: "edit" by default, "source" when `source` is given. */
 	origin?: ChangeOrigin;
 }
@@ -147,6 +162,8 @@ type BlockScroller = (
 ) => boolean;
 
 const COALESCE_MS = 900;
+/** How long `joinNext` waits for the commit it joins. */
+const JOIN_MS = 60_000;
 const HISTORY_LIMIT = 300;
 
 function countNewlines(text: string) {
@@ -162,9 +179,14 @@ export class EditorStore {
 	private listeners = new Set<StateListener>();
 	private changeListeners = new Set<ChangeListener>();
 	private blockListeners = new Map<string, Set<() => void>>();
+	/** Subscribed blocks last known to be block-selected. */
+	private selectedSeen = new Set<string>();
 	private undoStack: Snapshot[] = [];
 	private redoStack: Snapshot[] = [];
-	private lastCoalesce: { key: string; at: number } | null = null;
+	private lastCoalesce: { key: string; at: number; join?: boolean } | null =
+		null;
+	/** Open `transact()` calls, and whether the transaction saved its undo step. */
+	private transaction: { depth: number; saved: boolean } | null = null;
 	private focusHandlers = new Map<string, FocusHandler>();
 	private pendingFocus: FocusTarget | null = null;
 	private serializer = new MarkdownCache();
@@ -172,7 +194,6 @@ export class EditorStore {
 	private blockScroller: BlockScroller | null = null;
 	private projection: Projection | null = null;
 	private sourceDraftListeners = new Set<() => void>();
-	private selection: { ids: string[]; set: Set<string> } | null = null;
 	/** Most recent caret position reported by an editable block. */
 	caret: FocusTarget | null = null;
 
@@ -183,7 +204,7 @@ export class EditorStore {
 			blocks: doc,
 			mode: "wysiwyg",
 			settings,
-			selected: [],
+			selection: null,
 			activeId: null,
 			slash: null,
 			canUndo: false,
@@ -216,10 +237,13 @@ export class EditorStore {
 			this.blockListeners.set(id, listeners);
 		}
 		listeners.add(listener);
+		if (this.isSelected(id)) this.selectedSeen.add(id);
 		return () => {
 			listeners.delete(listener);
-			if (!listeners.size && this.blockListeners.get(id) === listeners)
+			if (!listeners.size && this.blockListeners.get(id) === listeners) {
 				this.blockListeners.delete(id);
+				this.selectedSeen.delete(id);
+			}
 		};
 	}
 
@@ -233,8 +257,10 @@ export class EditorStore {
 		for (const key of Object.keys(patch) as Array<keyof EditorState>)
 			if (prev[key] !== next[key]) changed.add(key);
 		if (this.blockListeners.size) {
-			if (changed.has("selected"))
-				this.notifySelection(prev.selected, next.selected);
+			const blocksSelected =
+				prev.selection?.kind === "blocks" || next.selection?.kind === "blocks";
+			if (blocksSelected && (changed.has("selection") || changed.has("blocks")))
+				this.notifySelection();
 			if (changed.has("activeId")) {
 				this.notifyBlock(prev.activeId);
 				this.notifyBlock(next.activeId);
@@ -253,17 +279,19 @@ export class EditorStore {
 		if (listeners) for (const l of listeners) l();
 	}
 
-	/** Notify the blocks that entered or left the selection. */
-	private notifySelection(prev: string[], next: string[]) {
-		const before = new Set(prev);
-		const after = new Set(next);
-		if (this.blockListeners.size < before.size + after.size) {
-			for (const id of [...this.blockListeners.keys()])
-				if (before.has(id) !== after.has(id)) this.notifyBlock(id);
-			return;
+	/**
+	 * Notify the subscribed (mounted) blocks that entered or left the block
+	 * selection. The selection is a range, so each is checked by position:
+	 * O(subscribed × log n), whatever the size of the range.
+	 */
+	private notifySelection() {
+		for (const id of [...this.blockListeners.keys()]) {
+			const now = this.isSelected(id);
+			if (now === this.selectedSeen.has(id)) continue;
+			if (now) this.selectedSeen.add(id);
+			else this.selectedSeen.delete(id);
+			this.notifyBlock(id);
 		}
-		for (const id of before) if (!after.has(id)) this.notifyBlock(id);
-		for (const id of after) if (!before.has(id)) this.notifyBlock(id);
 	}
 
 	/* ------------------------------ queries ------------------------------- */
@@ -284,12 +312,12 @@ export class EditorStore {
 		return this.state.blocks[this.indexOf(id)];
 	}
 
+	/** Whether block `id` is block-selected: O(log n), whatever the range size. */
 	isSelected(id: string): boolean {
-		const ids = this.state.selected;
-		if (ids.length <= 8) return ids.includes(id);
-		if (this.selection?.ids !== ids)
-			this.selection = { ids, set: new Set(ids) };
-		return this.selection.set.has(id);
+		const range = this.blockRange();
+		if (!range) return false;
+		const index = this.indexOf(id);
+		return index >= range.start && index <= range.end;
 	}
 
 	isActive(id: string): boolean {
@@ -388,17 +416,22 @@ export class EditorStore {
 		this.documentIndex.update(this.state.blocks, blocks, span);
 		if (options.history !== false) {
 			const now = Date.now();
+			const last = this.lastCoalesce;
 			const merge =
 				options.coalesce &&
-				this.lastCoalesce?.key === options.coalesce &&
-				now - this.lastCoalesce.at < COALESCE_MS;
-			if (!merge) {
+				last?.key === options.coalesce &&
+				now - last.at < (last.join ? JOIN_MS : COALESCE_MS);
+			const tx = this.transaction;
+			if (!merge && !tx?.saved) {
 				this.undoStack.push({ blocks: this.state.blocks, focus: this.caret });
 				if (this.undoStack.length > HISTORY_LIMIT) this.undoStack.shift();
 			}
-			this.lastCoalesce = options.coalesce
-				? { key: options.coalesce, at: now }
-				: null;
+			if (tx) tx.saved = true;
+			this.lastCoalesce = options.joinNext
+				? { key: options.joinNext, at: now, join: true }
+				: options.coalesce
+					? { key: options.coalesce, at: now }
+					: null;
 			this.redoStack = [];
 		}
 		this.projection = options.source
@@ -409,16 +442,11 @@ export class EditorStore {
 				}
 			: null;
 		if (options.focus !== undefined) this.pendingFocus = options.focus;
-		// Drop selected blocks that no longer exist (only when there is a selection).
-		let selected = this.state.selected;
-		if (selected.length) {
-			const kept = selected.filter((id) => this.blockTree.has(id));
-			if (kept.length !== selected.length) selected = kept;
-		}
+		const selection = this.validSelection(this.state.selection, blocks);
 		const revision = this.state.revision + 1;
 		this.set({
 			blocks,
-			selected,
+			selection,
 			canUndo: this.undoStack.length > 0,
 			canRedo: this.redoStack.length > 0,
 			revision,
@@ -625,8 +653,24 @@ export class EditorStore {
 		this.set({
 			canUndo: false,
 			canRedo: false,
-			selected: this.state.selected.length ? [] : this.state.selected,
+			selection: null,
 		});
+	}
+
+	/**
+	 * Run several commits as one undo step (e.g. delete a selection, then
+	 * split the block). Commits inside still notify listeners one by one.
+	 */
+	transact<T>(fn: () => T): T {
+		const outer = this.transaction;
+		this.transaction = outer ?? { depth: 0, saved: false };
+		this.transaction.depth++;
+		try {
+			return fn();
+		} finally {
+			this.transaction.depth--;
+			if (!outer) this.transaction = null;
+		}
 	}
 
 	/* ------------------------------ history ------------------------------- */
@@ -655,7 +699,7 @@ export class EditorStore {
 		const revision = this.state.revision + 1;
 		this.set({
 			blocks: snap.blocks,
-			selected: this.state.selected.length ? [] : this.state.selected,
+			selection: null,
 			slash: null,
 			canUndo: this.undoStack.length > 0,
 			canRedo: this.redoStack.length > 0,
@@ -695,7 +739,7 @@ export class EditorStore {
 		const handler = this.focusHandlers.get(blockId);
 		if (handler) {
 			this.pendingFocus = null;
-			if (this.state.selected.length) this.set({ selected: [] });
+			if (this.state.selection) this.set({ selection: null });
 			if (handler(position) === false) this.select([blockId]);
 		} else {
 			this.pendingFocus = { blockId, position };
@@ -721,27 +765,150 @@ export class EditorStore {
 
 	/* ---------------------------- selection ------------------------------- */
 
-	select(ids: string[]) {
-		const set = new Set(ids);
-		const ordered = this.state.blocks
-			.filter((b) => set.has(b.id))
-			.map((b) => b.id);
-		const same =
-			ordered.length === this.state.selected.length &&
-			ordered.every((id, i) => id === this.state.selected[i]);
-		if (!same) this.set({ selected: ordered, slash: null });
+	/**
+	 * Block-select `ids`. Block selections are ranges: this selects every
+	 * block from the first to the last of `ids` in document order. An empty
+	 * list clears the selection.
+	 */
+	select(ids: readonly string[]) {
+		let lo = -1;
+		let hi = -1;
+		for (const id of ids) {
+			const index = this.indexOf(id);
+			if (index < 0) continue;
+			if (lo < 0 || index < lo) lo = index;
+			if (index > hi) hi = index;
+		}
+		if (lo < 0) {
+			this.clearSelection();
+			return;
+		}
+		const blocks = this.state.blocks;
+		this.selectBlocks(blocks[lo].id, blocks[hi].id);
+	}
+
+	/** Block-select every block from `anchor` to `focus` (either order). */
+	selectBlocks(anchor: string, focus: string = anchor) {
+		if (!this.blockTree.has(anchor) || !this.blockTree.has(focus)) return;
+		this.setSelection({ kind: "blocks", anchor, focus });
+	}
+
+	/** Block-select the whole document. */
+	selectAllBlocks() {
+		const blocks = this.state.blocks;
+		this.selectBlocks(blocks[0].id, blocks[blocks.length - 1].id);
 	}
 
 	selectRange(fromId: string, toId: string) {
-		const a = this.indexOf(fromId);
-		const b = this.indexOf(toId);
-		if (a < 0 || b < 0) return;
-		const [lo, hi] = a < b ? [a, b] : [b, a];
-		this.select(this.state.blocks.slice(lo, hi + 1).map((x) => x.id));
+		this.selectBlocks(fromId, toId);
 	}
 
-	clearSelection() {
-		if (this.state.selected.length) this.set({ selected: [] });
+	/**
+	 * Select text from `anchor` to `focus` across blocks. Offsets are clamped
+	 * to the block text. Returns false (and clears the editor-managed
+	 * selection) when both ends are in one block: that range belongs to the
+	 * browser's selection.
+	 */
+	selectText(anchor: TextPoint, focus: TextPoint): boolean {
+		const next = this.validSelection(
+			{ kind: "text", anchor, focus },
+			this.state.blocks,
+		);
+		this.setSelection(next);
+		return next !== null;
+	}
+
+	/** Set (or with null, clear) the editor-managed selection. */
+	setSelection(selection: EditorSelection | null) {
+		const next = selection
+			? this.validSelection(selection, this.state.blocks)
+			: null;
+		if (sameSelection(next, this.state.selection)) return;
+		this.set(next ? { selection: next, slash: null } : { selection: null });
+	}
+
+	/** Clear the editor-managed selection, or only a selection of `kind`. */
+	clearSelection(kind?: EditorSelection["kind"]) {
+		const current = this.state.selection;
+		if (current && (!kind || current.kind === kind))
+			this.set({ selection: null });
+	}
+
+	/** Index range of the block selection, in document order. */
+	blockRange(): { start: number; end: number } | null {
+		const selection = this.state.selection;
+		if (selection?.kind !== "blocks") return null;
+		const a = this.indexOf(selection.anchor);
+		const b = this.indexOf(selection.focus);
+		if (a < 0 || b < 0) return null;
+		return a <= b ? { start: a, end: b } : { start: b, end: a };
+	}
+
+	/** The cross-block text selection in document order. */
+	textRange(): OrderedTextRange | null {
+		const selection = this.state.selection;
+		if (selection?.kind !== "text") return null;
+		const { anchor, focus } = selection;
+		const a = this.indexOf(anchor.blockId);
+		const f = this.indexOf(focus.blockId);
+		if (a < 0 || f < 0) return null;
+		const backward = f < a || (f === a && focus.offset < anchor.offset);
+		return backward
+			? { start: focus, end: anchor, startIndex: f, endIndex: a, backward }
+			: { start: anchor, end: focus, startIndex: a, endIndex: f, backward };
+	}
+
+	/** Index range of the blocks either kind of selection touches. */
+	selectionBounds(): { start: number; end: number } | null {
+		const text = this.textRange();
+		if (text) return { start: text.startIndex, end: text.endIndex };
+		return this.blockRange();
+	}
+
+	/** Ids of the block-selected blocks, in document order (builds an array: O(range)). */
+	selectedIds(): string[] {
+		const range = this.blockRange();
+		if (!range) return [];
+		return this.state.blocks
+			.slice(range.start, range.end + 1)
+			.map((block) => block.id);
+	}
+
+	/** Number of block-selected blocks. */
+	selectedCount(): number {
+		const range = this.blockRange();
+		return range ? range.end - range.start + 1 : 0;
+	}
+
+	/** Keep a selection valid for `blocks`; null when an end is gone. */
+	private validSelection(
+		selection: EditorSelection | null,
+		blocks: Block[],
+	): EditorSelection | null {
+		if (!selection) return null;
+		const tree = this.blockTree;
+		if (selection.kind === "blocks")
+			return tree.has(selection.anchor) && tree.has(selection.focus)
+				? selection
+				: null;
+		const clamp = (point: TextPoint): TextPoint | null => {
+			const block = blocks[tree.indexOf(point.blockId)];
+			if (!block) return null;
+			let length = 0;
+			if (block.content)
+				for (const run of block.content) length += run.text.length;
+			const offset = Math.max(
+				0,
+				Math.min(Math.trunc(point.offset) || 0, length),
+			);
+			return offset === point.offset ? point : { ...point, offset };
+		};
+		const anchor = clamp(selection.anchor);
+		const focus = clamp(selection.focus);
+		if (!anchor || !focus || anchor.blockId === focus.blockId) return null;
+		return anchor === selection.anchor && focus === selection.focus
+			? selection
+			: { kind: "text", anchor, focus };
 	}
 
 	/* ------------------------------- misc --------------------------------- */
