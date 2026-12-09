@@ -96,6 +96,9 @@ function stop(e: Event) {
 	e.stopPropagation();
 }
 
+/** Dispatched on the block list after a cross-block selection is deleted. */
+export const DELETE_EVENT = "folio:selectiondelete";
+
 const controllers = new WeakMap<EditorStore, TextSelectionController>();
 
 /** The selection controller of the block list showing `store`, if mounted. */
@@ -384,6 +387,10 @@ export class TextSelectionController {
 			removed,
 			focusMoved,
 		};
+		// Which input deleted the range: for debugging IME behaviour per browser.
+		this.host?.root.dispatchEvent(
+			new CustomEvent<DeleteRecord>(DELETE_EVENT, { detail: this.lastDelete }),
+		);
 		return caret;
 	}
 

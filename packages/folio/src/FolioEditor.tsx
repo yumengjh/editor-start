@@ -301,6 +301,21 @@ function EditorRoot(props: FolioEditorProps & { apiRef: ApiRef }) {
 			setBlockType: (type, blockProps) =>
 				setBlocksType(store, type, blockProps),
 			toggleMark: (mark) => activeController()?.toggle(mark),
+			getSelection: () => store.state.selection,
+			setSelection: (selection) => {
+				if (
+					selection?.kind === "text" &&
+					selection.anchor.blockId === selection.focus.blockId
+				) {
+					const { anchor, focus } = selection;
+					store.focus(anchor.blockId, {
+						start: Math.min(anchor.offset, focus.offset),
+						end: Math.max(anchor.offset, focus.offset),
+					});
+					return;
+				}
+				store.setSelection(selection);
+			},
 			download: (format) => {
 				if (format === "md") {
 					download(
