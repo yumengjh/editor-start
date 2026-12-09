@@ -329,7 +329,10 @@ export function StatusBar({
 	saved: "saved" | "saving" | "error" | null;
 }) {
 	const { store, t } = useRuntime();
-	const selected = useEditor((s) => s.selected.length);
+	const selected = useEditor((s) =>
+		// Reads blocks too: blocks inserted inside the range change the count.
+		s.selection?.kind === "blocks" && s.blocks ? store.selectedCount() : 0,
+	);
 	// A string: typing in the active block re-renders only if its type changes.
 	const typeLabel = useEditor((s) => {
 		const active = s.activeId ? s.blocks[store.indexOf(s.activeId)] : undefined;

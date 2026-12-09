@@ -299,17 +299,11 @@ function TextBlockImpl(props: BlockViewProps) {
 			}
 			if (!mod && !e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
 				const up = e.key === "ArrowUp";
+				// Shift + ↑/↓ past the first / last line is a cross-block text
+				// selection (ui/selection); within the block it is native.
+				if (e.shiftKey) return;
 				const edge = up ? caretOnFirstLine(api.el) : caretOnLastLine(api.el);
 				if (!edge) return;
-				if (e.shiftKey) {
-					const sibling = store.state.blocks[store.indexOf(id) + (up ? -1 : 1)];
-					if (sibling && sel && (up ? sel.start === 0 : sel.end === len)) {
-						e.preventDefault();
-						api.el.blur();
-						store.select([id, sibling.id]);
-					}
-					return;
-				}
 				const rect = caretRect(api.el);
 				const moved = focusSibling(
 					store,
@@ -340,7 +334,7 @@ function TextBlockImpl(props: BlockViewProps) {
 				if (len === 0 || (sel && sel.start === 0 && sel.end === len)) {
 					e.preventDefault();
 					api.el.blur();
-					store.select(store.state.blocks.map((b) => b.id));
+					store.selectAllBlocks();
 				}
 				return;
 			}
@@ -413,7 +407,8 @@ function TextBlockImpl(props: BlockViewProps) {
 
 	const onFocus = useCallback(() => {
 		store.setActive(id);
-		store.clearSelection();
+		// A cross-block text selection keeps focus in its start block.
+		store.clearSelection("blocks");
 	}, [store, id]);
 
 	const onBlur = useCallback(() => {

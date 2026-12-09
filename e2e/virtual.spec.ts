@@ -84,25 +84,28 @@ test("drag selection crosses a spacer and keeps both endpoints mounted", async (
 	if (!box) throw new Error("The first block is missing");
 	const x = box.x + 10;
 	const y = box.y + box.height / 2;
+	// A drag from text is a cross-block text selection (e2e/selection.spec.ts).
+	const end = () => page.evaluate(() => window.__folioBench!.editor.store.textRange()?.endIndex ?? 0);
 	await page.mouse.move(x, y);
 	await page.mouse.down();
 	await page.mouse.move(x, y + 150, { steps: 6 });
-	await expect.poll(() => page.evaluate(() => window.__folioBench!.editor.store.state.selected.length)).toBeGreaterThan(1);
+	await expect.poll(end).toBeGreaterThan(0);
 	await page.mouse.wheel(0, 100_000);
-	await expect.poll(() => page.evaluate(() => window.__folioBench!.editor.store.state.selected.length)).toBeGreaterThan(500);
+	await expect.poll(end).toBeGreaterThan(500);
 	await page.mouse.up();
 
 	const selected = await page.evaluate(() => {
-		const { state } = window.__folioBench!.editor.store;
+		const { store } = window.__folioBench!.editor;
+		const range = store.textRange()!;
 		return {
-			first: state.selected[0],
-			last: state.selected[state.selected.length - 1],
-			documentStart: state.blocks[0].id,
+			first: range.start.blockId,
+			last: range.end.blockId,
+			documentStart: store.state.blocks[0].id,
 		};
 	});
 	expect(selected.first).toBe(selected.documentStart);
-	await expect(block(page, selected.first)).toHaveClass(/selected/);
-	await expect(block(page, selected.last)).toHaveClass(/selected/);
+	await expect(block(page, selected.first)).toHaveCount(1);
+	await expect(block(page, selected.last)).toHaveCount(1);
 	expect(await rows(page).count()).toBeLessThan(200);
 });
 

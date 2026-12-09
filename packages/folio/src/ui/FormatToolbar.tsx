@@ -127,7 +127,13 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 	const { store, t, mac } = runtime;
 	const mode = useEditor((s) => s.mode);
 	const activeId = useEditor((s) => s.activeId);
-	const firstSelected = useEditor((s) => s.selected[0] ?? null);
+	// First block of a block selection or of a cross-block text selection.
+	const firstSelected = useEditor((s) => {
+		if (!s.selection) return null;
+		const bounds = store.selectionBounds();
+		return bounds ? (s.blocks[bounds.start]?.id ?? null) : null;
+	});
+	const crossText = useEditor((s) => s.selection?.kind === "text");
 	const canUndo = useEditor((s) => s.canUndo);
 	const canRedo = useEditor((s) => s.canRedo);
 	// The block the type / alignment controls reflect. Select only the fields
@@ -261,6 +267,21 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 			doc.removeEventListener("focusout", onFocusOut);
 		};
 	}, [refresh, runtime]);
+
+	// A cross-block selection changes, and is formatted, without moving the
+	// native caret (it waits at the range start): refresh from the store.
+	useEffect(() => {
+		const off = store.subscribe((changed) => {
+			if (
+				changed.has("selection") ||
+				(changed.has("blocks") && store.state.selection?.kind === "text")
+			)
+				refresh();
+		});
+		return () => {
+			off();
+		};
+	}, [store, refresh]);
 
 	/* ------------------------------ format painter ----------------------------- */
 
@@ -452,11 +473,12 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 	const sourceReady = mode === "source" || mode === "split";
 	const marksEnabled =
 		!readOnly && (target === "source" ? sourceReady : richState.focused);
+	// The link field edits one block's selection: not offered across blocks.
 	const linkEnabled =
 		!readOnly &&
 		(target === "source"
 			? sourceReady
-			: richState.focused && !richState.collapsed);
+			: richState.focused && !richState.collapsed && !crossText);
 	const typeEnabled = !readOnly && (target === "source" || Boolean(current));
 	const is = (type: string) => current?.type === type;
 
