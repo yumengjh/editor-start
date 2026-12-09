@@ -132,7 +132,7 @@ function PostEditor({ post }) {
 | 顶栏 | `header` | `false` | `["title", "spacer", "mode", "spacer", "undo", "redo", "\|", "history"]` |
 | 格式工具栏 | `toolbar` | `["bold", "italic", "strike", "code", "\|", "link", "bulleted", "numbered", "quote"]` | 加上块类型、颜色、对齐、图片、表格等 |
 | 左侧拖动手柄和 `+` | `blockHandles` | `false` | `true` |
-| 选中文字浮动工具栏 | `inlineToolbar` | `true` | `true` |
+| 选中文字浮动工具栏 | `inlineToolbar` | `false`（格式都在工具栏里） | `true` |
 | `/` 斜杠菜单 | `slashMenu` | `false` | 传 id 数组只给需要的块 |
 | Markdown 快捷输入 | `markdownShortcuts` | `true` | `true` |
 | 状态栏（字数） | `statusbar` | `false` | `true` |
@@ -152,6 +152,7 @@ const comment = createEditor("#comment", {
 	slashMenu: false,
 	versions: false,
 	dropImport: false,
+	inlineToolbar: false,
 	toolbar: ["bold", "italic", "strike", "code", "|", "link", "bulleted", "numbered", "quote"],
 });
 // 发布：comment.getHTML() 或 comment.getMarkdown()，然后 comment.setMarkdown("", { history: false }) 清空
