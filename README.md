@@ -13,7 +13,11 @@
 
 ## 按需接入
 
-不需要整套编辑器时，使用 [模块化入口](packages/folio/README.md#按需装配原生-dom--react--vue)：原生 DOM、React、Vue 各自接入，功能和 UI 分开引入。现有完整版入口不变。
+不需要整套编辑器时，可按需使用原生 DOM、React 或 Vue 模块入口。
+
+- [配置与使用手册：完整参数、可选扩展、样式和实例 API](docs/modular-editor-configuration.md)
+- [分包设计与改动记录：做了什么、依赖边界及验证方法](docs/design/modular-editor.md)
+- [在线演示：三个浏览器可直接查看源码的入口](https://yueditor-demo.yumg.cn/)
 
 ## 快速开始
 

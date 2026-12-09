@@ -314,6 +314,8 @@ pnpm build   # dist/{index,react,core}.js（React 为 peer）、dist/folio.stand
 
 ## 按需装配：原生 DOM / React / Vue
 
+完整参数和操作见[配置与使用手册](https://github.com/yumengjh/editor-start/blob/main/docs/modular-editor-configuration.md)，实现与分包边界见[设计与改动记录](https://github.com/yumengjh/editor-start/blob/main/docs/design/modular-editor.md)。
+
 `@yumg/yueditor/modular` 是独立的 DOM 入口：只负责编辑、选区和扩展生命周期，
 **不要求 React、React DOM 或 Vue**。评论框只是空扩展数组的一种用法。
 功能和控件是两层。例如，只装加粗但没有工具栏，宿主仍可通过
