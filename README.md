@@ -1,11 +1,13 @@
 # Folio
 
-极简、基于块的 Markdown 富文本编辑器，目前只有前端。
+基于块的 Markdown 富文本编辑器，面向超大文档：10 万块（约 500 万字）的文档 0.6 秒打开，输入和滚动都不卡。带版本历史与双栏对比，支持跨块选区。目前只有前端，数据保存在浏览器里。
+
+在线演示：<https://yumengjh.github.io/editor-start/>（英文版在 `/en`；`?bench=100000` 载入一篇 10 万块的生成文档）
 
 仓库分为两部分：
 
 - **`packages/folio/`**：编辑器本身，一个独立的包（`@folio/editor`），不依赖 TanStack、i18next 或 Tailwind。它提供原生挂载 API `createEditor()`、React 组件 `<FolioEditor />` 和不含 UI 的核心 `@folio/editor/core`。用法、配置项和自定义方式见 [packages/folio/README.md](packages/folio/README.md)。
-- **`src/`**：基于 TanStack Start 模板的演示站。它像普通项目一样通过 `@folio/editor/react` 引入编辑器（`src/components/EditorPage.tsx`），并负责路由、SEO、页面主题和语言切换。中文站点在 `/`，英文站点在 `/en`；文档自动保存在 localStorage。
+- **`src/`**：基于 TanStack Start 模板的演示站。它像普通项目一样通过 `@folio/editor/react` 引入编辑器（`src/components/EditorPage.tsx`），并负责路由、SEO、页面主题和语言切换。中文站点在 `/`，英文站点在 `/en`；文档自动保存在浏览器的 IndexedDB。
 
 编辑器不使用组件库，图标全部为内联 SVG，样式完全隔离（类名带 `fo-` 前缀）。
 
@@ -29,9 +31,13 @@ pnpm dev                 # http://localhost:3000
 | 行内格式 | 粗体、斜体、删除线、行内代码、链接；选中文字出现浮动工具栏 |
 | 工具栏 | 顶部固定工具栏：块类型、行内格式、列表 / 引用、插入表格 / 图片 / 分割线；源码模式下插入 Markdown 语法；项目可配置、可加自定义按钮 |
 | Markdown 快捷输入 | 行首 `# ` `- ` `1. ` `[] ` `> ` `!> `，回车触发 ```` ``` ```` 与 `---`；行内 `**粗体**` `*斜体*` `` `代码` `` `~~删除~~` |
-| 块操作 | `/` 斜杠菜单、`+` 插入、拖动手柄排序、块菜单（转换 / 复制 / 移动 / 删除）、`Esc` 选中块、`⇧ ↑↓` 扩选、鼠标跨块拖选 |
+| 块操作 | `/` 斜杠菜单、`+` 插入、拖动手柄排序、块菜单（转换 / 复制 / 移动 / 删除）、`Esc` 选中块、`⇧ ↑↓` 扩选、从页边或手柄拖选整块 |
+| 跨块选区 | 在文字上拖过块边界、`⇧` + 方向键越过块首尾、`⇧` + 点击另一个块，都得到字符级的跨块选区；删除、回车、输入（含输入法）、复制剪切粘贴、加粗等格式作用于整段选区，可一步撤销；`Esc` 把它变成整块选中 |
+| 超大文档 | 超过 300 块自动只渲染视口附近的块（`virtualize` 配置），光标、输入法、选区端点和菜单所在的块始终保留；大纲跳转、拖动、键盘移动可跨越未渲染的部分；`Ctrl/⌘ + F` 在全文查找，包括未渲染的块 |
+| 版本历史 | 停止编辑 5 分钟、连续编辑每 30 分钟、页面隐藏时自动存版本，整篇替换或一次改动超过 200 块之前先存一个安全点；也可在历史面板手动保存命名版本（`Ctrl/⌘ + Alt + ⇧ + H` 打开）；对比分双栏对照与单栏两种布局，`+` `−` `~` 标出增删改，块内标出字词差异，可只看改动；任意两个版本互相对比；重命名、备注、星标保留、删除与批量删除、筛选搜索、导出 Markdown；整篇或单块恢复。块按内容去重，版本只多存变化的块；自动版本按时间逐级稀疏保留 |
+| 源码模式 | 在源码里修改时，没改到的块保留原来的 id，版本对比和撤销不会错位 |
 | 剪贴板 | 选中块复制为 Markdown + HTML；粘贴 Markdown、网页 HTML、图片（转为 data URL）；粘贴链接到选区即生成链接 |
-| 其他 | 撤销 / 重做（连续输入合并为一步）、大纲、字数 / 字符 / 阅读时间统计、专注模式、打字机滚动、宽屏、衬线字体、导入 `.md`（支持拖入）、导出 Markdown / HTML |
+| 其他 | 自动保存（IndexedDB，每个块一条记录，只写改动的块）、撤销 / 重做（连续输入合并为一步）、大纲、字数 / 字符 / 阅读时间统计、专注模式、打字机滚动、宽屏、衬线字体、导入 `.md`（支持拖入）、导出 Markdown / HTML |
 
 完整快捷键：编辑器内按 `Ctrl/⌘ + /`。
 
@@ -44,11 +50,18 @@ packages/folio/src/
 ├── react.ts        入口：<FolioEditor /> + 写自定义视图需要的 hooks
 ├── model/          文档模型：Block / Run / Marks、行内运算、块 schema 注册表
 ├── markdown/       Markdown ⇄ 块（解析器由各块 schema 提供）、HTML 导出、源码行映射
-├── store/          EditorStore（状态、撤销栈、焦点调度）、编辑命令、localStorage 持久化
+├── core/           BlockTree：分块 B+ 树，维护块顺序、高度与偏移（虚拟滚动和大纲用）
+├── store/          EditorStore（状态、撤销栈、按块缓存的 Markdown、订阅）、编辑命令、IndexedDB 自动保存
+├── source/         源码修改与块的对齐（保留未改动块的 id）
+├── versions/       版本：块内容哈希、分页清单、块级 diff、自动保存策略、保留与清理、存储、恢复
 ├── i18n/           内置中英文案、翻译函数
 ├── blocks/         内置块：schemas.ts（纯逻辑）+ 视图（TextBlock、CodeBlock、TableBlock…）+ 斜杠菜单项
 ├── dom/            光标偏移、粘贴转换
 ├── ui/             RichText（contenteditable 核心）、BlockList、菜单、工具栏、各模式视图、实例上下文
+│   ├── virtual/    虚拟列表：高度估计、渲染窗口、滚动锚定、保留块
+│   ├── selection/  跨块选区：模型、输入接管、绘制
+│   ├── find/       全文查找
+│   └── versions/   历史面板与对比视图
 ├── FolioEditor.tsx 组件：配置解析、顶栏、存储、快捷键、实例方法
 ├── vanilla.tsx     createEditor()
 ├── define.tsx      defineBlock()：自定义块（React 组件或纯 DOM 渲染函数）
@@ -60,6 +73,8 @@ packages/folio/src/
 
 - **扁平块列表**：文档是 `Block[]`，嵌套用 `props.indent` 表示。拆分、合并、移动、跨块选择都是数组操作。
 - **行内内容是 `Run[]`**（文本 + marks），不是 HTML。每个文本块是一个独立的 contenteditable：普通输入走浏览器原生路径；需要改变格式的输入（例如关掉粗体后继续打字）由 `beforeinput` 接管，写入模型后重新渲染。输入法组合期间不干预。
+- **按需工作**：Markdown 按块缓存，只在需要时（保存版本、导出、切换到源码）生成；变化通知带上改动的块 id，订阅按块 id 区分，打一个字只重绘一个块。
+- **块级版本**：每个块按内容算哈希，版本是块哈希的分页清单，相同的块只存一份；对比时先比清单找出增删改移，再只对改动的块做字词级 diff。
 - **Markdown 是一种序列化格式**：所见即所得侧的修改会重新生成 Markdown；源码侧的修改按原文保存并重新解析，同时尽量保留块 id。两侧都会产生“块 ⇄ 源码行”映射，供双栏对照同步使用。
 - **按实例隔离**：斜杠菜单、浮动工具栏、链接输入、DOM 查询都通过实例上下文（`ui/context.ts`）完成，没有全局状态；菜单渲染进每个实例自己的浮层容器 `.folio-layer`。
 - 演示站通过 `tsconfig.json` 的 `paths` 和 `vite.config.ts` 的 `alias` 把 `@folio/editor` 指向 `packages/folio/src`，和从 npm 安装的用法一致。
@@ -87,14 +102,39 @@ defineBlock<{ src: string }>({
 | --- | --- |
 | `pnpm dev` | 开发服务器 |
 | `pnpm build` / `pnpm start` | 生产构建 / 运行 |
-| `pnpm test` | Vitest：Markdown 往返、行内运算、编辑命令、撤销与源码同步、文案、自定义块 |
+| `pnpm build:pages` | 静态构建到 `.output/public`，默认部署在 `/editor-start/` 子路径（`FOLIO_PAGES_BASE` 可改） |
+| `pnpm bench` | 性能套件：1 千、1 万、10 万块的打开、输入、滚动和内存，结果写入 `bench/results/` |
+| `pnpm test` | Vitest：Markdown 往返、行内运算、编辑命令、撤销与源码同步、BlockTree、虚拟列表、版本 diff 与存储、文案、自定义块 |
 | `cd packages/folio && pnpm build` | 构建编辑器包（ESM、单文件版、样式、类型声明） |
 | `pnpm typecheck` | TypeScript 检查 |
 | `pnpm check` | Biome 检查（格式化可用 `pnpm biome check --write`） |
 | `pnpm test:e2e` | Playwright（需先 `pnpm exec playwright install chromium`） |
 
+## 性能
+
+生产构建，Apple M5，Chromium 151，视口 1280 × 720，用 `pnpm bench` 测量：
+
+| 指标 | 1,000 块 | 10,000 块 | 100,000 块 |
+| --- | ---: | ---: | ---: |
+| 打开到可编辑 | 80 ms（改造前 238 ms） | 117 ms（改造前 2.5 s） | 584 ms（改造前 206 s） |
+| 按键到下一帧 p95 | 4.6 ms（改造前 31 ms） | 4.5 ms（改造前 761 ms） | 5.1 ms（改造前无法完成） |
+| 滚动 | 59.9 fps | 59.9 fps（改造前 9 fps） | 59.9 fps，无长任务 |
+
+测量方法和完整数据见 [docs/design/perf-baseline.md](docs/design/perf-baseline.md)。
+
+## 部署
+
+推送到 `main` 后，GitHub Actions 的 `Pages` 工作流运行 `pnpm build:pages`，把演示站预渲染成静态页面发布到 GitHub Pages；`CI` 工作流运行检查、单元测试和 Playwright。自己部署时，把 `.output/public` 放到任意静态托管即可，子路径通过 `FOLIO_PAGES_BASE` 设置。
+
+## 设计文档
+
+- [超大文档编辑设计](docs/design/2026-12-08-large-doc-collab-design.md)：块模型、虚拟滚动、版本与块级 diff、跨块选区与输入法；协作部分只是预留
+- [输入法与跨块选区原型](docs/design/ime-spike.md)：原型结论与手测清单（`prototypes/ime-selection/index.html`）
+- [性能基线](docs/design/perf-baseline.md)
+
 ## 已知限制
 
-- 文本选择以块为单位：跨块请用块选择（`Esc`、`⇧ ↑↓`、鼠标拖选），没有跨块的字符级选区。
-- 图片以 data URL 存储，大图可能超出 localStorage 配额（状态栏会提示“保存失败”）。
-- 目前只保存一篇文档；没有后端、协作和版本历史。
+- 跨块选区和输入法在 Chromium 中用模拟输入法测试过；Safari、Firefox 与真实中文 / 日文输入法需要手测，清单见 [ime-spike.md](docs/design/ime-spike.md)。
+- 源码模式是一个完整的文本框，10 万块级别的文档在源码模式下打开较慢；所见即所得与双栏的渲染侧不受影响。
+- 图片以 data URL 存储，大图会让文档和版本变大。
+- 数据只保存在当前浏览器（IndexedDB）；目前只保存一篇文档，没有后端和协作，同一文档在多个标签页同时编辑时以最后保存的为准。
