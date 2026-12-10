@@ -263,8 +263,9 @@ await editor.sync?.flush(); // 例如发布前，确认改动都到了服务端
 - **离线**：断网时照常编辑，状态栏显示“离线”，恢复后自动推送。设置了 `storageKey` 时，上次同步的状态存在 IndexedDB，刷新页面后仍能算出哪些块没推送。
 - **首次同步**：本地从没同步过而服务端已有这篇文档时，默认用服务端的内容替换本地；`initial: "merge"` 保留本地的块。
 - **权限**：服务端只给读权限时不推送，只拉取。鉴权由宿主后端决定，客户端用 `headers` 带上凭证。
+- **版本历史**：默认存在浏览器里。服务端开了版本时传 `versions: true`，历史面板改为读写服务端的版本，几台设备看到同一份历史；保存版本前先推送未同步的改动，恢复仍是编辑器里的一个撤销步骤，随后照常同步。
 
-服务端的接入方式、接口和冲突规则见 `@yumg/yueditor-server` 的 README 和[设计文档](https://github.com/yumengjh/editor-start/blob/main/docs/design/2026-12-10-server-core.md)。版本历史目前仍存在浏览器里，服务端版本还没做。
+服务端的接入方式、接口和冲突规则见 `@yumg/yueditor-server` 的 README 和[设计文档](https://github.com/yumengjh/editor-start/blob/main/docs/design/2026-12-10-server-core.md)。
 
 ### 服务端渲染与加载状态
 
@@ -315,7 +316,7 @@ const html = serializeHtml(parseMarkdown(post.body));
 **同步**
 
 - 同步用 `crypto.subtle` 计算块的哈希，只能在安全上下文里用：HTTPS，或 `localhost`。用局域网 IP 的 http 地址打开时同步不可用。
-- 版本历史仍保存在浏览器里，不会同步到服务端；在另一台设备上看不到这台设备的版本。
+- 没传 `versions: true` 时版本历史只在这台浏览器里，另一台设备看不到。传了之后历史面板需要连上服务端才能用，离线时打不开版本。
 
 **按需加载**
 

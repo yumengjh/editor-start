@@ -192,6 +192,44 @@ const storage = createSqlStorage({ executor, dialect: "postgres" });
 | `maxPullLimit` | 2,000 | 拉取单页最大块数 |
 | `tombstoneMs` | 30 天 | 删除墓碑保留时间，配置单位为毫秒 |
 | `pushRecordMs` | 7 天 | 推送去重记录保留时间，配置单位为毫秒 |
+| `autoEvery` | 30 分钟 | 开了版本时，推送距上一个版本超过这么久就存一个自动版本 |
+| `safePointBlocks` | 200 | 开了版本时，一次推送写入超过这么多块，先把推送前的状态存成安全点 |
+
+## 版本
+
+传 `versions` 选项打开服务端版本历史，不传时版本接口返回 `501 unsupported`。SQL 存储用同一个库：
+
+```ts
+import { createSqlStorage, createSqlVersions, migrate } from "@yumg/yueditor-server/storage/sql";
+
+await migrate(executor, "sqlite"); // 同时建版本用的 kv 表
+const core = createServerCore({
+	storage: createSqlStorage({ executor, dialect: "sqlite" }),
+	versions: createSqlVersions({ executor, dialect: "sqlite" }),
+	identify: (ctx) => ctx.userId, // 记为版本的参与者
+	authorize,
+});
+```
+
+其他存储实现 `versions: { kv(docId), remove?(docId) }`：`kv` 为每篇文档返回一个 `KVStore`（`@yumg/yueditor/versions` 导出接口和内存实现 `MemoryKV`），同一篇文档返回同一个，不同文档不能共用。`remove` 在删除文档时调用。
+
+- **自动版本**：推送提交后距上一个版本超过 `autoEvery` 就存一个；一次推送写入超过 `safePointBlocks` 时先存推送前的状态；恢复前先存。编辑器传了 `versions: true` 时也会把它的自动版本发过来。内容和上一个版本相同时不重复保存。
+- **权限**：读取版本用 `read`，保存、改名、置顶用 `version`，删除用 `version.delete`，服务端恢复同时需要 `write` 和 `version`。`info.can` 里的 `version`、`deleteVersion` 告诉客户端能否操作。
+- **恢复**：`core.versions.restore(ctx, docId, versionId)` 把文档改回这个版本，作为一次普通提交，其他客户端照常拉取。编辑器里的恢复不走这个接口，而是本地应用后推送，用户可以撤销。
+- 保留清理在保存自动版本后做，`maintenance(docId)` 里回收不再被引用的块。
+
+| 方法与路径 | 请求 | 响应 |
+| --- | --- | --- |
+| `GET /docs/{docId}/versions` | 可传 `before`（上一页最后一个版本的 id）和 `limit`（默认 50，最多 200） | `{ versions }`，新的在前 |
+| `POST /docs/{docId}/versions` | `{ name?, note? }` 存手动版本；`{ trigger }` 存自动版本 | `201`，版本记录 |
+| `GET /docs/{docId}/versions/{versionId}` | 无 | 版本记录 |
+| `PATCH /docs/{docId}/versions/{versionId}` | `{ name?, note?, pinned? }`，空字符串清除 | 版本记录 |
+| `DELETE /docs/{docId}/versions/{versionId}` | 无 | `204` |
+| `POST /docs/{docId}/versions/{versionId}/restore` | 无 | `{ cursor }` |
+| `POST /docs/{docId}/versions/manifests` | `{ ids }`，1 到 20 个 | `{ roots, nodes }`，版本清单的根和所有节点 |
+| `POST /docs/{docId}/versions/blocks` | `{ hashes }` | `{ blocks }`，按内容哈希 |
+
+版本记录的字段和编辑器的 `VersionInfo` 相同，只是 `frontier` 换成了游标字符串 `cursor`。版本 id 放进路径前要做 URL 编码。
 
 ## 宿主管理 API
 
