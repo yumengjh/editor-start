@@ -3,7 +3,10 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "lib": ["ES2022", "DOM"],
+    "lib": [
+      "ES2022",
+      "DOM"
+    ],
     "types": [],
     "strict": true,
     "skipLibCheck": true,
@@ -11,8 +14,18 @@
     "declaration": true,
     "rootDir": "src",
     "outDir": "dist",
-    "paths": { "@yumg/yueditor/versions": ["../folio/dist/types/versions.d.ts"] }
+    "paths": {
+      "@yumg/yueditor/versions": [
+        "../folio/dist/types/versions.d.ts"
+      ]
+    }
   },
-  "include": ["src"],
-  "exclude": ["src/**/*.test.ts"]
+  "include": [
+    "src"
+  ],
+  "exclude": [
+    "src/**/*.test.ts",
+    "src/testing.ts",
+    "src/storage/conformance.ts"
+  ]
 }

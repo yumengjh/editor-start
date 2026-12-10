@@ -51,16 +51,24 @@ export type PushResponse =
 	| {
 			status: "ok";
 			cursor: string;
-			/** Changes by others between the client's base and this commit. */
+			/**
+			 * Changes by others between the client's base and this commit, except
+			 * blocks whose content this push supplied. Apply them before `keys`.
+			 */
 			changes: RemoteChange[];
-			/** Final sort keys of every block this push wrote (inserted, moved or edited). */
+			/** Final sort keys of every block this push wrote (inserted, moved or edited); apply after `changes`. */
 			keys: Record<string, string>;
 			/** The changes since the base did not fit: pull from the old base before trusting `cursor`. */
 			pull?: true;
 	  }
 	| {
+			/**
+			 * Nothing was written. With an empty `conflicts` and `pull: true` the
+			 * base is unusable (never synced an existing document, too old, or from
+			 * a recreated document): pull from scratch, then push again.
+			 */
 			status: "conflict";
-			/** Server head; nothing was written. */
+			/** Server head. */
 			cursor: string;
 			changes: RemoteChange[];
 			conflicts: Conflict[];
@@ -215,7 +223,11 @@ export interface CommitEvent<C> {
 export interface ServerCoreOptions<C> {
 	storage: DocStore;
 	/** Decide whether the caller may act on the document. Default: deny everything. */
-	authorize: (ctx: C, docId: string, action: Action) => boolean | Promise<boolean>;
+	authorize: (
+		ctx: C,
+		docId: string,
+		action: Action,
+	) => boolean | Promise<boolean>;
 	policy?: Partial<Policy>;
 	/** Per-document overrides, merged over `policy`. */
 	policyFor?: (docId: string) => Partial<Policy> | undefined;
