@@ -8,8 +8,8 @@
 export type { Block, BlockProps, Marks, Run } from "./model/types";
 export {
 	type CanonicalBlock,
-	canonicalJson,
 	canonicalizeBlock,
+	canonicalJson,
 	hash128,
 	hashBlock,
 	hashBlocks,
