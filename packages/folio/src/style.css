@@ -2129,6 +2129,26 @@ body.fo-dragging-blocks * {
 .fo-preview table {
 	margin: 0.8em 0;
 }
+/* Long documents: only sections near the viewport are mounted
+   (ui/preview). Each section contains its own margins so its measured
+   height is exact; a seam keeps the next section's top margin only, the
+   larger one at the seams sections are cut at (before headings, between
+   blocks of one kind). */
+.fo-preview-virtual {
+	overflow-anchor: none;
+}
+.fo-preview-section {
+	display: flow-root;
+}
+.fo-preview-first > :first-child {
+	margin-top: 0;
+}
+.fo-preview-section:not(.fo-preview-last) > :last-child {
+	margin-bottom: 0;
+}
+.fo-preview-spacer {
+	display: block;
+}
 
 /* ==================================================================== */
 /* Parts loaded on first use: loading and failure notices                */

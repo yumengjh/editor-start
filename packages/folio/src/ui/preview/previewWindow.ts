@@ -1,0 +1,402 @@
+import {
+	type HtmlSection,
+	sectionOfBlock,
+	topLevelElementOf,
+} from "../../markdown/sections";
+import type { Block } from "../../model/types";
+import { AnchorTracker, type ScrollModel } from "../virtual/anchoring";
+import type { FenwickHeights } from "../virtual/fenwick";
+import type { IndexRange } from "../virtual/types";
+import { computeRange, sameRange } from "../virtual/windowing";
+import type { SectionHeights } from "./heights";
+
+/** Room left above a heading the outline jumps to, px. */
+const JUMP_GAP = 8;
+
+/** What is rendered right now (updated after each commit). */
+export interface WindowModel {
+	blocks: readonly Block[];
+	sections: readonly HtmlSection[];
+	starts: readonly number[];
+	heights: FenwickHeights;
+	keyIndex: ReadonlyMap<string, number>;
+	/** The range of sections the last render mounted (pins aside). */
+	rendered: IndexRange;
+}
+
+export interface WindowHost {
+	read(): WindowModel;
+	indexOfBlock(id: string): number;
+	setRange(range: IndexRange): void;
+	/** Keep a section mounted while a jump settles (null to release). */
+	setPin(key: string | null): void;
+	/** Rebuild the height index: the estimate correction moved. */
+	refresh(): void;
+	/** The preview's width changed. */
+	relayout(): void;
+}
+
+/**
+ * The preview's windowing: which sections to mount for the scroll position,
+ * measured heights, scroll anchoring and jumps, modelled on the editor's
+ * virtual list (ui/virtual/VirtualList.tsx) but over plain block elements so
+ * the preview's CSS applies to its content unchanged.
+ *
+ * Measurements of the mounted sections are taken right after each commit and
+ * in ResizeObserver callbacks, both before the browser paints, and the scroll
+ * position is corrected in the same step: content above the viewport that
+ * turns out taller or shorter than estimated never moves what is on screen.
+ */
+export class PreviewWindow {
+	private readonly tracker = new AnchorTracker();
+	private readonly elements = new Map<string, HTMLElement>();
+	private readonly keys = new WeakMap<Element, string>();
+	private readonly observer: ResizeObserver;
+	private range: IndexRange | undefined;
+	private frame: number | undefined;
+	private needsRefresh = false;
+	private lastScrollTop: number | undefined;
+	private width: number;
+	private jump: { id: string; key: string | null } | undefined;
+	/**
+	 * The rendered element at the viewport top and where it was on screen.
+	 * Sections are tall, so keeping the section in place is not enough when
+	 * something inside it above the viewport changes size (an image loads):
+	 * this element is kept in place too.
+	 */
+	private onScreen: {
+		element: Element;
+		section: HTMLElement;
+		top: number;
+		scrollTop: number;
+	} | null = null;
+
+	constructor(
+		private readonly view: Window,
+		private readonly scroller: HTMLElement,
+		private readonly article: HTMLElement,
+		private readonly heights: SectionHeights,
+		private readonly host: WindowHost,
+		mounted: ReadonlyMap<string, HTMLElement>,
+	) {
+		this.width = article.clientWidth;
+		this.observer = new ResizeObserver((entries) => this.resized(entries));
+		this.observer.observe(scroller);
+		this.observer.observe(article);
+		for (const [key, element] of mounted) this.observe(key, element);
+		scroller.addEventListener("scroll", this.onScroll, { passive: true });
+	}
+
+	disconnect(): void {
+		if (this.frame !== undefined) this.view.cancelAnimationFrame(this.frame);
+		this.observer.disconnect();
+		this.scroller.removeEventListener("scroll", this.onScroll);
+	}
+
+	/** A section element mounted (or unmounted, with null). */
+	attach(key: string, element: HTMLElement | null): void {
+		const previous = this.elements.get(key);
+		if (previous && previous !== element) {
+			this.observer.unobserve(previous);
+			this.keys.delete(previous);
+			this.elements.delete(key);
+		}
+		if (element) this.observe(key, element);
+	}
+
+	private observe(key: string, element: HTMLElement): void {
+		this.elements.set(key, element);
+		this.keys.set(element, key);
+		this.observer.observe(element, { box: "border-box" });
+	}
+
+	/** Bring a block's rendering to the top of the viewport. */
+	scrollToBlock(id: string): void {
+		this.jump = { id, key: null };
+		this.sync();
+	}
+
+	/**
+	 * Take the user's scroll into account at once, against the heights the
+	 * viewport shows right now: a commit or measurement before the next frame
+	 * is then corrected relative to what the user saw.
+	 */
+	private readonly onScroll = (): void => {
+		const model = this.host.read();
+		const { top, listTop, portTop, height } = this.viewport();
+		this.readUserScroll(top, listTop, height, this.scrollModel(model));
+		this.recordPin(model, top, portTop, height);
+		this.lastScrollTop = top;
+		this.schedule();
+	};
+
+	/** Remember the first rendered element at or below the viewport top. */
+	private recordPin(
+		model: WindowModel,
+		scrollTop: number,
+		portTop: number,
+		height: number,
+	): void {
+		this.onScreen = null;
+		let section: HTMLElement | null = null;
+		let first = Number.POSITIVE_INFINITY;
+		for (const [key, element] of this.elements) {
+			const index = model.keyIndex.get(key) ?? -1;
+			if (index < 0 || index >= first) continue;
+			const rect = element.getBoundingClientRect();
+			if (rect.bottom <= portTop || rect.top >= portTop + height) continue;
+			section = element;
+			first = index;
+		}
+		if (!section) return;
+		// First child whose bottom is below the viewport top (binary search).
+		const children = section.children;
+		let low = 0;
+		let high = children.length;
+		while (low < high) {
+			const mid = (low + high) >> 1;
+			if (children[mid].getBoundingClientRect().bottom <= portTop)
+				low = mid + 1;
+			else high = mid;
+		}
+		const element = children[low] ?? section;
+		this.onScreen = {
+			element,
+			section,
+			top: element.getBoundingClientRect().top,
+			scrollTop,
+		};
+	}
+
+	/**
+	 * Move the viewport by however far the remembered element moved on screen
+	 * for reasons other than scrolling: `userTop` is the scroll position
+	 * before this pass's corrections, `scrollTop` the one after. Returns the
+	 * new scroll position.
+	 */
+	private keepOnScreen(
+		userTop: number,
+		scrollTop: number,
+		listTop: number,
+		portTop: number,
+		model: ScrollModel,
+	): number {
+		const pinned = this.onScreen;
+		if (!pinned?.element.isConnected) return scrollTop;
+		// Where scrolling alone (not our own corrections) would have put it.
+		const expected = pinned.top - (userTop - pinned.scrollTop);
+		const delta = pinned.element.getBoundingClientRect().top - expected;
+		if (Math.abs(delta) < 1) return scrollTop;
+		this.scroller.scrollTo({ top: scrollTop + delta, behavior: "instant" });
+		const actual = this.scroller.scrollTop;
+		const key = this.keys.get(pinned.section);
+		// The tracker anchors that section where it now is.
+		if (key !== undefined)
+			this.tracker.finishScroll(
+				key,
+				actual,
+				listTop,
+				model,
+				portTop - pinned.section.getBoundingClientRect().top,
+			);
+		return actual;
+	}
+
+	private schedule(): void {
+		this.frame ??= this.view.requestAnimationFrame(() => {
+			this.frame = undefined;
+			if (this.needsRefresh && !this.jump) {
+				this.needsRefresh = false;
+				this.host.refresh();
+				return;
+			}
+			this.sync();
+		});
+	}
+
+	private resized(entries: ResizeObserverEntry[]): void {
+		const model = this.host.read();
+		let changed = false;
+		for (const entry of entries) {
+			if (entry.target === this.article) {
+				const width = this.article.clientWidth;
+				if (width !== this.width) {
+					this.width = width;
+					this.host.relayout();
+					return;
+				}
+				continue;
+			}
+			if (entry.target === this.scroller) {
+				changed = true;
+				continue;
+			}
+			const key = this.keys.get(entry.target);
+			if (key === undefined || this.elements.get(key) !== entry.target)
+				continue;
+			const index = model.keyIndex.get(key);
+			if (index === undefined) continue;
+			const height =
+				entry.borderBoxSize?.[0]?.blockSize ??
+				entry.target.getBoundingClientRect().height;
+			if (this.heights.measure(model.sections[index], height)) {
+				model.heights.set(index, height);
+				changed = true;
+			}
+		}
+		// Correct the scroll position now, before this frame is painted.
+		if (changed) this.sync();
+	}
+
+	/** Measure mounted sections the heights do not know yet (new or changed). */
+	private measureMounted(model: WindowModel): void {
+		for (const [key, element] of this.elements) {
+			const index = model.keyIndex.get(key);
+			if (index === undefined) continue;
+			const section = model.sections[index];
+			if (this.heights.isMeasured(section)) continue;
+			const height = element.getBoundingClientRect().height;
+			this.heights.measure(section, height);
+			model.heights.set(index, height);
+		}
+	}
+
+	private viewport() {
+		const scroller = this.scroller;
+		const top = scroller.scrollTop;
+		const portTop = scroller.getBoundingClientRect().top + scroller.clientTop;
+		const first = this.article.firstElementChild ?? this.article;
+		const listTop = top + first.getBoundingClientRect().top - portTop;
+		return { top, listTop, portTop, height: scroller.clientHeight };
+	}
+
+	private scrollModel(model: WindowModel): ScrollModel {
+		return {
+			heights: model.heights,
+			keyOf: (index) => model.sections[index].key,
+			indexOfKey: (key) => model.keyIndex.get(String(key)) ?? -1,
+		};
+	}
+
+	private cancelJump(): void {
+		if (!this.jump) return;
+		this.jump = undefined;
+		this.host.setPin(null);
+	}
+
+	/** Index of a block in the rendered document (the store may be ahead of it). */
+	private blockIndex(model: WindowModel, id: string): number {
+		const index = this.host.indexOfBlock(id);
+		if (model.blocks[index]?.id === id) return index;
+		return model.blocks.findIndex((block) => block.id === id);
+	}
+
+	/** Offset of block `blockIndex`'s element from the top of its section. */
+	private offsetInside(
+		model: WindowModel,
+		index: number,
+		blockIndex: number,
+	): number {
+		const section = model.sections[index];
+		const local = blockIndex - model.starts[index];
+		const element = this.elements.get(section.key);
+		if (element) {
+			const at = topLevelElementOf(section.blocks, local);
+			const child = at >= 0 ? element.children[at] : undefined;
+			if (child)
+				return (
+					child.getBoundingClientRect().top -
+					element.getBoundingClientRect().top
+				);
+		}
+		return this.heights.offsetInside(section, local);
+	}
+
+	private readUserScroll(
+		top: number,
+		listTop: number,
+		height: number,
+		model: ScrollModel,
+	): void {
+		const moved =
+			this.lastScrollTop !== undefined &&
+			Math.abs(top - this.lastScrollTop) >= 0.5;
+		if (moved) this.cancelJump();
+		const viewTop = top - listTop;
+		if (viewTop < model.heights.totalHeight() && viewTop + height > 0)
+			this.tracker.observe(top, listTop, model);
+		else if (moved) this.tracker.reset();
+	}
+
+	/** Re-align after a commit, a measurement or a scroll. */
+	sync(): void {
+		const model = this.host.read();
+		const scrollModel = this.scrollModel(model);
+		this.measureMounted(model);
+		const { top, listTop, portTop, height } = this.viewport();
+		let target = -1;
+		const jump = this.jump;
+		if (jump) {
+			const blockIndex = this.blockIndex(model, jump.id);
+			target = blockIndex < 0 ? -1 : sectionOfBlock(model.starts, blockIndex);
+			if (target < 0) this.cancelJump();
+			else {
+				const key = model.sections[target].key;
+				if (jump.key !== key) {
+					jump.key = key;
+					this.host.setPin(key);
+				}
+				const inside = this.offsetInside(model, target, blockIndex);
+				// Keep aligning as sections mount and turn out taller or shorter.
+				this.tracker.scrollTo(target, "start", scrollModel, JUMP_GAP - inside);
+			}
+		}
+		let actual = top;
+		const viewTop = top - listTop;
+		if (
+			this.tracker.current ||
+			this.tracker.scrolling ||
+			(viewTop < model.heights.totalHeight() && viewTop + height > 0)
+		) {
+			this.tracker.sync(top, listTop, height, scrollModel, (next) => {
+				this.scroller.scrollTo({ top: next, behavior: "instant" });
+				actual = this.scroller.scrollTop;
+				return actual;
+			});
+		}
+		if (!this.jump)
+			actual = this.keepOnScreen(top, actual, listTop, portTop, scrollModel);
+		const next = computeRange({
+			heights: model.heights,
+			viewTop: actual - listTop,
+			viewHeight: height,
+			overscanBefore: height,
+			overscanAfter: height * 2,
+			previous: this.range,
+		});
+		const jumped = target >= 0 && this.jump ? model.sections[target].key : null;
+		const element = jumped === null ? undefined : this.elements.get(jumped);
+		if (!this.range || !sameRange(next, this.range)) {
+			this.range = next;
+			this.host.setRange(next);
+		} else if (jumped !== null && element && sameRange(next, model.rendered)) {
+			// Settled: the target stays anchored through late height changes
+			// until the user scrolls.
+			this.jump = undefined;
+			this.host.setPin(null);
+			this.tracker.finishScroll(
+				jumped,
+				actual,
+				listTop,
+				scrollModel,
+				portTop - element.getBoundingClientRect().top,
+			);
+		}
+		this.lastScrollTop = actual;
+		this.recordPin(model, actual, portTop, height);
+		if (this.heights.stale) {
+			this.needsRefresh = true;
+			this.schedule();
+		}
+	}
+}

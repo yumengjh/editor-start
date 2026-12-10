@@ -1,8 +1,10 @@
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { serializeHtml } from "../markdown";
 import { BlockList } from "./BlockList";
-import { useEditor } from "./context";
-import { highlightCode } from "./highlight";
+import { useEditor, useRuntime } from "./context";
+import { LazyBoundary, lazyPart } from "./LazyPart";
+import { retryableImport } from "./lazyImport";
+import { enhancePreview } from "./preview/enhance";
 
 /* ------------------------------------------------------------------ */
 /* WYSIWYG                                                             */
@@ -22,24 +24,48 @@ export function WysiwygView() {
 /* Preview (read-only rendering of the exported HTML)                  */
 /* ------------------------------------------------------------------ */
 
+/** Above this many blocks, `virtualPreview: "auto"` renders only nearby sections. */
+const AUTO_VIRTUAL_PREVIEW_AFTER = 300;
+
+const importVirtualPreview = retryableImport(
+	() => import("./preview/VirtualPreview"),
+);
+const VirtualPreview = lazyPart(() =>
+	importVirtualPreview().then((module) => module.VirtualPreview),
+);
+
 export function PreviewView() {
+	const { store, options } = useRuntime();
+	const auto = options.virtualPreview === "auto";
+	// Decided when preview mode opens. "auto" only ever switches on while the
+	// view is shown: a long document loaded into an open preview.
+	const long = useEditor(
+		(s) => auto && s.blocks.length > AUTO_VIRTUAL_PREVIEW_AFTER,
+	);
+	const [virtual, setVirtual] = useState(
+		() => options.virtualPreview === true || long,
+	);
+	if (long && !virtual) setVirtual(true);
+	if (!virtual) return <FullPreview />;
+	return (
+		<LazyBoundary
+			part="longDoc"
+			kind="fill"
+			onClose={() => store.setMode("wysiwyg")}
+		>
+			<VirtualPreview />
+		</LazyBoundary>
+	);
+}
+
+/** The whole document in one piece. */
+function FullPreview() {
 	const blocks = useEditor((s) => s.blocks);
 	const html = useMemo(() => serializeHtml(blocks), [blocks]);
 	const ref = useRef<HTMLElement>(null);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: re-highlight after the HTML is replaced
 	useLayoutEffect(() => {
-		for (const code of ref.current?.querySelectorAll<HTMLElement>(
-			"pre > code",
-		) ?? []) {
-			const lang = code.className.match(/language-([\w+#-]+)/)?.[1] ?? "";
-			code.innerHTML = highlightCode(code.textContent ?? "", lang);
-		}
-		for (const a of ref.current?.querySelectorAll<HTMLAnchorElement>(
-			"a[href]",
-		) ?? []) {
-			a.target = "_blank";
-			a.rel = "noreferrer noopener";
-		}
+		if (ref.current) enhancePreview(ref.current);
 	}, [html]);
 	return (
 		<div className="fo-scroller fo-editor-scroller" data-scroller="">
