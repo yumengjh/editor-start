@@ -7,6 +7,7 @@ import type {
 } from "../../packages/folio/src/render";
 import { FolioView } from "../../packages/folio/src/render-react";
 import type { VirtualSwitch } from "../../packages/folio/src/virtualConfig";
+import "../../packages/folio/src/render.css";
 
 /*
  * Demo and test page of the read-only renderer (@yumg/yueditor/render),
@@ -63,11 +64,18 @@ export const Route = createFileRoute("/render")({
 		repeat: number(search.repeat, 1),
 		blocks: number(search.blocks, 1000),
 		scroller: pick(search.scroller, ["self", "window"], "self"),
-		highlight: String(search.highlight) !== "0",
+		// The validated search is written back to the URL and validated again:
+		// accept what this returns as well as what a link says.
+		highlight: !(
+			search.highlight === 0 ||
+			search.highlight === false ||
+			search.highlight === "0" ||
+			search.highlight === "false"
+		),
 		virtualize:
-			search.virtualize === "on"
+			search.virtualize === "on" || search.virtualize === true
 				? true
-				: search.virtualize === "off"
+				: search.virtualize === "off" || search.virtualize === false
 					? false
 					: "auto",
 	}),
@@ -82,11 +90,7 @@ const PAGE_CSS = `
 .render-demo-header, .render-demo-footer { padding: 24px; background: #f4f4f5; }
 .render-demo-footer { height: 600px; }
 .render-demo-self { height: 100vh; }
-.folio-view { --lh: 1.75; --fo-code-bg: #f6f6f8; --fo-border: #e6e6e9; --fo-border-strong: #d2d2d7;
-  --fo-primary: #0066cc; --fo-text-2: #6e6e73; --fo-inline-code: #c2410c; --fo-font-mono: ui-monospace, Menlo, monospace;
-  font-size: 16px; color: #1d1d1f; }
 .folio-view .fo-preview { max-width: 46rem; margin: 0 auto; padding: 0 24px; }
-.fo-tk-keyword { color: #9b2fae; } .fo-tk-string { color: #2e7d32; } .fo-tk-comment { color: #9a9aa0; }
 `;
 
 function sampleMarkdown(code: boolean, repeat: number): string {
