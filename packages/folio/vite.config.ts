@@ -106,10 +106,19 @@ export default defineConfig(({ mode }) => {
 					},
 			// The standalone build stays one file to copy next to a page: its
 			// lazily loaded parts (versions, windowing…) are inlined. The ESM
-			// build keeps them as chunks fetched on first use.
+			// build keeps them as chunks fetched on first use, and leaves
+			// CodeMirror (a dependency, imported only by the large-document
+			// source editor's chunk) to the app's bundler.
 			rollupOptions: standalone
 				? { output: { inlineDynamicImports: true } }
-				: { external: [/^react($|\/)/, /^react-dom($|\/)/, /^vue($|\/)/] },
+				: {
+						external: [
+							/^react($|\/)/,
+							/^react-dom($|\/)/,
+							/^vue($|\/)/,
+							/^@codemirror\//,
+						],
+					},
 		},
 	};
 });
