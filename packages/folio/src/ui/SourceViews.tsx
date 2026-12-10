@@ -20,6 +20,7 @@ import { retryableImport } from "./lazyImport";
 import { TextareaSource } from "./source/TextareaSource";
 import type { SourceEditorProps, SourceGeometry } from "./source/types";
 import * as sourceCommands from "./sourceCommands";
+import { wantsVirtualSource } from "./sourceViewLoader";
 
 export { sourceCommands };
 
@@ -27,14 +28,16 @@ export { sourceCommands };
 /* Markdown source                                                     */
 /* ------------------------------------------------------------------ */
 
-/** Above this many blocks, `virtualSource: "auto"` uses CodeMirror. */
-const VIRTUAL_SOURCE_BLOCKS = 1000;
-
 /** CodeMirror is its own chunk: the textarea never downloads it. */
 const importCmSource = retryableImport(() => import("./source/CmSource"));
 const CmSource = lazyPart<SourceEditorProps>(() =>
 	importCmSource().then((module) => module.default),
 );
+
+/** Start downloading CodeMirror before a long document enters source mode. */
+export function preloadCmSource() {
+	CmSource.preload();
+}
 
 interface SourceProps {
 	scrollerRef?: RefObject<HTMLDivElement | null>;
@@ -57,11 +60,8 @@ function SourcePane({
 	const ownScroller = useRef<HTMLDivElement>(null);
 	const scroller = scrollerRef ?? ownScroller;
 	// Decided once per mount: the editor does not change while it is open.
-	const [virtual] = useState(
-		() =>
-			options.virtualSource === true ||
-			(options.virtualSource === "auto" &&
-				store.state.blocks.length > VIRTUAL_SOURCE_BLOCKS),
+	const [virtual] = useState(() =>
+		wantsVirtualSource(options.virtualSource, store.state.blocks.length),
 	);
 	const props: SourceEditorProps = {
 		scroller,

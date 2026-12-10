@@ -2,6 +2,7 @@ import {
 	Component,
 	type ComponentType,
 	type ErrorInfo,
+	type FunctionComponent,
 	lazy,
 	type ReactNode,
 	Suspense,
@@ -25,13 +26,35 @@ function resetFailedParts() {
 	failedParts.clear();
 }
 
+/** A lazily loaded component; `preload()` starts its download early. */
+export type LazyPartComponent<P extends object> = FunctionComponent<P> & {
+	preload(): void;
+};
+
 /** A lazily loaded component whose failed download can be retried. */
 export function lazyPart<P extends object>(
 	load: () => Promise<ComponentType<P>>,
-): ComponentType<P> {
+): LazyPartComponent<P> {
+	/** Set once downloaded: later mounts render it without suspending. */
+	let loaded: ComponentType<P> | null = null;
+	let pending: Promise<ComponentType<P>> | null = null;
+	const fetch = () => {
+		pending ??= load().then(
+			(component) => {
+				loaded = component;
+				return component;
+			},
+			(error: unknown) => {
+				// The next attempt (a retry) downloads again.
+				pending = null;
+				throw error;
+			},
+		);
+		return pending;
+	};
 	const make = () =>
 		lazy(() =>
-			load().then(
+			fetch().then(
 				(component) => ({ default: component }),
 				(error: unknown) => {
 					// Keep this one rejected so the error reaches the boundary;
@@ -45,10 +68,21 @@ export function lazyPart<P extends object>(
 	function reset() {
 		current = make();
 	}
-	return function LazyPart(props: P) {
-		const Loaded = current;
+	function LazyPart(props: P) {
+		// A lazy component suspends on its first render even when its module is
+		// already here, and React then holds the commit for about 300 ms after
+		// the fallback. Once downloaded, render the component itself. Chosen
+		// once per mount, so the element type never changes under it.
+		const [ready] = useState(() => loaded);
+		const Loaded = ready ?? current;
 		return <Loaded {...props} />;
+	}
+	LazyPart.preload = () => {
+		fetch().catch(() => {
+			// A failed preload is retried when the part renders.
+		});
 	};
+	return LazyPart;
 }
 
 export type LazyPartName = "versions" | "source" | "find" | "longDoc";

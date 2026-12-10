@@ -78,8 +78,10 @@ export interface BenchProbes {
 	/** The `index`-th key sample, once recorded; null after `timeoutMs`. */
 	waitKey(index: number, timeoutMs: number): Promise<KeySample | null>;
 	stopKeys(): KeySample[];
-	/** Start observing the active scroller and return the gesture origin. */
-	startScroll(): { x: number; y: number } | null;
+	/** Center of the pane that receives the wheel gesture. */
+	scrollOrigin(): { x: number; y: number } | null;
+	/** Start observing the active scroller once it's positioned. */
+	startScroll(): boolean;
 	stopScroll(): ScrollSample;
 }
 
