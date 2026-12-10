@@ -9,6 +9,8 @@
     ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
     "./hono": { "types": "./dist/hono.d.ts", "import": "./dist/hono.js" },
     "./storage/memory": { "types": "./dist/storage/memory.d.ts", "import": "./dist/storage/memory.js" },
+    "./storage/sql": { "types": "./dist/storage/sql.d.ts", "import": "./dist/storage/sql.js" },
+    "./storage/node-sqlite": { "types": "./dist/storage/node-sqlite.d.ts", "import": "./dist/storage/node-sqlite.js" },
     "./package.json": "./package.json"
   },
   "sideEffects": false,
