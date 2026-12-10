@@ -146,6 +146,7 @@ export const FolioEditor = defineComponent({
 | `onSave(editor)` | `Ctrl/⌘+S`；用 `editor.getMarkdown()` 读取全文 | 有 `storageKey` 时保存到本地 |
 | `uploadImage(file)` | 粘贴、拖入、选择的图片如何变成 URL | 转为 data URL |
 | `confirm(message)` | 新建、导入前的确认，可返回 Promise | `window.confirm` |
+| `sync` / `onSyncStatus` | 与文档服务核心同步（见“同步到服务端”）；挂载时读取，换一个对象会重新连接 / 同步状态变化回调 | — |
 | `versions` | 版本历史（见下文“版本历史”）：`true` / `false` / `{ auto: false }`（不自动保存，只保留手动保存的版本）。`false` 时不下载版本相关的代码 | `true` |
 | `layout` | `page`：撑满容器高度的文档工作台；`compact`：评论、回复等短内容用的输入框样式，自带边框、留白小，高度随内容在 `--fo-min-height`（默认 `6rem`）和 `--fo-max-height`（默认不限）之间变化，默认不虚拟滚动 | `page` |
 | `toolbarDivider` | 顶栏、格式工具栏与编辑区之间的分隔线；`false` 隐藏，紧凑评论框看上去就是一个整框 | `true` |
@@ -236,6 +237,35 @@ ESM 构建（`@yumg/yueditor`、`@yumg/yueditor/react`）把较重的部分拆�
 
 实现细节和检查方法见 [分包、按需加载与加载失败的处理](https://github.com/yumengjh/editor-start/blob/main/docs/design/2026-12-10-code-splitting.md)。
 
+### 同步到服务端
+
+编辑器可以和 `@yumg/yueditor-server`（可嵌入任意后端的文档服务核心）同步。客户端在单独的子路径里，不同步的页面不会下载它：
+
+```ts
+import { createEditor } from "@yumg/yueditor";
+import { createHttpSync } from "@yumg/yueditor/sync";
+
+const editor = createEditor("#editor", {
+	storageKey: "post-42", // 同时保存上次同步的状态，离线编辑刷新后不丢
+	sync: createHttpSync({
+		url: "/api/yueditor",
+		docId: "post-42",
+		headers: () => ({ authorization: `Bearer ${getToken()}` }),
+	}),
+	onSyncStatus: (status) => console.log(status), // connecting / syncing / synced / offline / error
+});
+
+await editor.sync?.flush(); // 例如发布前，确认改动都到了服务端
+```
+
+- **怎么同步**：停止输入约 1 秒后只推送改过的块；编辑器获得焦点、页面重新可见时和每 30 秒拉取别人改过的块（`pullInterval` 可改，`0` 关闭轮询，宿主有自己的推送通知时调用 `editor.sync.pull()`）。远程修改不算撤销步骤，撤销只撤自己的改动。
+- **冲突**：两边改了同一块时默认保留两个版本，本地的版本作为新块插在服务端版本后面；一边删了另一边改了时保留改过的一边。用 `resolve(conflict)` 按块返回 `"both"`、`"mine"`、`"theirs"`，`onConflict(conflicts)` 在处理后收到结果。
+- **离线**：断网时照常编辑，状态栏显示“离线”，恢复后自动推送。设置了 `storageKey` 时，上次同步的状态存在 IndexedDB，刷新页面后仍能算出哪些块没推送。
+- **首次同步**：本地从没同步过而服务端已有这篇文档时，默认用服务端的内容替换本地；`initial: "merge"` 保留本地的块。
+- **权限**：服务端只给读权限时不推送，只拉取。鉴权由宿主后端决定，客户端用 `headers` 带上凭证。
+
+服务端的接入方式、接口和冲突规则见 `@yumg/yueditor-server` 的 README 和[设计文档](https://github.com/yumengjh/editor-start/blob/main/docs/design/2026-12-10-server-core.md)。版本历史目前仍存在浏览器里，服务端版本还没做。
+
 ### 服务端渲染与加载状态
 
 编辑器的加载分两段，分别由宿主和编辑器负责：
@@ -281,6 +311,11 @@ const html = serializeHtml(parseMarkdown(post.body));
 - 编辑器只在浏览器里运行。React 的 `<FolioEditor />` 可以直接放进 Next.js、TanStack Start 等服务端渲染的页面：服务端只输出占位，不访问 `window`，不需要包 `ClientOnly`。
 - `createEditor()` 只能在浏览器里调用。Nuxt 等框架里放进 `onMounted` 这类只在客户端执行的钩子（上面的 Vue 包装组件就是这样写的），不要在 `setup` 里直接调用。
 - 服务端拿不到编辑器渲染的正文。需要给搜索引擎或首屏输出正文时，用 `@yumg/yueditor/core` 的 `serializeHtml(parseMarkdown(markdown))` 生成 HTML。
+
+**同步**
+
+- 同步用 `crypto.subtle` 计算块的哈希，只能在安全上下文里用：HTTPS，或 `localhost`。用局域网 IP 的 http 地址打开时同步不可用。
+- 版本历史仍保存在浏览器里，不会同步到服务端；在另一台设备上看不到这台设备的版本。
 
 **按需加载**
 

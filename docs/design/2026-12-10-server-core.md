@@ -1,7 +1,7 @@
 # Yueditor 文档服务核心（Server Core）设计
 
 - 日期：2026-12-10
-- 状态：一期设计，已确认方向（块级增量同步加冲突检测，暂不做多人实时协作，但不能把这条路堵死）
+- 状态：一期实现中（S1 服务核心与 SQL 存储、S2 客户端已完成；S3 服务端版本未开始）。方向已确认：块级增量同步加冲突检测，暂不做多人实时协作，但不能把这条路堵死
 - 相关：[同步协议草案（CRDT 方向）](2026-12-08-sync-protocol.md)、[超大文档与协作设计](2026-12-08-large-doc-collab-design.md)
 
 ## 定位
@@ -123,10 +123,10 @@ POST {prefix}/docs/{docId}/push
 { "status": "ok", "cursor": "<new>", "changes": [ … ] }  // changes：基准之后客户端还没拿到的服务端变化
 // 冲突，什么都没写入
 { "status": "conflict", "cursor": "<head>", "changes": [ … ],
-  "conflicts": [ { "id": "b1", "kind": "edit-edit" } ] }
+  "conflicts": [ { "id": "b1", "kind": "edit-edit", "server": { … } } ] }
 ```
 
-`changes` 的格式和拉取相同。客户端拿到冲突响应后先把不冲突的服务端变化合进本地，再处理冲突，最后以新游标重新推送。
+`changes` 的格式和拉取相同。每个冲突项带上服务端当前的块（`server`）：客户端拉取时会跳过自己还没推送的块（连基准一起保留，推送时才能发现冲突），这些块的服务端版本可能早于客户端游标，不在 `changes` 里。客户端拿到冲突响应后先把不冲突的服务端变化合进本地，再处理冲突，最后以新游标重新推送。
 
 ### 拉取
 
@@ -217,7 +217,8 @@ createServerCore({
 编辑器增加 `sync` 选项：
 
 ```ts
-import { createEditor, createHttpSync } from "@yumg/yueditor";
+import { createEditor } from "@yumg/yueditor";
+import { createHttpSync } from "@yumg/yueditor/sync"; // 单独的子路径，不同步的页面不下载
 
 createEditor("#editor", {
   storageKey: "post-42",                          // 离线缓存；不设时只存在内存里
@@ -233,7 +234,8 @@ createEditor("#editor", {
 - **基准加当前**：本地同时保存"上次同步成功的文档和游标"（基准）和当前文档。要推送的改动在推送时比较两者算出来，而不是记录操作日志，所以刷新、崩溃、离线多久都不会丢改动。编辑器的块是不可变对象，大多数时候按引用比较，`onChange` 的 `blockIds` 进一步缩小范围；`blockIds` 不可用时（撤销、源码编辑、整篇替换）按哈希比较全部块。
 - **推送节奏**：停止输入约 1 秒后推送，同一时间只有一个推送在途；页面隐藏时立即推送（`fetch` 的 `keepalive`）。
 - **远程变化进入编辑器**：存储层增加 `applyRemote(changes)`，来源 `origin: "remote"`，不产生撤销步骤。撤销栈里的快照同样套用远程变化（按块 id 替换、删除、插入），所以撤销只撤自己的改动，不会把别人的内容撤掉。光标所在的块被远程修改时保持光标在原来的偏移附近。
-- **冲突处理**：默认弹出冲突面板，复用版本对比的块级视图，逐块选"保留我的"或"使用服务器的"，也可以全部选一边。宿主可以传 `onConflict` 自己处理，或设成 `"mine"`、`"theirs"` 自动选择。处理完生成新的基准并重新推送。
+- **冲突处理**：默认不丢任何文字：两边都改了同一块时保留两个版本，服务端的版本留在原位，本地的版本作为新块插在它后面；一边删了、另一边改了时，保留改过的那一边。宿主可以传 `resolve(conflict)` 按块返回 `"both"`、`"mine"`、`"theirs"`，`onConflict` 在处理后收到结果，用来提示用户。处理完生成新的基准并重新推送。复用版本对比视图的冲突面板留到以后，届时作为另一种 `resolve`。
+- **首次同步**：本地从没同步过、服务端已有这篇文档时，默认用服务端的内容替换本地（`initial: "server"`），避免把本地的示例内容并进去；`initial: "merge"` 保留本地的块。
 - **多标签页**：一期各标签页独立同步，以服务端为准，会在下一次拉取时收敛；同一人在两个标签页改同一块会出现冲突提示。以后可以用 BroadcastChannel 在标签页之间共享一个同步连接。
 - **状态显示**：状态栏显示同步状态，离线时编辑照常，恢复网络后自动推送。
 
@@ -271,8 +273,8 @@ createEditor("#editor", {
 | `@yumg/yueditor-server/hono` | Hono 适配器（Hono 为可选 peer 依赖） |
 | `@yumg/yueditor-server/storage/memory`、`/storage/sql` | 存储实现与建表语句 |
 | `@yumg/yueditor/versions` | 新增的编辑器子路径，前后端共用的规范化、清单与版本存储 |
-| 编辑器的 `createHttpSync` 与 `sync` 选项 | 客户端 |
-| `examples/server-hono` | 参考服务：Hono 加 `node:sqlite`，演示站和 `yueditor-examples` 都可以连 |
+| `@yumg/yueditor/sync` 的 `createHttpSync` 与编辑器的 `sync` 选项 | 客户端 |
+| `yueditor-examples/server` | 参考服务：Hono 加 `node:sqlite`，与示例页面放在一起 |
 
 ## 测试
 
@@ -286,7 +288,7 @@ createEditor("#editor", {
 | 期 | 内容 | 完成标准 |
 | --- | --- | --- |
 | S1 服务核心 | 类型与接口、`blocks/v1` 模型、内存存储、fetch 处理器、Hono 适配器与参考服务 | 模型单测与收敛测试通过 |
-| S2 客户端 | `@yumg/yueditor/versions` 子路径、`applyRemote` 与撤销栈变基、`createHttpSync`、离线缓存、状态显示、冲突面板 | 两个浏览器上下文的端到端用例通过 |
+| S2 客户端 | `@yumg/yueditor/versions` 子路径、`applyRemote` 与撤销栈变基、`createHttpSync`、离线缓存、状态显示、默认冲突处理 | 两个浏览器上下文的端到端用例通过 |
 | S3 服务端版本 | 版本服务、自动版本与安全点、恢复、`RemoteVersionStore` | 历史面板接通服务端，恢复后另一端能拉到 |
 | S4 存储与文档 | SQL 存储（SQLite、PostgreSQL）与一致性套件、包 README、示例项目接入 | 一致性套件三种实现全部通过 |
 
