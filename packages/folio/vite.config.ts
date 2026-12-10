@@ -12,7 +12,11 @@ function emitStyles(): Plugin {
 		name: "folio-emit-styles",
 		generateBundle() {
 			const renderStyles = readFileSync(src("render.css"), "utf8");
-			this.emitFile({ type: "asset", fileName: "render.css", source: renderStyles });
+			this.emitFile({
+				type: "asset",
+				fileName: "render.css",
+				source: renderStyles,
+			});
 			for (const fileName of [
 				"style.css",
 				"modular.css",
