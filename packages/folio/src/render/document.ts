@@ -1,0 +1,383 @@
+import { serializeHtml } from "../markdown";
+import type { Block } from "../model/types";
+import {
+	elementPort,
+	type ScrollPort,
+	windowPort,
+} from "../ui/preview/scrollPort";
+import type { SectionedView } from "../ui/preview/sectionedView";
+import {
+	isVirtual,
+	preloadsNow,
+	resolveVirtual,
+	VIRTUAL_PREVIEW_DEFAULTS,
+	virtualKey,
+} from "../virtualConfig";
+import { blocksOfMarkdown, hasCodeBlock, outlineOf } from "./content";
+import {
+	enhanceElement,
+	loadedHighlighter,
+	loadHighlighter,
+	ROOT_CLASS,
+	rootClassName,
+	rootStyle,
+} from "./dom";
+import type {
+	RenderHandle,
+	RenderOptions,
+	RenderOutlineItem,
+	RenderSettings,
+	RenderUpdate,
+} from "./options";
+
+type SectionedModule = typeof import("../ui/preview/sectionedView");
+
+let sectioned: Promise<SectionedModule> | null = null;
+
+/** The sectioned renderer: a chunk of its own, downloaded for long documents only. */
+export function loadSectioned(): Promise<SectionedModule> {
+	sectioned ??= import("../ui/preview/sectionedView").catch((error) => {
+		sectioned = null;
+		throw error;
+	});
+	return sectioned;
+}
+
+/** Room left above a heading scrolled to, px (as in the editor's preview). */
+const JUMP_GAP = 8;
+
+const scrollerKind = (scroller: RenderSettings["scroller"]) =>
+	scroller === "window"
+		? "window"
+		: scroller && scroller !== "self"
+			? "element"
+			: "self";
+
+/**
+ * Render a document, read-only, into `target` (its content is replaced).
+ * Short documents are rendered whole; long ones in sections, of which only
+ * those near the viewport are in the DOM. Server markup from
+ * `renderToHtml(…, { shell: true })` already in `target` is taken over.
+ */
+export function renderDocument(
+	target: HTMLElement,
+	options: RenderOptions,
+): RenderHandle {
+	return new DocumentView(target, options);
+}
+
+class DocumentView implements RenderHandle {
+	private readonly root: HTMLElement;
+	private readonly article: HTMLElement;
+	private settings: RenderSettings;
+	private markdown: string | undefined;
+	private source: readonly Block[] | undefined;
+	private blocks: readonly Block[] = [];
+	private port: ScrollPort;
+	private view: SectionedView | null = null;
+	private mode: "full" | "virtual" | null = null;
+	/** Server markup still to take over. */
+	private adopting: "full" | "virtual" | null = null;
+	private loadId = 0;
+	private jump: string | null = null;
+	private ready = false;
+	private destroyed = false;
+	private outline: RenderOutlineItem[] | null = null;
+	private indexes: Map<string, number> | null = null;
+	private idle: number | undefined;
+
+	constructor(target: HTMLElement, options: RenderOptions) {
+		const doc = target.ownerDocument;
+		const existing = target.firstElementChild;
+		const article = existing?.querySelector<HTMLElement>(
+			":scope > article.fo-preview",
+		);
+		if (
+			existing instanceof HTMLElement &&
+			existing.classList.contains(ROOT_CLASS) &&
+			existing.hasAttribute("data-folio-ssr") &&
+			article
+		) {
+			this.root = existing;
+			this.article = article;
+			this.adopting = article.classList.contains("fo-preview-virtual")
+				? "virtual"
+				: "full";
+			existing.removeAttribute("data-folio-ssr");
+		} else {
+			this.root = doc.createElement("div");
+			this.article = doc.createElement("article");
+			this.article.className = "fo-preview";
+			this.root.append(this.article);
+			target.replaceChildren(this.root);
+		}
+		const { markdown, blocks, ...settings } = options;
+		this.settings = settings;
+		this.setContent(markdown, blocks);
+		this.applyRoot();
+		this.port = this.makePort();
+		this.render();
+	}
+
+	/* ------------------------------ API ------------------------------ */
+
+	update(next: RenderUpdate): void {
+		if (this.destroyed) return;
+		const before = this.settings;
+		const { markdown, blocks, ...rest } = next;
+		const settings: RenderSettings = { ...before };
+		for (const key of Object.keys(rest) as (keyof RenderSettings)[])
+			(settings as Record<string, unknown>)[key] = rest[key];
+		this.settings = settings;
+		let changed = false;
+		if (markdown !== undefined || blocks !== undefined)
+			changed = this.setContent(markdown, blocks);
+		this.applyRoot();
+		const rebuild =
+			before.scroller !== settings.scroller ||
+			(before.highlight !== false) !== (settings.highlight !== false) ||
+			JSON.stringify(before.links) !== JSON.stringify(settings.links);
+		if (rebuild) {
+			this.view?.destroy();
+			this.view = null;
+			this.mode = null;
+			this.port = this.makePort();
+		}
+		if (
+			rebuild ||
+			changed ||
+			virtualKey(before.virtualize) !== virtualKey(settings.virtualize)
+		)
+			this.render();
+	}
+
+	scrollToHeading(idOrIndex: string | number): boolean {
+		if (this.destroyed) return false;
+		const outline = this.getOutline();
+		const heading =
+			typeof idOrIndex === "number"
+				? outline[idOrIndex]
+				: outline.find((item) => item.id === idOrIndex);
+		if (!heading) return false;
+		this.jump = heading.id;
+		this.runJump();
+		return true;
+	}
+
+	getOutline(): RenderOutlineItem[] {
+		this.outline ??= outlineOf(this.blocks);
+		return this.outline.map((item) => ({ ...item }));
+	}
+
+	destroy(): void {
+		if (this.destroyed) return;
+		this.destroyed = true;
+		this.loadId++;
+		this.cancelIdle();
+		this.view?.destroy();
+		this.view = null;
+		this.root.remove();
+	}
+
+	/* --------------------------- internals --------------------------- */
+
+	/** Returns whether the content changed. */
+	private setContent(
+		markdown: string | undefined,
+		blocks: readonly Block[] | undefined,
+	): boolean {
+		if (markdown !== undefined) {
+			if (markdown === this.markdown && this.source === undefined) return false;
+			this.markdown = markdown;
+			this.source = undefined;
+			this.blocks = blocksOfMarkdown(markdown);
+		} else {
+			const next = blocks ?? [];
+			if (next === this.source && this.markdown === undefined) return false;
+			this.source = next;
+			this.markdown = undefined;
+			this.blocks = next;
+		}
+		this.outline = null;
+		this.indexes = null;
+		return true;
+	}
+
+	private applyRoot(): void {
+		const root = this.root;
+		const { theme = "auto", className } = this.settings;
+		const kind = scrollerKind(this.settings.scroller);
+		const name = rootClassName(className);
+		if (root.className !== name) root.className = name;
+		if (root.dataset.theme !== theme) root.dataset.theme = theme;
+		if (root.dataset.scroller !== kind) root.dataset.scroller = kind;
+		const style = rootStyle(kind);
+		if (style) {
+			root.style.height = "100%";
+			root.style.overflow = "auto";
+		} else {
+			root.style.removeProperty("height");
+			root.style.removeProperty("overflow");
+		}
+	}
+
+	private makePort(): ScrollPort {
+		const scroller = this.settings.scroller;
+		if (scroller === "window") {
+			const view = this.root.ownerDocument.defaultView;
+			if (view) return windowPort(view);
+		}
+		if (scroller instanceof HTMLElement) return elementPort(scroller);
+		return elementPort(this.root);
+	}
+
+	private get highlightOn(): boolean {
+		return this.settings.highlight !== false;
+	}
+
+	private enhance = (element: HTMLElement): void => {
+		const waiting = enhanceElement(element, {
+			highlight: this.highlightOn,
+			links: this.settings.links,
+		});
+		if (waiting) this.loadHighlight();
+	};
+
+	private loadHighlight(): void {
+		if (loadedHighlighter()) return;
+		loadHighlighter().then(
+			() => {
+				if (this.destroyed || !this.highlightOn) return;
+				if (this.mode === "full") this.enhance(this.article);
+				else this.view?.enhanceMounted();
+			},
+			() => {
+				// Code stays plain; a later render tries again.
+			},
+		);
+	}
+
+	private render(): void {
+		const blocks = this.blocks;
+		const config = resolveVirtual(
+			this.settings.virtualize,
+			VIRTUAL_PREVIEW_DEFAULTS,
+		);
+		if (this.highlightOn && !loadedHighlighter() && hasCodeBlock(blocks))
+			this.loadHighlight();
+		if (!isVirtual(config, blocks.length)) {
+			this.loadId++;
+			this.view?.destroy();
+			this.view = null;
+			this.article.className = "fo-preview";
+			if (this.adopting !== "full")
+				this.article.innerHTML = serializeHtml(blocks as Block[]);
+			this.adopting = null;
+			this.enhance(this.article);
+			this.mode = "full";
+			this.settled();
+			// "hover" means nothing here (no mode button): only "idle" preloads.
+			if (preloadsNow(config, blocks.length)) this.preloadWhenIdle();
+			return;
+		}
+		this.cancelIdle();
+		if (this.view) {
+			this.view.setOverscan(config.overscan);
+			this.view.setBlocks(blocks);
+			this.settled();
+			return;
+		}
+		const id = ++this.loadId;
+		loadSectioned().then(
+			(module) => {
+				if (this.destroyed || id !== this.loadId) return;
+				const adopt = this.adopting === "virtual";
+				this.adopting = null;
+				if (!adopt) this.article.replaceChildren();
+				this.article.className = "fo-preview fo-preview-virtual";
+				this.view = new module.SectionedView({
+					port: this.port,
+					article: this.article,
+					blocks: this.blocks,
+					overscan: config.overscan,
+					enhance: this.enhance,
+					indexOfBlock: (blockId) => this.indexOf(blockId),
+					adopt,
+				});
+				this.mode = "virtual";
+				this.settled();
+			},
+			(error: unknown) => {
+				if (this.destroyed || id !== this.loadId) return;
+				// Without the sectioned renderer, render the document whole.
+				console.error("[folio] the sectioned renderer failed to load", error);
+				this.adopting = null;
+				this.article.className = "fo-preview";
+				this.article.innerHTML = serializeHtml(this.blocks as Block[]);
+				this.enhance(this.article);
+				this.mode = "full";
+				this.settled();
+			},
+		);
+	}
+
+	private indexOf(id: string): number {
+		if (!this.indexes) {
+			const indexes = new Map<string, number>();
+			for (let i = 0; i < this.blocks.length; i++)
+				indexes.set(this.blocks[i].id, i);
+			this.indexes = indexes;
+		}
+		return this.indexes.get(id) ?? -1;
+	}
+
+	private settled(): void {
+		this.runJump();
+		if (this.ready) return;
+		this.ready = true;
+		const onReady = this.settings.onReady;
+		if (onReady) queueMicrotask(() => !this.destroyed && onReady(this));
+	}
+
+	private runJump(): void {
+		const id = this.jump;
+		if (id === null || !this.mode) return;
+		this.jump = null;
+		if (this.mode === "virtual") {
+			this.view?.scrollToBlock(id);
+			return;
+		}
+		const index = this.getOutline().findIndex((item) => item.id === id);
+		const element = this.article.querySelectorAll<HTMLElement>(
+			":scope > :is(h1, h2, h3, h4, h5, h6)",
+		)[index];
+		if (!element) return;
+		const port = this.port;
+		port.scrollTo(
+			port.scrollTop() +
+				element.getBoundingClientRect().top -
+				port.viewTop() -
+				JUMP_GAP,
+		);
+	}
+
+	private preloadWhenIdle(): void {
+		if (this.idle !== undefined) return;
+		const view = this.root.ownerDocument.defaultView;
+		const run = () => {
+			this.idle = undefined;
+			if (!this.destroyed) loadSectioned().catch(() => {});
+		};
+		this.idle = view?.requestIdleCallback
+			? view.requestIdleCallback(run, { timeout: 2000 })
+			: (setTimeout(run, 200) as unknown as number);
+	}
+
+	private cancelIdle(): void {
+		if (this.idle === undefined) return;
+		const view = this.root.ownerDocument.defaultView;
+		if (view?.cancelIdleCallback) view.cancelIdleCallback(this.idle);
+		else clearTimeout(this.idle);
+		this.idle = undefined;
+	}
+}

@@ -1,0 +1,289 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
+import type { Block } from "../../packages/folio/src/model/types";
+import type {
+	RenderHandle,
+	RenderSettings,
+} from "../../packages/folio/src/render";
+import { FolioView } from "../../packages/folio/src/render-react";
+import type { VirtualSwitch } from "../../packages/folio/src/virtualConfig";
+import "../../packages/folio/src/render.css";
+
+/*
+ * Demo and test page of the read-only renderer (@yumg/yueditor/render),
+ * used by e2e/render.spec.ts. No editor code is loaded here.
+ *
+ *   ?mode=react|vanilla|vue   which entry renders (default react, server-rendered)
+ *   ?doc=sample|nocode|bench  built-in Markdown, the same without code, or the
+ *                             benchmark generator (client only)
+ *   ?repeat=N                 the sample N times (a long document that is still server-rendered)
+ *   ?blocks=N                 size of the generated document (doc=bench)
+ *   ?scroller=self|window     what scrolls
+ *   ?highlight=0              no code highlighting
+ *   ?virtualize=on|off|auto
+ *
+ * `window.__folioView` exposes the renderer's handle and timings.
+ */
+
+declare global {
+	interface Window {
+		__folioView?: {
+			handle: RenderHandle | null;
+			status: "loading" | "ready";
+			blocks: number;
+			/** Render call → first frame with content, ms. */
+			firstScreenMs: number | null;
+		};
+	}
+}
+
+interface RenderSearch {
+	mode: "react" | "vanilla" | "vue";
+	doc: "sample" | "nocode" | "bench";
+	repeat: number;
+	blocks: number;
+	scroller: "self" | "window";
+	highlight: boolean;
+	virtualize: VirtualSwitch;
+}
+
+const pick = <T extends string>(
+	value: unknown,
+	allowed: readonly T[],
+	fallback: T,
+): T => (allowed.includes(value as T) ? (value as T) : fallback);
+const number = (value: unknown, fallback: number) => {
+	const parsed = Number(value);
+	return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
+};
+
+export const Route = createFileRoute("/render")({
+	validateSearch: (search: Record<string, unknown>): RenderSearch => ({
+		mode: pick(search.mode, ["react", "vanilla", "vue"], "react"),
+		doc: pick(search.doc, ["sample", "nocode", "bench"], "sample"),
+		repeat: number(search.repeat, 1),
+		blocks: number(search.blocks, 1000),
+		scroller: pick(search.scroller, ["self", "window"], "self"),
+		// The validated search is written back to the URL and validated again:
+		// accept what this returns as well as what a link says.
+		highlight: !(
+			search.highlight === 0 ||
+			search.highlight === false ||
+			search.highlight === "0" ||
+			search.highlight === "false"
+		),
+		virtualize:
+			search.virtualize === "on" || search.virtualize === true
+				? true
+				: search.virtualize === "off" || search.virtualize === false
+					? false
+					: "auto",
+	}),
+	head: () => ({
+		meta: [{ title: "Folio renderer" }],
+		styles: [{ children: PAGE_CSS }],
+	}),
+	component: RenderPage,
+});
+
+const PAGE_CSS = `
+.render-demo-header, .render-demo-footer { padding: 24px; background: #f4f4f5; }
+.render-demo-footer { height: 600px; }
+.render-demo-self { height: 100vh; }
+.folio-view .fo-preview { max-width: 46rem; margin: 0 auto; padding: 0 24px; }
+`;
+
+function sampleMarkdown(code: boolean, repeat: number): string {
+	const parts: string[] = ["# Renderer sample", ""];
+	for (let i = 1; i <= repeat; i++) {
+		parts.push(
+			`## Section ${i}`,
+			"",
+			`Paragraph ${i} with a [link](https://example.com/${i}), **bold** and \`inline code\`.`,
+			"",
+			"- first item",
+			"- second item",
+			"  - nested item",
+			"",
+			"> A quote.",
+			"",
+		);
+		if (code)
+			parts.push(
+				"```js",
+				`function greet${i}(name) {`,
+				'  return "hello " + name; // comment',
+				"}",
+				"```",
+				"",
+			);
+		parts.push(
+			"| a | b |",
+			"| - | - |",
+			`| ${i} | two |`,
+			"",
+			"### Details",
+			"",
+			"Closing paragraph of the section, long enough to wrap onto a second line in a narrow column of text.",
+			"",
+		);
+	}
+	return parts.join("\n");
+}
+
+function settingsOf(search: RenderSearch): RenderSettings {
+	return {
+		scroller: search.scroller,
+		highlight: search.highlight,
+		virtualize: search.virtualize,
+		theme: "light",
+	};
+}
+
+/** Wait for content in the renderer and one frame; record the time since `start`. */
+function recordFirstScreen(start: number) {
+	const check = () => {
+		const state = window.__folioView;
+		if (!state) return;
+		if (document.querySelector(".folio-view article > *"))
+			requestAnimationFrame(() => {
+				state.firstScreenMs = performance.now() - start;
+				state.status = "ready";
+			});
+		else requestAnimationFrame(check);
+	};
+	requestAnimationFrame(check);
+}
+
+function RenderPage() {
+	const search = Route.useSearch();
+	const content = (
+		<div
+			className={search.scroller === "self" ? "render-demo-self" : undefined}
+		>
+			{search.mode === "react" && search.doc !== "bench" ? (
+				<ReactDemo search={search} />
+			) : (
+				<ClientDemo search={search} />
+			)}
+		</div>
+	);
+	if (search.scroller === "self") return content;
+	return (
+		<>
+			<header className="render-demo-header">
+				Page header above the document
+			</header>
+			{content}
+			<footer className="render-demo-footer">Page footer</footer>
+		</>
+	);
+}
+
+/** `<FolioView>` rendered on the server and hydrated. */
+function ReactDemo({ search }: { search: RenderSearch }) {
+	const ref = useRef<RenderHandle>(null);
+	const [markdown] = useState(() =>
+		sampleMarkdown(search.doc !== "nocode", search.repeat),
+	);
+	useEffect(() => {
+		window.__folioView = {
+			handle: ref.current,
+			status: "loading",
+			blocks: 0,
+			firstScreenMs: null,
+		};
+		recordFirstScreen(performance.now());
+	}, []);
+	return <FolioView ref={ref} markdown={markdown} {...settingsOf(search)} />;
+}
+
+async function documentOf(
+	search: RenderSearch,
+): Promise<{ markdown: string } | { blocks: Block[] }> {
+	if (search.doc !== "bench")
+		return { markdown: sampleMarkdown(search.doc !== "nocode", search.repeat) };
+	const { generateBlocks } = await import("../../packages/folio/bench/genDoc");
+	return { blocks: generateBlocks({ blocks: search.blocks, seed: 1 }) };
+}
+
+/** The vanilla entry, the Vue component, or `<FolioView>` mounted on the client only. */
+function ClientDemo({ search }: { search: RenderSearch }) {
+	const host = useRef<HTMLDivElement>(null);
+	const [reactDoc, setReactDoc] = useState<{ blocks: Block[] } | null>(null);
+	const [start, setStart] = useState(0);
+	const ref = useRef<RenderHandle>(null);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: set up once per page load
+	useEffect(() => {
+		const element = host.current;
+		if (!element) return;
+		let cleanup = () => {};
+		let cancelled = false;
+		window.__folioView = {
+			handle: null,
+			status: "loading",
+			blocks: 0,
+			firstScreenMs: null,
+		};
+		void documentOf(search).then(async (doc) => {
+			if (cancelled) return;
+			const state = window.__folioView;
+			if (!state) return;
+			state.blocks = "blocks" in doc ? doc.blocks.length : -1;
+			if (search.mode === "react") {
+				if ("blocks" in doc) {
+					setStart(performance.now());
+					setReactDoc(doc);
+				}
+				return;
+			}
+			if (search.mode === "vue") {
+				const [{ createApp, h }, { FolioView: VueView }] = await Promise.all([
+					import("vue"),
+					import("../../packages/folio/src/render-vue"),
+				]);
+				if (cancelled) return;
+				const begin = performance.now();
+				const app = createApp({
+					render: () =>
+						h(VueView, {
+							...doc,
+							...settingsOf(search),
+							onReady: (handle: RenderHandle) => {
+								state.handle = handle;
+							},
+						}),
+				});
+				app.mount(element);
+				recordFirstScreen(begin);
+				cleanup = () => app.unmount();
+				return;
+			}
+			const { renderDocument } = await import(
+				"../../packages/folio/src/render"
+			);
+			if (cancelled) return;
+			const begin = performance.now();
+			const handle = renderDocument(element, { ...doc, ...settingsOf(search) });
+			state.handle = handle;
+			recordFirstScreen(begin);
+			cleanup = () => handle.destroy();
+		});
+		return () => {
+			cancelled = true;
+			cleanup();
+		};
+	}, []);
+	useEffect(() => {
+		if (!reactDoc || !window.__folioView) return;
+		window.__folioView.handle = ref.current;
+		recordFirstScreen(start);
+	}, [reactDoc, start]);
+	const style: CSSProperties | undefined =
+		search.scroller === "self" ? { height: "100%" } : undefined;
+	if (search.mode === "react")
+		return reactDoc ? (
+			<FolioView ref={ref} blocks={reactDoc.blocks} {...settingsOf(search)} />
+		) : null;
+	return <div ref={host} style={style} />;
+}

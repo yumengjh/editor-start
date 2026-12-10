@@ -304,6 +304,50 @@ const html = serializeHtml(parseMarkdown(post.body));
 
 `createEditor()` 是浏览器 API，调用时同步挂载，没有占位阶段，在服务端不要调用。
 
+### 只读渲染器
+
+文章页、评论列表、分享页只需要展示文档时，用只读渲染器，不加载编辑器。它有三个入口：`@yumg/yueditor/render`（不依赖框架）、`@yumg/yueditor/render-react`（`<FolioView />`）和 `@yumg/yueditor/render-vue`（Vue 组件，不需要 React）。
+
+```ts
+import { renderDocument } from "@yumg/yueditor/render";
+import "@yumg/yueditor/render.css";
+
+const view = renderDocument(document.querySelector("#post")!, {
+  markdown: post.body,
+  scroller: "window",
+});
+view.getOutline(); // [{ id, level, text }, …]
+view.scrollToHeading(2); // 大纲下标或标题的 id
+view.update({ theme: "dark" }); // 只改传入的项；传 markdown 或 blocks 会替换内容
+view.destroy();
+```
+
+```tsx
+import { FolioView, type FolioViewHandle } from "@yumg/yueditor/render-react";
+
+const ref = useRef<FolioViewHandle>(null);
+<FolioView ref={ref} markdown={post.body} scroller="window" />;
+```
+
+Vue 里写 `<FolioView :markdown="body" scroller="window" @ready="onReady" />`，组件通过模板 ref 暴露同样的方法。
+
+选项（React 和 Vue 的 props 与之对应）：
+
+| 选项 | 说明 |
+| --- | --- |
+| `markdown` / `blocks` | 文档内容，二选一。Markdown 解析出的块使用按位置编号的 id（`m0`、`m1`…），服务端和浏览器一致 |
+| `theme` | `"light"`、`"dark"` 或 `"auto"`（默认，跟随系统），写在根元素的 `data-theme` 上 |
+| `className` | 加在根元素 `.folio-view` 上的类名 |
+| `highlight` | 代码高亮，默认 `true`。文档里有代码块时才下载高亮代码 |
+| `virtualize` | 分段渲染，取值与编辑器的 `virtualPreview` 相同，默认超过 300 块时开启，只把视口附近的段放进 DOM。分段渲染的代码按需下载，短文档不下载。`preload: "idle"` 在空闲时提前下载；渲染器没有模式按钮，`"hover"` 等同 `false`。`overscan` 以屏为单位 |
+| `links` | 链接属性，默认 `{ target: "_blank", rel: "noreferrer noopener" }`；`false` 保留原样 |
+| `scroller` | 谁来滚动：默认 `"self"`，渲染器的根元素自己滚动，需要给父元素一个高度；`"window"` 跟随整页滚动，适合文章页；也可以传一个祖先元素。三种方式都支持分段渲染 |
+| `onReady` | 第一屏内容出现后调用一次，参数是同一组方法 |
+
+用 `defineBlock` 注册的自定义块照常输出它的 `toHtml`。
+
+**服务端渲染**：`<FolioView>` 在服务端输出正文；长文档只输出前几段，其余用一个估算高度的占位元素代替。浏览器 hydrate 时直接接管这些段，不重新渲染。高亮代码按需加载，服务端想输出高亮好的代码，先 `await loadHighlighter()`（从 `render` 或 `render-react` 导入）。不用 React 时，在服务端用 `renderToHtml(input, options)` 生成 HTML 字符串，放进容器后再调用 `renderDocument`。
+
 ### 只读渲染器样式
 
 在应用入口导入 `@yumg/yueditor/render.css`。通过静态文件部署时，用 `<link rel="stylesheet" href="/folio/render.css">` 加载库产物。样式作用于 `.folio-view` 根元素及其 `.fo-preview` 正文。
