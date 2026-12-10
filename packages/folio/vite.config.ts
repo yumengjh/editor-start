@@ -6,21 +6,31 @@ import { defineConfig, type Plugin } from "vite";
 const src = (file: string) =>
 	fileURLToPath(new URL(`./src/${file}`, import.meta.url));
 
-/** Ship the stylesheet as dist/style.css (it is not imported from JS). */
+/** Emit the public stylesheets without importing CSS from the JS entries. */
 function emitStyles(): Plugin {
 	return {
 		name: "folio-emit-styles",
 		generateBundle() {
+			const renderStyles = readFileSync(src("render.css"), "utf8");
+			this.emitFile({
+				type: "asset",
+				fileName: "render.css",
+				source: renderStyles,
+			});
 			for (const fileName of [
 				"style.css",
 				"modular.css",
 				"toolbar.css",
 				"counter.css",
 			]) {
+				const css = readFileSync(src(fileName), "utf8");
 				this.emitFile({
 					type: "asset",
 					fileName,
-					source: readFileSync(src(fileName), "utf8"),
+					source:
+						fileName === "style.css"
+							? css.replace('@import "./render.css";', () => renderStyles)
+							: css,
 				});
 			}
 		},
