@@ -141,6 +141,24 @@ describe("formatting", () => {
 		);
 		expect(table).toContain("| Long tasks while scrolling | — | — |");
 	});
+	it("reports separate source and preview tables at the same size", () => {
+		const table = formatTable(
+			run([
+				size(1000, {
+					mode: "source",
+					sourceTyping: TYPING,
+					switch: { paintMs: 30, readyMs: 40 },
+				}),
+				size(1000, { mode: "preview", switch: { paintMs: 60, readyMs: 70 } }),
+			]),
+		);
+		const [source, preview] = table.split("### preview");
+		expect(source).toContain("| Mode switch → ready | 40 ms |");
+		expect(source).toContain("| Source keystroke → next frame, p95 | 14 ms |");
+		expect(preview).toContain("| Mode switch → ready | 70 ms |");
+		expect(preview).not.toContain("Keystroke");
+		expect(preview).not.toContain("keystroke");
+	});
 });
 
 describe("compareRuns", () => {
@@ -200,6 +218,26 @@ describe("compareRuns", () => {
 		expect(regressions.map((r) => [r.blocks, r.metric, r.current])).toEqual([
 			[1000, "Keystroke → next frame, p50", "DNF"],
 			[1000, "Keystroke → next frame, p95", "DNF"],
+		]);
+	});
+	it("only compares entries with the same mode and size", () => {
+		const base = run([
+			size(1000, { mode: "source", switch: { paintMs: 50, readyMs: 100 } }),
+			size(1000, { mode: "split", switch: { paintMs: 450, readyMs: 500 } }),
+		]);
+		const current = run([
+			size(1000, { mode: "split", switch: { paintMs: 450, readyMs: 500 } }),
+			size(1000, { mode: "source", switch: { paintMs: 120, readyMs: 200 } }),
+		]);
+		expect(compareRuns(base, current)).toEqual([
+			{
+				blocks: 1000,
+				mode: "source",
+				metric: "Mode switch → ready",
+				baseline: "100 ms",
+				current: "200 ms",
+				ratio: 2,
+			},
 		]);
 	});
 });
