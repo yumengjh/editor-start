@@ -131,6 +131,9 @@ async function versionRoute<C>(
 		}
 		throw new ServerCoreError("not-found", "No such route");
 	}
+	if (request.method === "GET") {
+		return json(await versions.get(ctx, docId, versionId));
+	}
 	if (request.method === "PATCH") {
 		return json(
 			await versions.update(
@@ -157,7 +160,7 @@ async function versionRoute<C>(
  * - `GET  {prefix}/docs/{docId}/info`
  * - `GET  {prefix}/docs/{docId}/changes?since=…|page=…&limit=…`
  * - `POST {prefix}/docs/{docId}/push`
- * - `GET|POST {prefix}/docs/{docId}/versions`, `PATCH|DELETE …/versions/{versionId}`,
+ * - `GET|POST {prefix}/docs/{docId}/versions`, `GET|PATCH|DELETE …/versions/{versionId}`,
  *   `POST …/versions/{versionId}/restore`, `POST …/versions/manifests`,
  *   `POST …/versions/blocks` (with the `versions` option)
  *

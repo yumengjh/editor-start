@@ -60,11 +60,35 @@ export function parsePatch(body: unknown): VersionPatch {
 	return patch;
 }
 
-export function parseCreate(body: unknown): { name?: string; note?: string } {
+const CLIENT_TRIGGERS = new Set<AutoVersionTrigger>([
+	"idle",
+	"interval",
+	"before-import",
+	"before-restore",
+	"before-bulk",
+	"session-end",
+]);
+
+/**
+ * `{ name?, note? }` saves a manual version; with `trigger` it is an
+ * automatic one (a client's idle save or safe point), pruned like the rest.
+ */
+export function parseCreate(body: unknown): {
+	name?: string;
+	note?: string;
+	trigger?: AutoVersionTrigger;
+} {
 	if (body === undefined || body === null) return {};
 	if (typeof body !== "object") badRequest("The body must be an object");
 	const value = body as Record<string, unknown>;
-	const out: { name?: string; note?: string } = {};
+	const out: { name?: string; note?: string; trigger?: AutoVersionTrigger } =
+		{};
+	if (value.trigger !== undefined) {
+		if (!CLIENT_TRIGGERS.has(value.trigger as AutoVersionTrigger)) {
+			badRequest("Unknown trigger");
+		}
+		out.trigger = value.trigger as AutoVersionTrigger;
+	}
 	const name = text(value.name, "name");
 	const note = text(value.note, "note");
 	if (name !== undefined) out.name = name;
@@ -96,6 +120,15 @@ export class VersionService {
 	): Promise<VersionRecord[]> {
 		const store = await this.store(docId);
 		return (await store.list(docId, options)).map(toRecord);
+	}
+
+	async get(
+		docId: string,
+		versionId: string,
+	): Promise<VersionRecord | undefined> {
+		const store = await this.store(docId);
+		const info = await store.get(versionId);
+		return info && info.docId === docId ? toRecord(info) : undefined;
 	}
 
 	async latest(docId: string): Promise<VersionRecord | undefined> {

@@ -11,6 +11,7 @@ import {
 import type { KVStore } from "../store/kv";
 import {
 	StoredVersionStore,
+	type VersionBackend,
 	type VersionCreateInfo,
 	type VersionInfo,
 	type VersionPatch,
@@ -33,7 +34,10 @@ export interface VersionControllerOptions {
 	store: EditorStore;
 	/** Separates documents that share a version database. */
 	docId: string;
-	kv: KVStore;
+	/** The browser's version database; ignored with `backend`. */
+	kv?: KVStore;
+	/** Keep versions elsewhere, such as on a sync server. */
+	backend?: VersionBackend;
 	/** Automatic versions and safe points. Default true. */
 	auto?: boolean;
 	/** Timers and time, for tests. */
@@ -42,7 +46,7 @@ export interface VersionControllerOptions {
 
 export interface VersionController {
 	readonly docId: string;
-	readonly versions: StoredVersionStore;
+	readonly versions: VersionBackend;
 	readonly comparer: VersionComparer;
 	/** Newest first. `before` is the id of the last version of the previous page. */
 	list(options?: { before?: string; limit?: number }): Promise<VersionInfo[]>;
@@ -104,6 +108,7 @@ export function createVersionController({
 	store,
 	docId,
 	kv,
+	backend,
 	auto = true,
 	clock = systemClock,
 }: VersionControllerOptions): VersionController {
@@ -111,14 +116,16 @@ export function createVersionController({
 	const emit = (event: VersionEvent) => {
 		for (const listener of [...listeners]) listener(event);
 	};
-	const versions = new StoredVersionStore(kv, {
-		capture: () => ({ blocks: store.state.blocks }),
-		now: () => clock.now(),
-	});
+	let versions: VersionBackend;
+	if (backend) versions = backend;
+	else if (kv) {
+		versions = new StoredVersionStore(kv, {
+			capture: () => ({ blocks: store.state.blocks }),
+			now: () => clock.now(),
+		});
+	} else throw new Error("Folio: a version controller needs kv or backend");
 	const getVersion = async (id: string) => {
-		const version = await kv.transaction(["versions"], "readonly", (tx) =>
-			tx.get<VersionInfo>("versions", id),
-		);
+		const version = await versions.get(id);
 		if (!version) throw new Error(`Folio: no version ${id}`);
 		return version;
 	};
@@ -330,10 +337,7 @@ export function createVersionController({
 		versions,
 		comparer,
 		list: (options) => versions.list(docId, options),
-		get: (id) =>
-			kv.transaction(["versions"], "readonly", (tx) =>
-				tx.get<VersionInfo>("versions", id),
-			),
+		get: (id) => versions.get(id),
 		save: (name) => {
 			const trimmed = name?.trim();
 			return create(

@@ -245,6 +245,9 @@ function EditorRoot({
 		auto:
 			typeof versionsOption === "object" ? versionsOption.auto !== false : true,
 		storageKey: props.storageKey,
+		// With server versions, the history panel reads and saves them there.
+		backend: props.sync?.versions,
+		backendDocId: props.sync?.docId,
 	});
 
 	/* ------------------------------- theme -------------------------------- */

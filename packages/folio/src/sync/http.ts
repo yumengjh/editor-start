@@ -4,6 +4,7 @@ import type { RemoteBlockChange } from "../store/remote";
 import type { EditorChange, EditorStore } from "../store/store";
 import { hashBlock } from "../versions/canonical";
 import { IndexedDBKV, type KVStore, MemoryKV } from "../versions/store/kv";
+import type { VersionBackend } from "../versions/store/versionStore";
 import type {
 	Conflict,
 	InfoResponse,
@@ -12,6 +13,8 @@ import type {
 	PushResponse,
 	RemoteChange,
 } from "./protocol";
+import { HttpError, requestJson } from "./request";
+import { RemoteVersionStore } from "./versions";
 
 export type SyncStatus =
 	| "connecting"
@@ -49,6 +52,10 @@ export interface SyncEnvironment {
 /** What the editor's `sync` option takes. `createHttpSync` makes one. */
 export interface SyncProvider {
 	connect(store: EditorStore, environment?: SyncEnvironment): SyncSession;
+	/** The document id on the server. */
+	readonly docId?: string;
+	/** Version history on the server; the editor's history panel uses it instead of the browser. */
+	readonly versions?: VersionBackend;
 }
 
 export interface HttpSyncOptions {
@@ -80,6 +87,11 @@ export interface HttpSyncOptions {
 	initial?: "server" | "merge";
 	/** Where the sync base is stored. Default: IndexedDB when the editor has a `storageKey`, otherwise memory. */
 	kv?: KVStore | Promise<KVStore>;
+	/**
+	 * Keep version history on the server (it must have the `versions` option
+	 * on). Default false: versions stay in the browser.
+	 */
+	versions?: boolean;
 }
 
 interface BaseEntry {
@@ -92,16 +104,6 @@ const META = "catalog";
 const BASE = "blocks";
 const CURSOR = "cursor";
 const MAX_BACKOFF = 60_000;
-
-class HttpError extends Error {
-	constructor(
-		readonly status: number,
-		readonly code: string,
-		message: string,
-	) {
-		super(message);
-	}
-}
 
 function defaultResolve(conflict: Conflict): ConflictResolution {
 	if (conflict.kind === "edit-edit") return "both";
@@ -139,9 +141,25 @@ function longestIncreasing(values: readonly number[]): Set<number> {
  * conflicts. See docs/design/2026-12-10-server-core.md.
  */
 export function createHttpSync(options: HttpSyncOptions): SyncProvider {
+	const versions = options.versions
+		? new RemoteVersionStore(options)
+		: undefined;
 	return {
+		docId: options.docId,
+		versions,
 		connect(store, environment = {}) {
-			return new HttpSyncSession(store, options, environment);
+			const session = new HttpSyncSession(store, options, environment);
+			if (versions) {
+				// Saving a version first pushes this session's pending edits.
+				const flush = () => session.flush();
+				versions.flush = flush;
+				const destroy = session.destroy.bind(session);
+				session.destroy = () => {
+					if (versions.flush === flush) versions.flush = async () => {};
+					destroy();
+				};
+			}
+			return session;
 		},
 	};
 }
@@ -344,44 +362,12 @@ class HttpSyncSession implements SyncSession {
 
 	/* ------------------------------- network ------------------------------- */
 
-	private async request<T>(
+	private request<T>(
 		method: "GET" | "POST",
 		path: string,
 		body?: unknown,
 	): Promise<T> {
-		const { url, docId } = this.options;
-		const extra =
-			typeof this.options.headers === "function"
-				? await this.options.headers()
-				: (this.options.headers ?? {});
-		const headers: Record<string, string> = { ...extra };
-		if (body !== undefined) headers["content-type"] = "application/json";
-		const response = await this.fetcher(
-			`${url.replace(/\/+$/, "")}/docs/${encodeURIComponent(docId)}/${path}`,
-			{
-				method,
-				headers,
-				body: body === undefined ? undefined : JSON.stringify(body),
-			},
-		);
-		const text = await response.text();
-		let json: unknown = null;
-		try {
-			json = text ? JSON.parse(text) : null;
-		} catch {
-			// Not JSON: reported below by status.
-		}
-		if (!response.ok) {
-			const error = (
-				json as { error?: { code?: string; message?: string } } | null
-			)?.error;
-			throw new HttpError(
-				response.status,
-				error?.code ?? "internal",
-				error?.message ?? `HTTP ${response.status}`,
-			);
-		}
-		return json as T;
+		return requestJson<T>(this.options, this.fetcher, method, path, body);
 	}
 
 	/* --------------------------------- base -------------------------------- */

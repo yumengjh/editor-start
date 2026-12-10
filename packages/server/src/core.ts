@@ -82,8 +82,12 @@ export interface ServerCore<C> {
 			docId: string,
 			options?: { before?: string; limit?: number },
 		): Promise<VersionRecord[]>;
-		/** Save the server's current document. Body: `{ name?, note? }`. */
+		/**
+		 * Save the server's current document. Body: `{ name?, note? }`, or
+		 * `{ trigger }` for an automatic version (a client's idle save or safe point).
+		 */
 		create(ctx: C, docId: string, body: unknown): Promise<VersionRecord>;
+		get(ctx: C, docId: string, versionId: string): Promise<VersionRecord>;
 		/** Body: `{ name?, note?, pinned? }`; empty text clears a field. */
 		update(
 			ctx: C,
@@ -674,10 +678,17 @@ export function createServerCore<C>(
 					throw new ServerCoreError("not-found", "The document does not exist");
 				const who = options.identify?.(ctx);
 				return service.create(docId, doc, {
-					kind: "manual",
+					kind: info.trigger ? "auto" : "manual",
 					...info,
 					contributors: who ? [who] : [],
 				});
+			},
+			async get(ctx, docId, versionId) {
+				checkDocId(docId);
+				await require(ctx, docId, "read");
+				const version = await versionService().get(docId, versionId);
+				if (!version) throw new ServerCoreError("not-found", "No such version");
+				return version;
 			},
 			async update(ctx, docId, versionId, body) {
 				checkDocId(docId);
