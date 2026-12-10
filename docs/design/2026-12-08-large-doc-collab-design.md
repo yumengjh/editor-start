@@ -15,7 +15,7 @@
 | 版本：自动与手动版本、块级 diff、双栏与单栏对比、任意两版对比、版本管理（重命名、备注、保留、删除、筛选搜索、导出）、整篇与单块恢复 | 已完成 | `versions/`、`ui/versions/` |
 | 跨块字符级选区，含输入法接管 | 已完成；真实输入法与 Safari、Firefox 待手测 | `ui/selection/`、`ui/RichText.tsx` |
 | 配套：源码模式保留块 id、IndexedDB 按块增量自动保存 | 已完成 | `source/`、`store/persist.ts` |
-| 协作（CRDT、同步、多标签页、在场状态）、L 档分片、后端接入 | 推迟到后端选型之后；`provider/` 只有接口，同步协议见 [sync-protocol](2026-12-08-sync-protocol.md) | — |
+| 协作（CRDT、同步、多标签页、在场状态）、L 档分片、后端接入 | 单人多设备的块级同步已由[文档服务核心](2026-12-10-server-core.md)实现；多人实时协作（CRDT、在场状态）仍推迟，草案见 [sync-protocol](2026-12-08-sync-protocol.md) | — |
 | 评论、修订、权限 | 本期不做（原计划即只预留） | — |
 
 ### 指标对照

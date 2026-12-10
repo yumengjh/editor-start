@@ -245,4 +245,6 @@ const core = createServerCore({
 - 宿主必须验证用户身份并实现 `authorize` 的 `read`、`write` 和 `create` 判断。宿主管理 API 不经过 HTTP 鉴权，调用方负责权限控制。
 - 把 `docId`、同步游标和翻页令牌当作不透明值。客户端应保存并原样传回游标和令牌。
 - 核心校验同步载荷，但不会对块内容做 HTML 清洗。宿主负责渲染和导出途径的内容安全。
-- PostgreSQL 当前只验证了 SQL 生成和参数绑定，未运行真实数据库集成测试。版本与恢复接口尚未实现。
+- PostgreSQL 当前只验证了 SQL 生成和参数绑定，未运行真实数据库集成测试。
+- 没有实时变化通知（`info.features.events` 为 `false`）：客户端靠拉取看到别人的改动。宿主有自己的推送通道时，可以在 `onCommit` 里通知客户端，客户端收到后调用 `editor.sync.pull()`。
+- 手动保存版本没有幂等键，同一请求重复发送会存两个版本。
