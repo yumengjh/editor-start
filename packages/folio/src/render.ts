@@ -15,7 +15,6 @@ export type { Block } from "./model/types";
 export { blocksOfMarkdown } from "./render/content";
 export { renderDocument } from "./render/document";
 export { loadHighlighter } from "./render/dom";
-export { renderToHtml } from "./render/html";
 export type {
 	LinkOptions,
 	RenderContent,

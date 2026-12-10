@@ -14,6 +14,7 @@ import "../../packages/folio/src/render.css";
  * used by e2e/render.spec.ts. No editor code is loaded here.
  *
  *   ?mode=react|vanilla|vue   which entry renders (default react, server-rendered)
+ *   ?ssr=1                    server-render vanilla sample and nocode documents
  *   ?doc=sample|nocode|bench  built-in Markdown, the same without code, or the
  *                             benchmark generator (client only)
  *   ?repeat=N                 the sample N times (a long document that is still server-rendered)
@@ -40,6 +41,7 @@ declare global {
 interface RenderSearch {
 	mode: "react" | "vanilla" | "vue";
 	doc: "sample" | "nocode" | "bench";
+	ssr: boolean;
 	repeat: number;
 	blocks: number;
 	scroller: "self" | "window";
@@ -61,6 +63,7 @@ export const Route = createFileRoute("/render")({
 	validateSearch: (search: Record<string, unknown>): RenderSearch => ({
 		mode: pick(search.mode, ["react", "vanilla", "vue"], "react"),
 		doc: pick(search.doc, ["sample", "nocode", "bench"], "sample"),
+		ssr: search.ssr === 1 || search.ssr === "1" || search.ssr === true,
 		repeat: number(search.repeat, 1),
 		blocks: number(search.blocks, 1000),
 		scroller: pick(search.scroller, ["self", "window"], "self"),
@@ -79,6 +82,21 @@ export const Route = createFileRoute("/render")({
 					? false
 					: "auto",
 	}),
+	loaderDeps: ({ search }) => ({
+		ssr:
+			search.mode === "vanilla" && search.ssr && search.doc !== "bench"
+				? search
+				: null,
+	}),
+	loader: async ({ deps: { ssr } }) => {
+		if (!import.meta.env.SSR || !ssr) return;
+		// Keep the HTML renderer and its highlighter out of the client import graph.
+		const { renderToHtml } = await import(
+			"../../packages/folio/src/render-server"
+		);
+		const markdown = sampleMarkdown(ssr.doc !== "nocode", ssr.repeat);
+		return renderToHtml({ markdown }, { shell: true, ...settingsOf(ssr) }).html;
+	},
 	head: () => ({
 		meta: [{ title: "Folio renderer" }],
 		styles: [{ children: PAGE_CSS }],
@@ -131,13 +149,13 @@ function sampleMarkdown(code: boolean, repeat: number): string {
 	return parts.join("\n");
 }
 
-function settingsOf(search: RenderSearch): RenderSettings {
+function settingsOf(search: RenderSearch) {
 	return {
 		scroller: search.scroller,
 		highlight: search.highlight,
 		virtualize: search.virtualize,
 		theme: "light",
-	};
+	} satisfies RenderSettings;
 }
 
 /** Wait for content in the renderer and one frame; record the time since `start`. */
@@ -157,6 +175,7 @@ function recordFirstScreen(start: number) {
 
 function RenderPage() {
 	const search = Route.useSearch();
+	const html = Route.useLoaderData();
 	const content = (
 		<div
 			className={search.scroller === "self" ? "render-demo-self" : undefined}
@@ -164,7 +183,7 @@ function RenderPage() {
 			{search.mode === "react" && search.doc !== "bench" ? (
 				<ReactDemo search={search} />
 			) : (
-				<ClientDemo search={search} />
+				<ClientDemo search={search} html={html} />
 			)}
 		</div>
 	);
@@ -207,9 +226,11 @@ async function documentOf(
 	return { blocks: generateBlocks({ blocks: search.blocks, seed: 1 }) };
 }
 
-/** The vanilla entry, the Vue component, or `<FolioView>` mounted on the client only. */
-function ClientDemo({ search }: { search: RenderSearch }) {
+/** The client-mounted demos. Vanilla can start from a server-rendered shell. */
+function ClientDemo({ search, html }: { search: RenderSearch; html?: string }) {
 	const host = useRef<HTMLDivElement>(null);
+	// The renderer owns the host's children after the first mount.
+	const [initialMarkup] = useState(() => (html ? { __html: html } : undefined));
 	const [reactDoc, setReactDoc] = useState<{ blocks: Block[] } | null>(null);
 	const [start, setStart] = useState(0);
 	const ref = useRef<RenderHandle>(null);
@@ -259,6 +280,7 @@ function ClientDemo({ search }: { search: RenderSearch }) {
 				cleanup = () => app.unmount();
 				return;
 			}
+			// Load the vanilla entry only when this demo uses it.
 			const { renderDocument } = await import(
 				"../../packages/folio/src/render"
 			);
@@ -285,5 +307,12 @@ function ClientDemo({ search }: { search: RenderSearch }) {
 		return reactDoc ? (
 			<FolioView ref={ref} blocks={reactDoc.blocks} {...settingsOf(search)} />
 		) : null;
-	return <div ref={host} style={style} />;
+	return (
+		<div
+			ref={host}
+			style={style}
+			// biome-ignore lint/security/noDangerouslySetInnerHtml: produced by the Folio serializer
+			dangerouslySetInnerHTML={initialMarkup}
+		/>
+	);
 }

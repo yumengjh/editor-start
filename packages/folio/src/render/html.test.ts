@@ -5,6 +5,7 @@ import { fromText } from "../model/inline";
 import { createBlock } from "../model/schema";
 import { highlightCode } from "../ui/highlight";
 import { renderToHtml } from "./html";
+import { renderShell } from "./shell";
 
 const paragraphs = (length: number) =>
 	Array.from({ length }, (_, index) => ({
@@ -30,7 +31,7 @@ describe("renderToHtml", () => {
 			"```",
 		].join("\n");
 		const blocks = parseMarkdown(markdown);
-		const options = { highlight: false, links: { target: "", rel: "" } };
+		const options = { highlight: false, links: false } as const;
 		const expected = {
 			html: serializeHtml(blocks),
 			sections: 1,
@@ -102,6 +103,37 @@ describe("renderToHtml", () => {
 		expect(full.html).toContain(
 			`fo-preview-last" data-key="${sections.at(-1)?.key}"`,
 		);
+	});
+
+	it("uses the same section HTML and metadata with and without the shell", () => {
+		const blocks = paragraphs(150);
+		const fragment = renderToHtml({ blocks }, { maxSections: 2 });
+		const wrapped = renderToHtml(
+			{ blocks },
+			{
+				shell: true,
+				virtualize: true,
+				maxSections: 2,
+				theme: "dark",
+				className: "document-body",
+				scroller: "window",
+			},
+		);
+		expect(wrapped).toEqual(
+			renderShell(blocks, {
+				virtualize: true,
+				maxSections: 2,
+				highlight: highlightCode,
+				theme: "dark",
+				className: "document-body",
+				scroller: "window",
+			}),
+		);
+		expect(wrapped.html).toContain(
+			`<article class="fo-preview fo-preview-virtual">${fragment.html}<div class="fo-view-placeholder"`,
+		);
+		expect(wrapped.sections).toBe(fragment.sections);
+		expect(wrapped.truncated).toBe(true);
 	});
 
 	it("emits the same section keys when the server and client parse Markdown separately", () => {

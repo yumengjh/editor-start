@@ -86,12 +86,15 @@ test("the full editor's entries load heavy parts lazily", () => {
 	for (const { marker } of lazyParts) expect(standalone).toContain(marker);
 });
 
-test("the renderer entries exclude editor code from their static imports", () => {
+test("the browser renderer entries exclude the editor and highlighter from static imports", () => {
 	test.skip(!existsSync(new URL("index.js", dist)), "run `pnpm --dir packages/folio build` first");
+	const highlighter = "abstract as async await";
+	expect(contains(staticGraph("render-server.js"), highlighter)).toBe(true);
 	for (const entry of ["render.js", "render-react.js", "render-vue.js"]) {
 		const files = staticGraph(entry);
 		for (const { part, marker } of [...editorParts, ...lazyEditorParts])
 			expect(contains(files, marker), `${entry} statically loads the ${part}`).toBe(false);
+		expect(contains(files, highlighter), `${entry} statically loads the highlighter`).toBe(false);
 		if (entry === "render-vue.js") {
 			for (const file of files) {
 				const code = readFileSync(new URL(file, dist), "utf8");

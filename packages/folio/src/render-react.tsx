@@ -23,11 +23,6 @@ import type {
 	RenderUpdate,
 } from "./render/options";
 import { renderShell } from "./render/shell";
-import {
-	isVirtual,
-	resolveVirtual,
-	VIRTUAL_PREVIEW_DEFAULTS,
-} from "./virtualConfig";
 
 export { loadHighlighter } from "./render/dom";
 export type {
@@ -69,15 +64,14 @@ function serverMarkup(props: FolioViewProps): string {
 		props.markdown !== undefined
 			? blocksOfMarkdown(props.markdown)
 			: (props.blocks ?? []);
-	const config = resolveVirtual(props.virtualize, VIRTUAL_PREVIEW_DEFAULTS);
 	return renderShell(blocks, {
-		virtual: isVirtual(config, blocks.length),
+		virtualize: props.virtualize,
 		highlight: props.highlight === false ? null : loadedHighlighter(),
 		links: props.links,
 		theme: props.theme,
 		className: props.className,
 		scroller: scrollerKind(props.scroller),
-	});
+	}).html;
 }
 
 /**

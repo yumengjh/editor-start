@@ -54,10 +54,11 @@ const scrollerKind = (scroller: RenderSettings["scroller"]) =>
 			: "self";
 
 /**
- * Render a document, read-only, into `target` (its content is replaced).
- * Short documents are rendered whole; long ones in sections, of which only
- * those near the viewport are in the DOM. Server markup from
- * `renderToHtml(…, { shell: true })` already in `target` is taken over.
+ * Render a read-only document into `target`. Short documents render whole.
+ * Long documents render only the sections near the viewport.
+ * When `target` already contains `renderToHtml(input, { shell: true, ... }).html`,
+ * reuse its root and mounted sections. Pass the same content and virtualization
+ * settings on the server and client.
  */
 export function renderDocument(
 	target: HTMLElement,

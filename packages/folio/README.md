@@ -346,7 +346,15 @@ Vue 里写 `<FolioView :markdown="body" scroller="window" @ready="onReady" />`�
 
 用 `defineBlock` 注册的自定义块照常输出它的 `toHtml`。
 
-**服务端渲染**：`<FolioView>` 在服务端输出正文；长文档只输出前几段，其余用一个估算高度的占位元素代替。浏览器 hydrate 时直接接管这些段，不重新渲染。高亮代码按需加载，服务端想输出高亮好的代码，先 `await loadHighlighter()`（从 `render` 或 `render-react` 导入）。不用 React 时，在服务端用 `renderToHtml(input, options)` 生成 HTML 字符串，放进容器后再调用 `renderDocument`。
+**服务端渲染**：`<FolioView>` 在服务端输出正文。虚拟化启用时，它先输出若干段，并用估算高度的占位元素代表其余内容。浏览器接管视口内的服务端段。高亮器在浏览器按需下载。若需要在 React 服务端 HTML 中生成高亮，可先 `await loadHighlighter()`（从 `render-react` 导入），否则浏览器会在接管时补上高亮。
+
+原生渲染从 `@yumg/yueditor/render-server` 导入 `renderToHtml`。设置 `shell: true`，将返回的 `.html` 写入容器，然后在浏览器中用相同的内容和虚拟化设置调用 `renderDocument`（从 `@yumg/yueditor/render` 导入）。服务端入口同步生成高亮，段键与客户端一致。
+
+```ts
+import { renderToHtml } from "@yumg/yueditor/render-server";
+
+const { html } = renderToHtml({ markdown }, { shell: true, scroller: "window" });
+```
 
 ### 只读渲染器样式
 

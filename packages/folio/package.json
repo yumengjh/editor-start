@@ -64,6 +64,10 @@
       "types": "./dist/types/render-vue.d.ts",
       "import": "./dist/render-vue.js"
     },
+    "./render-server": {
+      "types": "./dist/types/render-server.d.ts",
+      "import": "./dist/render-server.js"
+    },
     "./load-full": {
       "types": "./dist/types/load-full.d.ts",
       "import": "./dist/load-full.js"
