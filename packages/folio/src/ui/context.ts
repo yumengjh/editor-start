@@ -22,6 +22,8 @@ export interface SlashHandle {
 export interface ViewOptions {
 	readOnly: boolean;
 	virtualize: boolean | "auto";
+	virtualSource: boolean | "auto";
+	virtualPreview: boolean | "auto";
 	slashMenu: boolean;
 	/** Slash / "turn into" item ids to offer; null means every registered item. */
 	slashItems: string[] | null;

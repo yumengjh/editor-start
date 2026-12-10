@@ -296,6 +296,10 @@ function EditorRoot({
 			// A compact box grows with its content, so it has no viewport to window.
 			virtualize:
 				props.virtualize ?? (props.layout === "compact" ? false : "auto"),
+			virtualSource:
+				props.virtualSource ?? (props.layout === "compact" ? false : "auto"),
+			virtualPreview:
+				props.virtualPreview ?? (props.layout === "compact" ? false : "auto"),
 			slashMenu: props.slashMenu !== false && !props.readOnly,
 			slashItems: Array.isArray(props.slashMenu) ? props.slashMenu : null,
 			inlineToolbar: props.inlineToolbar !== false && !props.readOnly,
@@ -308,6 +312,8 @@ function EditorRoot({
 		[
 			props.readOnly,
 			props.virtualize,
+			props.virtualSource,
+			props.virtualPreview,
 			props.layout,
 			slashKey,
 			props.inlineToolbar,

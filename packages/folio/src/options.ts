@@ -220,6 +220,18 @@ export interface FolioOptions {
 	readOnly?: boolean;
 	/** Render only nearby blocks. Default "auto" enables this above 300 blocks. */
 	virtualize?: boolean | "auto";
+	/**
+	 * Source and split modes: edit the Markdown in an editor that renders only
+	 * the lines near the viewport (CodeMirror, downloaded with source mode)
+	 * instead of a plain textarea. Default "auto" enables it above 1,000
+	 * blocks; the choice is made when source or split mode opens.
+	 */
+	virtualSource?: boolean | "auto";
+	/**
+	 * Preview mode: render only the sections near the viewport. Default "auto"
+	 * enables it above 300 blocks.
+	 */
+	virtualPreview?: boolean | "auto";
 	/** "/" block menu; pass item ids to offer only those blocks. Default true. */
 	slashMenu?: boolean | string[];
 	/** Floating toolbar on text selection. Default true. */

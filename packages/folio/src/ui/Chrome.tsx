@@ -16,6 +16,7 @@ import { useEditor, useIdleValue, useRuntime, useStore, useT } from "./context";
 import { type Anchor, useDismiss, useFloating } from "./floating";
 import { type IconComponent, Icons } from "./icons";
 import { hasVersions } from "./versions/host";
+import { getViewHandle } from "./viewHandles";
 
 /* ------------------------------------------------------------------ */
 /* Popover                                                             */
@@ -276,6 +277,11 @@ export function Outline() {
 		const state = store.state;
 		if (state.mode === "source") {
 			const range = store.rangeOf(id);
+			const source = getViewHandle(store, "source");
+			if (source) {
+				source.scrollToLine(range?.from ?? 0);
+				return;
+			}
 			const scroller = root.current?.querySelector<HTMLElement>(
 				".fo-source-scroller",
 			);
@@ -287,6 +293,11 @@ export function Outline() {
 			return;
 		}
 		if (state.mode === "preview") {
+			const preview = getViewHandle(store, "preview");
+			if (preview) {
+				preview.scrollToBlock(id);
+				return;
+			}
 			const index = store.getOutline().findIndex((h) => h.id === id);
 			const el = root.current?.querySelectorAll<HTMLElement>(
 				".fo-preview :is(h1,h2,h3,h4,h5,h6)",
