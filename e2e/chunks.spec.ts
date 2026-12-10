@@ -25,14 +25,24 @@ const contains = (files: Iterable<string>, marker: string) =>
  * Heavy parts of the full editor live in chunks loaded on first use. Each
  * marker is a string only that part's code contains.
  */
-const lazyParts = [
+const lazyEditorParts = [
 	{ part: "version history overlay", marker: "fo-versions-body" },
 	{ part: "version controller", marker: "the document kept changing during the restore" },
 	{ part: "virtual list", marker: "fo-virtual-spacer" },
 	{ part: "source and split views", marker: "fo-split-divider" },
 	{ part: "CodeMirror source editor", marker: "fo-ln-active" },
-	{ part: "sectioned preview", marker: "fo-preview-spacer" },
 	{ part: "find panel", marker: "fo-find-count" },
+];
+
+const lazyParts = [
+	...lazyEditorParts,
+	{ part: "sectioned preview", marker: "fo-preview-spacer" },
+];
+
+const editorParts = [
+	{ part: "editor store", marker: "notifySelection" },
+	{ part: "block list", marker: "fo-blocks-single" },
+	{ part: "format toolbar", marker: "fo-format-toolbar-inner" },
 ];
 
 // Uses the package build (packages/folio/dist); `pnpm test:e2e` builds it first.
@@ -55,6 +65,8 @@ test("the full editor's entries load heavy parts lazily", () => {
 			}
 		}
 	}
+	for (const { part, marker } of editorParts)
+		expect(contains(reachable, marker), `${part} marker is present in the editor`).toBe(true);
 	for (const { part, marker } of lazyParts) {
 		expect(contains(all, marker), `${part} is in the editor's first download`).toBe(false);
 		expect(contains(reachable, marker), `${part} is reachable as a lazy chunk`).toBe(true);
@@ -72,4 +84,21 @@ test("the full editor's entries load heavy parts lazily", () => {
 	const standalone = readFileSync(new URL("folio.standalone.js", dist), "utf8");
 	expect(standalone).not.toMatch(/import\(\s*["']\.\//);
 	for (const { marker } of lazyParts) expect(standalone).toContain(marker);
+});
+
+test("the renderer entries exclude editor code from their static imports", () => {
+	test.skip(!existsSync(new URL("index.js", dist)), "run `pnpm --dir packages/folio build` first");
+	for (const entry of ["render.js", "render-react.js", "render-vue.js"]) {
+		const files = staticGraph(entry);
+		for (const { part, marker } of [...editorParts, ...lazyEditorParts])
+			expect(contains(files, marker), `${entry} statically loads the ${part}`).toBe(false);
+		if (entry === "render-vue.js") {
+			for (const file of files) {
+				const code = readFileSync(new URL(file, dist), "utf8");
+				expect(code, `${file} statically imports React in the Vue renderer`).not.toMatch(
+					/\b(?:from|import)\s*["']react(?:-dom)?(?:\/[^"']*)?["']/,
+				);
+			}
+		}
+	}
 });
