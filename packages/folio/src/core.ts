@@ -67,6 +67,7 @@ export * from "./model/types";
 export * as commands from "./store/commands";
 export type { DocStats, OutlineItem } from "./store/derived";
 export { createStorage, type Storage } from "./store/persist";
+export { applyBlockChanges, type RemoteBlockChange } from "./store/remote";
 export type {
 	BlockSelection,
 	EditorSelection,

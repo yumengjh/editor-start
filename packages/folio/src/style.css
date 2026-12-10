@@ -2818,6 +2818,10 @@ body.fo-dragging-blocks * {
 	.fo-versions-body {
 		flex-direction: column;
 	}
+	/* Stacked above the list: keep the comparison inside its own area. */
+	.fo-versions-main {
+		overflow: hidden;
+	}
 	.fo-versions-side {
 		width: auto;
 		max-height: 42%;

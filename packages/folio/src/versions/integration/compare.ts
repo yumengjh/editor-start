@@ -11,7 +11,7 @@ import {
 	updateManifest,
 } from "../manifest";
 import { sparseManifestSplices } from "../store/manifestSplices";
-import type { StoredVersionStore, VersionInfo } from "../store/versionStore";
+import type { VersionBackend, VersionInfo } from "../store/versionStore";
 
 /** One side of a comparison: a stored version, or the live document. */
 export interface CompareSide {
@@ -66,7 +66,7 @@ const CONTENT_CACHE = 50_000;
 export class ContentCache {
 	private readonly loaded = new Map<string, CanonicalBlock>();
 
-	constructor(private readonly versions: StoredVersionStore) {}
+	constructor(private readonly versions: VersionBackend) {}
 
 	get(hash: string): CanonicalBlock | undefined {
 		return this.loaded.get(hash);
@@ -128,7 +128,7 @@ export class VersionComparer {
 	readonly content: ContentCache;
 
 	constructor(
-		private readonly versions: StoredVersionStore,
+		private readonly versions: VersionBackend,
 		private readonly getVersion: (id: string) => Promise<VersionInfo>,
 	) {
 		this.content = new ContentCache(versions);

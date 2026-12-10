@@ -177,6 +177,13 @@ export const zh: Messages = {
 		lines: "{{count}} 行",
 		reading: "约 {{count}} 分钟",
 		selected: "已选中 {{count}} 个块",
+		sync: {
+			connecting: "正在连接…",
+			syncing: "同步中…",
+			synced: "已同步",
+			offline: "离线，修改稍后同步",
+			error: "同步失败",
+		},
 	},
 	help: {
 		title: "快捷键",

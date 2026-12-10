@@ -1,12 +1,13 @@
 # Folio
 
-基于块的 Markdown 富文本编辑器，面向超大文档：10 万块（约 500 万字）的文档 0.6 秒打开，输入和滚动都不卡。带版本历史与双栏对比，支持跨块选区。目前只有前端，数据保存在浏览器里。
+基于块的 Markdown 富文本编辑器，面向超大文档：10 万块（约 500 万字）的文档 0.6 秒打开，输入和滚动都不卡。带版本历史与双栏对比，支持跨块选区。数据默认保存在浏览器里，也可以接入可嵌入任意后端的文档服务核心，在多台设备间增量同步、共享版本历史。
 
 在线演示：<https://yueditor.yumg.cn/>（英文版在 `/en`；`?bench=100000` 载入一篇 10 万块的生成文档）
 
-仓库分为两部分：
+仓库分为三部分：
 
 - **`packages/folio/`**：编辑器本身，以 [`@yumg/yueditor`](https://www.npmjs.com/package/@yumg/yueditor) 发布到 npm，不依赖 TanStack、i18next 或 Tailwind。它提供原生挂载 API `createEditor()`、React 组件 `<FolioEditor />`、不含 UI 的核心 `@yumg/yueditor/core`，以及不依赖 React 的模块化入口 `@yumg/yueditor/modular`。用法、配置项和自定义方式见 [packages/folio/README.md](packages/folio/README.md)。
+- **`packages/server/`**：文档服务核心 `@yumg/yueditor-server`，给编辑器提供增量同步、冲突检测、服务端版本与恢复。它不是一个后端应用，而是一组嵌进宿主后端的函数：Web 标准的 `Request → Response` 处理器，可挂到 Hono、Express 等框架上，存储可用内存、SQLite（`node:sqlite`）或 PostgreSQL，鉴权由宿主决定。接入方式见 [packages/server/README.md](packages/server/README.md)。
 - **`src/`**：基于 TanStack Start 模板的演示站。它像普通项目一样通过 `@folio/editor/react` 引入编辑器（`src/components/EditorPage.tsx`；`@folio/editor` 是指向 `packages/folio/src` 的别名），并负责路由、SEO、页面主题和语言切换。中文站点在 `/`，英文站点在 `/en`；文档自动保存在浏览器的 IndexedDB。
 
 编辑器不使用组件库，图标全部为内联 SVG，样式完全隔离（类名带 `fo-` 前缀）。
@@ -21,7 +22,9 @@
 
 接入前建议看一遍包文档的[注意事项](packages/folio/README.md#注意事项)：样式导入、整目录部署、服务端渲染、受控主题、`storageKey` 唯一、图片上传和服务端清洗。
 
-原生 JavaScript、Vue、React 三种接入方式的完整示例（评论区、公告编辑、文档编辑与按需加载记录、主题和语言切换）在相邻的演示项目 `yueditor-examples` 里。
+需要多设备同步时，编辑器的 `sync` 选项接上服务核心（客户端在 `@yumg/yueditor/sync` 子路径，不同步的页面不下载）：只推送改过的块，只拉取别人改过的块，断网照常编辑、恢复后补推，两边改了同一块时默认两个版本都保留；传 `versions: true` 后版本历史也存在服务端。见包文档的[同步到服务端](packages/folio/README.md#同步到服务端)和[服务核心设计](docs/design/2026-12-10-server-core.md)。
+
+原生 JavaScript、Vue、React 三种接入方式的完整示例（评论区、公告编辑、文档编辑与按需加载记录、主题和语言切换）在相邻的演示项目 `yueditor-examples` 里；同一项目的 `server/` 是 Hono + SQLite 参考服务，`sync.html` 用两个编辑器模拟两台设备演示同步、冲突和服务端版本。
 
 ## 快速开始
 
@@ -48,8 +51,9 @@ pnpm dev                 # http://localhost:3000
 | 超大文档 | 超过 300 块自动只渲染视口附近的块（`virtualize` 配置），光标、输入法、选区端点和菜单所在的块始终保留；大纲跳转、拖动、键盘移动可跨越未渲染的部分；`Ctrl/⌘ + F` 在全文查找，包括未渲染的块 |
 | 版本历史 | 停止编辑 5 分钟、连续编辑每 30 分钟、页面隐藏时自动存版本，整篇替换或一次改动超过 200 块之前先存一个安全点；也可在历史面板手动保存命名版本（`Ctrl/⌘ + Alt + ⇧ + H` 打开）；对比分双栏对照与单栏两种布局，`+` `−` `~` 标出增删改，块内标出字词差异，可只看改动；任意两个版本互相对比；重命名、备注、星标保留、删除与批量删除、筛选搜索、导出 Markdown；整篇或单块恢复。块按内容去重，版本只多存变化的块；自动版本按时间逐级稀疏保留 |
 | 源码模式 | 在源码里修改时，没改到的块保留原来的 id，版本对比和撤销不会错位 |
+| 同步（可选） | 接入文档服务核心后按块增量同步：停止输入约 1 秒后推送改动的块，获得焦点、页面可见时和每 30 秒拉取；离线编辑与刷新不丢；按块检测冲突（改同一块、改与删），默认保留两个版本；远程修改不进撤销栈；状态栏显示同步状态；版本历史可存在服务端，几台设备共享 |
 | 剪贴板 | 选中块复制为 Markdown + HTML；粘贴 Markdown、网页 HTML、图片（转为 data URL）；粘贴链接到选区即生成链接 |
-| 按需加载 | 版本历史、虚拟滚动、源码与双栏视图、查找面板第一次用到时才下载，首次下载约 106 KB（gzip，不含 React）；下载慢时显示提示，失败可以重试；服务端渲染时只输出占位 |
+| 按需加载 | 版本历史、虚拟滚动、源码与双栏视图、查找面板第一次用到时才下载，首次下载约 108 KB（gzip，不含 React）；下载慢时显示提示，失败可以重试；服务端渲染时只输出占位 |
 | 其他 | 自动保存（IndexedDB，每个块一条记录，只写改动的块）、撤销 / 重做（连续输入合并为一步）、大纲、字数 / 字符 / 阅读时间统计、专注模式、打字机滚动、宽屏、衬线字体、导入 `.md`（支持拖入）、导出 Markdown / HTML |
 
 完整快捷键：编辑器内按 `Ctrl/⌘ + /`。
@@ -67,6 +71,7 @@ packages/folio/src/
 ├── store/          EditorStore（状态、撤销栈、按块缓存的 Markdown、订阅）、编辑命令、IndexedDB 自动保存
 ├── source/         源码修改与块的对齐（保留未改动块的 id）
 ├── versions/       版本：块内容哈希、分页清单、块级 diff、自动保存策略、保留与清理、存储、恢复
+├── sync/           同步客户端（@yumg/yueditor/sync）：createHttpSync、离线基准、冲突处理、服务端版本
 ├── i18n/           内置中英文案、翻译函数
 ├── blocks/         内置块：schemas.ts（纯逻辑）+ 视图（TextBlock、CodeBlock、TableBlock…）+ 斜杠菜单项
 ├── dom/            光标偏移、粘贴转换
@@ -83,6 +88,13 @@ packages/folio/src/
 ├── define.tsx      defineBlock()：自定义块（React 组件或纯 DOM 渲染函数）
 ├── options.ts      配置项与 API 类型
 └── style.css       全部样式（作用域内的变量与 reset）
+
+packages/server/src/
+├── core.ts         createServerCore：推送、拉取、冲突判断、导入、维护、版本与恢复
+├── fetch.ts hono.ts  Web 标准处理器与 Hono 适配（不依赖 Hono 本身）
+├── versions.ts     服务端版本：复用编辑器的版本存储，存储接口是 KVStore
+├── order.ts cursor.ts validate.ts  排序键、游标、请求校验
+└── storage/        存储：内存、SQL（SQLite / PostgreSQL）、node:sqlite 执行器、一致性测试套件
 ```
 
 要点：
@@ -122,6 +134,7 @@ defineBlock<{ src: string }>({
 | `pnpm bench` | 性能套件：1 千、1 万、10 万块的打开、输入、滚动和内存，结果写入 `bench/results/` |
 | `pnpm test` | Vitest：Markdown 往返、行内运算、编辑命令、撤销与源码同步、BlockTree、虚拟列表、版本 diff 与存储、文案、自定义块 |
 | `cd packages/folio && pnpm build` | 构建编辑器包（ESM、单文件版、样式、类型声明） |
+| `cd packages/server && pnpm build` | 构建服务核心包（ESM 与类型声明；先构建编辑器包，类型声明要用它的） |
 | `pnpm typecheck` | TypeScript 检查 |
 | `pnpm check` | Biome 检查（格式化可用 `pnpm biome check --write`） |
 | `pnpm test:e2e` | Playwright（需先 `pnpm exec playwright install chromium`）；含分包检查 `e2e/chunks.spec.ts` 和慢网、下载失败模拟 `e2e/lazy-loading.spec.ts` |
@@ -144,6 +157,7 @@ defineBlock<{ src: string }>({
 
 ## 设计文档
 
+- [文档服务核心（Server Core）](docs/design/2026-12-10-server-core.md)：定位与边界、`blocks/v1` 模型、增量同步与冲突表、服务端版本与恢复、策略与鉴权、存储接口、客户端、以后怎么接 CRDT
 - [分包、按需加载与加载失败的处理](docs/design/2026-12-10-code-splitting.md)：拆成哪些文件、什么时候下载、哪些能配置、网络慢和下载失败时的界面、编辑器本身的加载与服务端渲染、模块化入口、检查方法
 - [超大文档编辑设计](docs/design/2026-12-08-large-doc-collab-design.md)：块模型、虚拟滚动、版本与块级 diff、跨块选区与输入法；协作部分只是预留
 - [输入法与跨块选区原型](docs/design/ime-spike.md)：原型结论与手测清单（`prototypes/ime-selection/index.html`）
@@ -155,4 +169,7 @@ defineBlock<{ src: string }>({
 - 源码模式是一个完整的文本框，10 万块级别的文档在源码模式下打开较慢；所见即所得与双栏的渲染侧不受影响。
 - 图片以 data URL 存储，大图会让文档和版本变大。
 - 按需加载的文件下载失败后可以重试，这在 Chrome 中验证过；Safari 上重试能否成功还没有验证，最坏情况需要刷新页面。
-- 数据只保存在当前浏览器（IndexedDB）；目前只保存一篇文档，没有后端和协作，同一文档在多个标签页同时编辑时以最后保存的为准。
+- 不接服务核心时，数据只保存在当前浏览器（IndexedDB），同一文档在多个标签页同时编辑时以最后保存的为准。
+- 同步是单人多设备的块级同步，不是多人实时协作：别人的改动要等拉取才看到（最慢 30 秒，没有 WebSocket 推送），同一块两边都改时保留两个版本而不是逐字合并。
+- 同步需要安全上下文（HTTPS 或 `localhost`），因为块哈希用 `crypto.subtle`。
+- 服务核心的 PostgreSQL 存储只验证了生成的 SQL，没有连真实数据库测试；同步在 Safari 上没有验证。

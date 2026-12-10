@@ -179,6 +179,13 @@ export const en = {
 		lines: "{{count}} lines",
 		reading: "{{count}} min read",
 		selected: "{{count}} blocks selected",
+		sync: {
+			connecting: "Connecting…",
+			syncing: "Syncing…",
+			synced: "Synced",
+			offline: "Offline: changes will sync later",
+			error: "Sync failed",
+		},
 	},
 	help: {
 		title: "Keyboard shortcuts",

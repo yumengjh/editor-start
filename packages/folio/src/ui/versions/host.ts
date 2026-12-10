@@ -3,6 +3,7 @@ import type { FolioVersion } from "../../options";
 import type { EditorStore } from "../../store/store";
 import type { VersionController } from "../../versions/integration/controller";
 import type {
+	VersionBackend,
 	VersionInfo,
 	VersionPatch,
 } from "../../versions/store/versionStore";
@@ -14,6 +15,10 @@ export interface VersionsSettings {
 	auto: boolean;
 	/** Keep versions in IndexedDB under this key; in memory without one. */
 	storageKey?: string;
+	/** Keep versions on a server instead (from the sync provider). */
+	backend?: VersionBackend;
+	/** The document id on that server. */
+	backendDocId?: string;
 }
 
 export type CompareLayout = "split" | "unified";
@@ -276,11 +281,17 @@ export class VersionsHost {
 		{ createVersionController, openVersionDatabase }: Runtime,
 		settings: VersionsSettings,
 	): () => void {
-		const database = openVersionDatabase(settings.storageKey);
+		const { backend } = settings;
+		const database = backend
+			? { kv: undefined, persistent: true, close() {} }
+			: openVersionDatabase(settings.storageKey);
 		const controller = createVersionController({
 			store: this.store,
-			docId: settings.storageKey ?? "folio",
+			docId: backend
+				? (settings.backendDocId ?? "folio")
+				: (settings.storageKey ?? "folio"),
 			kv: database.kv,
+			backend,
 			auto: settings.auto,
 		});
 		this.controller = controller;
@@ -395,10 +406,10 @@ export function useVersionsHost(
 	// twice, so registering in the constructor could leave the discarded,
 	// never-connected host registered and the history button would do nothing.
 	hosts.set(store, host);
-	const { enabled, auto, storageKey } = settings;
+	const { enabled, auto, storageKey, backend, backendDocId } = settings;
 	useEffect(
-		() => host.connect({ enabled, auto, storageKey }),
-		[host, enabled, auto, storageKey],
+		() => host.connect({ enabled, auto, storageKey, backend, backendDocId }),
+		[host, enabled, auto, storageKey, backend, backendDocId],
 	);
 	return host;
 }

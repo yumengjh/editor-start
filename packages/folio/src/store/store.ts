@@ -25,6 +25,7 @@ import {
 import { reconcileSourceBlocks } from "../source/align";
 import type { DocStats, OutlineItem } from "./derived";
 import { DocumentIndex } from "./documentIndex";
+import { applyBlockChanges, type RemoteBlockChange } from "./remote";
 import {
 	type EditorSelection,
 	type OrderedTextRange,
@@ -94,8 +95,16 @@ export interface EditorState {
  * - `source`: text typed in the Markdown source editor;
  * - `load`: the document was replaced from outside (`value` prop,
  *   `setMarkdown`, `setBlocks`, file import, new document, `store.load`).
+ * - `remote`: blocks changed elsewhere arrived through a sync provider
+ *   (`store.applyRemote`); not an undo step.
  */
-export type ChangeOrigin = "edit" | "undo" | "redo" | "load" | "source";
+export type ChangeOrigin =
+	| "edit"
+	| "undo"
+	| "redo"
+	| "load"
+	| "source"
+	| "remote";
 
 /** A document change, as passed to `subscribeChanges` listeners and `onChange`. */
 export interface EditorChange {
@@ -670,6 +679,30 @@ export class EditorStore {
 			canRedo: false,
 			selection: null,
 		});
+	}
+
+	/**
+	 * Apply blocks changed elsewhere (see `RemoteBlockChange`). This is not an
+	 * undo step, and the undo and redo snapshots receive the same changes, so
+	 * undo and redo only revert local edits. An unsaved source-mode draft is
+	 * committed first so it is not lost.
+	 */
+	applyRemote(changes: readonly RemoteBlockChange[]) {
+		if (changes.length === 0) return;
+		this.flushSourceDraft();
+		const current = this.state.blocks;
+		const next = applyBlockChanges(current, changes);
+		const rebase = (snap: Snapshot): Snapshot => ({
+			...snap,
+			blocks: applyBlockChanges(snap.blocks, changes, next),
+		});
+		this.undoStack = this.undoStack.map(rebase);
+		this.redoStack = this.redoStack.map(rebase);
+		this.apply(
+			next,
+			{ history: false, origin: "remote" },
+			{ changed: [...new Set(changes.map((c) => c.id))] },
+		);
 	}
 
 	/**

@@ -1,0 +1,744 @@
+import { newId } from "../model/schema";
+import type { Block } from "../model/types";
+import type { RemoteBlockChange } from "../store/remote";
+import type { EditorChange, EditorStore } from "../store/store";
+import { hashBlock } from "../versions/canonical";
+import { IndexedDBKV, type KVStore, MemoryKV } from "../versions/store/kv";
+import type { VersionBackend } from "../versions/store/versionStore";
+import type {
+	Conflict,
+	InfoResponse,
+	PullResponse,
+	PushChange,
+	PushResponse,
+	RemoteChange,
+} from "./protocol";
+import { HttpError, requestJson } from "./request";
+import { RemoteVersionStore } from "./versions";
+
+export type SyncStatus =
+	| "connecting"
+	| "syncing"
+	| "synced"
+	| "offline"
+	| "error";
+
+/** How a conflict was settled: both versions kept, or one side won. */
+export type ConflictResolution = "both" | "mine" | "theirs";
+
+export interface SyncConflict extends Conflict {
+	resolution: ConflictResolution;
+}
+
+export interface SyncSession {
+	readonly status: SyncStatus;
+	/** The last error, while `status` is `"error"` or `"offline"`. */
+	readonly error: unknown;
+	/** `false` when the server lets this user read but not write. */
+	readonly canWrite: boolean;
+	subscribe(listener: (status: SyncStatus) => void): () => void;
+	/** Fetch changes from the server now. */
+	pull(): Promise<void>;
+	/** Push pending changes now and wait until the server has them. */
+	flush(): Promise<void>;
+	destroy(): void;
+}
+
+export interface SyncEnvironment {
+	/** The editor's `storageKey`: the sync base is kept in IndexedDB under it. */
+	storageKey?: string;
+}
+
+/** What the editor's `sync` option takes. `createHttpSync` makes one. */
+export interface SyncProvider {
+	connect(store: EditorStore, environment?: SyncEnvironment): SyncSession;
+	/** The document id on the server. */
+	readonly docId?: string;
+	/** Version history on the server; the editor's history panel uses it instead of the browser. */
+	readonly versions?: VersionBackend;
+}
+
+export interface HttpSyncOptions {
+	/** Where the server core is mounted, e.g. `/api/yueditor`. */
+	url: string;
+	docId: string;
+	/** Extra request headers, e.g. authorization; a function is called per request. */
+	headers?:
+		| Record<string, string>
+		| (() => Record<string, string> | Promise<Record<string, string>>);
+	fetch?: typeof fetch;
+	/** Push this long after the last edit. Default 1000 ms. */
+	pushDelay?: number;
+	/** Pull this often while the page is visible. Default 30000 ms; 0 turns polling off. */
+	pullInterval?: number;
+	/**
+	 * Settle a conflict. Default: keep both versions when both sides edited a
+	 * block (the local one is inserted after the server's as a new block), and
+	 * keep whichever side still has the block when the other deleted it, so no
+	 * text is lost.
+	 */
+	resolve?: (conflict: Conflict) => ConflictResolution;
+	/** Called after conflicts were settled. */
+	onConflict?: (conflicts: SyncConflict[]) => void;
+	/**
+	 * On the first sync of a document the server already has: `"server"`
+	 * replaces the local document (default), `"merge"` keeps local blocks too.
+	 */
+	initial?: "server" | "merge";
+	/** Where the sync base is stored. Default: IndexedDB when the editor has a `storageKey`, otherwise memory. */
+	kv?: KVStore | Promise<KVStore>;
+	/**
+	 * Keep version history on the server (it must have the `versions` option
+	 * on). Default false: versions stay in the browser.
+	 */
+	versions?: boolean;
+}
+
+interface BaseEntry {
+	hash: string;
+	key: string;
+}
+
+const PROTOCOL = { v: 1, model: "blocks/v1" } as const;
+const META = "catalog";
+const BASE = "blocks";
+const CURSOR = "cursor";
+const MAX_BACKOFF = 60_000;
+
+function defaultResolve(conflict: Conflict): ConflictResolution {
+	if (conflict.kind === "edit-edit") return "both";
+	return conflict.kind === "edit-delete" ? "mine" : "theirs";
+}
+
+function compareKeys(a: string, b: string): number {
+	return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** Indices of a longest increasing subsequence of `values`. */
+function longestIncreasing(values: readonly number[]): Set<number> {
+	const tails: number[] = [];
+	const prev = new Array<number>(values.length).fill(-1);
+	for (let i = 0; i < values.length; i++) {
+		let lo = 0;
+		let hi = tails.length;
+		while (lo < hi) {
+			const mid = (lo + hi) >>> 1;
+			if (values[tails[mid]] < values[i]) lo = mid + 1;
+			else hi = mid;
+		}
+		if (lo > 0) prev[i] = tails[lo - 1];
+		tails[lo] = i;
+	}
+	const keep = new Set<number>();
+	for (let i = tails.length ? tails[tails.length - 1] : -1; i >= 0; i = prev[i])
+		keep.add(i);
+	return keep;
+}
+
+/**
+ * Sync the editor with a document server core over HTTP: push the blocks
+ * changed since the last sync, pull blocks changed elsewhere, settle
+ * conflicts. See docs/design/2026-12-10-server-core.md.
+ */
+export function createHttpSync(options: HttpSyncOptions): SyncProvider {
+	const versions = options.versions
+		? new RemoteVersionStore(options)
+		: undefined;
+	return {
+		docId: options.docId,
+		versions,
+		connect(store, environment = {}) {
+			const session = new HttpSyncSession(store, options, environment);
+			if (versions) {
+				// Saving a version first pushes this session's pending edits.
+				const flush = () => session.flush();
+				versions.flush = flush;
+				const destroy = session.destroy.bind(session);
+				session.destroy = () => {
+					if (versions.flush === flush) versions.flush = async () => {};
+					destroy();
+				};
+			}
+			return session;
+		},
+	};
+}
+
+class HttpSyncSession implements SyncSession {
+	status: SyncStatus = "connecting";
+	error: unknown = null;
+	canWrite = true;
+
+	private readonly listeners = new Set<(status: SyncStatus) => void>();
+	private readonly hashes = new WeakMap<Block, string>();
+	private base = new Map<string, BaseEntry>();
+	private sortedBase: string[] | null = null;
+	private cursor = "";
+	private kv: Promise<KVStore>;
+	private dirtyBase = new Set<string>();
+	private ready: Promise<void>;
+	private running: Promise<void> | null = null;
+	private wantPush = false;
+	private wantPull = false;
+	private destroyed = false;
+	private pushTimer: ReturnType<typeof setTimeout> | null = null;
+	private retryTimer: ReturnType<typeof setTimeout> | null = null;
+	private pullTimer: ReturnType<typeof setInterval> | null = null;
+	private backoff = 0;
+	private readonly cleanups: (() => void)[] = [];
+	private readonly fetcher: typeof fetch;
+
+	constructor(
+		private readonly store: EditorStore,
+		private readonly options: HttpSyncOptions,
+		environment: SyncEnvironment,
+	) {
+		this.fetcher = options.fetch ?? ((...args) => globalThis.fetch(...args));
+		this.kv = Promise.resolve(
+			options.kv ??
+				(environment.storageKey && typeof indexedDB !== "undefined"
+					? IndexedDBKV.open(`${environment.storageKey}:sync:${options.docId}`)
+					: new MemoryKV()),
+		);
+		this.cleanups.push(
+			store.subscribeChanges((change) => this.onChange(change)),
+		);
+		this.ready = this.start();
+	}
+
+	/* ------------------------------- public -------------------------------- */
+
+	subscribe(listener: (status: SyncStatus) => void): () => void {
+		this.listeners.add(listener);
+		return () => this.listeners.delete(listener);
+	}
+
+	async pull(): Promise<void> {
+		await this.ready;
+		this.wantPull = true;
+		await this.run();
+	}
+
+	async flush(): Promise<void> {
+		await this.ready;
+		if (this.pushTimer) clearTimeout(this.pushTimer);
+		this.pushTimer = null;
+		this.wantPush = true;
+		await this.run();
+		if (this.status === "error" || this.status === "offline") throw this.error;
+	}
+
+	destroy(): void {
+		this.destroyed = true;
+		for (const cleanup of this.cleanups) cleanup();
+		if (this.pushTimer) clearTimeout(this.pushTimer);
+		if (this.retryTimer) clearTimeout(this.retryTimer);
+		if (this.pullTimer) clearInterval(this.pullTimer);
+		this.listeners.clear();
+	}
+
+	/* ------------------------------ lifecycle ------------------------------ */
+
+	private setStatus(status: SyncStatus, error: unknown = null) {
+		this.error = error;
+		if (this.status === status) return;
+		this.status = status;
+		for (const listener of this.listeners) listener(status);
+	}
+
+	private async start(): Promise<void> {
+		try {
+			await this.loadBase();
+			const info = await this.request<InfoResponse>("GET", "info");
+			this.canWrite = info.can.write && (info.exists || info.can.create);
+		} catch (error) {
+			this.fail(error);
+		}
+		if (this.destroyed) return;
+		this.wantPull = true;
+		this.wantPush = true;
+		this.watchPage();
+		void this.run();
+	}
+
+	private watchPage() {
+		const interval = this.options.pullInterval ?? 30_000;
+		if (interval > 0) {
+			this.pullTimer = setInterval(() => {
+				if (
+					typeof document === "undefined" ||
+					document.visibilityState === "visible"
+				) {
+					this.wantPull = true;
+					void this.run();
+				}
+			}, interval);
+		}
+		if (typeof window === "undefined") return;
+		const wake = () => {
+			this.wantPull = true;
+			this.wantPush = true;
+			this.backoff = 0;
+			void this.run();
+		};
+		const visibility = () => {
+			if (document.visibilityState === "visible") wake();
+			else this.flushOnHide();
+		};
+		window.addEventListener("online", wake);
+		window.addEventListener("focus", wake);
+		document.addEventListener("visibilitychange", visibility);
+		this.cleanups.push(() => {
+			window.removeEventListener("online", wake);
+			window.removeEventListener("focus", wake);
+			document.removeEventListener("visibilitychange", visibility);
+		});
+	}
+
+	private flushOnHide() {
+		if (this.pushTimer) clearTimeout(this.pushTimer);
+		this.pushTimer = null;
+		this.wantPush = true;
+		void this.run();
+	}
+
+	private onChange(change: EditorChange) {
+		if (change.origin === "remote" || this.destroyed) return;
+		if (this.pushTimer) clearTimeout(this.pushTimer);
+		this.pushTimer = setTimeout(() => {
+			this.pushTimer = null;
+			this.wantPush = true;
+			void this.run();
+		}, this.options.pushDelay ?? 1000);
+	}
+
+	/** Run pulls and pushes one at a time until nothing is wanted. */
+	private run(): Promise<void> {
+		if (this.running) return this.running;
+		this.running = (async () => {
+			try {
+				while (!this.destroyed && (this.wantPull || this.wantPush)) {
+					this.setStatus("syncing");
+					if (this.wantPull) {
+						this.wantPull = false;
+						await this.pullAll();
+					} else {
+						this.wantPush = false;
+						if (this.canWrite && (await this.pushOnce())) this.wantPush = true;
+					}
+				}
+				this.backoff = 0;
+				if (!this.destroyed) this.setStatus("synced");
+			} catch (error) {
+				this.fail(error);
+			} finally {
+				this.running = null;
+			}
+		})();
+		return this.running;
+	}
+
+	private fail(error: unknown) {
+		if (this.destroyed) return;
+		const offline = !(error instanceof HttpError);
+		const retryable = offline || error.status >= 500 || error.status === 409;
+		this.setStatus(offline ? "offline" : "error", error);
+		if (!retryable) return;
+		this.backoff = Math.min(
+			MAX_BACKOFF,
+			this.backoff ? this.backoff * 2 : 2000,
+		);
+		if (this.retryTimer) clearTimeout(this.retryTimer);
+		this.retryTimer = setTimeout(
+			() => {
+				this.retryTimer = null;
+				this.wantPull = true;
+				this.wantPush = true;
+				void this.run();
+			},
+			this.backoff * (0.75 + Math.random() / 2),
+		);
+	}
+
+	/* ------------------------------- network ------------------------------- */
+
+	private request<T>(
+		method: "GET" | "POST",
+		path: string,
+		body?: unknown,
+	): Promise<T> {
+		return requestJson<T>(this.options, this.fetcher, method, path, body);
+	}
+
+	/* --------------------------------- base -------------------------------- */
+
+	private async loadBase() {
+		const kv = await this.kv;
+		await kv.transaction([META, BASE], "readonly", async (tx) => {
+			const cursor = await tx.get<string>(META, CURSOR);
+			const ids = await tx.keys(BASE);
+			const entries = await Promise.all(
+				ids.map((id) => tx.get<BaseEntry>(BASE, id)),
+			);
+			this.cursor = cursor ?? "";
+			this.base = new Map();
+			ids.forEach((id, i) => {
+				const entry = entries[i];
+				if (entry) this.base.set(id, entry);
+			});
+		});
+		this.sortedBase = null;
+	}
+
+	private setBase(id: string, entry: BaseEntry | null) {
+		if (entry) this.base.set(id, entry);
+		else this.base.delete(id);
+		this.dirtyBase.add(id);
+		this.sortedBase = null;
+	}
+
+	private async saveBase() {
+		const dirty = [...this.dirtyBase];
+		this.dirtyBase.clear();
+		const kv = await this.kv;
+		await kv.transaction([META, BASE], "readwrite", async (tx) => {
+			for (const id of dirty) {
+				const entry = this.base.get(id);
+				if (entry) await tx.put(BASE, id, entry);
+				else await tx.delete(BASE, id);
+			}
+			await tx.put(META, CURSOR, this.cursor);
+		});
+	}
+
+	private baseOrder(): string[] {
+		this.sortedBase ??= [...this.base.entries()]
+			.sort(([, a], [, b]) => compareKeys(a.key, b.key))
+			.map(([id]) => id);
+		return this.sortedBase;
+	}
+
+	private async hashOf(block: Block): Promise<string> {
+		let hash = this.hashes.get(block);
+		if (hash === undefined) {
+			hash = await hashBlock(block);
+			this.hashes.set(block, hash);
+		}
+		return hash;
+	}
+
+	/** Ids whose local state differs from the base: edited, new, or deleted locally. */
+	private async pendingIds(): Promise<Set<string>> {
+		const pending = new Set<string>();
+		const blocks = this.store.state.blocks;
+		const local = new Set<string>();
+		for (const block of blocks) {
+			local.add(block.id);
+			const entry = this.base.get(block.id);
+			if (!entry || entry.hash !== (await this.hashOf(block)))
+				pending.add(block.id);
+		}
+		for (const id of this.base.keys()) if (!local.has(id)) pending.add(id);
+		return pending;
+	}
+
+	/* --------------------------------- push -------------------------------- */
+
+	private async diff(): Promise<{
+		changes: PushChange[];
+		sent: Map<string, string>;
+	}> {
+		const blocks = this.store.state.blocks;
+		const changes: PushChange[] = [];
+		const sent = new Map<string, string>();
+		const local = new Set(blocks.map((b) => b.id));
+		const commonBase = this.baseOrder().filter((id) => local.has(id));
+		const basePrev = new Map(
+			commonBase.map((id, i) => [id, commonBase[i - 1] ?? null]),
+		);
+		const commonLocal = blocks
+			.filter((b) => this.base.has(b.id))
+			.map((b) => b.id);
+		const localPrev = new Map(
+			commonLocal.map((id, i) => [id, commonLocal[i - 1] ?? null]),
+		);
+		for (let i = 0; i < blocks.length; i++) {
+			const block = blocks[i];
+			const after = blocks[i - 1]?.id ?? null;
+			const entry = this.base.get(block.id);
+			const hash = await this.hashOf(block);
+			const moved =
+				entry !== undefined &&
+				basePrev.get(block.id) !== localPrev.get(block.id);
+			if (!entry) {
+				changes.push({ op: "put", id: block.id, block, baseHash: null, after });
+				sent.set(block.id, hash);
+			} else if (hash !== entry.hash) {
+				changes.push(
+					moved
+						? { op: "put", id: block.id, block, baseHash: entry.hash, after }
+						: { op: "put", id: block.id, block, baseHash: entry.hash },
+				);
+				sent.set(block.id, hash);
+			} else if (moved) {
+				changes.push({ op: "move", id: block.id, after });
+			}
+		}
+		for (const [id, entry] of this.base) {
+			if (!local.has(id))
+				changes.push({ op: "delete", id, baseHash: entry.hash });
+		}
+		return { changes, sent };
+	}
+
+	/** Push once; returns `true` when another round is needed. */
+	private async pushOnce(): Promise<boolean> {
+		const { changes, sent } = await this.diff();
+		if (changes.length === 0) return false;
+		const response = await this.request<PushResponse>("POST", "push", {
+			...PROTOCOL,
+			pushId: crypto.randomUUID?.() ?? `${newId()}${newId()}`,
+			base: this.cursor,
+			changes,
+		});
+		if (this.destroyed) return false;
+		if (response.status === "conflict" && response.pull) {
+			await this.pullAll();
+			return true;
+		}
+		if (response.status === "ok") {
+			for (const change of changes) {
+				const key = response.keys[change.id];
+				const entry = this.base.get(change.id);
+				if (change.op === "delete") this.setBase(change.id, null);
+				else if (change.op === "put" && key !== undefined) {
+					this.setBase(change.id, { hash: sent.get(change.id) as string, key });
+				} else if (change.op === "move" && key !== undefined && entry) {
+					this.setBase(change.id, { ...entry, key });
+				}
+			}
+			await this.applyServerChanges(response.changes);
+			this.cursor = response.cursor;
+			if (response.pull) await this.pullAll();
+			this.reconcileOrder();
+			await this.saveBase();
+			return true;
+		}
+		await this.applyServerChanges(response.changes);
+		this.cursor = response.cursor;
+		await this.settle(response.conflicts);
+		await this.saveBase();
+		return true;
+	}
+
+	/** Keep the local order of synced blocks in line with their server keys. */
+	private reconcileOrder() {
+		const blocks = this.store.state.blocks;
+		const synced = blocks.filter((b) => this.base.has(b.id));
+		const byKey = [...synced].sort((a, b) =>
+			compareKeys(
+				this.base.get(a.id)?.key as string,
+				this.base.get(b.id)?.key as string,
+			),
+		);
+		const rank = new Map(byKey.map((b, i) => [b.id, i]));
+		const keep = longestIncreasing(synced.map((b) => rank.get(b.id) as number));
+		if (keep.size === synced.length) return;
+		const moving = new Set(
+			synced.filter((_, i) => !keep.has(i)).map((b) => b.id),
+		);
+		const changes: RemoteBlockChange[] = [];
+		byKey.forEach((block, i) => {
+			if (moving.has(block.id))
+				changes.push({ id: block.id, block, after: byKey[i - 1]?.id ?? null });
+		});
+		this.store.applyRemote(changes);
+	}
+
+	/* --------------------------------- pull -------------------------------- */
+
+	private async pullAll(): Promise<void> {
+		const received: RemoteChange[] = [];
+		let reset = false;
+		let page: string | undefined;
+		let cursor: string | undefined;
+		for (;;) {
+			const query = page
+				? `page=${encodeURIComponent(page)}`
+				: `since=${encodeURIComponent(this.cursor)}`;
+			const response = await this.request<PullResponse>(
+				"GET",
+				`changes?${query}`,
+			);
+			if (this.destroyed) return;
+			reset ||= response.reset === true;
+			received.push(...response.changes);
+			if (response.next) {
+				page = response.next;
+				continue;
+			}
+			cursor = response.cursor;
+			if (!response.exists) {
+				// Nothing on the server yet: everything local is new.
+				if (this.base.size > 0)
+					for (const id of [...this.base.keys()]) this.setBase(id, null);
+			}
+			break;
+		}
+		if (reset) {
+			await this.applyReset(received);
+			this.reconcileOrder();
+		} else await this.applyServerChanges(received);
+		this.cursor = cursor ?? this.cursor;
+		await this.saveBase();
+	}
+
+	/**
+	 * Apply server changes. Blocks with unpushed local changes are left alone,
+	 * base included, so the next push meets them as conflicts.
+	 */
+	private async applyServerChanges(changes: readonly RemoteChange[]) {
+		if (changes.length === 0) return;
+		const pending = await this.pendingIds();
+		const local = new Set(this.store.state.blocks.map((b) => b.id));
+		const placed = new Map<string, Block>();
+		const changesForStore: RemoteBlockChange[] = [];
+		for (const change of changes) {
+			if (pending.has(change.id)) continue;
+			if ("deleted" in change) {
+				this.setBase(change.id, null);
+				if (local.has(change.id))
+					changesForStore.push({ id: change.id, deleted: true });
+				continue;
+			}
+			const old = this.base.get(change.id);
+			this.setBase(change.id, { hash: change.hash, key: change.key });
+			this.hashes.set(change.block, change.hash);
+			if (!local.has(change.id) || old?.key !== change.key)
+				placed.set(change.id, change.block);
+			else changesForStore.push({ id: change.id, block: change.block });
+		}
+		changesForStore.push(...this.placements(placed, local));
+		this.store.applyRemote(changesForStore);
+	}
+
+	/** Changes that put blocks right after their predecessor by key among local blocks. */
+	private placements(
+		placed: Map<string, Block>,
+		local: ReadonlySet<string>,
+	): RemoteBlockChange[] {
+		if (placed.size === 0) return [];
+		const order = this.baseOrder().filter(
+			(id) => local.has(id) || placed.has(id),
+		);
+		const out: RemoteBlockChange[] = [];
+		order.forEach((id, i) => {
+			const block = placed.get(id);
+			if (block) out.push({ id, block, after: order[i - 1] ?? null });
+		});
+		return out;
+	}
+
+	/** The client's base is unusable: rebuild it from the whole server document. */
+	private async applyReset(changes: readonly RemoteChange[]) {
+		const server = new Map<string, Extract<RemoteChange, { key: string }>>();
+		for (const change of changes)
+			if (!("deleted" in change)) server.set(change.id, change);
+		const old = this.base;
+		const neverSynced = old.size === 0;
+		const blocks = this.store.state.blocks;
+		this.base = new Map();
+		this.sortedBase = null;
+		for (const id of old.keys()) this.dirtyBase.add(id);
+
+		if (
+			neverSynced &&
+			(this.options.initial ?? "server") === "server" &&
+			server.size > 0
+		) {
+			const serverBlocks = [...server.values()].sort((a, b) =>
+				compareKeys(a.key, b.key),
+			);
+			for (const entry of serverBlocks) {
+				this.setBase(entry.id, { hash: entry.hash, key: entry.key });
+				this.hashes.set(entry.block, entry.hash);
+			}
+			this.store.load(serverBlocks.map((entry) => entry.block));
+			return;
+		}
+
+		const local = new Map(blocks.map((b) => [b.id, b]));
+		const changesForStore: RemoteBlockChange[] = [];
+		const placed = new Map<string, Block>();
+		for (const [id, entry] of server) {
+			const mine = local.get(id);
+			const before = old.get(id);
+			const localHash = mine ? await this.hashOf(mine) : undefined;
+			const unchanged =
+				before !== undefined && (mine ? localHash === before.hash : false);
+			if (
+				mine &&
+				(localHash === entry.hash || unchanged || before === undefined)
+			) {
+				// Same content, or untouched locally: the server's version is the base.
+				this.setBase(id, { hash: entry.hash, key: entry.key });
+				if (localHash !== entry.hash)
+					changesForStore.push({ id, block: entry.block });
+			} else if (mine || before !== undefined) {
+				// Changed or deleted locally since the old base: keep the old base
+				// hash so the next push reports a conflict if the server changed it.
+				this.setBase(id, { hash: (before as BaseEntry).hash, key: entry.key });
+			} else {
+				this.setBase(id, { hash: entry.hash, key: entry.key });
+				placed.set(id, entry.block);
+			}
+		}
+		for (const [id, block] of local) {
+			if (server.has(id)) continue;
+			const before = old.get(id);
+			if (before && before.hash === (await this.hashOf(block))) {
+				changesForStore.push({ id, deleted: true });
+			}
+			// Otherwise it is new or edited locally: it stays and is pushed as new.
+		}
+		changesForStore.push(...this.placements(placed, new Set(local.keys())));
+		this.store.applyRemote(changesForStore);
+	}
+
+	/* ------------------------------- conflicts ----------------------------- */
+
+	private async settle(conflicts: readonly Conflict[]) {
+		if (conflicts.length === 0) return;
+		const resolve = this.options.resolve ?? defaultResolve;
+		const settled: SyncConflict[] = [];
+		const changes: RemoteBlockChange[] = [];
+		const placed = new Map<string, Block>();
+		const local = new Map(this.store.state.blocks.map((b) => [b.id, b]));
+		for (const conflict of conflicts) {
+			const resolution = resolve(conflict);
+			settled.push({ ...conflict, resolution });
+			const server = conflict.server;
+			const mine = local.get(conflict.id);
+			if ("deleted" in server) {
+				// The server deleted it. "theirs" deletes it here too; otherwise the
+				// local block is pushed again as a new block.
+				this.setBase(conflict.id, null);
+				if (resolution === "theirs" && mine)
+					changes.push({ id: conflict.id, deleted: true });
+				continue;
+			}
+			this.setBase(conflict.id, { hash: server.hash, key: server.key });
+			this.hashes.set(server.block, server.hash);
+			if (resolution === "mine") continue;
+			if (mine) changes.push({ id: conflict.id, block: server.block });
+			else placed.set(conflict.id, server.block);
+			if (resolution === "both" && mine) {
+				const copy = { ...mine, id: newId() };
+				changes.push({ id: copy.id, block: copy, after: conflict.id });
+			}
+		}
+		changes.push(...this.placements(placed, new Set(local.keys())));
+		this.store.applyRemote(changes);
+		this.options.onConflict?.(settled);
+	}
+}

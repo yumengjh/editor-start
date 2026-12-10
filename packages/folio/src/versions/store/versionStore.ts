@@ -65,6 +65,37 @@ export interface VersionStore {
 	remove(versionId: string): Promise<void>;
 }
 
+/**
+ * Where a version controller keeps versions: the browser's version database
+ * (`StoredVersionStore`) or a server (`@yumg/yueditor/sync`).
+ */
+export interface VersionBackend {
+	list(
+		docId: string,
+		options?: { before?: string; limit?: number },
+	): Promise<VersionInfo[]>;
+	get(versionId: string): Promise<VersionInfo | undefined>;
+	create(
+		docId: string,
+		info: VersionCreateInfo,
+		snapshot: VersionSnapshot,
+	): Promise<VersionInfo>;
+	update(
+		versionId: string,
+		patch: VersionPatch,
+	): Promise<VersionInfo | undefined>;
+	remove(versionId: string): Promise<void>;
+	/** Remove automatic versions outside the retention tiers; returns their ids. */
+	prune(docId: string): Promise<string[]>;
+	collectGarbage(): Promise<unknown>;
+	loadManifests(
+		versionIds: readonly string[],
+	): Promise<{ roots: ManifestRef[]; store: NodeStore }>;
+	blocks(hashes: readonly string[]): Promise<Map<string, CanonicalBlock>>;
+	/** Manifest entries (id and content hash) of live blocks. */
+	entries(blocks: readonly Block[]): Promise<ManifestEntry[]>;
+}
+
 /** Metadata a version can change after it is saved; empty text clears a field. */
 export interface VersionPatch {
 	name?: string;
@@ -209,7 +240,7 @@ function afterCursor(
 	return index < 0 ? entries.length : index;
 }
 
-export class StoredVersionStore implements VersionStore {
+export class StoredVersionStore implements VersionStore, VersionBackend {
 	private readonly hashed = new WeakMap<Block, CachedBlock>();
 	private readonly pending = new WeakMap<Block, Promise<CachedBlock>>();
 	private readonly now: () => number;
@@ -424,6 +455,12 @@ export class StoredVersionStore implements VersionStore {
 			}
 			// A concurrent writer changed the catalog. Rebuild against its retained head.
 		}
+	}
+
+	async get(versionId: string): Promise<VersionInfo | undefined> {
+		return this.kv.transaction(["versions"], "readonly", (tx) =>
+			tx.get<VersionInfo>("versions", versionId),
+		);
 	}
 
 	async manifest(versionId: string): Promise<ManifestNode> {
