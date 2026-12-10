@@ -74,12 +74,92 @@ async function readJson(request: Request, maxBytes: number): Promise<unknown> {
 	}
 }
 
+const JSON_LIMIT = 1 << 20;
+
+async function versionRoute<C>(
+	core: ServerCore<C>,
+	request: Request,
+	url: URL,
+	ctx: C,
+	docId: string,
+	segment: string | undefined,
+	action: string | undefined,
+): Promise<Response> {
+	const { versions } = core;
+	if (segment === undefined) {
+		if (request.method === "GET") {
+			const limit = url.searchParams.get("limit");
+			return json({
+				versions: await versions.list(ctx, docId, {
+					before: url.searchParams.get("before") ?? undefined,
+					limit: limit === null ? undefined : Number(limit) || undefined,
+				}),
+			});
+		}
+		if (request.method === "POST") {
+			const body =
+				request.headers.get("content-length") === "0"
+					? {}
+					: await readJson(request, JSON_LIMIT);
+			return json(await versions.create(ctx, docId, body), 201);
+		}
+		throw new ServerCoreError("bad-request", "No such route");
+	}
+	if (request.method === "POST" && segment === "manifests") {
+		return json(
+			await versions.manifests(ctx, docId, await readJson(request, JSON_LIMIT)),
+		);
+	}
+	if (request.method === "POST" && segment === "blocks") {
+		return json(
+			await versions.blocks(
+				ctx,
+				docId,
+				await readJson(request, core.policy(docId).maxPushBytes),
+			),
+		);
+	}
+	let versionId: string;
+	try {
+		versionId = decodeURIComponent(segment);
+	} catch {
+		throw new ServerCoreError("bad-request", "Bad version id");
+	}
+	if (action !== undefined) {
+		if (request.method === "POST" && action === "restore") {
+			return json(await versions.restore(ctx, docId, versionId));
+		}
+		throw new ServerCoreError("not-found", "No such route");
+	}
+	if (request.method === "PATCH") {
+		return json(
+			await versions.update(
+				ctx,
+				docId,
+				versionId,
+				await readJson(request, JSON_LIMIT),
+			),
+		);
+	}
+	if (request.method === "DELETE") {
+		await versions.remove(ctx, docId, versionId);
+		return new Response(null, {
+			status: 204,
+			headers: { "cache-control": "no-store" },
+		});
+	}
+	throw new ServerCoreError("bad-request", "No such route");
+}
+
 /**
  * A Web-standard `Request → Response` handler for the core's HTTP API:
  *
  * - `GET  {prefix}/docs/{docId}/info`
  * - `GET  {prefix}/docs/{docId}/changes?since=…|page=…&limit=…`
  * - `POST {prefix}/docs/{docId}/push`
+ * - `GET|POST {prefix}/docs/{docId}/versions`, `PATCH|DELETE …/versions/{versionId}`,
+ *   `POST …/versions/{versionId}/restore`, `POST …/versions/manifests`,
+ *   `POST …/versions/blocks` (with the `versions` option)
  *
  * Mount it in anything that speaks `Request` (Hono, Next.js route handlers,
  * Workers, Bun, Deno). The host authenticates first and passes the result as
@@ -107,7 +187,7 @@ export function createFetchHandler<C>(
 				.slice(prefix.length)
 				.split("/")
 				.filter(Boolean);
-			if (parts.length !== 3 || parts[0] !== "docs") {
+			if (parts.length < 3 || parts.length > 5 || parts[0] !== "docs") {
 				throw new ServerCoreError("not-found", "No such route");
 			}
 			let docId: string;
@@ -116,9 +196,22 @@ export function createFetchHandler<C>(
 			} catch {
 				throw new ServerCoreError("bad-request", "Bad document id");
 			}
-			const route = `${request.method} ${parts[2]}`;
 			const context =
 				ctx !== undefined ? ctx : ((await options.context?.(request)) as C);
+			if (parts[2] === "versions") {
+				return await versionRoute(
+					core,
+					request,
+					url,
+					context,
+					docId,
+					parts[3],
+					parts[4],
+				);
+			}
+			if (parts.length !== 3)
+				throw new ServerCoreError("not-found", "No such route");
+			const route = `${request.method} ${parts[2]}`;
 			switch (route) {
 				case "GET info":
 					return json(await core.info(context, docId));

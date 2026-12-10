@@ -13,3 +13,4 @@ export {
 } from "./fetch.js";
 export { keyBetween, keysBetween } from "./order.js";
 export * from "./types.js";
+export type { VersionRecord, VersionsOptions } from "./versions.js";

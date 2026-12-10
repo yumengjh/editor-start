@@ -6,6 +6,7 @@
  * Workers).
  */
 export type { Block, BlockProps, Marks, Run } from "./model/types";
+export type { AutoVersionTrigger } from "./versions/autoPolicy";
 export {
 	type CanonicalBlock,
 	canonicalizeBlock,
@@ -14,3 +15,19 @@ export {
 	hashBlock,
 	hashBlocks,
 } from "./versions/canonical";
+export type {
+	ManifestEntry,
+	ManifestNode,
+	ManifestRef,
+} from "./versions/manifest";
+export {
+	type KVStore,
+	type KVTransaction,
+	MemoryKV,
+} from "./versions/store/kv";
+export {
+	StoredVersionStore,
+	type VersionCreateInfo,
+	type VersionInfo,
+	type VersionPatch,
+} from "./versions/store/versionStore";

@@ -102,7 +102,13 @@ export interface InfoResponse {
 	exists: boolean;
 	limits: Limits;
 	features: { versions: boolean; restore: boolean; events: boolean };
-	can: { read: boolean; write: boolean; create: boolean };
+	can: {
+		read: boolean;
+		write: boolean;
+		create: boolean;
+		version: boolean;
+		deleteVersion: boolean;
+	};
 }
 
 export type ErrorCode =
@@ -206,13 +212,21 @@ export interface DocStore {
 // Configuration and hooks
 // ---------------------------------------------------------------------------
 
-export type Action = "read" | "write" | "create";
+/**
+ * What the caller wants to do: read or write the document, create it with
+ * its first push, save or edit versions (`version`), or delete versions.
+ */
+export type Action = "read" | "write" | "create" | "version" | "version.delete";
 
 export interface Policy extends Limits {
 	/** Keep tombstones (and so incremental pulls) for this many ms. */
 	tombstoneMs: number;
 	/** Keep push records (retry window) for this many ms. */
 	pushRecordMs: number;
+	/** With versions on: save an automatic version when a push lands this long after the last one. */
+	autoEvery: number;
+	/** With versions on: save the state before a push that changes more blocks than this. */
+	safePointBlocks: number;
 }
 
 export interface CommitEvent<C> {
@@ -233,6 +247,10 @@ export interface ServerCoreOptions<C> {
 	policy?: Partial<Policy>;
 	/** Per-document overrides, merged over `policy`. */
 	policyFor?: (docId: string) => Partial<Policy> | undefined;
+	/** Version history on the server; leave out to turn versions off. */
+	versions?: import("./versions.js").VersionsOptions;
+	/** Who the caller is, recorded as a version contributor. */
+	identify?: (ctx: C) => string | undefined;
 	/** Called after each successful commit (not for no-op pushes). Errors are reported, not thrown. */
 	onCommit?: (event: CommitEvent<C>) => void | Promise<void>;
 	/** Where hook errors go. Default: `console.error`. */

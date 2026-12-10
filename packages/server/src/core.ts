@@ -1,3 +1,4 @@
+import type { ManifestNode, ManifestRef } from "@yumg/yueditor/versions";
 import { canonicalJson, hash128, hashBlock } from "@yumg/yueditor/versions";
 import {
 	decodeCursor,
@@ -23,6 +24,12 @@ import {
 	type StoredBlock,
 } from "./types.js";
 import { validateBlocks, validatePush } from "./validate.js";
+import {
+	parseCreate,
+	parsePatch,
+	type VersionRecord,
+	VersionService,
+} from "./versions.js";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -33,6 +40,8 @@ export const DEFAULT_POLICY: Policy = {
 	maxPullLimit: 2000,
 	tombstoneMs: 30 * DAY,
 	pushRecordMs: 7 * DAY,
+	autoEvery: 30 * 60 * 1000,
+	safePointBlocks: 200,
 };
 
 /** Commit attempts before a push gives up under concurrent writers. */
@@ -66,6 +75,45 @@ export interface ServerCore<C> {
 	deleteDocument(docId: string): Promise<void>;
 	/** Purge expired tombstones and push records. Call from a scheduled job if you have one. */
 	maintenance(docId: string): Promise<void>;
+	/** Version history; methods throw `unsupported` when the `versions` option is off. */
+	readonly versions: {
+		list(
+			ctx: C,
+			docId: string,
+			options?: { before?: string; limit?: number },
+		): Promise<VersionRecord[]>;
+		/** Save the server's current document. Body: `{ name?, note? }`. */
+		create(ctx: C, docId: string, body: unknown): Promise<VersionRecord>;
+		/** Body: `{ name?, note?, pinned? }`; empty text clears a field. */
+		update(
+			ctx: C,
+			docId: string,
+			versionId: string,
+			body: unknown,
+		): Promise<VersionRecord>;
+		remove(ctx: C, docId: string, versionId: string): Promise<void>;
+		/** Body: `{ ids: string[] }` (at most 20). */
+		manifests(
+			ctx: C,
+			docId: string,
+			body: unknown,
+		): Promise<{ roots: ManifestRef[]; nodes: Record<string, ManifestNode> }>;
+		/**
+		 * Make the document match a version, as one ordinary commit that other
+		 * clients pull like any edit. The state before is saved first.
+		 */
+		restore(
+			ctx: C,
+			docId: string,
+			versionId: string,
+		): Promise<{ cursor: string }>;
+		/** Body: `{ hashes: string[] }`. */
+		blocks(
+			ctx: C,
+			docId: string,
+			body: unknown,
+		): Promise<{ blocks: Record<string, unknown> }>;
+	};
 }
 
 function toRemote(row: StoredBlock): RemoteChange {
@@ -93,6 +141,39 @@ export function createServerCore<C>(
 		...options.policy,
 		...options.policyFor?.(docId),
 	});
+
+	const versions = options.versions
+		? new VersionService(options.versions, now)
+		: null;
+
+	function versionService(): VersionService {
+		if (!versions)
+			throw new ServerCoreError(
+				"unsupported",
+				"Versions are not enabled on this server",
+			);
+		return versions;
+	}
+
+	/** Save an automatic version of the current state; failures are reported, not thrown. */
+	async function autoVersion(
+		ctx: C,
+		docId: string,
+		trigger: "interval" | "before-bulk" | "before-restore",
+	): Promise<void> {
+		try {
+			const doc = await getDocument(docId);
+			if (!doc || !versions) return;
+			const who = options.identify?.(ctx);
+			await versions.create(docId, doc, {
+				kind: "auto",
+				trigger,
+				contributors: who ? [who] : [],
+			});
+		} catch (error) {
+			reportError(error);
+		}
+	}
 
 	async function can(ctx: C, docId: string, action: Action): Promise<boolean> {
 		return (await options.authorize(ctx, docId, action)) === true;
@@ -171,10 +252,12 @@ export function createServerCore<C>(
 
 	async function info(ctx: C, docId: string): Promise<InfoResponse> {
 		checkDocId(docId);
-		const [read, write, create] = await Promise.all([
+		const [read, write, create, version, deleteVersion] = await Promise.all([
 			can(ctx, docId, "read"),
 			can(ctx, docId, "write"),
 			can(ctx, docId, "create"),
+			versions ? can(ctx, docId, "version") : false,
+			versions ? can(ctx, docId, "version.delete") : false,
 		]);
 		if (!read)
 			throw new ServerCoreError(
@@ -189,8 +272,12 @@ export function createServerCore<C>(
 			model: BLOCKS_MODEL,
 			exists: head !== null,
 			limits: { maxPushBytes, maxChangesPerPush, maxBlockBytes, maxPullLimit },
-			features: { versions: false, restore: false, events: false },
-			can: { read, write, create },
+			features: {
+				versions: versions !== null,
+				restore: versions !== null,
+				events: false,
+			},
+			can: { read, write, create, version, deleteVersion },
 		};
 	}
 
@@ -449,6 +536,9 @@ export function createServerCore<C>(
 							pull: true,
 						}
 					: { status: "ok", cursor: encodeCursor(rev), changes: others, keys };
+			if (versions && headRev > 0 && writes.length > limits.safePointBlocks) {
+				await autoVersion(ctx, docId, "before-bulk");
+			}
 			const committed = await storage.commit(docId, {
 				expectRev: headRev,
 				rev,
@@ -457,6 +547,12 @@ export function createServerCore<C>(
 				push: { pushId: request.pushId, digest, at, response },
 			});
 			if (!committed) continue;
+			if (versions) {
+				const latest = await versions.latest(docId).catch(() => undefined);
+				if (!latest || at - latest.createdAt >= limits.autoEvery) {
+					await autoVersion(ctx, docId, "interval");
+				}
+			}
 			if (options.onCommit) {
 				try {
 					await options.onCommit({
@@ -541,6 +637,7 @@ export function createServerCore<C>(
 			tombstonesBefore: at - tombstoneMs,
 			pushesBefore: at - pushRecordMs,
 		});
+		if (versions) await versions.collectGarbage(docId);
 	}
 
 	return {
@@ -555,6 +652,118 @@ export function createServerCore<C>(
 			return storage.deleteDocument(docId);
 		},
 		maintenance,
+		versions: {
+			async list(ctx, docId, query = {}) {
+				checkDocId(docId);
+				await require(ctx, docId, "read");
+				const limit =
+					query.limit === undefined
+						? 50
+						: Math.max(1, Math.min(200, Math.floor(query.limit)));
+				return versionService().list(docId, { before: query.before, limit });
+			},
+			async create(ctx, docId, body) {
+				checkDocId(docId);
+				await require(ctx, docId, "version");
+				const service = versionService();
+				const info = parseCreate(body);
+				const doc = await getDocument(docId);
+				if (!doc)
+					throw new ServerCoreError("not-found", "The document does not exist");
+				const who = options.identify?.(ctx);
+				return service.create(docId, doc, {
+					kind: "manual",
+					...info,
+					contributors: who ? [who] : [],
+				});
+			},
+			async update(ctx, docId, versionId, body) {
+				checkDocId(docId);
+				await require(ctx, docId, "version");
+				const updated = await versionService().update(
+					docId,
+					versionId,
+					parsePatch(body),
+				);
+				if (!updated) throw new ServerCoreError("not-found", "No such version");
+				return updated;
+			},
+			async remove(ctx, docId, versionId) {
+				checkDocId(docId);
+				await require(ctx, docId, "version.delete");
+				await versionService().remove(docId, versionId);
+			},
+			async manifests(ctx, docId, body) {
+				checkDocId(docId);
+				await require(ctx, docId, "read");
+				const service = versionService();
+				const ids = (body as { ids?: unknown } | null)?.ids;
+				if (
+					!Array.isArray(ids) ||
+					ids.length === 0 ||
+					ids.length > 20 ||
+					!ids.every((id) => typeof id === "string")
+				) {
+					badRequest("ids must be 1–20 version ids");
+				}
+				try {
+					return await service.manifests(docId, ids as string[]);
+				} catch {
+					throw new ServerCoreError("not-found", "No such version");
+				}
+			},
+			async restore(ctx, docId, versionId) {
+				checkDocId(docId);
+				await require(ctx, docId, "write");
+				await require(ctx, docId, "version");
+				const service = versionService();
+				let target: Block[];
+				try {
+					target = await service.content(docId, versionId);
+				} catch {
+					throw new ServerCoreError("not-found", "No such version");
+				}
+				await autoVersion(ctx, docId, "before-restore");
+				for (let attempt = 0; attempt < 4; attempt++) {
+					const doc = await getDocument(docId);
+					if (!doc)
+						throw new ServerCoreError(
+							"not-found",
+							"The document does not exist",
+						);
+					const changes = await restoreChanges(doc.blocks, target);
+					const response = await push(ctx, docId, {
+						v: PROTOCOL_VERSION,
+						model: BLOCKS_MODEL,
+						pushId: `restore:${crypto.randomUUID()}`,
+						base: doc.cursor,
+						changes,
+					});
+					if (response.status === "ok") return { cursor: response.cursor };
+				}
+				throw new ServerCoreError(
+					"conflict",
+					"The document kept changing; try again",
+				);
+			},
+			async blocks(ctx, docId, body) {
+				checkDocId(docId);
+				await require(ctx, docId, "read");
+				const service = versionService();
+				const hashes = (body as { hashes?: unknown } | null)?.hashes;
+				const max = policy(docId).maxChangesPerPush;
+				if (
+					!Array.isArray(hashes) ||
+					hashes.length > max ||
+					!hashes.every(
+						(h) => typeof h === "string" && /^[0-9a-f]{32}$/.test(h),
+					)
+				) {
+					badRequest(`hashes must be at most ${max} block hashes`);
+				}
+				return { blocks: await service.blocks(docId, hashes as string[]) };
+			},
+		},
 	};
 }
 
@@ -581,4 +790,85 @@ function conflictOf(
 		case "move":
 			return null;
 	}
+}
+
+/** Changes that turn `current` into `target`, moving as few blocks as possible. */
+async function restoreChanges(
+	current: readonly Block[],
+	target: readonly Block[],
+): Promise<PushChange[]> {
+	const position = new Map<string, number>();
+	for (const [index, block] of current.entries()) position.set(block.id, index);
+	const hashes = new Map<string, string>();
+	await Promise.all(
+		current.map(async (block) => hashes.set(block.id, await hashBlock(block))),
+	);
+	const wanted = new Set(target.map((block) => block.id));
+	// Blocks on the longest run already in order stay where they are.
+	const kept = longestIncreasing(
+		target.flatMap((block) => (position.has(block.id) ? [block.id] : [])),
+		(id) => position.get(id) as number,
+	);
+	const changes: PushChange[] = [];
+	let previous: string | null = null;
+	for (const block of target) {
+		const baseHash = hashes.get(block.id);
+		const changed =
+			baseHash === undefined || baseHash !== (await hashBlock(block));
+		const after = kept.has(block.id) ? undefined : previous;
+		if (changed) {
+			changes.push(
+				after === undefined
+					? { op: "put", id: block.id, block, baseHash: baseHash ?? null }
+					: {
+							op: "put",
+							id: block.id,
+							block,
+							baseHash: baseHash ?? null,
+							after,
+						},
+			);
+		} else if (after !== undefined) {
+			changes.push({ op: "move", id: block.id, after });
+		}
+		previous = block.id;
+	}
+	for (const block of current) {
+		if (!wanted.has(block.id)) {
+			changes.push({
+				op: "delete",
+				id: block.id,
+				baseHash: hashes.get(block.id) as string,
+			});
+		}
+	}
+	return changes;
+}
+
+function longestIncreasing(
+	ids: readonly string[],
+	rank: (id: string) => number,
+): Set<string> {
+	const tails: number[] = [];
+	const parent = new Array<number>(ids.length).fill(-1);
+	for (let i = 0; i < ids.length; i++) {
+		const value = rank(ids[i]);
+		let lo = 0;
+		let hi = tails.length;
+		while (lo < hi) {
+			const mid = (lo + hi) >> 1;
+			if (rank(ids[tails[mid]]) < value) lo = mid + 1;
+			else hi = mid;
+		}
+		if (lo > 0) parent[i] = tails[lo - 1];
+		tails[lo] = i;
+	}
+	const kept = new Set<string>();
+	for (
+		let i = tails.length ? tails[tails.length - 1] : -1;
+		i >= 0;
+		i = parent[i]
+	)
+		kept.add(ids[i]);
+	return kept;
 }
