@@ -53,7 +53,8 @@ async function mountedNodes(page: Page) {
 
 async function longTasksDuring(page: Page, action: () => Promise<void>) {
 	const started = await page.evaluate(() => window.__folioBench?.probes.startScroll());
-	expect(started).toBe(true);
+	// The probe returns the scroller's centre, or null when it has no box.
+	expect(started).toBeTruthy();
 	await action();
 	await sleep(500);
 	const sample = await page.evaluate(() => window.__folioBench?.probes.stopScroll());
@@ -259,4 +260,15 @@ test("virtualPreview true sections a short document, false renders a long one wh
 	await page.evaluate(() => window.__folioBench?.editor.setMode("preview"));
 	await expect(page.locator(ARTICLE)).toBeVisible();
 	await expect(page.locator(".fo-preview-section")).toHaveCount(0);
+});
+
+test("a long document downloads the sectioned preview ahead, so the first switch does not wait", async ({
+	page,
+}) => {
+	const preloaded = page.waitForResponse((response) => /VirtualPreview-[\w-]+\.js/.test(response.url()));
+	await openBench(page, 1000);
+	await preloaded;
+	await settle(page);
+	// A lazy component that suspends is committed about 300 ms after its fallback.
+	expect(await enterPreview(page)).toBeLessThan(150);
 });

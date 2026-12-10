@@ -15,6 +15,8 @@ import type { SyncStatus } from "../sync/http";
 import { useEditor, useIdleValue, useRuntime, useStore, useT } from "./context";
 import { type Anchor, useDismiss, useFloating } from "./floating";
 import { type IconComponent, Icons } from "./icons";
+import { preloadSourceViews, wantsVirtualSource } from "./sourceViewLoader";
+import { preloadVirtualPreview, wantsVirtualPreview } from "./Views";
 import { hasVersions } from "./versions/host";
 import { getViewHandle } from "./viewHandles";
 
@@ -130,9 +132,20 @@ export const MODES: Array<{
 ];
 
 export function ModeSwitch({ modes }: { modes: ViewMode[] }) {
-	const store = useStore();
+	const { store, options } = useRuntime();
 	const mode = useEditor((s) => s.mode);
 	const t = useT();
+	// The pointer on a mode's button: download what that mode renders.
+	const preload = (m: ViewMode) => {
+		const blocks = store.state.blocks.length;
+		if (m === "source" || m === "split")
+			preloadSourceViews(wantsVirtualSource(options.virtualSource, blocks));
+		else if (
+			m === "preview" &&
+			wantsVirtualPreview(options.virtualPreview, blocks)
+		)
+			preloadVirtualPreview();
+	};
 	return (
 		<div className="fo-segmented" role="tablist" aria-label={t("modes.label")}>
 			{MODES.filter((m) => modes.includes(m.mode)).map(
@@ -145,6 +158,8 @@ export function ModeSwitch({ modes }: { modes: ViewMode[] }) {
 						className={mode === m ? "on" : ""}
 						title={`${t(`modes.${m}`)}  Ctrl/⌘+⇧+${key}`}
 						onClick={() => store.setMode(m)}
+						onPointerEnter={() => preload(m)}
+						onFocus={() => preload(m)}
 					>
 						<Icon size={16} />
 						<span className="fo-seg-label">{t(`modes.${m}`)}</span>

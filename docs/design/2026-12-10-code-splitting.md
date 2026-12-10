@@ -21,9 +21,9 @@ ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 12 个文件，约
 | 版本控制器（自动保存、IndexedDB、块级对比） | `versionsRuntime-*.js`、`compare-*.js` | 约 12 KB | 挂载后立即开始；此前调用 `saveVersion()` 等方法会等它下载完 | `versions: false` |
 | 版本历史面板与对比视图 | `VersionsOverlay-*.js`、`inlineDiff-*.js` | 约 20 KB | 第一次打开历史时；鼠标移到历史按钮上或按钮获得焦点时提前下载 | 不打开历史，或 `versions: false` |
 | 虚拟滚动 | `virtualRuntime-*.js`、`VirtualList-*.js` | 约 7 KB | 文档超过 200 块时提前下载，超过 300 块启用 | `virtualize: false`；`layout: "compact"` 默认不启用 |
-| 源码与双栏视图 | `SourceViews-*.js` | 约 5 KB | 第一次切换到源码或双栏模式时 | `modes` 里不放 `source` 和 `split` |
-| 大文档源码编辑器 | `CmSource-*.js`；ESM 构建里 `@codemirror/*` 是外部依赖，由应用的打包工具放进这个按需分包 | 约 6 KB，加上 CodeMirror 约 73 KB（演示站实测） | 超过 1000 块（`virtualSource: "auto"`）的文档进入源码或双栏模式时 | `virtualSource: false`，或文档不超过 1000 块 |
-| 分段预览 | `VirtualPreview-*.js` | 约 6 KB | 超过 300 块（`virtualPreview: "auto"`）的文档进入预览时 | `virtualPreview: false`，或文档不长 |
+| 源码与双栏视图 | `SourceViews-*.js` | 约 5 KB | 第一次切换到源码或双栏模式时；鼠标移到模式按钮上或按钮获得焦点时提前下载 | `modes` 里不放 `source` 和 `split` |
+| 大文档源码编辑器 | `CmSource-*.js`；ESM 构建里 `@codemirror/*` 是外部依赖，由应用的打包工具放进这个按需分包 | 约 6 KB，加上 CodeMirror 约 73 KB（演示站实测） | 超过 1000 块（`virtualSource: "auto"`）的文档进入源码或双栏模式时；鼠标移到源码或双栏按钮上时提前下载 | `virtualSource: false`，或文档不超过 1000 块 |
+| 分段预览 | `VirtualPreview-*.js` | 约 6 KB | 文档超过 300 块（`virtualPreview: "auto"`）时提前下载 | `virtualPreview: false`，或文档不长 |
 | 查找面板 | `FindPanel-*.js` | 约 2 KB | 第一次按 `Ctrl/⌘ + F` 时 | `shortcuts: false` |
 
 所以按需加载分两类。一类完全自动：历史面板、源码视图、查找面板在用户第一次用到时才下载，虚拟滚动按文档长度决定，使用者不需要任何设置。另一类由配置决定是否存在：关掉对应的选项，那部分代码就不会被下载。没有"全部提前下载"的选项，也没有公开的预加载 API；需要时可以让用户先打开一次对应功能。
@@ -127,3 +127,7 @@ ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 12 个文件，约
 - 没有公开的预加载 API，也没有"全部提前下载"的选项。
 - 完整编辑器内部用 React 渲染，Vue 等其他框架的页面使用它时同样会下载 React。
 - 单文件版 `folio.standalone.js` 不分包。
+
+## 下载完之后同步渲染
+
+`React.lazy` 的组件第一次渲染时一定会挂起，即使模块已经下载完；React 会把挂起之后的提交推迟到加载占位出现后约 300 ms。实测 1000 块文档第一次切到分段预览要 320 ms，其中分包下载只有约 3 ms，其余几乎都是这段等待。所以 `lazyPart` 记住已经下载完的组件：之后挂载时直接渲染它，不经过 `lazy`。是否同步在挂载时决定一次，组件类型不会在挂载期间改变。配合上表的提前下载，这几部分第一次打开时通常也不用等。

@@ -55,11 +55,16 @@ import { FormatToolbar } from "./ui/FormatToolbar";
 import { FindShortcut } from "./ui/find/FindShortcut";
 import { InlineToolbar } from "./ui/InlineToolbar";
 import { Icons } from "./ui/icons";
-import { LazyBoundary, lazyPart } from "./ui/LazyPart";
+import { LazyBoundary } from "./ui/LazyPart";
 import { richControllers } from "./ui/RichText";
 import { SlashMenu } from "./ui/SlashMenu";
-import { loadSourceViews } from "./ui/sourceViewLoader";
-import { PreviewView, WysiwygView } from "./ui/Views";
+import { SourceViews } from "./ui/sourceViewLoader";
+import {
+	PreviewView,
+	preloadVirtualPreview,
+	WysiwygView,
+	wantsVirtualPreview,
+} from "./ui/Views";
 import { HistoryButton, useVersionsHost, VersionsOverlay } from "./ui/versions";
 
 export interface FolioEditorProps extends FolioOptions {
@@ -736,13 +741,17 @@ function Frame({
 	);
 }
 
-const SourceViews = lazyPart(() =>
-	loadSourceViews().then((module) => module.default),
-);
-
 function Body({ toolbarItems }: { toolbarItems: ToolbarItem[] }) {
-	const { store } = useRuntime();
+	const { store, options } = useRuntime();
 	const mode = useEditor((s) => s.mode);
+	// A long document downloads the sectioned preview ahead (about 6 KB), so
+	// opening the preview does not wait for it.
+	const longPreview = useEditor((s) =>
+		wantsVirtualPreview(options.virtualPreview, s.blocks.length),
+	);
+	useEffect(() => {
+		if (longPreview) preloadVirtualPreview();
+	}, [longPreview]);
 	const settings = useEditor((s) => s.settings);
 	const showOutline = settings.outline && mode !== "split";
 	return (

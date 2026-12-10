@@ -224,9 +224,9 @@ ESM 构建（`@yumg/yueditor`、`@yumg/yueditor/react`）把较重的部分拆�
 | 版本控制器（自动保存、IndexedDB） | 挂载后立即开始；此前调用 `saveVersion()` 等方法会等它下载完 | `versions: false` |
 | 版本历史面板与对比 | 第一次打开历史时；鼠标移到历史按钮上会提前下载 | 不打开历史 |
 | 虚拟滚动 | 文档超过 200 块时提前下载，超过 300 块启用 | 文档一直不长，或 `virtualize: false` |
-| 源码与双栏视图 | 第一次切换到这两种模式时 | `modes` 里没有 `source` 和 `split` |
-| 大文档源码编辑器（CodeMirror） | 超过 1000 块的文档第一次进入源码或双栏模式时 | 文档一直不超过 1000 块，或 `virtualSource: false` |
-| 分段预览 | 超过 300 块的文档第一次进入预览时 | 文档一直不长，或 `virtualPreview: false` |
+| 源码与双栏视图 | 第一次切换到这两种模式时；鼠标移到模式按钮上或按钮获得焦点时提前下载 | `modes` 里没有 `source` 和 `split` |
+| 大文档源码编辑器（CodeMirror） | 超过 1000 块的文档第一次进入源码或双栏模式时；同样在鼠标移到模式按钮上时提前下载 | 文档一直不超过 1000 块，或 `virtualSource: false` |
+| 分段预览 | 文档超过 300 块时提前下载 | 文档一直不长，或 `virtualPreview: false` |
 | 查找面板 | 第一次按 `Ctrl/⌘ + F` 时 | `shortcuts: false` |
 
 首次下载（不含 React）约 359 KB，gzip 后约 108 KB；拆分前是 463 KB 和 135 KB。单文件版 `folio.standalone.js` 不分包，这些部分都在里面。

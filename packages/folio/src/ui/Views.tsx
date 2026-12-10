@@ -27,12 +27,27 @@ export function WysiwygView() {
 /** Above this many blocks, `virtualPreview: "auto"` renders only nearby sections. */
 const AUTO_VIRTUAL_PREVIEW_AFTER = 300;
 
+export function wantsVirtualPreview(
+	option: boolean | "auto",
+	blocks: number,
+): boolean {
+	return (
+		option === true ||
+		(option === "auto" && blocks > AUTO_VIRTUAL_PREVIEW_AFTER)
+	);
+}
+
 const importVirtualPreview = retryableImport(
 	() => import("./preview/VirtualPreview"),
 );
 const VirtualPreview = lazyPart(() =>
 	importVirtualPreview().then((module) => module.VirtualPreview),
 );
+
+/** Start downloading the sectioned preview (about 6 KB gzip). */
+export function preloadVirtualPreview() {
+	VirtualPreview.preload();
+}
 
 export function PreviewView() {
 	const { store, options } = useRuntime();
