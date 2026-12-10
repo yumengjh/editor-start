@@ -74,8 +74,10 @@ export function EditorPage() {
 	const [theme, setTheme] = useState<Theme>(readTheme);
 	const [bench] = useState(readBenchParams);
 	const [virtualize] = useState(() => switchParam("virtualize"));
-	// `?virtualSource=1` forces the CodeMirror source editor (e2e), `0` the textarea.
+	// `?virtualSource=1` forces the CodeMirror source editor (e2e), `0` the textarea;
+	// `?virtualPreview=1|0` does the same for the sectioned preview.
 	const [virtualSource] = useState(() => switchParam("virtualSource"));
+	const [virtualPreview] = useState(() => switchParam("virtualPreview"));
 	const [readOnly] = useState(() => switchParam("readOnly"));
 
 	const header = useMemo(() => {
@@ -99,6 +101,7 @@ export function EditorPage() {
 			defaultValue={bench ? "" : sampleMarkdown(locale)}
 			virtualize={virtualize}
 			virtualSource={virtualSource}
+			virtualPreview={virtualPreview}
 			readOnly={readOnly}
 			storageKey={bench ? undefined : "folio"}
 			header={header}

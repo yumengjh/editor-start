@@ -31,6 +31,7 @@ const lazyParts = [
 	{ part: "virtual list", marker: "fo-virtual-spacer" },
 	{ part: "source and split views", marker: "fo-split-divider" },
 	{ part: "CodeMirror source editor", marker: "fo-ln-active" },
+	{ part: "sectioned preview", marker: "fo-preview-spacer" },
 	{ part: "find panel", marker: "fo-find-count" },
 ];
 

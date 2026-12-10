@@ -243,3 +243,20 @@ test("a 301-block document previews in sections", async ({ page }) => {
 	});
 	expect(text).toBeGreaterThan(0);
 });
+
+test("virtualPreview true sections a short document, false renders a long one whole", async ({
+	page,
+}) => {
+	await page.goto("/?bench=40&virtualPreview=1");
+	await page.waitForFunction(() => window.__folioBench?.status === "ready");
+	await page.evaluate(() => window.__folioBench?.editor.setMode("preview"));
+	await expect(page.locator(SECTION).first()).toBeVisible();
+
+	await page.goto("/?bench=1000&virtualPreview=0");
+	await page.waitForFunction(() => window.__folioBench?.status === "ready", null, {
+		timeout: 60_000,
+	});
+	await page.evaluate(() => window.__folioBench?.editor.setMode("preview"));
+	await expect(page.locator(ARTICLE)).toBeVisible();
+	await expect(page.locator(".fo-preview-section")).toHaveCount(0);
+});

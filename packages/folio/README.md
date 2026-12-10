@@ -136,6 +136,8 @@ export const FolioEditor = defineComponent({
 | `logo` | 顶栏 Logo：SVG 字符串 / React 元素 / `false` | 内置 |
 | `readOnly` | 只读 | `false` |
 | `virtualize` | 只渲染视口附近的块：`"auto"` 超过 300 块时启用，`true` 总是启用，`false` 不启用（也不会下载这部分代码） | `"auto"`；`compact` 布局为 `false` |
+| `virtualSource` | 源码和双栏模式改用只渲染视口附近行的编辑器（CodeMirror 6），代替普通文本框：`"auto"` 超过 1000 块时启用，`true` 总是启用，`false` 一直用文本框（也不会下载 CodeMirror）。在进入源码或双栏模式时决定，编辑中不切换 | `"auto"`；`compact` 布局为 `false` |
+| `virtualPreview` | 预览模式分段渲染，只挂载视口附近的段：`"auto"` 超过 300 块时启用，`true` 总是启用，`false` 整篇渲染 | `"auto"`；`compact` 布局为 `false` |
 | `slashMenu` | `/` 菜单；传 id 数组只提供这些块，如 `["paragraph","h1","bulleted"]` | `true` |
 | `inlineToolbar` | 是否提供选中文字时的浮动工具栏（用户还可以在“显示设置”里开关，设置会持久化） | `true` |
 | `blockHandles` | 块左侧的拖动手柄和 `+` | `true` |
@@ -223,6 +225,8 @@ ESM 构建（`@yumg/yueditor`、`@yumg/yueditor/react`）把较重的部分拆�
 | 版本历史面板与对比 | 第一次打开历史时；鼠标移到历史按钮上会提前下载 | 不打开历史 |
 | 虚拟滚动 | 文档超过 200 块时提前下载，超过 300 块启用 | 文档一直不长，或 `virtualize: false` |
 | 源码与双栏视图 | 第一次切换到这两种模式时 | `modes` 里没有 `source` 和 `split` |
+| 大文档源码编辑器（CodeMirror） | 超过 1000 块的文档第一次进入源码或双栏模式时 | 文档一直不超过 1000 块，或 `virtualSource: false` |
+| 分段预览 | 超过 300 块的文档第一次进入预览时 | 文档一直不长，或 `virtualPreview: false` |
 | 查找面板 | 第一次按 `Ctrl/⌘ + F` 时 | `shortcuts: false` |
 
 首次下载（不含 React）约 359 KB，gzip 后约 108 KB；拆分前是 463 KB 和 135 KB。单文件版 `folio.standalone.js` 不分包，这些部分都在里面。

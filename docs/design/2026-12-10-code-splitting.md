@@ -21,7 +21,9 @@ ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 12 个文件，约
 | 版本控制器（自动保存、IndexedDB、块级对比） | `versionsRuntime-*.js`、`compare-*.js` | 约 12 KB | 挂载后立即开始；此前调用 `saveVersion()` 等方法会等它下载完 | `versions: false` |
 | 版本历史面板与对比视图 | `VersionsOverlay-*.js`、`inlineDiff-*.js` | 约 20 KB | 第一次打开历史时；鼠标移到历史按钮上或按钮获得焦点时提前下载 | 不打开历史，或 `versions: false` |
 | 虚拟滚动 | `virtualRuntime-*.js`、`VirtualList-*.js` | 约 7 KB | 文档超过 200 块时提前下载，超过 300 块启用 | `virtualize: false`；`layout: "compact"` 默认不启用 |
-| 源码与双栏视图 | `SourceViews-*.js` | 约 4 KB | 第一次切换到源码或双栏模式时 | `modes` 里不放 `source` 和 `split` |
+| 源码与双栏视图 | `SourceViews-*.js` | 约 5 KB | 第一次切换到源码或双栏模式时 | `modes` 里不放 `source` 和 `split` |
+| 大文档源码编辑器 | `CmSource-*.js`；ESM 构建里 `@codemirror/*` 是外部依赖，由应用的打包工具放进这个按需分包 | 约 6 KB，加上 CodeMirror 约 73 KB（演示站实测） | 超过 1000 块（`virtualSource: "auto"`）的文档进入源码或双栏模式时 | `virtualSource: false`，或文档不超过 1000 块 |
+| 分段预览 | `VirtualPreview-*.js` | 约 6 KB | 超过 300 块（`virtualPreview: "auto"`）的文档进入预览时 | `virtualPreview: false`，或文档不长 |
 | 查找面板 | `FindPanel-*.js` | 约 2 KB | 第一次按 `Ctrl/⌘ + F` 时 | `shortcuts: false` |
 
 所以按需加载分两类。一类完全自动：历史面板、源码视图、查找面板在用户第一次用到时才下载，虚拟滚动按文档长度决定，使用者不需要任何设置。另一类由配置决定是否存在：关掉对应的选项，那部分代码就不会被下载。没有"全部提前下载"的选项，也没有公开的预加载 API；需要时可以让用户先打开一次对应功能。
