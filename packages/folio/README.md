@@ -129,7 +129,7 @@ export const FolioEditor = defineComponent({
 | `locale` | `zh`、`en` 或用 `registerLocale` 注册的语言 | `en` |
 | `messages` | 覆盖任意文案（部分对象即可） | — |
 | `translate(key, vars)` | 接入外部 i18n，返回 `undefined` 表示使用内置文案 | — |
-| `placeholder` | 空段落的占位文字 | 内置 |
+| `placeholder` | 空段落的提示文字，如 `"写下你的评论…"`；`false` 关闭所有提示（标题、列表、引用等也不显示）；运行中可用 `update()` 修改。其他块的提示文字用 `messages.placeholder` 改 | 内置 |
 | `header` | 顶栏：`true`（默认项）/ `false` / 自定义项数组 | `true` |
 | `toolbar` | 格式工具栏：`true` / `false` / 自定义项数组 | `true` |
 | `statusbar` | 底部状态栏 | `true` |
@@ -583,7 +583,7 @@ await editor.ready;
 | --- | --- |
 | `extensions` | 功能和界面，挂载时确定，更换需要重新挂载（先 `getHTML()` 保存，换 `key` 后作为初值传回） |
 | `label` | 编辑区的无障碍名称，默认 `"Editor"` |
-| `placeholder`、`readOnly` | 占位文字、只读；运行中可用 `update()` 修改 |
+| `placeholder`、`readOnly` | 编辑区为空时的提示文字（默认不显示，`false` 或空字符串也不显示）、只读；运行中可用 `update()` 修改 |
 | `text`、`html` | 原生入口的初始内容，`html` 优先；纯文本模式会去掉格式 |
 | `onChange({ text, html })` | 用户编辑后回调；初始化、`setText()` 和默认的 `setHTML()` 不回调 |
 

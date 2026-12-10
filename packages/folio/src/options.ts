@@ -199,8 +199,12 @@ export interface FolioOptions {
 		key: string,
 		vars?: Record<string, string | number>,
 	): string | undefined;
-	/** Placeholder of empty paragraphs. */
-	placeholder?: string;
+	/**
+	 * Hint shown in an empty paragraph, such as "写下你的评论…". `false` turns
+	 * off the hints of every block (headings, lists and quotes too); left out,
+	 * each block shows its built-in hint (change those with `messages.placeholder`).
+	 */
+	placeholder?: string | false;
 
 	/* -------------------------------- chrome ------------------------------- */
 	/** Top bar: true (default items), false, or your own item list. */

@@ -7,7 +7,8 @@ export interface EditorContent {
 export interface EditorOptions {
 	extensions?: readonly EditorExtension[];
 	label?: string;
-	placeholder?: string;
+	/** Hint shown while the editor is empty; `false` or "" shows none (the default). */
+	placeholder?: string | false;
 	readOnly?: boolean;
 	text?: string;
 	html?: string;
@@ -75,7 +76,15 @@ export function createModularEditor(
 	const commands = new Map<string, EditorCommand>();
 	const listeners = new Set<(content: EditorContent) => void>();
 	const cleanups: (() => void)[] = [];
-	const settings = { readOnly: false, label: "Editor", placeholder: "" };
+	const settings: {
+		readOnly: boolean;
+		label: string;
+		placeholder: string | false;
+	} = {
+		readOnly: false,
+		label: "Editor",
+		placeholder: "",
+	};
 	let destroyed = false;
 	let composing = false;
 	let saved: Range | undefined;
@@ -112,6 +121,9 @@ export function createModularEditor(
 		if (userOrigin) options.onChange?.(data);
 	}
 	function onInput() {
+		// While composing, notify() waits for the end; the composing text is
+		// already in the DOM, so hide the placeholder now.
+		if (composing) element.dataset.empty = String(!surface.textContent);
 		notify();
 	}
 	function record() {
@@ -221,7 +233,7 @@ export function createModularEditor(
 			surface.tabIndex = 0;
 			surface.setAttribute("aria-label", settings.label);
 			surface.setAttribute("aria-readonly", String(settings.readOnly));
-			surface.dataset.placeholder = settings.placeholder;
+			surface.dataset.placeholder = settings.placeholder || "";
 			element.dataset.readonly = String(settings.readOnly);
 		},
 		focus: () => {

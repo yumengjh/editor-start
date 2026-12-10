@@ -22,7 +22,12 @@ export const FolioVue = defineComponent({
 		defaultValue: String,
 		extensions: Array as PropType<readonly EditorExtension[]>,
 		label: String,
-		placeholder: String,
+		// `false` hides the placeholder; without a default Vue would turn a
+		// missing Boolean-typed prop into false.
+		placeholder: {
+			type: [String, Boolean] as PropType<string | false>,
+			default: undefined,
+		},
 		readOnly: Boolean,
 	},
 	emits: {

@@ -651,12 +651,19 @@ function RichTextImpl(props: RichTextProps) {
 			window.clearTimeout(timer);
 			timer = window.setTimeout(flushComposition, 0);
 		};
+		// The model is only updated after a composition, but the composing text
+		// is already in the DOM: hide the placeholder as soon as there is any.
+		const onDomInput = () => {
+			el.toggleAttribute("data-empty", !el.textContent);
+		};
+		el.addEventListener("input", onDomInput);
 		el.addEventListener("beforeinput", onBeforeInput);
 		el.addEventListener("compositionstart", onCompositionStart);
 		el.addEventListener("compositionend", onCompositionEnd);
 		el.addEventListener("pointerdown", flushComposition);
 		return () => {
 			window.clearTimeout(timer);
+			el.removeEventListener("input", onDomInput);
 			el.removeEventListener("beforeinput", onBeforeInput);
 			el.removeEventListener("compositionstart", onCompositionStart);
 			el.removeEventListener("compositionend", onCompositionEnd);

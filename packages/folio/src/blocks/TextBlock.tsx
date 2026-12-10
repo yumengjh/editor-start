@@ -435,11 +435,13 @@ function TextBlockImpl(props: BlockViewProps) {
 				readOnly={readOnly}
 				multiline={deco.multiline ?? true}
 				placeholder={
-					block.type === "paragraph" && options.placeholder !== undefined
-						? options.placeholder
-						: deco.placeholder
-							? t(deco.placeholder(block))
-							: undefined
+					options.placeholder === false
+						? undefined
+						: block.type === "paragraph" && options.placeholder !== undefined
+							? options.placeholder
+							: deco.placeholder
+								? t(deco.placeholder(block))
+								: undefined
 				}
 				role={aria.role}
 				ariaLevel={aria.level}

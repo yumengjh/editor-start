@@ -28,7 +28,7 @@ export interface ViewOptions {
 	inlineToolbar: boolean;
 	blockHandles: boolean;
 	markdownShortcuts: boolean;
-	placeholder?: string;
+	placeholder?: string | false;
 	uploadImage(file: File): Promise<string>;
 }
 
