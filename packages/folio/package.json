@@ -52,6 +52,18 @@
       "types": "./dist/types/vue.d.ts",
       "import": "./dist/vue.js"
     },
+    "./render": {
+      "types": "./dist/types/render.d.ts",
+      "import": "./dist/render.js"
+    },
+    "./render-react": {
+      "types": "./dist/types/render-react.d.ts",
+      "import": "./dist/render-react.js"
+    },
+    "./render-vue": {
+      "types": "./dist/types/render-vue.d.ts",
+      "import": "./dist/render-vue.js"
+    },
     "./load-full": {
       "types": "./dist/types/load-full.d.ts",
       "import": "./dist/load-full.js"

@@ -14,6 +14,9 @@
  * Results go to
  * bench/results/<date>-<label>.json; regressions against the newest
  * *-baseline.json there (or BENCH_BASELINE) are printed as warnings.
+ *
+ * BENCH_RENDERER=1 measures the vanilla renderer in self and window scrollers
+ * at each BENCH_SIZES size and writes <date>-<label>-renderer.json.
  */
 import { execSync } from "node:child_process";
 import {
@@ -43,23 +46,30 @@ import {
 	modeOf,
 	sizeLabel,
 	summarize,
+	summarizeScroll,
 } from "../packages/folio/bench/report";
-import type {
-	BenchMode,
-	BenchRun,
-	KeySample,
-	LoadTimings,
-	MemoryResult,
-	PhaseIssue,
-	PhaseName,
-	ScrollResult,
-	SizeResult,
-	TypingResult,
-	TypingTarget,
+import { startScrollProbe } from "../packages/folio/bench/scrollProbe";
+import {
+	type BenchMode,
+	type BenchRun,
+	type KeySample,
+	type LoadTimings,
+	type MemoryResult,
+	type PhaseIssue,
+	type PhaseName,
+	RENDERER_SCROLLERS,
+	type RendererBenchRun,
+	type RendererScroller,
+	type RendererSizeResult,
+	type ScrollResult,
+	type SizeResult,
+	type TypingResult,
+	type TypingTarget,
 } from "../packages/folio/bench/types";
 
 const PERF = Boolean(process.env.FOLIO_PERF);
 const env = process.env;
+const RENDERER = env.BENCH_RENDERER === "1";
 
 const positive = (value: string | undefined, fallback: number) => {
 	const n = Number(value);
@@ -70,7 +80,9 @@ const SIZES = (env.BENCH_SIZES ?? "1000,10000,100000")
 	.split(",")
 	.map((s) => Number(s.trim()))
 	.filter((n) => Number.isSafeInteger(n) && n > 0);
-const modes = (env.BENCH_MODES ?? "wysiwyg").split(",").map((mode) => mode.trim());
+const modes = (RENDERER ? "wysiwyg" : (env.BENCH_MODES ?? "wysiwyg"))
+	.split(",")
+	.map((mode) => mode.trim());
 if (!modes.every((mode): mode is BenchMode =>
 	mode === "wysiwyg" || mode === "source" || mode === "split" || mode === "preview"))
 	throw new Error("BENCH_MODES must contain wysiwyg, source, split or preview");
@@ -174,6 +186,16 @@ interface Session {
 	crashed: boolean;
 }
 
+function newBenchContext(browser: Browser) {
+	const use = test.info().project.use;
+	return browser.newContext({
+		baseURL: use.baseURL,
+		viewport: use.viewport ?? { width: 1280, height: 720 },
+		deviceScaleFactor: use.deviceScaleFactor ?? 1,
+		userAgent: use.userAgent,
+	});
+}
+
 /** Wait until `frames` consecutive frames came less than 50 ms apart. */
 async function settle(page: Page, frames = 10) {
 	const quiet = await page.evaluate(
@@ -219,13 +241,7 @@ async function openSession(
 	load: LoadTimings;
 	heapBeforeMB: number | null;
 }> {
-	const use = test.info().project.use;
-	const context = await browser.newContext({
-		baseURL: use.baseURL,
-		viewport: use.viewport ?? { width: 1280, height: 720 },
-		deviceScaleFactor: use.deviceScaleFactor ?? 1,
-		userAgent: use.userAgent,
-	});
+	const context = await newBenchContext(browser);
 	const page = await context.newPage();
 	const session: Session = {
 		context,
@@ -396,30 +412,102 @@ async function measureScroll(session: Session): Promise<ScrollResult> {
 	if (sample.scrolledPx <= 0) throw new Error("The scroll gesture did not move the active pane");
 	if (sample.syncedPx !== undefined && sample.syncedPx <= 0)
 		throw new Error("The split editor pane did not follow the source pane downward");
-	const frames = summarize(sample.frameIntervals);
-	const longest = (values: number[]) =>
-		values.length ? Math.max(...values) : 0;
-	return {
-		requestedPx: SCROLL_PX,
-		scrolledPx: sample.scrolledPx,
-		syncedPx: sample.syncedPx,
-		speedPxPerS: SCROLL_SPEED,
-		durationMs: sample.durationMs,
-		longTasks: {
-			count: sample.longTasks.length,
-			maxMs: longest(sample.longTasks),
-			totalMs: round1(sample.longTasks.reduce((a, b) => a + b, 0)),
+	return summarizeScroll(sample, SCROLL_PX, SCROLL_SPEED);
+}
+
+async function loadRenderer(
+	page: Page,
+	blocks: number,
+	scroller: RendererScroller,
+) {
+	const url = `/render?mode=vanilla&doc=bench&blocks=${blocks}&scroller=${scroller}`;
+	const response = await page.goto(url, {
+		waitUntil: "domcontentloaded",
+		timeout: 0,
+	});
+	if (!response?.ok())
+		throw new Error(
+			`${url} returned HTTP ${response?.status() ?? "no response"}`,
+		);
+	const ready = await page.waitForFunction(
+		() => {
+			const state = (window as Window & {
+				__folioView?: {
+					status: string;
+					blocks: number;
+					firstScreenMs: number | null;
+				};
+			}).__folioView;
+			return state?.status === "ready" && {
+				blocks: state.blocks,
+				firstScreenMs: state.firstScreenMs,
+			};
 		},
-		longAnimationFrames: sample.longFrames
-			? { count: sample.longFrames.length, maxMs: longest(sample.longFrames) }
-			: null,
-		frames: {
-			count: sample.frameIntervals.length + 1,
-			fps: frames ? round1(1000 / frames.mean) : 0,
-			p95Ms: frames?.p95 ?? 0,
-			maxMs: frames?.max ?? 0,
-		},
-	};
+		undefined,
+		{ timeout: 0, polling: 100 },
+	);
+	const state = await ready.jsonValue();
+	await ready.dispose();
+	if (!state || state.blocks !== blocks)
+		throw new Error(
+			`The renderer reported ${state ? state.blocks : "no"} blocks, expected ${blocks}`,
+		);
+	const timing = state.firstScreenMs;
+	if (timing === null || !Number.isFinite(timing) || timing <= 0)
+		throw new Error(
+			`The renderer reported an invalid first-screen time (${timing})`,
+		);
+	return round1(timing);
+}
+
+async function measureRendererMemory(page: Page, cdp: CDPSession) {
+	// Wait for 10 quiet frames after the first screen, then collect the V8 heap.
+	await page.evaluate(() => new Promise<void>((resolve) => {
+		let quiet = 0;
+		let previous = performance.now();
+		const tick = (now: number) => {
+			quiet = now - previous < 50 ? quiet + 1 : 0;
+			previous = now;
+			if (quiet === 10) resolve();
+			else requestAnimationFrame(tick);
+		};
+		requestAnimationFrame(tick);
+	}));
+	const heap = await heapUsage(cdp);
+	await cdp.send("Performance.enable");
+	const { metrics } = await cdp.send("Performance.getMetrics");
+	const domNodes = metrics.find(({ name }) => name === "Nodes")?.value;
+	if (!domNodes) throw new Error("Chromium did not report the DOM node count");
+	return { heapAfterLoadMB: mb(heap.usedSize), domNodes };
+}
+
+async function measureRendererScroll(page: Page, scroller: RendererScroller) {
+	const view = await page.locator(`.folio-view[data-scroller="${scroller}"]`).boundingBox();
+	const viewport = page.viewportSize();
+	if (!view || !viewport) throw new Error(`The ${scroller} renderer is not visible`);
+	const left = Math.max(0, view.x);
+	const top = Math.max(0, view.y);
+	const right = Math.min(viewport.width, view.x + view.width);
+	const bottom = Math.min(viewport.height, view.y + view.height);
+	if (right <= left || bottom <= top)
+		throw new Error(`The ${scroller} renderer does not intersect the viewport`);
+	await page.mouse.move((left + right) / 2, (top + bottom) / 2);
+	const probe = await page.evaluateHandle(startScrollProbe, scroller);
+	const step = 100;
+	for (let moved = 0; moved < SCROLL_PX; moved += step) {
+		await page.mouse.wheel(0, step);
+		await sleep((step / SCROLL_SPEED) * 1000);
+	}
+	await sleep(500); // include work triggered by the last wheel input
+	const sample = await probe.evaluate((stop) => stop());
+	await probe.dispose();
+	if (sample.scrolledPx <= 0)
+		throw new Error(
+			`Wheel input did not move the ${scroller} scroller (${sample.scrolledPx} px)`,
+		);
+	if (!sample.frameIntervals.length)
+		throw new Error("Wheel input produced fewer than two sampled animation frames");
+	return summarizeScroll(sample, SCROLL_PX, SCROLL_SPEED);
 }
 
 /* ------------------------------------------------------------------ */
@@ -626,6 +714,62 @@ async function measureSize(
 	return result;
 }
 
+async function measureRenderer(
+	browser: Browser,
+	blocks: number,
+	scroller: RendererScroller,
+): Promise<RendererSizeResult> {
+	const limits = limitsFor(blocks);
+	const started = Date.now();
+	const result: RendererSizeResult = {
+		blocks,
+		scroller,
+		status: "ok",
+		issues: [],
+		loadavg: os.loadavg().map((n) => Math.round(n * 100) / 100),
+		elapsedMs: 0,
+	};
+	let context: BrowserContext | null = null;
+	let phase: PhaseName = "boot";
+	let crashed = false;
+	try {
+		context = await newBenchContext(browser);
+		const page = await context.newPage();
+		page.on("crash", () => {
+			crashed = true;
+		});
+		result.firstScreenMs = await within(limits.boot, () => {
+			const pageError = page.waitForEvent("pageerror", { timeout: 0 }).then((error) => {
+				throw error;
+			});
+			return Promise.race([loadRenderer(page, blocks, scroller), pageError]);
+		});
+		phase = "memory";
+		try {
+			result.memory = await within(limits.memory, async () => {
+				const cdp = await page.context().newCDPSession(page);
+				return measureRendererMemory(page, cdp);
+			});
+		} catch (error) {
+			if (crashed || error instanceof PhaseTimeout) throw error;
+			result.issues.push(issueOf(phase, error, limits, crashed));
+		}
+		phase = "scroll";
+		result.scroll = await within(limits.scroll, () =>
+			measureRendererScroll(page, scroller),
+		);
+	} catch (error) {
+		result.issues.push(issueOf(phase, error, limits, crashed));
+	} finally {
+		const opened = context;
+		if (opened) await within(30_000, () => opened.close()).catch(() => {});
+		result.elapsedMs = Date.now() - started;
+		if (result.issues.some(({ kind }) => kind === "error")) result.status = "error";
+		else if (result.issues.some(({ kind }) => kind === "dnf")) result.status = "dnf";
+	}
+	return result;
+}
+
 /* ------------------------------------------------------------------ */
 /* Run                                                                 */
 /* ------------------------------------------------------------------ */
@@ -687,7 +831,7 @@ function gitInfo(): BenchRun["git"] {
 	};
 }
 
-function save(run: BenchRun, file: URL) {
+function save(run: BenchRun | RendererBenchRun, file: URL) {
 	mkdirSync(RESULTS, { recursive: true });
 	writeFileSync(file, `${JSON.stringify(run, null, "\t")}\n`);
 }
@@ -737,7 +881,7 @@ function describeSize(r: SizeResult) {
 	return parts.join(" · ");
 }
 
-test.describe("large-document performance", () => {
+if (!RENDERER) test.describe("large-document performance", () => {
 	test.skip(
 		() => !PERF,
 		"Run with: playwright test -c playwright.perf.config.ts",
@@ -808,5 +952,77 @@ test.describe("large-document performance", () => {
 			console.warn(
 				`  ${r.mode} · ${sizeLabel(r.blocks)} · ${r.metric}: ${r.baseline} → ${r.current}${r.ratio ? ` (×${r.ratio})` : ""}`,
 			);
+	});
+});
+
+if (RENDERER) test.describe("renderer performance", () => {
+	test.skip(
+		() => !PERF,
+		"Run with: playwright test -c playwright.perf.config.ts",
+	);
+	test.describe.configure({ mode: "serial" });
+
+	const out = new URL(`${localDate()}-${LABEL}-renderer.json`, RESULTS);
+	let run: RendererBenchRun | null = null;
+
+	test.beforeAll(({ browser }) => {
+		run = {
+			schema: 1,
+			kind: "renderer",
+			label: LABEL,
+			date: localDate(),
+			startedAt: new Date().toISOString(),
+			finishedAt: null,
+			git: gitInfo(),
+			environment: environment(browser),
+			params: {
+				mode: "vanilla",
+				scrollers: RENDERER_SCROLLERS,
+				scrollPx: SCROLL_PX,
+				scrollSpeedPxPerS: SCROLL_SPEED,
+			},
+			sizes: [],
+		};
+	});
+
+	for (const blocks of SIZES) {
+		for (const scroller of RENDERER_SCROLLERS) {
+			test(`${sizeLabel(blocks)} blocks ${scroller}`, async ({ browser }) => {
+				const { boot, memory, scroll } = limitsFor(blocks);
+				test.setTimeout(boot + memory + scroll + 60_000);
+				if (!run) throw new Error("The renderer run was not initialized");
+				const result = await measureRenderer(browser, blocks, scroller);
+				run.sizes.push(result);
+				save(run, out);
+				const parts = [`${sizeLabel(blocks)} blocks ${scroller}: ${result.status}`];
+				if (result.firstScreenMs !== undefined)
+					parts.push(
+						`first screen ${formatValue(result.firstScreenMs, "ms")}`,
+					);
+				if (result.memory)
+					parts.push(
+						`heap ${result.memory.heapAfterLoadMB} MB, ${result.memory.domNodes} nodes`,
+					);
+				if (result.scroll)
+					parts.push(
+						`wheel ${result.scroll.scrolledPx} px, ${result.scroll.longTasks.count} long tasks, ${result.scroll.frames.fps} fps`,
+					);
+				for (const issue of result.issues)
+					parts.push(`[${issue.phase} ${issue.kind}: ${issue.message}]`);
+				console.log(parts.join(" · "));
+			});
+		}
+	}
+
+	test.afterAll(() => {
+		if (!run) return;
+		run.finishedAt = new Date().toISOString();
+		save(run, out);
+		console.log(`\nResults: ${fileURLToPath(out)}`);
+		// Fail after saving every case, so an early failure cannot skip later sizes.
+		const failures = run.sizes.flatMap(({ blocks, scroller, issues }) =>
+			issues.map((issue) => ({ blocks, scroller, ...issue })),
+		);
+		expect(failures, "renderer benchmark failures").toEqual([]);
 	});
 });

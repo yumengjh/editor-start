@@ -7,6 +7,8 @@ import type {
 	BenchMode,
 	BenchRun,
 	PhaseName,
+	ScrollResult,
+	ScrollSample,
 	SizeResult,
 	Summary,
 } from "./types";
@@ -33,6 +35,37 @@ export function summarize(values: readonly number[]): Summary | null {
 		p95: round1(percentile(sorted, 95)),
 		max: round1(sorted[sorted.length - 1]),
 		mean: round1(sorted.reduce((sum, v) => sum + v, 0) / sorted.length),
+	};
+}
+
+export function summarizeScroll(
+	sample: ScrollSample,
+	requestedPx: number,
+	speedPxPerS: number,
+): ScrollResult {
+	const frames = summarize(sample.frameIntervals);
+	const longest = (values: number[]) =>
+		values.length ? Math.max(...values) : 0;
+	return {
+		requestedPx,
+		scrolledPx: sample.scrolledPx,
+		syncedPx: sample.syncedPx,
+		speedPxPerS,
+		durationMs: sample.durationMs,
+		longTasks: {
+			count: sample.longTasks.length,
+			maxMs: longest(sample.longTasks),
+			totalMs: round1(sample.longTasks.reduce((a, b) => a + b, 0)),
+		},
+		longAnimationFrames: sample.longFrames
+			? { count: sample.longFrames.length, maxMs: longest(sample.longFrames) }
+			: null,
+		frames: {
+			count: sample.frameIntervals.length + 1,
+			fps: frames ? round1(1000 / frames.mean) : 0,
+			p95Ms: frames?.p95 ?? 0,
+			maxMs: frames?.max ?? 0,
+		},
 	};
 }
 

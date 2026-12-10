@@ -110,6 +110,9 @@ export default defineConfig(({ mode }) => {
 
 							"modular-react": src("modular-react.tsx"),
 							vue: src("vue.ts"),
+							render: src("render.ts"),
+							"render-react": src("render-react.tsx"),
+							"render-vue": src("render-vue.ts"),
 							"load-full": src("load-full.ts"),
 						},
 						formats: ["es"],

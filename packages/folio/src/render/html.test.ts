@@ -1,0 +1,122 @@
+import { describe, expect, it } from "vitest";
+import { parseMarkdown, serializeHtml } from "../markdown";
+import { HtmlSections } from "../markdown/sections";
+import { fromText } from "../model/inline";
+import { createBlock } from "../model/schema";
+import { highlightCode } from "../ui/highlight";
+import { renderToHtml } from "./html";
+
+const paragraphs = (length: number) =>
+	Array.from({ length }, (_, index) => ({
+		...createBlock("paragraph", {}, fromText(`Paragraph ${index}`)),
+		id: `p${index}`,
+	}));
+
+describe("renderToHtml", () => {
+	it("preserves the serializer's exact HTML without enhancements", () => {
+		const markdown = [
+			"# Heading",
+			"",
+			"A [link](https://example.com) and `inline()`.",
+			"",
+			"3. A list",
+			"   - A nested item",
+			"4. A second item",
+			"",
+			"> A quote with **strong** text.",
+			"",
+			"```js",
+			'const markup = "<em>&lt;</em>";',
+			"```",
+		].join("\n");
+		const blocks = parseMarkdown(markdown);
+		const options = { highlight: false, links: { target: "", rel: "" } };
+		const expected = {
+			html: serializeHtml(blocks),
+			sections: 1,
+			truncated: false,
+		};
+		expect(renderToHtml({ markdown }, options)).toEqual(expected);
+		expect(renderToHtml({ blocks, markdown: undefined }, options)).toEqual(
+			expected,
+		);
+		expect(renderToHtml({ blocks: [] }, options)).toEqual({
+			html: "",
+			sections: 0,
+			truncated: false,
+		});
+	});
+
+	it("highlights fenced code with the preview highlighter and preserves literal entities", () => {
+		const code = "const value = \"<script>&lt;</script> & 'quoted'\";";
+		const { html } = renderToHtml({ markdown: `\`\`\`js\n${code}\n\`\`\`` });
+		expect(html).toBe(
+			`<pre><code class="language-js">${highlightCode(code, "js")}</code></pre>`,
+		);
+		expect(html).not.toContain("<script>");
+		expect(html).toContain("&amp;lt;");
+	});
+
+	it("escapes link attributes without changing surrounding HTML", () => {
+		const block = createBlock("paragraph", {}, [
+			{ text: "safe", marks: { link: 'https://example.com?q=" rel="bad' } },
+			{ text: " blocked", marks: { link: "java\tscript:alert(1)" } },
+		]);
+		const { html } = renderToHtml(
+			{ blocks: [block] },
+			{ links: { target: '_blank" onclick="evil', rel: "a&b" } },
+		);
+		expect(html).toContain(
+			'<a href="https://example.com?q=&quot; rel=&quot;bad" title="https://example.com?q=&quot; rel=&quot;bad" target="_blank&quot; onclick=&quot;evil" rel="a&amp;b">safe</a>',
+		);
+		expect(html).toContain('<a href="#"');
+		expect(html).not.toContain(' onclick="evil');
+		expect(
+			renderToHtml({ markdown: "[a](https://example.com)" }).html,
+		).toContain('target="_blank" rel="noreferrer noopener"');
+	});
+
+	it("uses client section boundaries and stable keys for the rendered prefix", () => {
+		const blocks = paragraphs(150);
+		const { sections } = new HtmlSections().build(blocks);
+		expect(sections.length).toBeGreaterThan(2);
+		const html = sections
+			.slice(0, 2)
+			.map(
+				(section, index) =>
+					`<div class="fo-preview-section${index === 0 ? " fo-preview-first" : ""}" data-key="${section.key}">${section.html()}</div>`,
+			)
+			.join("");
+		expect(renderToHtml({ blocks }, { maxSections: 2 })).toEqual({
+			html,
+			sections: 2,
+			truncated: true,
+		});
+		expect(renderToHtml({ blocks }, { maxSections: 0 })).toEqual({
+			html: "",
+			sections: 0,
+			truncated: true,
+		});
+		const full = renderToHtml({ blocks }, { maxSections: sections.length });
+		expect(full.truncated).toBe(false);
+		expect(full.html).toContain(
+			`fo-preview-last" data-key="${sections.at(-1)?.key}"`,
+		);
+	});
+
+	it("emits the same section keys when the server and client parse Markdown separately", () => {
+		const markdown = Array.from(
+			{ length: 100 },
+			(_, i) => `Paragraph ${i}`,
+		).join("\n\n");
+		const client = parseMarkdown(markdown);
+		client.forEach((block, index) => {
+			block.id = `m${index}`;
+		});
+		const { sections } = new HtmlSections().build(client);
+		const server = renderToHtml({ markdown }, { maxSections: 2 });
+		expect(
+			[...server.html.matchAll(/data-key="([^"]+)"/g)].map((m) => m[1]),
+		).toEqual(sections.slice(0, 2).map((section) => section.key));
+	});
+});
