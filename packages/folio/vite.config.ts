@@ -113,6 +113,7 @@ export default defineConfig(({ mode }) => {
 							render: src("render.ts"),
 							"render-react": src("render-react.tsx"),
 							"render-vue": src("render-vue.ts"),
+							"render-server": src("render-server.ts"),
 							"load-full": src("load-full.ts"),
 						},
 						formats: ["es"],

@@ -7,7 +7,8 @@ import { HtmlSections, joinSections } from "../markdown/sections";
 import { FolioView } from "../render-react";
 import { highlightCode } from "../ui/highlight";
 import { blocksOfMarkdown, hasCodeBlock, outlineOf } from "./content";
-import { enhanceHtml, loadHighlighter } from "./dom";
+import { loadHighlighter } from "./dom";
+import { enhanceHtml } from "./enhance";
 import { renderShell } from "./shell";
 
 const MARKDOWN = [
@@ -83,8 +84,8 @@ describe("enhanceHtml", () => {
 describe("renderShell", () => {
 	it("writes a short document whole inside the renderer's markup", () => {
 		const blocks = blocksOfMarkdown(MARKDOWN);
-		const html = renderShell(blocks, {
-			virtual: false,
+		const { html } = renderShell(blocks, {
+			virtualize: false,
 			highlight: null,
 			links: false,
 		});
@@ -95,13 +96,14 @@ describe("renderShell", () => {
 
 	it("writes a long document's first sections, keyed as the browser renderer keys them, and a placeholder", () => {
 		const blocks = generateBlocks({ blocks: 3000, seed: 3 });
-		const html = renderShell(blocks, {
-			virtual: true,
+		const { html, truncated } = renderShell(blocks, {
+			virtualize: true,
 			highlight: null,
 			links: false,
 			scroller: "window",
 			theme: "dark",
 		});
+		expect(truncated).toBe(true);
 		expect(
 			html.startsWith(
 				'<div class="folio-view" data-theme="dark" data-scroller="window" data-folio-ssr=""><article class="fo-preview fo-preview-virtual">',

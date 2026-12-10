@@ -3,7 +3,7 @@ import type { VirtualSwitch } from "../virtualConfig";
 
 export type RenderTheme = "light" | "dark" | "auto";
 
-/** Attributes given to every link; `false` leaves links as serialized. */
+/** Attributes given to links with an href. `false` preserves target and rel. */
 export type LinkOptions = { target?: string; rel?: string } | false;
 
 /** The document: Markdown or blocks, one of the two. */

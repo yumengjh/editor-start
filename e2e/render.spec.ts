@@ -247,6 +247,75 @@ test("the mounted DOM does not grow with the document", async ({ page }) => {
 	expect(sizes[50_000].nodes).toBeLessThan(Math.max(2_000, sizes[5_000].nodes * 3));
 });
 
+test("vanilla adopts the server's sections and replaces its placeholder", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1200, height: 1000 });
+	const query = "mode=vanilla&ssr=1&repeat=60";
+	const response = await page.request.get(`/render?${query}`);
+	expect(response.ok()).toBe(true);
+	const html = await response.text();
+	expect(html).toContain('<article class="fo-preview fo-preview-virtual">');
+	expect(html).toMatch(
+		/<div class="fo-preview-section fo-preview-first" data-key="m0">\s*<h1>Renderer sample<\/h1>/,
+	);
+	expect(html).toContain('<div class="fo-view-placeholder"');
+	expect(html).toContain('<span class="fo-tk-keyword">');
+
+	type ProbeWindow = Window & { __ssrSections?: Map<string, HTMLElement> };
+	await page.addInitScript(
+		({ article, section }) => {
+			const observer = new MutationObserver(() => {
+				// The parser adds the placeholder after all the server sections.
+				if (!document.querySelector(`${article} > .fo-view-placeholder`)) return;
+				const sections = new Map<string, HTMLElement>();
+				for (const element of document.querySelectorAll<HTMLElement>(section)) {
+					const key = element.dataset.key;
+					if (key) sections.set(key, element);
+				}
+				(window as ProbeWindow).__ssrSections = sections;
+				observer.disconnect();
+			});
+			observer.observe(document, { childList: true, subtree: true });
+		},
+		{ article: ARTICLE, section: SECTION },
+	);
+
+	await open(page, query);
+	await expect(page.locator(`${ARTICLE} > .fo-view-placeholder`)).toHaveCount(0);
+	await expect(
+		page.locator(`${ARTICLE} > .fo-preview-spacer[data-from][data-to]`).first(),
+	).toBeAttached();
+	const retained = await page.locator(SECTION).evaluateAll((sections) => {
+		const server = (window as ProbeWindow).__ssrSections;
+		return sections.flatMap((section) => {
+			const key = section.getAttribute("data-key");
+			return key && server?.has(key)
+				? [{ key, sameNode: server.get(key) === section }]
+				: [];
+		});
+	});
+	expect(retained.length).toBeGreaterThanOrEqual(2);
+	expect(retained).toContainEqual({ key: "m0", sameNode: true });
+	expect(retained.filter(({ sameNode }) => !sameNode)).toEqual([]);
+});
+
+test("vanilla SSR is opt-in for sample and nocode documents", async ({ page }) => {
+	const nocode = await page.request.get(
+		"/render?mode=vanilla&ssr=1&doc=nocode&scroller=window",
+	);
+	expect(nocode.ok()).toBe(true);
+	const html = await nocode.text();
+	expect(html).toContain('data-scroller="window" data-folio-ssr=""');
+	expect(html).toContain('<article class="fo-preview"><h1>Renderer sample</h1>');
+	expect(html).not.toContain("<pre><code");
+	for (const query of ["mode=vanilla", "mode=vanilla&ssr=1&doc=bench"]) {
+		const response = await page.request.get(`/render?${query}`);
+		expect(response.ok()).toBe(true);
+		expect(await response.text()).not.toContain('<article class="fo-preview');
+	}
+});
+
 test("<FolioView> renders on the server and hydrates without re-rendering", async ({ page }) => {
 	// A long document: the server writes its first sections and a placeholder.
 	const response = await page.request.get("/render?repeat=60");
