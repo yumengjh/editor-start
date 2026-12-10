@@ -1,6 +1,6 @@
 {
   "name": "@yumg/yueditor",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A modular block-based Markdown editor with DOM, React and Vue entry points.",
   "license": "MIT",
   "type": "module",
