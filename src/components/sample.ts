@@ -7,7 +7,7 @@ Folio 是一个基于**块**的 Markdown 编辑器。每一段、每个列表项
 ## 快速上手
 
 - 输入 \`/\` 唤出块菜单，插入标题、列表、代码、表格、图片……
-- 选中文字，使用浮动工具栏设置 **粗体**、*斜体*、~~删除线~~、\`行内代码\` 和 [链接](https://commonmark.org)
+- 选中文字，使用浮动工具栏设置 **粗体**、*斜体*、<u>下划线</u>、~~删除线~~、\`行内代码\` 和 [链接](https://commonmark.org)
 - 直接书写 Markdown：行首输入 \`# \`、\`- \`、\`1. \`、\`[] \`、\`> \` 会自动转换
 - 拖动左侧的 ⋮⋮ 手柄调整顺序，点击它打开块菜单
 - 按 \`Esc\` 选中当前块，\`Shift + ↑/↓\` 扩选，\`Ctrl/⌘ + C\` 复制为 Markdown
@@ -31,14 +31,14 @@ Folio 是一个基于**块**的 Markdown 编辑器。每一段、每个列表项
 ## 代码与表格
 
 \`\`\`ts
-// 注册一个自定义块，只需描述它的 schema 与视图
-registerSchema({ type: "kanban", content: false, ... });
-registerBlockView("kanban", KanbanBlock);
+// 注册一个自定义块：数据、视图和斜杠菜单项写在一起
+defineBlock({ type: "kanban", component: KanbanBlock, slash: { label: "看板" } });
 \`\`\`
 
 | 快捷键 | 作用 |
 | --- | --- |
 | Ctrl/⌘ + B | 粗体 |
+| Ctrl/⌘ + U | 下划线 |
 | Ctrl/⌘ + Z | 撤销 |
 | Ctrl/⌘ + / | 快捷键帮助 |
 
@@ -54,7 +54,7 @@ Folio is a **block-based** Markdown editor. Every paragraph, list item and table
 ## Getting started
 
 - Type \`/\` to open the block menu and insert headings, lists, code, tables, images…
-- Select text to format it as **bold**, *italic*, ~~strikethrough~~, \`inline code\` or a [link](https://commonmark.org)
+- Select text to format it as **bold**, *italic*, <u>underline</u>, ~~strikethrough~~, \`inline code\` or a [link](https://commonmark.org)
 - Just write Markdown: \`# \`, \`- \`, \`1. \`, \`[] \` and \`> \` at the start of a line convert automatically
 - Drag the ⋮⋮ handle to reorder blocks, click it for the block menu
 - Press \`Esc\` to select a block, \`Shift + ↑/↓\` to extend, \`Ctrl/⌘ + C\` to copy as Markdown
@@ -78,14 +78,14 @@ Folio is a **block-based** Markdown editor. Every paragraph, list item and table
 ## Code and tables
 
 \`\`\`ts
-// A custom block is just a schema plus a view
-registerSchema({ type: "kanban", content: false, ... });
-registerBlockView("kanban", KanbanBlock);
+// A custom block: data, view and slash-menu item in one place
+defineBlock({ type: "kanban", component: KanbanBlock, slash: { label: "Kanban" } });
 \`\`\`
 
 | Shortcut | Action |
 | --- | --- |
 | Ctrl/⌘ + B | Bold |
+| Ctrl/⌘ + U | Underline |
 | Ctrl/⌘ + Z | Undo |
 | Ctrl/⌘ + / | Shortcut help |
 

@@ -252,6 +252,35 @@ const html = serializeHtml(parseMarkdown(post.body));
 
 `createEditor()` 是浏览器 API，调用时同步挂载，没有占位阶段，在服务端不要调用。
 
+## 注意事项
+
+接入时容易出问题的地方集中在这里，细节见前面各节。
+
+**引入与部署**
+
+- `style.css` 要自己导入，JS 不会自动带上；漏了它编辑器没有样式。
+- 原生页面和 Vue 页面也要安装 `react`、`react-dom`：完整编辑器内部用 React 渲染。页面里完全不能有 React 时用“模块化入口”。
+- 按需加载的部分是 `dist` 里带哈希的文件，主文件用相对路径导入它们。用 Vite、webpack 等构建工具时它们会自动打包进去；自己托管 `dist` 时要整个目录一起发布，不要只拷 `index.js`，否则版本历史、源码视图这些功能会显示加载失败。不想管这些文件时用单文件版 `folio.standalone.js`。
+- `layout: "page"` 要给容器一个高度，否则编辑器只有最小高度 18rem。
+
+**配置**
+
+- `theme` 是受控值，传了就要同时传 `onThemeChange`，否则顶栏的主题按钮点了不会变；只要初始值时用 `defaultTheme`。
+- `value` 是受控 Markdown，每次修改都要生成整篇文本。长文档用 `defaultValue`，在 `onChange` 里防抖后调用 `getMarkdown()`。
+- `storageKey` 在同一个域名下要每篇文档唯一，两个编辑器用同一个键会互相覆盖草稿和版本。数据只在当前浏览器里，不能代替服务端保存。
+- 图片默认转成 data URL 存进文档，大图会让文档和版本变得很大。正式使用时提供 `uploadImage`，返回上传后的地址。
+- `confirm` 默认用 `window.confirm`，在不允许弹窗的环境（如部分嵌入式 WebView）里要换成自己的对话框。
+
+**内容**
+
+- 下划线、颜色、字号在 Markdown 里保存为 `<u>`、`<span style>`。在别处渲染这份 Markdown 时，渲染器要允许内联 HTML，清洗白名单要放行 `u` 和 `span` 的 `style`，否则文字还在，格式会丢。
+- `getHTML()` 会转义文字、把 `javascript:` 这类链接换成 `#`，但它在浏览器里生成，用户可以绕过。存到服务端或展示给其他人之前，仍要在服务端按自己的白名单清洗。
+
+**按需加载**
+
+- 下载失败后，编辑器给模块地址加上查询参数重新下载。这个做法在 Chrome 里验证过；Safari 的错误信息里没有模块地址，重试可能不成功，这时刷新页面即可。
+- 网络慢和下载失败的提示由编辑器显示；下载编辑器本身那一段，编辑器的代码还没到，提示由宿主负责，见上一节。
+
 ## 实例方法（`FolioAPI`）
 
 React 中通过 `ref` 获取，原生用法由 `createEditor` 返回（另有 `update` 和 `destroy`）。
@@ -397,7 +426,6 @@ createEditor(el, {
 Markdown 没有下划线、颜色、字号、对齐的语法，Folio 用在其他渲染器里也安全的写法保存，可无损往返：
 
 - 下划线：`<u>文字</u>`（快捷键 `Ctrl/⌘ + U`）
-
 - 文字颜色 / 背景色 / 字号：`<span style="color: #245bdb; background-color: #ffd00059; font-size: 19px">文字</span>`
 - 对齐 / 行高 / 正文缩进：写在块末尾的注释里，`正文 <!-- indent: 1; align: center; line-height: 2 -->`，其他渲染器不会显示它。
 

@@ -19,6 +19,8 @@
 
 页面里完全不能有 React、只需要基础格式时，用另一套[模块化入口](packages/folio/README.md#模块化入口)：基于 contentEditable 的最小编辑器，功能按子路径单独导入。
 
+接入前建议看一遍包文档的[注意事项](packages/folio/README.md#注意事项)：样式导入、整目录部署、受控主题、`storageKey` 唯一、图片上传和服务端清洗。
+
 原生 JavaScript、Vue、React 三种接入方式的完整示例（评论区、公告编辑、文档编辑与按需加载记录、主题和语言切换）在相邻的演示项目 `yueditor-examples` 里。
 
 ## 快速开始
@@ -152,4 +154,5 @@ defineBlock<{ src: string }>({
 - 跨块选区和输入法在 Chromium 中用模拟输入法测试过；Safari、Firefox 与真实中文 / 日文输入法需要手测，清单见 [ime-spike.md](docs/design/ime-spike.md)。
 - 源码模式是一个完整的文本框，10 万块级别的文档在源码模式下打开较慢；所见即所得与双栏的渲染侧不受影响。
 - 图片以 data URL 存储，大图会让文档和版本变大。
+- 按需加载的文件下载失败后可以重试，这在 Chrome 中验证过；Safari 上重试能否成功还没有验证，最坏情况需要刷新页面。
 - 数据只保存在当前浏览器（IndexedDB）；目前只保存一篇文档，没有后端和协作，同一文档在多个标签页同时编辑时以最后保存的为准。
