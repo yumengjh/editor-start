@@ -33,6 +33,7 @@
       "import": "./dist/sync.js"
     },
     "./style.css": "./dist/style.css",
+    "./render.css": "./dist/render.css",
     "./standalone": "./dist/folio.standalone.js",
     "./package.json": "./package.json",
     "./modular": {
