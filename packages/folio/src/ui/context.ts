@@ -11,6 +11,7 @@ import type { FolioAPI } from "../options";
 import { idleThrottle } from "../store/schedule";
 import type { EditorState, EditorStore } from "../store/store";
 import { createWatcher, type StateWatcher } from "../store/watch";
+import type { ResolvedVirtual } from "../virtualConfig";
 
 /** Imperative bridge so the focused text block can drive the open slash menu. */
 export interface SlashHandle {
@@ -21,9 +22,9 @@ export interface SlashHandle {
 /** Instance-level options the views need (already resolved with defaults). */
 export interface ViewOptions {
 	readOnly: boolean;
-	virtualize: boolean | "auto";
-	virtualSource: boolean | "auto";
-	virtualPreview: boolean | "auto";
+	virtualize: ResolvedVirtual;
+	virtualSource: ResolvedVirtual;
+	virtualPreview: ResolvedVirtual;
 	slashMenu: boolean;
 	/** Slash / "turn into" item ids to offer; null means every registered item. */
 	slashItems: string[] | null;

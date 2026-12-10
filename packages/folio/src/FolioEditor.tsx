@@ -32,6 +32,7 @@ import {
 import { focusEnd, insertBlock, setBlocksType } from "./store/commands";
 import { connectHost, type HostConnection, type SaveState } from "./store/host";
 import { createStorage, type Storage } from "./store/persist";
+import { whenIdle } from "./store/schedule";
 import { defaultSettings, EditorStore } from "./store/store";
 import {
 	MODES,
@@ -58,14 +59,17 @@ import { Icons } from "./ui/icons";
 import { LazyBoundary } from "./ui/LazyPart";
 import { richControllers } from "./ui/RichText";
 import { SlashMenu } from "./ui/SlashMenu";
-import { SourceViews } from "./ui/sourceViewLoader";
-import {
-	PreviewView,
-	preloadVirtualPreview,
-	WysiwygView,
-	wantsVirtualPreview,
-} from "./ui/Views";
+import { preloadSourceViews, SourceViews } from "./ui/sourceViewLoader";
+import { PreviewView, preloadVirtualPreview, WysiwygView } from "./ui/Views";
 import { HistoryButton, useVersionsHost, VersionsOverlay } from "./ui/versions";
+import {
+	preloadsNow,
+	resolveVirtual,
+	VIRTUAL_PREVIEW_DEFAULTS,
+	VIRTUAL_SOURCE_DEFAULTS,
+	VIRTUALIZE_DEFAULTS,
+	virtualKey,
+} from "./virtualConfig";
 
 export interface FolioEditorProps extends FolioOptions {
 	style?: CSSProperties;
@@ -294,17 +298,30 @@ function EditorRoot({
 	}, [layer]);
 
 	const slashKey = keyOf(props.slashMenu);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: slashMenu is tracked by value through slashKey
+	const virtualizeKey = virtualKey(props.virtualize);
+	const virtualSourceKey = virtualKey(props.virtualSource);
+	const virtualPreviewKey = virtualKey(props.virtualPreview);
+	// A compact box grows with its content, so it defaults to full rendering.
+	const virtualFallback = props.layout === "compact" ? false : "auto";
+	// biome-ignore lint/correctness/useExhaustiveDependencies: option objects are tracked by value via their keys
 	const viewOptions = useMemo<ViewOptions>(
 		() => ({
 			readOnly: Boolean(props.readOnly),
-			// A compact box grows with its content, so it has no viewport to window.
-			virtualize:
-				props.virtualize ?? (props.layout === "compact" ? false : "auto"),
-			virtualSource:
-				props.virtualSource ?? (props.layout === "compact" ? false : "auto"),
-			virtualPreview:
-				props.virtualPreview ?? (props.layout === "compact" ? false : "auto"),
+			virtualize: resolveVirtual(
+				props.virtualize,
+				VIRTUALIZE_DEFAULTS,
+				virtualFallback,
+			),
+			virtualSource: resolveVirtual(
+				props.virtualSource,
+				VIRTUAL_SOURCE_DEFAULTS,
+				virtualFallback,
+			),
+			virtualPreview: resolveVirtual(
+				props.virtualPreview,
+				VIRTUAL_PREVIEW_DEFAULTS,
+				virtualFallback,
+			),
 			slashMenu: props.slashMenu !== false && !props.readOnly,
 			slashItems: Array.isArray(props.slashMenu) ? props.slashMenu : null,
 			inlineToolbar: props.inlineToolbar !== false && !props.readOnly,
@@ -316,10 +333,10 @@ function EditorRoot({
 		}),
 		[
 			props.readOnly,
-			props.virtualize,
-			props.virtualSource,
-			props.virtualPreview,
-			props.layout,
+			virtualizeKey,
+			virtualSourceKey,
+			virtualPreviewKey,
+			virtualFallback,
 			slashKey,
 			props.inlineToolbar,
 			props.blockHandles,
@@ -744,14 +761,18 @@ function Frame({
 function Body({ toolbarItems }: { toolbarItems: ToolbarItem[] }) {
 	const { store, options } = useRuntime();
 	const mode = useEditor((s) => s.mode);
-	// A long document downloads the sectioned preview ahead (about 6 KB), so
-	// opening the preview does not wait for it.
-	const longPreview = useEditor((s) =>
-		wantsVirtualPreview(options.virtualPreview, s.blocks.length),
+	const sourcePreload = useEditor((s) =>
+		preloadsNow(options.virtualSource, s.blocks.length),
+	);
+	const previewPreload = useEditor((s) =>
+		preloadsNow(options.virtualPreview, s.blocks.length),
 	);
 	useEffect(() => {
-		if (longPreview) preloadVirtualPreview();
-	}, [longPreview]);
+		if (sourcePreload) return whenIdle(() => preloadSourceViews(true));
+	}, [sourcePreload]);
+	useEffect(() => {
+		if (previewPreload) return whenIdle(preloadVirtualPreview);
+	}, [previewPreload]);
 	const settings = useEditor((s) => s.settings);
 	const showOutline = settings.outline && mode !== "split";
 	return (

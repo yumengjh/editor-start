@@ -19,21 +19,8 @@ export const SourceViews = lazyPart(() =>
 	loadSourceViews().then((module) => module.default),
 );
 
-/** Above this many blocks, `virtualSource: "auto"` uses CodeMirror. */
-export const VIRTUAL_SOURCE_BLOCKS = 1000;
-
-export function wantsVirtualSource(
-	option: boolean | "auto",
-	blocks: number,
-): boolean {
-	return (
-		option === true || (option === "auto" && blocks > VIRTUAL_SOURCE_BLOCKS)
-	);
-}
-
 /**
- * Start downloading what source or split mode will render (the pointer is
- * on its button): the views, and CodeMirror when the document will use it.
+ * Start downloading the source and split views, plus CodeMirror when requested.
  */
 export function preloadSourceViews(virtual: boolean) {
 	SourceViews.preload();

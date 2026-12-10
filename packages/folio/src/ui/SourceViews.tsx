@@ -13,6 +13,7 @@ import {
 	blockOffset,
 	relativeTop,
 } from "../dom/blockGeometry";
+import { isVirtual } from "../virtualConfig";
 import { BlockList } from "./BlockList";
 import { useEditor, useRuntime } from "./context";
 import { LazyBoundary, lazyPart } from "./LazyPart";
@@ -20,7 +21,6 @@ import { retryableImport } from "./lazyImport";
 import { TextareaSource } from "./source/TextareaSource";
 import type { SourceEditorProps, SourceGeometry } from "./source/types";
 import * as sourceCommands from "./sourceCommands";
-import { wantsVirtualSource } from "./sourceViewLoader";
 
 export { sourceCommands };
 
@@ -61,7 +61,7 @@ function SourcePane({
 	const scroller = scrollerRef ?? ownScroller;
 	// Decided once per mount: the editor does not change while it is open.
 	const [virtual] = useState(() =>
-		wantsVirtualSource(options.virtualSource, store.state.blocks.length),
+		isVirtual(options.virtualSource, store.state.blocks.length),
 	);
 	const props: SourceEditorProps = {
 		scroller,

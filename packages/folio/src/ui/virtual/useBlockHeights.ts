@@ -7,6 +7,7 @@ import {
 	useState,
 } from "react";
 import type { Block } from "../../model/types";
+import { whenIdle } from "../../store/schedule";
 import type { EditorStore } from "../../store/store";
 import { retryableImport } from "../lazyImport";
 import type { HeightEstimator } from "./estimator";
@@ -14,8 +15,8 @@ import type { Measurement } from "./types";
 import type { VirtualListHandle } from "./VirtualList";
 
 /**
- * The windowing code (list, height estimator) is a separate chunk: documents
- * that never reach the virtualization threshold never download it.
+ * Load the windowing code (list, height estimator) in a separate chunk
+ * when a document needs it or is eligible for idle preloading.
  */
 export type VirtualRuntime = typeof import("./virtualRuntime");
 const importRuntime = retryableImport(() => import("./virtualRuntime"));
@@ -36,10 +37,13 @@ function loadRuntime(): Promise<VirtualRuntime> {
 }
 
 /**
- * The windowing code once loaded; starts loading when `needed`. `failed` is
- * set when the download failed, and `retry` starts it again.
+ * Load immediately when `needed`, or in idle time when `preload` is set.
+ * `failed` reports a download failure and `retry` starts loading again.
  */
-export function useVirtualRuntime(needed: boolean): {
+export function useVirtualRuntime(
+	needed: boolean,
+	preload: boolean,
+): {
 	runtime: VirtualRuntime | null;
 	failed: boolean;
 	retry(): void;
@@ -48,21 +52,27 @@ export function useVirtualRuntime(needed: boolean): {
 	const [failed, setFailed] = useState(false);
 	const [attempt, setAttempt] = useState(0);
 	useEffect(() => {
-		if (!needed || runtime) return;
+		if (runtime || (!needed && !preload)) return;
 		void attempt;
 		let active = true;
-		loadRuntime().then(
-			(value) => {
-				if (active) setRuntime(value);
-			},
-			() => {
-				if (active) setFailed(true);
-			},
-		);
+		const load = () => {
+			loadRuntime().then(
+				(value) => {
+					if (active) setRuntime(value);
+				},
+				() => {
+					if (active) setFailed(true);
+				},
+			);
+		};
+		let cancelIdle: (() => void) | undefined;
+		if (needed) load();
+		else cancelIdle = whenIdle(load);
 		return () => {
 			active = false;
+			cancelIdle?.();
 		};
-	}, [needed, runtime, attempt]);
+	}, [needed, preload, runtime, attempt]);
 	const retry = useCallback(() => {
 		setFailed(false);
 		setAttempt((value) => value + 1);

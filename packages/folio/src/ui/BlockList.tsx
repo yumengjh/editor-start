@@ -19,6 +19,7 @@ import {
 	selectedBlocks,
 	writeBlocksToClipboard,
 } from "../store/commands";
+import { isVirtual, preloadsNow } from "../virtualConfig";
 import { BlockMenu } from "./BlockMenu";
 import { BlockView } from "./BlockView";
 import { startBlockDrag } from "./blockDrag";
@@ -37,9 +38,6 @@ import { useBlockHeights, useVirtualRuntime } from "./virtual/useBlockHeights";
 import { useBlockPins } from "./virtual/useBlockPins";
 import type { VirtualListHandle } from "./virtual/VirtualList";
 
-const AUTO_VIRTUALIZE_AFTER = 300;
-/** Fetch the windowing code a little before a growing document needs it. */
-const PRELOAD_VIRTUAL_AFTER = 200;
 /**
  * Until the windowing code arrives, a document just past the threshold
  * renders in full; a longer one renders nothing rather than every block.
@@ -62,17 +60,15 @@ export function BlockList(props: Props) {
 	const activeId = useEditor((s) => s.activeId);
 	const slashId = useEditor((s) => s.slash?.blockId);
 	const font = useEditor((s) => s.settings.font);
-	const wantVirtual =
-		options.virtualize === true ||
-		(options.virtualize !== false && blocks.length > AUTO_VIRTUALIZE_AFTER);
+	const wantVirtual = isVirtual(options.virtualize, blocks.length);
+	// WYSIWYG has no mode button to hover, so only idle preloading applies.
+	const preloadVirtual =
+		!wantVirtual && preloadsNow(options.virtualize, blocks.length);
 	const {
 		runtime,
 		failed: virtualFailed,
 		retry: retryVirtual,
-	} = useVirtualRuntime(
-		options.virtualize === true ||
-			(options.virtualize !== false && blocks.length > PRELOAD_VIRTUAL_AFTER),
-	);
+	} = useVirtualRuntime(wantVirtual, preloadVirtual);
 	const virtual = wantVirtual && runtime !== null;
 	const loadingVirtual = wantVirtual && runtime === null;
 	const root = useRef<HTMLDivElement>(null);
@@ -629,6 +625,7 @@ export function BlockList(props: Props) {
 					}
 					renderItem={renderBlock}
 					pinnedKeys={pinnedKeys}
+					overscan={options.virtualize.overscan}
 					onMeasure={onMeasure}
 					scrollTarget={findEditorScroller}
 				/>
