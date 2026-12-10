@@ -30,6 +30,7 @@ const lazyParts = [
 	{ part: "version controller", marker: "the document kept changing during the restore" },
 	{ part: "virtual list", marker: "fo-virtual-spacer" },
 	{ part: "source and split views", marker: "fo-split-divider" },
+	{ part: "CodeMirror source editor", marker: "fo-ln-active" },
 	{ part: "find panel", marker: "fo-find-count" },
 ];
 
@@ -57,6 +58,15 @@ test("the full editor's entries load heavy parts lazily", () => {
 		expect(contains(all, marker), `${part} is in the editor's first download`).toBe(false);
 		expect(contains(reachable, marker), `${part} is reachable as a lazy chunk`).toBe(true);
 	}
+	// Source mode with the textarea does not download CodeMirror: it is a
+	// chunk of its own, not imported statically by the source views.
+	const sourceViews = [...reachable].find((file) =>
+		readFileSync(new URL(file, dist), "utf8").includes("fo-split-divider"),
+	);
+	expect(sourceViews, "source views chunk").toBeDefined();
+	const withViews = staticGraph(sourceViews as string);
+	for (const marker of ["fo-ln-active", "cm-gutterElement"])
+		expect(contains(withViews, marker), `${marker} loads with the source views`).toBe(false);
 	// The standalone file stays self-contained: no chunk imports at all.
 	const standalone = readFileSync(new URL("folio.standalone.js", dist), "utf8");
 	expect(standalone).not.toMatch(/import\(\s*["']\.\//);

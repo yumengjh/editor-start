@@ -3,7 +3,7 @@ import type * as SourceCommands from "./sourceCommands";
 
 const importViews = retryableImport(() => import("./SourceViews"));
 
-/** Commands become available before the lazy view mounts its textarea. */
+/** Commands become available before the lazy view mounts its editor. */
 export let sourceCommands: typeof SourceCommands | undefined;
 
 export async function loadSourceViews() {

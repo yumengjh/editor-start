@@ -66,6 +66,21 @@ test("source view: a failed download can be closed back to WYSIWYG", async ({ pa
 	await expect(page.locator(".fo-md-source textarea")).toBeVisible();
 });
 
+test("CodeMirror source editor: slow and failed downloads, then retry", async ({ page }) => {
+	const heal = await broken(page, "**/CmSource-*.js*");
+	await page.goto("/?virtualSource=1");
+	await expect(page.locator(".fo-blocks .fo-blk").first()).toBeVisible();
+	await page.getByRole("tab", { name: "源码" }).click();
+	const alert = page.getByRole("alert");
+	await expect(alert).toContainText("源码视图加载失败");
+	await heal();
+	await slow(page, "**/CmSource-*.js*", 1200);
+	await alert.getByRole("button", { name: "重试" }).click();
+	await expect(page.getByText("正在加载源码视图…")).toBeVisible();
+	await expect(page.locator(".fo-md-source .cm-content")).toBeVisible({ timeout: 10_000 });
+	await expect(page.locator(".fo-load-notice .fo-load-card")).toHaveCount(0);
+});
+
 test("find: a slow download shows a notice, then the panel", async ({ page }) => {
 	await slow(page, "**/FindPanel-*.js*", 1200);
 	await page.goto("/");
