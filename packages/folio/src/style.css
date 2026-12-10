@@ -1940,6 +1940,56 @@ body.fo-dragging-blocks * {
 	min-height: 1.75em;
 }
 
+/* The CodeMirror source editor (large documents), styled like the textarea.
+   Three classes beat CodeMirror's injected base theme. */
+.fo-md-source.fo-cm-source {
+	font-family: var(--fo-font-mono);
+	tab-size: 2;
+}
+.fo-md-source.fo-cm-source .cm-editor {
+	background: transparent;
+	color: var(--fo-text);
+}
+.fo-md-source.fo-cm-source .cm-editor.cm-focused {
+	outline: none;
+}
+.fo-md-source.fo-cm-source .cm-scroller {
+	font-family: inherit;
+	line-height: inherit;
+}
+.fo-md-source.fo-cm-source .cm-content {
+	padding: 0;
+	caret-color: var(--fo-text);
+}
+.fo-md-source.fo-cm-source .cm-line {
+	padding: 0;
+}
+.fo-md-source.fo-cm-source .cm-content ::selection,
+.fo-md-source.fo-cm-source .cm-content::selection {
+	background: var(--fo-sel);
+}
+.fo-md-source.fo-cm-source .cm-placeholder {
+	color: var(--fo-text-3);
+}
+.fo-md-source.fo-cm-source .cm-line.fo-ln-active {
+	background: var(--fo-accent-soft);
+	box-shadow:
+		-0.6rem 0 0 var(--fo-accent-soft),
+		0.6rem 0 0 var(--fo-accent-soft);
+}
+.fo-md-source.fo-cm-source .cm-gutters {
+	border: 0;
+	background: transparent;
+	color: var(--fo-text-3);
+	font-size: 0.75rem;
+}
+.fo-md-source.fo-cm-source .cm-lineNumbers .cm-gutterElement {
+	min-width: 2.2rem;
+	padding: 0 0.8rem 0 0;
+	text-align: right;
+	user-select: none;
+}
+
 .fo-split {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr);

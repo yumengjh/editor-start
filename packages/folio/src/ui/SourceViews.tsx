@@ -1,11 +1,11 @@
 import {
+	type RefObject,
 	useCallback,
 	useEffect,
 	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
-	useSyncExternalStore,
 } from "react";
 import {
 	blockHeight,
@@ -13,12 +13,12 @@ import {
 	blockOffset,
 	relativeTop,
 } from "../dom/blockGeometry";
-import type { SourceEdit } from "../source";
-import type { EditorStore } from "../store/store";
 import { BlockList } from "./BlockList";
-import { CodeArea, handleIndentKeys } from "./CodeArea";
 import { useEditor, useRuntime } from "./context";
-import { highlightMarkdown } from "./highlight";
+import { LazyBoundary, lazyPart } from "./LazyPart";
+import { retryableImport } from "./lazyImport";
+import { TextareaSource } from "./source/TextareaSource";
+import type { SourceEditorProps, SourceGeometry } from "./source/types";
 import * as sourceCommands from "./sourceCommands";
 
 export { sourceCommands };
@@ -27,143 +27,72 @@ export { sourceCommands };
 /* Markdown source                                                     */
 /* ------------------------------------------------------------------ */
 
+/** Above this many blocks, `virtualSource: "auto"` uses CodeMirror. */
+const VIRTUAL_SOURCE_BLOCKS = 1000;
+
+/** CodeMirror is its own chunk: the textarea never downloads it. */
+const importCmSource = retryableImport(() => import("./source/CmSource"));
+const CmSource = lazyPart<SourceEditorProps>(() =>
+	importCmSource().then((module) => module.default),
+);
+
 interface SourceProps {
-	scrollerRef?: React.Ref<HTMLDivElement>;
-	layerRef?: React.Ref<HTMLDivElement>;
+	scrollerRef?: RefObject<HTMLDivElement | null>;
+	geometry?: { current: SourceGeometry | null };
 	activeLines?: [number, number] | null;
 	onCaretLine?(line: number): void;
 	onScroll?(): void;
 	lineNumbers?: boolean;
 }
 
-const sourceSelections = new WeakMap<
-	EditorStore,
-	{
-		revision: number;
-		start: number;
-		end: number;
-		direction: HTMLTextAreaElement["selectionDirection"];
-	}
->();
-
 function SourcePane({
 	scrollerRef,
-	layerRef,
+	geometry,
 	activeLines,
 	onCaretLine,
 	onScroll,
 	lineNumbers,
 }: SourceProps) {
-	const { store, t, options } = useRuntime();
-	const markdown = useSyncExternalStore(
-		store.subscribeSource,
-		store.getSourceMarkdown,
-		store.getSourceMarkdown,
+	const { store, options } = useRuntime();
+	const ownScroller = useRef<HTMLDivElement>(null);
+	const scroller = scrollerRef ?? ownScroller;
+	// Decided once per mount: the editor does not change while it is open.
+	const [virtual] = useState(
+		() =>
+			options.virtualSource === true ||
+			(options.virtualSource === "auto" &&
+				store.state.blocks.length > VIRTUAL_SOURCE_BLOCKS),
 	);
-	const highlight = useCallback((v: string) => highlightMarkdown(v), []);
-	const textarea = useRef<HTMLTextAreaElement>(null);
-
-	useLayoutEffect(() => {
-		const input = textarea.current;
-		if (!input) return;
-		const saved = sourceSelections.get(store);
-		if (saved?.revision === store.state.revision) {
-			input.setSelectionRange(saved.start, saved.end, saved.direction);
-		}
-		return () => {
-			// Source and split each mount a textarea. Keep the range while its
-			// document revision still matches, without taking focus from the header.
-			sourceSelections.set(store, {
-				revision: store.state.revision,
-				start: input.selectionStart,
-				end: input.selectionEnd,
-				direction: input.selectionDirection,
-			});
-		};
-	}, [store]);
-
-	const onChange = useCallback(
-		(value: string, edit?: SourceEdit) =>
-			store.setFromSource(value, "source", edit),
-		[store],
-	);
-
+	const props: SourceEditorProps = {
+		scroller,
+		geometry,
+		lineNumbers,
+		activeLines,
+		onCaretLine,
+	};
 	return (
 		<div
 			className="fo-scroller fo-source-scroller"
 			data-scroller=""
-			ref={scrollerRef}
+			data-source-editor={virtual ? "codemirror" : "textarea"}
+			ref={scroller}
 			onScroll={onScroll}
 		>
 			<div className="fo-page fo-source-page">
-				<CodeArea
-					className="fo-md-source"
-					value={markdown}
-					onChange={onChange}
-					trackEdits
-					highlight={highlight}
-					textareaRef={textarea}
-					layerRef={layerRef}
-					lineNumbers={lineNumbers}
-					activeLines={activeLines}
-					readOnly={options.readOnly}
-					placeholder={t("source.placeholder")}
-					ariaLabel={t("modes.source")}
-					onKeyDown={(e) => {
-						if (!handleIndentKeys(e) && e.key === "Enter") continueList(e);
-					}}
-					onSelect={(e) => {
-						const ta = e.currentTarget;
-						onCaretLine?.(
-							ta.value.slice(0, ta.selectionStart).split("\n").length - 1,
-						);
-					}}
-				/>
+				{virtual ? (
+					<LazyBoundary
+						part="source"
+						kind="fill"
+						onClose={() => store.setMode("wysiwyg")}
+					>
+						<CmSource {...props} />
+					</LazyBoundary>
+				) : (
+					<TextareaSource {...props} />
+				)}
 			</div>
 		</div>
 	);
-}
-
-/** Enter inside a Markdown list item continues the list (empty item ends it). */
-function continueList(e: React.KeyboardEvent<HTMLTextAreaElement>) {
-	if (
-		e.shiftKey ||
-		e.metaKey ||
-		e.ctrlKey ||
-		e.altKey ||
-		e.nativeEvent.isComposing
-	)
-		return;
-	const ta = e.currentTarget;
-	const { selectionStart: s, value } = ta;
-	if (s !== ta.selectionEnd) return;
-	const lineStart = value.lastIndexOf("\n", s - 1) + 1;
-	const line = value.slice(lineStart, s);
-	const m = line.match(/^(\s*)([-*+]|(\d+)([.)]))(\s+)(\[[ xX]\]\s+)?(.*)$/);
-	const q = !m && line.match(/^(\s*(?:>\s?)+)(.*)$/);
-	if (!m && !q) return;
-	e.preventDefault();
-	if (m) {
-		if (!m[7].trim() && !m[6]?.trim()) {
-			ta.setSelectionRange(lineStart, s);
-			document.execCommand("insertText", false, "");
-			return;
-		}
-		const marker = m[3] ? `${Number(m[3]) + 1}${m[4]}` : m[2];
-		const task = m[6] ? "[ ] " : "";
-		document.execCommand(
-			"insertText",
-			false,
-			`\n${m[1]}${marker}${m[5]}${task}`,
-		);
-	} else if (q) {
-		if (!q[2].trim()) {
-			ta.setSelectionRange(lineStart, s);
-			document.execCommand("insertText", false, "");
-			return;
-		}
-		document.execCommand("insertText", false, `\n${q[1].trimEnd()} `);
-	}
 }
 
 function SourceView() {
@@ -185,7 +114,7 @@ function SplitView() {
 	const sync = useEditor((s) => s.settings.syncScroll);
 	const left = useRef<HTMLDivElement>(null);
 	const right = useRef<HTMLDivElement>(null);
-	const layer = useRef<HTMLDivElement>(null);
+	const geometry = useRef<SourceGeometry | null>(null);
 	const driver = useRef<"left" | "right" | null>(null);
 	const lock = useRef(0);
 	const [sourceCursor, setSourceCursor] = useState<string | null>(null);
@@ -207,25 +136,15 @@ function SplitView() {
 			R.scrollTop = R.scrollHeight;
 			return;
 		}
-		const lines = layer.current?.children;
+		const g = geometry.current;
 		const list = R.querySelector<HTMLElement>(".fo-blocks");
-		if (!lines?.length || !list) return;
+		if (!g?.lineCount() || !list) return;
 		const st = L.scrollTop;
-		let lo = 0;
-		let hi = lines.length;
-		while (lo < hi) {
-			const mid = (lo + hi) >>> 1;
-			if (relativeTop(lines[mid], L) <= st) lo = mid + 1;
-			else hi = mid;
-		}
-		const index = store.indexAtSourceLine(Math.max(0, lo - 1));
+		const index = store.indexAtSourceLine(g.lineAt(st));
 		const range = store.getRanges()[index];
 		if (!range) return;
-		const a = lines[range.from];
-		const b = lines[range.to] ?? a;
-		if (!a || !b) return;
-		const top = relativeTop(a, L);
-		const bottom = relativeTop(b, L) + b.getBoundingClientRect().height;
+		const top = g.lineTop(range.from);
+		const bottom = g.lineBottom(Math.min(range.to, g.lineCount() - 1));
 		const frac = Math.max(
 			0,
 			Math.min(1, (st - top) / Math.max(1, bottom - top)),
@@ -251,23 +170,20 @@ function SplitView() {
 			return;
 		}
 		const list = R.querySelector<HTMLElement>(".fo-blocks");
-		const lines = layer.current?.children;
-		if (!list || !lines?.length) return;
+		const g = geometry.current;
+		if (!list || !g?.lineCount()) return;
 		const tree = store.blockTree;
 		const st = R.scrollTop - relativeTop(list, R);
 		const index = blockIndexAtOffset(list, tree, st);
 		const range = store.getRanges()[index];
 		if (!range) return;
-		const a = lines[range.from];
-		const b = lines[range.to] ?? a;
-		if (!a || !b) return;
 		const elTop = blockOffset(list, tree, index);
 		const frac = Math.max(
 			0,
 			Math.min(1, (st - elTop) / Math.max(1, blockHeight(list, tree, index))),
 		);
-		const top = relativeTop(a, L);
-		const bottom = relativeTop(b, L) + b.getBoundingClientRect().height;
+		const top = g.lineTop(range.from);
+		const bottom = g.lineBottom(Math.min(range.to, g.lineCount() - 1));
 		L.scrollTop = top + frac * (bottom - top) - Math.max(0, elTop - st);
 	}, [store, sync]);
 
@@ -314,9 +230,9 @@ function SplitView() {
 	useLayoutEffect(() => {
 		if (!activeLines || driver.current === "left") return;
 		const L = left.current;
-		const line = layer.current?.children[activeLines[0]];
-		if (!L || !line) return;
-		const top = relativeTop(line, L);
+		const g = geometry.current;
+		if (!L || !g || activeLines[0] >= g.lineCount()) return;
+		const top = g.lineTop(activeLines[0]);
 		if (top < L.scrollTop || top > L.scrollTop + L.clientHeight - 40) {
 			L.scrollTop = top - L.clientHeight / 3;
 		}
@@ -337,7 +253,7 @@ function SplitView() {
 			>
 				<SourcePane
 					scrollerRef={left}
-					layerRef={layer}
+					geometry={geometry}
 					activeLines={activeLines}
 					onCaretLine={onCaretLine}
 					onScroll={onLeftScroll}

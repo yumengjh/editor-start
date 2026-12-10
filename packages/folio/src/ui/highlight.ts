@@ -239,3 +239,15 @@ export function highlightMarkdown(source: string): string[] {
 	if (fence) flushFence();
 	return out;
 }
+
+/**
+ * The pieces above, for `ui/source/tokens.ts`: the virtual source editor
+ * highlights only the lines it renders and needs token ranges, not HTML.
+ * Shared so both stay in step (tokens.test.ts compares their output).
+ */
+export const highlightRules = {
+	keywords: KEYWORDS,
+	hashComment: HASH_COMMENT,
+	codeRegex,
+	inline: INLINE,
+} as const;

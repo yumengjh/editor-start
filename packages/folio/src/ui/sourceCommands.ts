@@ -1,39 +1,49 @@
 /**
- * Formatting commands for the Markdown source textarea. Edits go through
- * `insertAtCaret` (execCommand) so the textarea's native undo keeps working.
+ * Formatting commands for the Markdown source editor, written against
+ * `SourceTextEditor` so they work with the textarea and with CodeMirror.
+ * They read only the selection and the lines around it. Each replacement is
+ * one undoable edit (the textarea's native undo, the store's undo in
+ * CodeMirror).
  */
-import { insertAtCaret } from "./CodeArea";
+import type { SourceTextEditor } from "./source/registry";
 
 const BLOCK_PREFIX =
 	/^(\s*)(#{1,6}\s+|>\s?(\[![A-Za-z]+\]\s*)?|[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|\d+[.)]\s+)?/;
 
 function replaceRange(
-	ta: HTMLTextAreaElement,
+	ed: SourceTextEditor,
 	start: number,
 	end: number,
 	text: string,
 ) {
-	ta.focus();
-	ta.setSelectionRange(start, end);
-	insertAtCaret(ta, text);
+	ed.replace(start, end, text);
+}
+
+/** The lines the selection touches (a final line break selects no more). */
+function selectedLines(ed: SourceTextEditor) {
+	const { start: s, end: e } = ed.selection();
+	const start = ed.lineStart(s);
+	const end = ed.lineEnd(e > s && ed.slice(e - 1, e) === "\n" ? e - 1 : e);
+	return { start, end, lines: ed.slice(start, end).split("\n") };
 }
 
 /** Toggle inline delimiters around the selection, e.g. `**`. */
 export function wrapSelection(
-	ta: HTMLTextAreaElement,
+	ed: SourceTextEditor,
 	before: string,
 	after = before,
 	placeholder = "",
 ) {
-	const { selectionStart: s, selectionEnd: e, value } = ta;
-	const selected = value.slice(s, e);
+	const { start: s, end: e } = ed.selection();
+	const selected = ed.slice(s, e);
 	// Already wrapped (markers outside the selection): unwrap.
 	if (
-		value.slice(s - before.length, s) === before &&
-		value.slice(e, e + after.length) === after
+		s >= before.length &&
+		ed.slice(s - before.length, s) === before &&
+		ed.slice(e, e + after.length) === after
 	) {
-		replaceRange(ta, s - before.length, e + after.length, selected);
-		ta.setSelectionRange(s - before.length, e - before.length);
+		replaceRange(ed, s - before.length, e + after.length, selected);
+		ed.select(s - before.length, e - before.length);
 		return;
 	}
 	// Markers included in the selection: unwrap.
@@ -43,31 +53,23 @@ export function wrapSelection(
 		selected.endsWith(after)
 	) {
 		const inner = selected.slice(before.length, selected.length - after.length);
-		replaceRange(ta, s, e, inner);
-		ta.setSelectionRange(s, s + inner.length);
+		replaceRange(ed, s, e, inner);
+		ed.select(s, s + inner.length);
 		return;
 	}
 	const text = selected || placeholder;
-	replaceRange(ta, s, e, before + text + after);
-	ta.setSelectionRange(s + before.length, s + before.length + text.length);
+	replaceRange(ed, s, e, before + text + after);
+	ed.select(s + before.length, s + before.length + text.length);
 }
 
-export function insertLink(ta: HTMLTextAreaElement, placeholder: string) {
-	const { selectionStart: s, selectionEnd: e, value } = ta;
-	const text = value.slice(s, e) || placeholder;
+export function insertLink(ed: SourceTextEditor, placeholder: string) {
+	const { start: s, end: e } = ed.selection();
+	const text = ed.slice(s, e) || placeholder;
 	const url = /^https?:\/\/\S+$/.test(text) ? text : "https://";
 	const label = url === text ? placeholder : text;
-	replaceRange(ta, s, e, `[${label}](${url})`);
+	replaceRange(ed, s, e, `[${label}](${url})`);
 	const urlStart = s + label.length + 3;
-	ta.setSelectionRange(urlStart, urlStart + url.length);
-}
-
-function selectedLines(ta: HTMLTextAreaElement) {
-	const { selectionStart: s, selectionEnd: e, value } = ta;
-	const start = value.lastIndexOf("\n", s - 1) + 1;
-	let end = value.indexOf("\n", e > s && value[e - 1] === "\n" ? e - 1 : e);
-	if (end === -1) end = value.length;
-	return { start, end, lines: value.slice(start, end).split("\n") };
+	ed.select(urlStart, urlStart + url.length);
 }
 
 /**
@@ -75,10 +77,10 @@ function selectedLines(ta: HTMLTextAreaElement) {
  * lines already carry exactly that prefix, remove it instead.
  */
 export function setLinePrefix(
-	ta: HTMLTextAreaElement,
+	ed: SourceTextEditor,
 	prefix: string | ((i: number) => string),
 ) {
-	const { start, end, lines } = selectedLines(ta);
+	const { start, end, lines } = selectedLines(ed);
 	const make = typeof prefix === "function" ? prefix : () => prefix;
 	const kind = (p: string) => p.trim().replace(/\d+/, "1");
 	const target = kind(make(0));
@@ -98,66 +100,64 @@ export function setLinePrefix(
 		return indent + make(n++) + rest;
 	});
 	const text = next.join("\n");
-	replaceRange(ta, start, end, text);
+	replaceRange(ed, start, end, text);
 	if (lines.length === 1) {
 		const caret = start + text.length;
-		ta.setSelectionRange(caret, caret);
-	} else ta.setSelectionRange(start, start + text.length);
+		ed.select(caret, caret);
+	} else ed.select(start, start + text.length);
 }
 
 /** Wrap the selected lines in a fenced code block. */
-export function fenceSelection(ta: HTMLTextAreaElement) {
-	const { start, end, lines } = selectedLines(ta);
+export function fenceSelection(ed: SourceTextEditor) {
+	const { start, end, lines } = selectedLines(ed);
 	const body = lines.join("\n");
 	const text = `\`\`\`\n${body}\n\`\`\``;
-	replaceRange(ta, start, end, text);
+	replaceRange(ed, start, end, text);
 	const caret = start + 3;
-	ta.setSelectionRange(caret, caret);
+	ed.select(caret, caret);
 }
 
 /** Insert a standalone Markdown block (table, image, rule) around the caret line. */
 export function insertSnippet(
-	ta: HTMLTextAreaElement,
+	ed: SourceTextEditor,
 	snippet: string,
 	select?: [number, number],
 ) {
-	const { selectionEnd: e, value } = ta;
-	const lineStart = value.lastIndexOf("\n", e - 1) + 1;
-	const nl = value.indexOf("\n", e);
-	const lineEnd = nl === -1 ? value.length : nl;
-	const emptyLine = !value.slice(lineStart, lineEnd).trim();
+	const e = ed.selection().end;
+	const lineStart = ed.lineStart(e);
+	const lineEnd = ed.lineEnd(e);
+	const emptyLine = !ed.slice(lineStart, lineEnd).trim();
 	// Replace an empty caret line, otherwise go after the caret line.
 	const from = emptyLine ? lineStart : lineEnd;
 	const to = lineEnd;
-	const preceding = value.slice(0, from);
-	const following = value.slice(to);
 	const before =
-		preceding === "" || preceding.endsWith("\n\n")
+		from === 0 || ed.slice(from - 2, from) === "\n\n"
 			? ""
-			: preceding.endsWith("\n")
+			: ed.slice(from - 1, from) === "\n"
 				? "\n"
 				: "\n\n";
+	const following = ed.slice(to, to + 2);
 	const after =
-		following === ""
+		to === ed.length()
 			? "\n"
-			: following.startsWith("\n\n")
+			: following === "\n\n"
 				? ""
 				: following.startsWith("\n")
 					? "\n"
 					: "\n\n";
-	replaceRange(ta, from, to, before + snippet + after);
+	replaceRange(ed, from, to, before + snippet + after);
 	const base = from + before.length;
-	if (select) ta.setSelectionRange(base + select[0], base + select[1]);
-	else ta.setSelectionRange(base + snippet.length, base + snippet.length);
+	if (select) ed.select(base + select[0], base + select[1]);
+	else ed.select(base + snippet.length, base + snippet.length);
 }
 
 /** Block type of the caret line, for the toolbar's type selector. */
-export function lineBlockType(ta: HTMLTextAreaElement): {
+export function lineBlockType(ed: SourceTextEditor): {
 	type: string;
 	level?: number;
 } {
-	const { selectionStart: s, value } = ta;
-	const line = value.slice(value.lastIndexOf("\n", s - 1) + 1).split("\n")[0];
+	const s = ed.selection().start;
+	const line = ed.slice(ed.lineStart(s), ed.lineEnd(s));
 	const h = line.match(/^\s{0,3}(#{1,6})\s/);
 	if (h) return { type: "heading", level: h[1].length };
 	if (/^\s*>\s?\[![A-Za-z]+\]/.test(line)) return { type: "callout" };
@@ -169,39 +169,33 @@ export function lineBlockType(ta: HTMLTextAreaElement): {
 }
 
 /** Strip inline Markdown (bold, italic, underline, strike, code, links) from the selection. */
-export function clearInlineSyntax(ta: HTMLTextAreaElement) {
-	const { selectionStart: s, selectionEnd: e, value } = ta;
+export function clearInlineSyntax(ed: SourceTextEditor) {
+	const { start: s, end: e } = ed.selection();
 	if (s === e) return;
-	const text = value
-		.slice(s, e)
+	const original = ed.slice(s, e);
+	const text = original
 		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
 		.replace(/(\*\*|__)(.+?)\1/g, "$2")
 		.replace(/~~(.+?)~~/g, "$1")
 		.replace(/<u\s*>(.*?)<\/u\s*>/gi, "$1")
 		.replace(/`([^`]+)`/g, "$1")
 		.replace(/(^|[^*\w])[*_]([^*_\s][^*_]*?)[*_](?![*\w])/g, "$1$2");
-	if (text === value.slice(s, e)) return;
-	replaceRange(ta, s, e, text);
-	ta.setSelectionRange(s, s + text.length);
+	if (text === original) return;
+	replaceRange(ed, s, e, text);
+	ed.select(s, s + text.length);
 }
 
 /** Indent (+1) or outdent (-1) the selected lines by two spaces. */
-export function indentLines(ta: HTMLTextAreaElement, delta: 1 | -1) {
-	const { selectionStart: s, selectionEnd: e, value } = ta;
-	const start = value.lastIndexOf("\n", s - 1) + 1;
-	const endBreak = value.indexOf(
-		"\n",
-		e - (e > s && value[e - 1] === "\n" ? 1 : 0),
-	);
-	const stop = endBreak === -1 ? value.length : endBreak;
-	const chunk = value.slice(start, stop);
+export function indentLines(ed: SourceTextEditor, delta: 1 | -1) {
+	const { start, end: stop } = selectedLines(ed);
+	const chunk = ed.slice(start, stop);
 	const changed =
 		delta > 0
 			? chunk.replace(/^/gm, "  ")
 			: chunk.replace(/^(?: {1,2}|\t)/gm, "");
 	if (changed === chunk) return;
-	replaceRange(ta, start, stop, changed);
-	ta.setSelectionRange(start, start + changed.length);
+	replaceRange(ed, start, stop, changed);
+	ed.select(start, start + changed.length);
 }
 
 /** Markdown for an empty table with `rows` rows (the first is the header) and `cols` columns. */
@@ -217,11 +211,11 @@ export function tableSnippet(rows: number, cols: number, column: string) {
 
 /** Wrap the selection in `<span style="…">` (Markdown has no color/size syntax). */
 export function wrapStyleSpan(
-	ta: HTMLTextAreaElement,
+	ed: SourceTextEditor,
 	css: string,
 	placeholder: string,
 ) {
-	wrapSelection(ta, `<span style="${css}">`, "</span>", placeholder);
+	wrapSelection(ed, `<span style="${css}">`, "</span>", placeholder);
 }
 
 /**
@@ -229,21 +223,15 @@ export function wrapStyleSpan(
  * each selected line (`null` removes the key).
  */
 export function setLineStyle(
-	ta: HTMLTextAreaElement,
+	ed: SourceTextEditor,
 	key: "align" | "line-height",
 	value: string | null,
 ) {
-	const { selectionStart: s, selectionEnd: e, value: text } = ta;
-	const start = text.lastIndexOf("\n", s - 1) + 1;
-	const endBreak = text.indexOf(
-		"\n",
-		e - (e > s && text[e - 1] === "\n" ? 1 : 0),
-	);
-	const stop = endBreak === -1 ? text.length : endBreak;
+	const { start, end: stop } = selectedLines(ed);
+	const original = ed.slice(start, stop);
 	const re =
 		/[ \t]*<!--\s*((?:(?:align|line-height|indent)\s*:\s*[\w.]+\s*;?\s*)+)-->[ \t]*$/;
-	const changed = text
-		.slice(start, stop)
+	const changed = original
 		.split("\n")
 		.map((line) => {
 			if (!line.trim()) return line;
@@ -261,7 +249,7 @@ export function setLineStyle(
 			return comment ? `${body} <!-- ${comment} -->` : body;
 		})
 		.join("\n");
-	if (changed === text.slice(start, stop)) return;
-	replaceRange(ta, start, stop, changed);
-	ta.setSelectionRange(start, start + changed.length);
+	if (changed === original) return;
+	replaceRange(ed, start, stop, changed);
+	ed.select(start, start + changed.length);
 }

@@ -39,6 +39,7 @@ import {
 	FontSizeSelect,
 	LineHeightSelect,
 } from "./StyleControls";
+import { getSourceEditor, onSourceSelection } from "./source/registry";
 import { sourceCommands } from "./sourceViewLoader";
 import { TableSizePicker } from "./TableSizePicker";
 
@@ -157,11 +158,9 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 	const mod = mac ? "⌘" : "Ctrl+";
 	const readOnly = runtime.options.readOnly;
 
-	const sourceTextarea = useCallback(
-		() =>
-			runtime.root.current?.querySelector<HTMLTextAreaElement>(
-				".fo-md-source textarea",
-			) ?? null,
+	/** The source editor (textarea or CodeMirror) the commands act on. */
+	const sourceEditor = useCallback(
+		() => getSourceEditor(runtime.store),
 		[runtime],
 	);
 	const controller = useCallback(() => {
@@ -200,11 +199,11 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 				richRef.current = next;
 				setRichState(next);
 			}
-			if (
-				active instanceof HTMLTextAreaElement &&
-				active.matches(".fo-md-source textarea")
-			) {
-				const line = sourceCommands?.lineBlockType(active);
+			const editor = active?.closest(".fo-md-source")
+				? getSourceEditor(runtime.store)
+				: undefined;
+			if (editor) {
+				const line = sourceCommands?.lineBlockType(editor);
 				if (
 					line &&
 					(line.type !== lineRef.current.type ||
@@ -231,8 +230,7 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 			if (event.target !== doc && event.target !== active) return;
 			if (
 				ownsElement(active) &&
-				(richControllers.has(active) ||
-					active.matches(".fo-md-source textarea"))
+				(richControllers.has(active) || active.closest(".fo-md-source"))
 			)
 				refresh(active);
 		};
@@ -259,6 +257,16 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 			doc.removeEventListener("focusout", onFocusOut);
 		};
 	}, [refresh, runtime]);
+
+	// CodeMirror reports its selection after the DOM's selectionchange.
+	useEffect(
+		() =>
+			onSourceSelection(runtime.store, () => {
+				const active = document.activeElement;
+				if (active?.closest(".fo-md-source")) refresh(active);
+			}),
+		[refresh, runtime],
+	);
 
 	// A cross-block selection changes, and is formatted, without moving the
 	// native caret (it waits at the range start): refresh from the store.
@@ -330,10 +338,10 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 
 	const toggleMark = (key: InlineMark) => {
 		if (target === "source") {
-			const ta = sourceTextarea();
-			if (ta)
+			const ed = sourceEditor();
+			if (ed)
 				sourceCommands?.wrapSelection(
-					ta,
+					ed,
 					DELIMS[key][0],
 					DELIMS[key][1],
 					t("toolbar.text"),
@@ -344,15 +352,15 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 
 	const link = () => {
 		if (target === "source") {
-			const ta = sourceTextarea();
-			if (ta) sourceCommands?.insertLink(ta, t("toolbar.linkText"));
+			const ed = sourceEditor();
+			if (ed) sourceCommands?.insertLink(ed, t("toolbar.linkText"));
 		} else runtime.requestLink();
 	};
 
 	const clearFormat = () => {
 		if (target === "source") {
-			const ta = sourceTextarea();
-			if (ta) sourceCommands?.clearInlineSyntax(ta);
+			const ed = sourceEditor();
+			if (ed) sourceCommands?.clearInlineSyntax(ed);
 		} else controller()?.applyMarks(null);
 		after();
 	};
@@ -376,8 +384,8 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 
 	const shiftIndent = (delta: 1 | -1) => {
 		if (target === "source") {
-			const ta = sourceTextarea();
-			if (ta) sourceCommands?.indentLines(ta, delta);
+			const ed = sourceEditor();
+			if (ed) sourceCommands?.indentLines(ed, delta);
 			return;
 		}
 		const id = targetBlockIds(store)[0];
@@ -386,19 +394,19 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 
 	const setType = (type: string, props?: BlockProps) => {
 		if (target === "source") {
-			const ta = sourceTextarea();
-			if (!ta || !sourceCommands) return;
+			const ed = sourceEditor();
+			if (!ed || !sourceCommands) return;
 			const { fenceSelection, setLinePrefix } = sourceCommands;
-			if (type === "code") fenceSelection(ta);
+			if (type === "code") fenceSelection(ed);
 			else if (type === "heading")
-				setLinePrefix(ta, `${"#".repeat(Number(props?.level) || 1)} `);
-			else if (type === "quote") setLinePrefix(ta, "> ");
+				setLinePrefix(ed, `${"#".repeat(Number(props?.level) || 1)} `);
+			else if (type === "quote") setLinePrefix(ed, "> ");
 			else if (type === "callout")
-				setLinePrefix(ta, (i) => (i === 0 ? "> [!NOTE]\n> " : "> "));
-			else if (type === "bulleted") setLinePrefix(ta, "- ");
-			else if (type === "numbered") setLinePrefix(ta, (i) => `${i + 1}. `);
-			else if (type === "todo") setLinePrefix(ta, "- [ ] ");
-			else setLinePrefix(ta, "");
+				setLinePrefix(ed, (i) => (i === 0 ? "> [!NOTE]\n> " : "> "));
+			else if (type === "bulleted") setLinePrefix(ed, "- ");
+			else if (type === "numbered") setLinePrefix(ed, (i) => `${i + 1}. `);
+			else if (type === "todo") setLinePrefix(ed, "- [ ] ");
+			else setLinePrefix(ed, "");
 		} else setBlocksType(store, type, props);
 		after();
 	};
@@ -406,21 +414,21 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 	/** Insert a new block (or its Markdown in the source editor). */
 	const insert = (type: string, props?: BlockProps, id = type) => {
 		if (target === "source") {
-			const ta = sourceTextarea();
-			if (!ta || !sourceCommands) return;
+			const ed = sourceEditor();
+			if (!ed || !sourceCommands) return;
 			const { insertSnippet, tableSnippet } = sourceCommands;
 			if (type === "table") {
 				const p = (props ?? emptyTable()) as ReturnType<typeof emptyTable>;
 				const col = t("toolbar.column");
-				insertSnippet(ta, tableSnippet(p.rows.length, p.align.length, col), [
+				insertSnippet(ed, tableSnippet(p.rows.length, p.align.length, col), [
 					2,
 					2 + col.length + 2,
 				]);
 			} else if (type === "image")
-				insertSnippet(ta, SOURCE_SNIPPETS.image, [4, 12]);
+				insertSnippet(ed, SOURCE_SNIPPETS.image, [4, 12]);
 			else
 				insertSnippet(
-					ta,
+					ed,
 					SOURCE_SNIPPETS[id] ??
 						serializeMarkdown([createBlock(type, props)]).trimEnd(),
 				);
@@ -432,15 +440,15 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 	/** Text color / background / size: a mark in the editor, a `<span>` in source. */
 	const applyStyle = (key: StyleMark, value: string | undefined) => {
 		if (target === "source") {
-			const ta = sourceTextarea();
-			if (!ta || !value) return;
+			const ed = sourceEditor();
+			if (!ed || !value) return;
 			const prop =
 				key === "color"
 					? "color"
 					: key === "bg"
 						? "background-color"
 						: "font-size";
-			sourceCommands?.wrapStyleSpan(ta, `${prop}: ${value}`, t("toolbar.text"));
+			sourceCommands?.wrapStyleSpan(ed, `${prop}: ${value}`, t("toolbar.text"));
 		} else controller()?.setStyle(key, value);
 		after();
 	};
@@ -451,10 +459,10 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 		value: string | number | undefined,
 	) => {
 		if (target === "source") {
-			const ta = sourceTextarea();
-			if (ta)
+			const ed = sourceEditor();
+			if (ed)
 				sourceCommands?.setLineStyle(
-					ta,
+					ed,
 					key === "align" ? "align" : "line-height",
 					value === undefined ? null : String(value),
 				);

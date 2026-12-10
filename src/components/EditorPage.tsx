@@ -57,6 +57,13 @@ async function startBench(editor: FolioAPI, params: BenchParams) {
 	startBench(editor, params);
 }
 
+/** A `?name=1` / `?name=0` switch in the URL: true, false, or unset. */
+function switchParam(name: string): boolean | undefined {
+	if (typeof window === "undefined") return undefined;
+	const value = new URLSearchParams(window.location.search).get(name);
+	return value === "1" ? true : value === "0" ? false : undefined;
+}
+
 /**
  * The demo app: the Folio editor used as a regular package, the same way any
  * other React project would embed it.
@@ -66,11 +73,10 @@ export function EditorPage() {
 	const { t } = useTranslation();
 	const [theme, setTheme] = useState<Theme>(readTheme);
 	const [bench] = useState(readBenchParams);
-	const [virtualize] = useState(() => {
-		if (typeof window === "undefined") return undefined;
-		const value = new URLSearchParams(window.location.search).get("virtualize");
-		return value === "1" ? true : value === "0" ? false : undefined;
-	});
+	const [virtualize] = useState(() => switchParam("virtualize"));
+	// `?virtualSource=1` forces the CodeMirror source editor (e2e), `0` the textarea.
+	const [virtualSource] = useState(() => switchParam("virtualSource"));
+	const [readOnly] = useState(() => switchParam("readOnly"));
 
 	const header = useMemo(() => {
 		const language: CustomItem = {
@@ -92,6 +98,8 @@ export function EditorPage() {
 			locale={locale}
 			defaultValue={bench ? "" : sampleMarkdown(locale)}
 			virtualize={virtualize}
+			virtualSource={virtualSource}
+			readOnly={readOnly}
 			storageKey={bench ? undefined : "folio"}
 			header={header}
 			theme={theme}
