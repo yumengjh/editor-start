@@ -109,7 +109,8 @@ it("generates PostgreSQL schema and numbered scan and compare-and-swap parameter
 		CREATE TABLE IF NOT EXISTS "sync_blocks" (doc_id TEXT COLLATE "C" NOT NULL, id TEXT COLLATE "C" NOT NULL, key TEXT COLLATE "C" NOT NULL, block TEXT, hash TEXT, rev BIGINT NOT NULL, updated_at BIGINT NOT NULL, PRIMARY KEY (doc_id, id))
 		CREATE INDEX IF NOT EXISTS "sync_blocks_by_key" ON "sync_blocks" (doc_id, key, id)
 		CREATE INDEX IF NOT EXISTS "sync_blocks_by_rev" ON "sync_blocks" (doc_id, rev)
-		CREATE TABLE IF NOT EXISTS "sync_pushes" (doc_id TEXT COLLATE "C" NOT NULL, push_id TEXT COLLATE "C" NOT NULL, digest TEXT NOT NULL, at BIGINT NOT NULL, response TEXT NOT NULL, PRIMARY KEY (doc_id, push_id))"
+		CREATE TABLE IF NOT EXISTS "sync_pushes" (doc_id TEXT COLLATE "C" NOT NULL, push_id TEXT COLLATE "C" NOT NULL, digest TEXT NOT NULL, at BIGINT NOT NULL, response TEXT NOT NULL, PRIMARY KEY (doc_id, push_id))
+		CREATE TABLE IF NOT EXISTS "sync_kv" (doc_id TEXT COLLATE "C" NOT NULL, store TEXT COLLATE "C" NOT NULL, key TEXT COLLATE "C" NOT NULL, value TEXT NOT NULL, PRIMARY KEY (doc_id, store, key))"
 	`);
 	expect(statements.map(({ sql }) => sql).join("\n")).toMatchInlineSnapshot(`
 		"SELECT id, key, block, hash, rev, updated_at FROM "sync_blocks" WHERE doc_id = $1 AND rev > $2 AND rev <= $3 AND (key > $4 OR (key = $5 AND id > $6)) AND block IS NOT NULL ORDER BY key, id LIMIT $7
@@ -119,4 +120,46 @@ it("generates PostgreSQL schema and numbered scan and compare-and-swap parameter
 		["doc", 2, 9, "a0", "a0", "b", 7],
 		[5, 1_800_000_000_000, "doc", 4],
 	]);
+});
+
+it("keeps server versions in the same SQLite database and deletes them with the document", async () => {
+	const { createServerCore } = await import("../core.js");
+	const { paragraph } = await import("../testing.js");
+	const { createSqlVersions } = await import("./sql.js");
+	const db = new DatabaseSync(":memory:");
+	const executor = nodeSqliteExecutor(db);
+	try {
+		await migrate(executor, "sqlite");
+		const core = createServerCore<{ user: string }>({
+			storage: createSqlStorage({ executor, dialect: "sqlite" }),
+			versions: createSqlVersions({ executor, dialect: "sqlite" }),
+			authorize: () => true,
+			onError: (error) => {
+				throw error;
+			},
+		});
+		const me = { user: "me" };
+		await core.importDocument("doc", [
+			paragraph("a", "A"),
+			paragraph("b", "B"),
+		]);
+		const saved = await core.versions.create(me, "doc", { name: "v1" });
+		const [listed] = await core.versions.list(me, "doc");
+		expect(listed).toEqual(saved);
+		expect(listed.cursor).toBe("1.1");
+		await core.versions.restore(me, "doc", saved.id);
+		expect((await core.getDocument("doc"))?.blocks.map((b) => b.id)).toEqual([
+			"a",
+			"b",
+		]);
+
+		await core.deleteDocument("doc");
+		const rows = executor.query<{ n: number }>(
+			"SELECT count(*) AS n FROM yueditor_kv",
+			[],
+		);
+		expect((await rows)[0].n).toBe(0);
+	} finally {
+		db.close();
+	}
 });

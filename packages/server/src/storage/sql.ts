@@ -1,4 +1,6 @@
+import type { KVStore } from "@yumg/yueditor/versions";
 import type { DocStore, StoredBlock } from "../types.js";
+import type { VersionsOptions } from "../versions.js";
 
 export interface SqlExecutor {
 	/** Run a statement and return its rows, including rows from RETURNING. */
@@ -54,12 +56,16 @@ function tableNames(dialect: SqlDialect, prefix = "yueditor_") {
 		pushes: name("pushes"),
 		byKey: name("blocks_by_key"),
 		byRev: name("blocks_by_rev"),
+		kv: name("kv"),
 	};
 }
 
 /** SQL statements for the host's migration tool. table is an optional name prefix. */
 export function schemaSql(dialect: SqlDialect, table?: string): string[] {
-	const { heads, blocks, pushes, byKey, byRev } = tableNames(dialect, table);
+	const { heads, blocks, pushes, byKey, byRev, kv } = tableNames(
+		dialect,
+		table,
+	);
 	const text = dialect === "postgres" ? 'TEXT COLLATE "C"' : "TEXT";
 	return [
 		`CREATE TABLE IF NOT EXISTS ${heads} (doc_id ${text} NOT NULL PRIMARY KEY, rev BIGINT NOT NULL, horizon BIGINT NOT NULL, updated_at BIGINT NOT NULL)`,
@@ -67,6 +73,7 @@ export function schemaSql(dialect: SqlDialect, table?: string): string[] {
 		`CREATE INDEX IF NOT EXISTS ${byKey} ON ${blocks} (doc_id, key, id)`,
 		`CREATE INDEX IF NOT EXISTS ${byRev} ON ${blocks} (doc_id, rev)`,
 		`CREATE TABLE IF NOT EXISTS ${pushes} (doc_id ${text} NOT NULL, push_id ${text} NOT NULL, digest TEXT NOT NULL, at BIGINT NOT NULL, response TEXT NOT NULL, PRIMARY KEY (doc_id, push_id))`,
+		`CREATE TABLE IF NOT EXISTS ${kv} (doc_id ${text} NOT NULL, store ${text} NOT NULL, key ${text} NOT NULL, value TEXT NOT NULL, PRIMARY KEY (doc_id, store, key))`,
 	];
 }
 
@@ -283,6 +290,103 @@ export function createSqlStorage({
 					(bind) => `DELETE FROM ${pushes} WHERE doc_id = ${bind(docId)}`,
 				);
 			});
+		},
+	};
+}
+
+// Version records hold the commit cursor as bytes; JSON keeps them as base64.
+function encodeValue(value: unknown): string {
+	return JSON.stringify(value, (_key, item) =>
+		item instanceof Uint8Array
+			? { $bytes: btoa(String.fromCharCode(...item)) }
+			: item,
+	);
+}
+
+function decodeValue(text: string): unknown {
+	return JSON.parse(text, (_key, item) =>
+		item &&
+		typeof item === "object" &&
+		typeof item.$bytes === "string" &&
+		Object.keys(item).length === 1
+			? Uint8Array.from(atob(item.$bytes), (char) => char.charCodeAt(0))
+			: item,
+	);
+}
+
+/**
+ * Server versions in the same database, for the core's `versions` option:
+ * one key-value table shared by all documents, separated by document id.
+ * Run `migrate` (or `schemaSql`) first; it creates the table.
+ */
+export function createSqlVersions({
+	executor,
+	dialect,
+	table,
+}: {
+	executor: SqlExecutor;
+	dialect: SqlDialect;
+	table?: string;
+}): VersionsOptions {
+	const { kv } = tableNames(dialect, table);
+	function run<T = Record<string, unknown>>(
+		db: SqlQuery,
+		build: (bind: (value: unknown) => string) => string,
+	): Promise<T[]> {
+		const params: unknown[] = [];
+		const sql = build((value) => {
+			params.push(value);
+			return dialect === "sqlite" ? "?" : `$${params.length}`;
+		});
+		return db.query<T>(sql, params);
+	}
+	function store(docId: string): KVStore {
+		return {
+			transaction(_stores, _mode, body) {
+				return executor.transaction((db) =>
+					body({
+						async get<T>(name: string, key: string) {
+							const [row] = await run<{ value: string }>(
+								db,
+								(bind) =>
+									`SELECT value FROM ${kv} WHERE doc_id = ${bind(docId)} AND store = ${bind(name)} AND key = ${bind(key)}`,
+							);
+							return row ? (decodeValue(row.value) as T) : undefined;
+						},
+						async put(name, key, value) {
+							await run(
+								db,
+								(bind) =>
+									`INSERT INTO ${kv} (doc_id, store, key, value) VALUES (${bind(docId)}, ${bind(name)}, ${bind(key)}, ${bind(encodeValue(value))}) ON CONFLICT (doc_id, store, key) DO UPDATE SET value = excluded.value`,
+							);
+						},
+						async delete(name, key) {
+							await run(
+								db,
+								(bind) =>
+									`DELETE FROM ${kv} WHERE doc_id = ${bind(docId)} AND store = ${bind(name)} AND key = ${bind(key)}`,
+							);
+						},
+						async keys(name) {
+							const rows = await run<{ key: string }>(
+								db,
+								(bind) =>
+									`SELECT key FROM ${kv} WHERE doc_id = ${bind(docId)} AND store = ${bind(name)} ORDER BY key`,
+							);
+							return rows.map((row) => row.key);
+						},
+					}),
+				);
+			},
+		};
+	}
+	return {
+		kv: store,
+		async remove(docId) {
+			await run(
+				executor,
+				(bind) => `DELETE FROM ${kv} WHERE doc_id = ${bind(docId)}`,
+			);
 		},
 	};
 }

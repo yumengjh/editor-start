@@ -21,6 +21,8 @@ export interface VersionsOptions {
 	 * manifest reads are not checked against the document otherwise).
 	 */
 	kv(docId: string): KVStore | Promise<KVStore>;
+	/** Delete a document's versions; called when the document is deleted. */
+	remove?(docId: string): Promise<void>;
 }
 
 const encoder = new TextEncoder();

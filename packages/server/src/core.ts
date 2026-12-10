@@ -649,7 +649,9 @@ export function createServerCore<C>(
 		getDocument,
 		deleteDocument: (docId) => {
 			checkDocId(docId);
-			return storage.deleteDocument(docId);
+			return storage
+				.deleteDocument(docId)
+				.then(() => options.versions?.remove?.(docId));
 		},
 		maintenance,
 		versions: {
