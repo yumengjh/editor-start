@@ -86,6 +86,7 @@ export default defineConfig(({ mode }) => {
 							index: src("index.ts"),
 							react: src("react.ts"),
 							core: src("core.ts"),
+							versions: src("versions.ts"),
 							modular: src("modular.ts"),
 							extensions: src("extensions.ts"),
 							"features/formatting": src("features/formatting.ts"),

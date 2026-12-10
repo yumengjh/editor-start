@@ -24,6 +24,10 @@
       "types": "./dist/types/core.d.ts",
       "import": "./dist/core.js"
     },
+    "./versions": {
+      "types": "./dist/types/versions.d.ts",
+      "import": "./dist/versions.js"
+    },
     "./style.css": "./dist/style.css",
     "./standalone": "./dist/folio.standalone.js",
     "./package.json": "./package.json",

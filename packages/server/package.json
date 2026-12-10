@@ -1,0 +1,22 @@
+{
+  "name": "@yumg/yueditor-server",
+  "version": "0.1.0",
+  "description": "Embeddable document service core for Yueditor: block-level incremental sync, conflict detection, versions and restore. Framework-free; Hono adapter included.",
+  "license": "MIT",
+  "type": "module",
+  "files": ["dist", "README.md"],
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
+    "./hono": { "types": "./dist/hono.d.ts", "import": "./dist/hono.js" },
+    "./storage/memory": { "types": "./dist/storage/memory.d.ts", "import": "./dist/storage/memory.js" },
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
+  "engines": { "node": ">=20" },
+  "peerDependencies": {
+    "@yumg/yueditor": ">=0.1.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  }
+}
