@@ -261,11 +261,16 @@ function createProbes(
 			window.removeEventListener("keydown", onKeyDown, true);
 			return keys;
 		},
-		startScroll() {
+		scrollOrigin() {
 			const scroller = modeScroller(editor);
 			if (!scroller) return null;
 			const box = scroller.getBoundingClientRect();
 			if (!box.width || !box.height) return null;
+			return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+		},
+		startScroll() {
+			const scroller = modeScroller(editor);
+			if (!scroller) return false;
 			const synced =
 				editor.getMode() === "split" ? blockScroller(editor) : undefined;
 			const types = PerformanceObserver.supportedEntryTypes;
@@ -298,7 +303,7 @@ function createProbes(
 			};
 			requestAnimationFrame(tick);
 			scroll = state;
-			return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+			return true;
 		},
 		stopScroll(): ScrollSample {
 			const state = scroll;
