@@ -232,3 +232,30 @@ export interface BenchRun {
 	};
 	sizes: SizeResult[];
 }
+
+export const RENDERER_SCROLLERS = ["self", "window"] as const;
+export type RendererScroller = (typeof RENDERER_SCROLLERS)[number];
+
+export interface RendererSizeResult {
+	blocks: number;
+	scroller: RendererScroller;
+	status: "ok" | "dnf" | "error";
+	issues: PhaseIssue[];
+	loadavg: number[];
+	elapsedMs: number;
+	/** Render call to the first frame with content, excluding fixture generation. */
+	firstScreenMs?: number;
+	memory?: Pick<MemoryResult, "heapAfterLoadMB" | "domNodes">;
+	scroll?: ScrollResult;
+}
+
+export interface RendererBenchRun extends Omit<BenchRun, "params" | "sizes"> {
+	kind: "renderer";
+	params: {
+		mode: "vanilla";
+		scrollers: readonly RendererScroller[];
+		scrollPx: number;
+		scrollSpeedPxPerS: number;
+	};
+	sizes: RendererSizeResult[];
+}

@@ -9,6 +9,7 @@ import { flushSync } from "react-dom";
 import type { Block } from "../src/model/types";
 import type { FolioAPI } from "../src/options";
 import { docStats, findTypingTarget, generateBlocks } from "./genDoc";
+import { startScrollProbe } from "./scrollProbe";
 import {
 	blockScroller,
 	focusSourceTarget,
@@ -150,18 +151,6 @@ export function startBench(editor: FolioAPI, params: BenchParams): FolioBench {
 	return bench;
 }
 
-interface ScrollState {
-	scroller: HTMLElement;
-	top: number;
-	synced?: { scroller: HTMLElement; top: number };
-	start: number;
-	longTasks: number[];
-	longFrames: number[] | null;
-	frames: number[];
-	observers: Array<[PerformanceObserver, number[]]>;
-	running: boolean;
-}
-
 function createProbes(
 	editor: FolioAPI,
 	targetId: string | null,
@@ -186,7 +175,7 @@ function createProbes(
 		});
 	};
 
-	let scroll: ScrollState | null = null;
+	let finishScroll: (() => ScrollSample) | null = null;
 
 	return {
 		async switchMode(mode) {
@@ -273,58 +262,14 @@ function createProbes(
 			if (!scroller) return false;
 			const synced =
 				editor.getMode() === "split" ? blockScroller(editor) : undefined;
-			const types = PerformanceObserver.supportedEntryTypes;
-			const state: ScrollState = {
-				scroller,
-				top: scroller.scrollTop,
-				synced: synced
-					? { scroller: synced, top: synced.scrollTop }
-					: undefined,
-				start: performance.now(),
-				longTasks: [],
-				longFrames: types.includes("long-animation-frame") ? [] : null,
-				frames: [],
-				observers: [],
-				running: true,
-			};
-			const observe = (type: string, into: number[]) => {
-				const observer = new PerformanceObserver((list) => {
-					for (const entry of list.getEntries()) into.push(entry.duration);
-				});
-				observer.observe({ type });
-				state.observers.push([observer, into]);
-			};
-			observe("longtask", state.longTasks);
-			if (state.longFrames) observe("long-animation-frame", state.longFrames);
-			const tick = (time: number) => {
-				if (!state.running) return;
-				state.frames.push(time);
-				requestAnimationFrame(tick);
-			};
-			requestAnimationFrame(tick);
-			scroll = state;
+			finishScroll = startScrollProbe(scroller, synced);
 			return true;
 		},
 		stopScroll(): ScrollSample {
-			const state = scroll;
-			if (!state) throw new Error("Call startScroll() first");
-			scroll = null;
-			state.running = false;
-			for (const [observer, into] of state.observers) {
-				for (const entry of observer.takeRecords()) into.push(entry.duration);
-				observer.disconnect();
-			}
-			const { frames } = state;
-			return {
-				durationMs: round1(performance.now() - state.start),
-				scrolledPx: Math.round(state.scroller.scrollTop - state.top),
-				syncedPx: state.synced
-					? Math.round(state.synced.scroller.scrollTop - state.synced.top)
-					: undefined,
-				longTasks: state.longTasks.map(round1),
-				longFrames: state.longFrames?.map(round1) ?? null,
-				frameIntervals: frames.slice(1).map((t, i) => round1(t - frames[i])),
-			};
+			if (!finishScroll) throw new Error("Call startScroll() first");
+			const sample = finishScroll();
+			finishScroll = null;
+			return sample;
 		},
 	};
 }
