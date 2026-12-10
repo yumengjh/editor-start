@@ -16,13 +16,20 @@ import type {
 	ViewMode,
 } from "../model/types";
 import {
+	applyIndexedSourceEdit,
 	applySourceEdit,
+	type IndexedSource,
+	partitionSource,
 	prepareSource,
+	reparseSourceDraft,
 	replaceSourceMarkdown,
 	type SourceEdit,
 	type SourceSnapshot,
 } from "../source";
 import { reconcileSourceBlocks } from "../source/align";
+import { updateCanonicalSource } from "../source/canonical";
+import { countNewlines } from "../source/lineIndex";
+import { SourceText } from "../source/text";
 import type { DocStats, OutlineItem } from "./derived";
 import { DocumentIndex } from "./documentIndex";
 import { applyBlockChanges, type RemoteBlockChange } from "./remote";
@@ -156,13 +163,15 @@ interface Projection {
 	markdown?: string;
 	lines?: number;
 	sourceSnapshot?: SourceSnapshot;
-	sourceDraft?: string;
+	indexedSource?: IndexedSource;
+	sourceDraft?: string | SourceText;
 }
 
 /** What a change helper already knows about the array it commits. */
 interface ChangeHint {
 	changed?: readonly string[];
 	span?: BlockSpan;
+	source?: { index: IndexedSource; edits: SourceEdit[] };
 }
 
 type BlockScrollAlign = "auto" | "start" | "center" | "end";
@@ -177,10 +186,13 @@ const COALESCE_MS = 900;
 const JOIN_MS = 60_000;
 const HISTORY_LIMIT = 300;
 
-function countNewlines(text: string) {
-	let n = 0;
-	for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) n++;
-	return n;
+/** Large snapshot replacements are reloaded by the source view. */
+const SOURCE_RELOAD_BLOCKS = 2048;
+
+interface SourceSync {
+	version: number;
+	previous: SourceEdit[] | null;
+	canonical?: IndexedSource;
 }
 
 export class EditorStore {
@@ -204,6 +216,7 @@ export class EditorStore {
 	private readonly documentIndex: DocumentIndex;
 	private blockScroller: BlockScroller | null = null;
 	private projection: Projection | null = null;
+	private sourceSync?: SourceSync;
 	private sourceDraftListeners = new Set<() => void>();
 	/** Most recent caret position reported by an editable block. */
 	caret: FocusTarget | null = null;
@@ -360,9 +373,9 @@ export class EditorStore {
 	 */
 	getMarkdown(): string {
 		const projection = this.project();
-		projection.markdown ??= projection.layout
-			? joinLayout(projection.layout)
-			: "";
+		projection.markdown ??=
+			projection.indexedSource?.markdown.slice(0) ??
+			(projection.layout ? joinLayout(projection.layout) : "");
 		return projection.markdown;
 	}
 
@@ -421,10 +434,9 @@ export class EditorStore {
 		this.apply(blocks, options, {});
 	}
 
-	private updateDocumentIndex(blocks: Block[], hint?: BlockSpan): void {
+	private updateDocumentIndex(blocks: Block[], span: BlockSpan): void {
 		const before = this.state.blocks;
 		if (before === blocks) return;
-		const span = hint ?? changedSpan(before, blocks);
 		this.documentIndex.update(before, blocks, span);
 		this.serializer.noteLineEdit(before, blocks, span);
 	}
@@ -437,6 +449,7 @@ export class EditorStore {
 			changed = undefined;
 			span = undefined;
 		}
+		span ??= changedSpan(this.state.blocks, blocks);
 		this.updateDocumentIndex(blocks, span);
 		if (options.history !== false) {
 			const now = Date.now();
@@ -458,13 +471,20 @@ export class EditorStore {
 					: null;
 			this.redoStack = [];
 		}
-		this.projection = options.source
-			? {
-					blocks,
-					markdown: options.source.markdown,
-					ranges: options.source.ranges,
-				}
-			: null;
+		const origin =
+			options.origin ?? (options.source || hint.source ? "source" : "edit");
+		const projection = hint.source
+			? this.indexedProjection(blocks, hint.source.index)
+			: options.source
+				? { blocks, ...options.source }
+				: null;
+		this.replaceProjection(
+			blocks,
+			span,
+			projection,
+			origin,
+			hint.source?.edits,
+		);
 		if (options.focus !== undefined) this.pendingFocus = options.focus;
 		const selection = this.validSelection(this.state.selection, blocks);
 		const revision = this.state.revision + 1;
@@ -475,7 +495,6 @@ export class EditorStore {
 			canRedo: this.redoStack.length > 0,
 			revision,
 		});
-		const origin = options.origin ?? (options.source ? "source" : "edit");
 		this.emit(
 			changed ? { revision, origin, blockIds: changed } : { revision, origin },
 		);
@@ -570,8 +589,198 @@ export class EditorStore {
 	}
 
 	/** The textarea may show a draft while a long code fence is still open. */
-	getSourceMarkdown = (): string =>
-		this.project().sourceDraft ?? this.getMarkdown();
+	getSourceMarkdown = (): string => {
+		const draft = this.project().sourceDraft;
+		return draft === undefined
+			? this.getMarkdown()
+			: typeof draft === "string"
+				? draft
+				: draft.slice(0);
+	};
+
+	/** Monotonically increasing version of the exact text shown in the source editor. */
+	getSourceVersion(): number {
+		this.ensureSourceIndex();
+		return this.sourceSync?.version ?? 0;
+	}
+
+	/** Apply sequential UTF-16 splices as one source transaction. */
+	applySourceEdits(
+		baseVersion: number,
+		edits: readonly SourceEdit[],
+		origin: ChangeOrigin = "source",
+	): number | null {
+		if (baseVersion !== (this.sourceSync?.version ?? 0)) return null;
+		if (edits.length === 0) return baseVersion;
+		const index = this.ensureSourceIndex();
+		const projection = this.project();
+		const initialDraft = projection.sourceDraft;
+		let draft =
+			typeof initialDraft === "string"
+				? SourceText.from(initialDraft)
+				: initialDraft;
+		const before = draft ?? index.markdown;
+		// A serialized placeholder has a range, but parses as an empty document.
+		let next =
+			index.markdown.length === 0
+				? { ...index, blocks: [], ranges: [] }
+				: index;
+		let span: BlockSpan | undefined;
+		for (const edit of edits) {
+			const update = draft
+				? reparseSourceDraft(next, draft.splice(edit))
+				: applyIndexedSourceEdit(next, edit);
+			if (update.deferred) {
+				draft = update.markdown;
+			} else {
+				draft = undefined;
+				if (update.plan.length === 0) next = { ...update, blocks: next.blocks };
+				else next = update;
+				const { from, to } = update.affected;
+				span = {
+					start: from,
+					oldEnd: to,
+					newEnd: to + next.blocks.length - index.blocks.length,
+				};
+			}
+		}
+		const changes = before.editsTo(draft ?? next.markdown);
+		if (changes.length === 0) return baseVersion;
+		const version = baseVersion + 1;
+		if (draft || next.markdown === index.markdown) {
+			this.setSourceDraft(projection, draft, changes);
+		} else {
+			const blocks =
+				next.blocks.length || index.ranges.length
+					? (next.blocks as Block[])
+					: projection.blocks;
+			this.apply(
+				blocks,
+				{ coalesce: origin === "source" ? "source" : undefined, origin },
+				{
+					span:
+						edits.length === 1 && index.ranges.length && index.markdown.length
+							? span
+							: undefined,
+					source: { index: next, edits: changes },
+				},
+			);
+		}
+		return version;
+	}
+
+	/** Return the splices from the previous source version, or null after a reload. */
+	sourceChangesSince(version: number): SourceEdit[] | null {
+		const current = this.sourceSync?.version ?? 0;
+		if (version === current) return [];
+		const edits = this.sourceSync?.previous;
+		return version === current - 1 && edits
+			? edits.map((edit) => ({ ...edit }))
+			: null;
+	}
+
+	private indexedProjection(
+		blocks: Block[],
+		indexedSource: IndexedSource,
+	): Projection {
+		return {
+			blocks,
+			indexedSource,
+			ranges: indexedSource.ranges as LineRange[],
+			lines: indexedSource.lfCount,
+		};
+	}
+
+	private ensureSourceIndex(): IndexedSource {
+		this.sourceSync ??= { version: 0, previous: null };
+		const sync = this.sourceSync;
+		const projection = this.project();
+		if (!sync.canonical) {
+			const layout =
+				projection.layout ?? this.serializer.layout(projection.blocks);
+			const markdown = projection.layout
+				? this.getMarkdown()
+				: joinLayout(layout);
+			sync.canonical = partitionSource(
+				prepareSource(projection.blocks, { markdown, ranges: layout.ranges }),
+			);
+		}
+		projection.indexedSource ??= projection.layout
+			? sync.canonical
+			: partitionSource(
+					projection.sourceSnapshot ??
+						prepareSource(projection.ranges.length ? projection.blocks : [], {
+							markdown: this.getMarkdown(),
+							ranges: projection.ranges,
+						}),
+				);
+		return projection.indexedSource;
+	}
+
+	private recordSourceChanges(edits: SourceEdit[] | null) {
+		if (!this.sourceSync || edits?.length === 0) return;
+		this.sourceSync.version++;
+		this.sourceSync.previous = edits;
+	}
+
+	private sourceText(projection: Projection | null): SourceText | undefined {
+		const draft = projection?.sourceDraft;
+		if (draft !== undefined)
+			return typeof draft === "string" ? SourceText.from(draft) : draft;
+		return projection?.indexedSource?.markdown;
+	}
+
+	private replaceProjection(
+		blocks: Block[],
+		span: BlockSpan,
+		projection: Projection | null,
+		origin: ChangeOrigin,
+		sourceEdits?: SourceEdit[],
+	) {
+		const sync = this.sourceSync;
+		const before = this.sourceText(this.projection);
+		this.projection = projection;
+		if (!sync) return;
+		if (origin === "load") {
+			sync.canonical = undefined;
+			this.recordSourceChanges(null);
+			return;
+		}
+		if (
+			sync.canonical &&
+			Math.max(span.oldEnd, span.newEnd) - span.start <= SOURCE_RELOAD_BLOCKS
+		) {
+			const index = projection?.indexedSource;
+			const reuse =
+				index && sourceEdits?.length === 1 && before === sync.canonical.markdown
+					? { index, edit: sourceEdits[0] }
+					: undefined;
+			sync.canonical = updateCanonicalSource(
+				sync.canonical,
+				blocks,
+				span,
+				this.serializer,
+				reuse,
+			);
+		} else {
+			sync.canonical = undefined;
+		}
+		if (!projection && sync.canonical)
+			this.projection = this.indexedProjection(blocks, sync.canonical);
+		if (sourceEdits) {
+			this.recordSourceChanges(sourceEdits);
+			return;
+		}
+		if (projection?.markdown !== undefined)
+			projection.indexedSource = partitionSource(
+				prepareSource(projection.ranges.length ? blocks : [], {
+					markdown: projection.markdown,
+					ranges: projection.ranges,
+				}),
+			);
+		const after = this.sourceText(this.projection);
+		this.recordSourceChanges(before && after ? before.editsTo(after) : null);
+	}
 
 	subscribeSource = (notify: () => void) => {
 		this.sourceDraftListeners.add(notify);
@@ -644,9 +853,20 @@ export class EditorStore {
 		}
 	}
 
-	private setSourceDraft(projection: Projection, markdown: string | undefined) {
+	private setSourceDraft(
+		projection: Projection,
+		markdown: string | SourceText | undefined,
+		changes?: SourceEdit[],
+	) {
 		if (projection.sourceDraft === markdown) return;
+		const before = this.sourceSync ? this.sourceText(projection) : undefined;
 		projection.sourceDraft = markdown;
+		if (this.sourceSync) {
+			const after = this.sourceText(projection);
+			this.recordSourceChanges(
+				changes ?? (before && after ? before.editsTo(after) : null),
+			);
+		}
 		for (const notify of this.sourceDraftListeners) notify();
 	}
 
@@ -667,7 +887,11 @@ export class EditorStore {
 
 	private flushSourceDraft() {
 		const draft = this.projection?.sourceDraft;
-		if (draft !== undefined) this.commitWholeSource(draft, "source");
+		if (draft !== undefined)
+			this.commitWholeSource(
+				typeof draft === "string" ? draft : draft.slice(0),
+				"source",
+			);
 	}
 
 	load(blocks: Block[]) {
@@ -739,8 +963,9 @@ export class EditorStore {
 
 	private restore(snap: Snapshot, origin: ChangeOrigin) {
 		this.lastCoalesce = null;
-		this.projection = null;
-		this.updateDocumentIndex(snap.blocks);
+		const span = changedSpan(this.state.blocks, snap.blocks);
+		this.updateDocumentIndex(snap.blocks, span);
+		this.replaceProjection(snap.blocks, span, null, origin);
 		const focus =
 			snap.focus && this.blockTree.has(snap.focus.blockId) ? snap.focus : null;
 		this.pendingFocus = focus;

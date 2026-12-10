@@ -5,6 +5,13 @@ export interface StyleFence {
 	to: number;
 }
 
+export function countNewlines(text: string): number {
+	let count = 0;
+	for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1))
+		count++;
+	return count;
+}
+
 /** Index the same LF, CRLF and CR boundaries accepted by the Markdown parser. */
 export function indexLines(markdown: string): Uint32Array {
 	const starts = [0];
@@ -27,8 +34,10 @@ export function lineAtOffset(starts: Uint32Array, offset: number): number {
 	return low;
 }
 
+type LineText = Pick<string, "length" | "charCodeAt" | "slice">;
+
 export function sourceLine(
-	markdown: string,
+	markdown: LineText,
 	starts: Uint32Array,
 	line: number,
 ): string {
@@ -40,7 +49,7 @@ export function sourceLine(
 
 /** Record the fence state that controls trailing style comments in parseWithMap. */
 export function styleFences(
-	markdown: string,
+	markdown: LineText,
 	starts: Uint32Array,
 ): StyleFence[] {
 	const fences: StyleFence[] = [];
@@ -113,13 +122,18 @@ export function spliceStyleFences(
 	fromLine: number,
 	toLine: number,
 	lineDelta: number,
-): StyleFence[] {
-	const fences = old.filter((fence) => fence.to <= fromLine);
+): readonly StyleFence[] {
+	let first = 0;
+	while (first < old.length && old[first].to <= fromLine) first++;
+	let last = first;
+	while (last < old.length && old[last].from < toLine) last++;
+	if (lineDelta === 0 && first === last && local.length === 0) return old;
+	const fences = old.slice(0, first);
 	for (const fence of local) {
 		fences.push({ from: fence.from + fromLine, to: fence.to + fromLine });
 	}
-	for (const fence of old) {
-		if (fence.from < toLine) continue;
+	for (let index = last; index < old.length; index++) {
+		const fence = old[index];
 		fences.push(
 			lineDelta === 0
 				? fence
