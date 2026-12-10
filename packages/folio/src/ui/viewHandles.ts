@@ -25,8 +25,8 @@ export function setViewHandle<K extends keyof ViewHandles>(
 	kind: K,
 	handle: NonNullable<ViewHandles[K]>,
 ): () => void {
-	let entry = handles.get(store);
-	if (!entry) handles.set(store, (entry = {}));
+	const entry = handles.get(store) ?? {};
+	handles.set(store, entry);
 	entry[kind] = handle;
 	return () => {
 		if (entry[kind] === handle) delete entry[kind];
