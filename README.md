@@ -19,7 +19,7 @@
 
 页面里完全不能有 React、只需要基础格式时，用另一套[模块化入口](packages/folio/README.md#模块化入口)：基于 contentEditable 的最小编辑器，功能按子路径单独导入。
 
-接入前建议看一遍包文档的[注意事项](packages/folio/README.md#注意事项)：样式导入、整目录部署、受控主题、`storageKey` 唯一、图片上传和服务端清洗。
+接入前建议看一遍包文档的[注意事项](packages/folio/README.md#注意事项)：样式导入、整目录部署、服务端渲染、受控主题、`storageKey` 唯一、图片上传和服务端清洗。
 
 原生 JavaScript、Vue、React 三种接入方式的完整示例（评论区、公告编辑、文档编辑与按需加载记录、主题和语言切换）在相邻的演示项目 `yueditor-examples` 里。
 

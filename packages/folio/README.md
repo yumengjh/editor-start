@@ -276,6 +276,12 @@ const html = serializeHtml(parseMarkdown(post.body));
 - 下划线、颜色、字号在 Markdown 里保存为 `<u>`、`<span style>`。在别处渲染这份 Markdown 时，渲染器要允许内联 HTML，清洗白名单要放行 `u` 和 `span` 的 `style`，否则文字还在，格式会丢。
 - `getHTML()` 会转义文字、把 `javascript:` 这类链接换成 `#`，但它在浏览器里生成，用户可以绕过。存到服务端或展示给其他人之前，仍要在服务端按自己的白名单清洗。
 
+**服务端渲染**
+
+- 编辑器只在浏览器里运行。React 的 `<FolioEditor />` 可以直接放进 Next.js、TanStack Start 等服务端渲染的页面：服务端只输出占位，不访问 `window`，不需要包 `ClientOnly`。
+- `createEditor()` 只能在浏览器里调用。Nuxt 等框架里放进 `onMounted` 这类只在客户端执行的钩子（上面的 Vue 包装组件就是这样写的），不要在 `setup` 里直接调用。
+- 服务端拿不到编辑器渲染的正文。需要给搜索引擎或首屏输出正文时，用 `@yumg/yueditor/core` 的 `serializeHtml(parseMarkdown(markdown))` 生成 HTML。
+
 **按需加载**
 
 - 下载失败后，编辑器给模块地址加上查询参数重新下载。这个做法在 Chrome 里验证过；Safari 的错误信息里没有模块地址，重试可能不成功，这时刷新页面即可。
