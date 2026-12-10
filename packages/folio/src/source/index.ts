@@ -5,6 +5,7 @@ import { canonicalizeBlock, canonicalJson } from "../versions/canonical";
 import type { RestoreOp } from "../versions/restore";
 import { reconcileSourceBlocks } from "./align";
 import {
+	countNewlines,
 	indexLines,
 	lineAtOffset,
 	type StyleFence,
@@ -14,6 +15,7 @@ import {
 	styleFenceAt,
 	styleFences,
 } from "./lineIndex";
+import { SourceText } from "./text";
 
 export interface SourceEdit {
 	/** UTF-16 offsets in the previous Markdown, with an exclusive end. */
@@ -22,25 +24,35 @@ export interface SourceEdit {
 	insert: string;
 }
 
-interface SourceMap {
-	readonly markdown: string;
+interface SourceMap<Text = string> {
+	readonly markdown: Text;
 	readonly ranges: readonly LineRange[];
 }
 
-export interface SourceSnapshot extends SourceMap {
+interface SourceIndex<Text> extends SourceMap<Text> {
 	readonly blocks: readonly Block[];
 	readonly lineStarts: Uint32Array;
 	readonly styleFences: readonly StyleFence[];
+	readonly lfCount: number;
 }
 
-export type SourceUpdate =
-	| { deferred: true; markdown: string }
-	| (SourceSnapshot & {
+export type SourceSnapshot = SourceIndex<string>;
+export type IndexedSource = SourceIndex<SourceText>;
+
+type SourceResult<Text> =
+	| { deferred: true; markdown: Text }
+	| (SourceIndex<Text> & {
 			deferred: false;
 			plan: RestoreOp[];
 			/** Half-open range of old block indices considered for reparsing. */
 			affected: { from: number; to: number };
 	  });
+
+export type SourceUpdate = SourceResult<string>;
+
+export function partitionSource(source: SourceSnapshot): IndexedSource {
+	return { ...source, markdown: SourceText.from(source.markdown) };
+}
 
 /** Index the serialized or parsed source once. Successful edits carry the next index. */
 export function prepareSource(
@@ -55,6 +67,7 @@ export function prepareSource(
 		...map,
 		lineStarts,
 		styleFences: styleFences(map.markdown, lineStarts),
+		lfCount: countNewlines(map.markdown),
 	};
 }
 
@@ -73,7 +86,7 @@ function rangeAtOrAfter(
 	return low;
 }
 
-function windowStart(source: SourceSnapshot, line: number): number {
+function windowStart(source: IndexedSource, line: number): number {
 	const { blocks, ranges } = source;
 	let from = Math.max(0, rangeAtOrAfter(ranges, line, "to") - 1);
 	while (from > 0) {
@@ -89,7 +102,7 @@ function windowStart(source: SourceSnapshot, line: number): number {
 	return from;
 }
 
-function windowEnd(source: SourceSnapshot, right: number): number {
+function windowEnd(source: IndexedSource, right: number): number {
 	const { blocks, ranges } = source;
 	while (right < blocks.length) {
 		const fence = styleFenceAt(source.styleFences, ranges[right].from);
@@ -124,7 +137,7 @@ function parseWindow(markdown: string): SourceWindow {
 
 /** Starting inside a numbered run can introduce a synthetic `start` prop. */
 function inheritListContext(
-	source: SourceSnapshot,
+	source: IndexedSource,
 	from: number,
 	local: SourceWindow,
 ): void {
@@ -170,11 +183,20 @@ function unclosedCode(
 }
 
 function closingLine(
-	source: SourceSnapshot,
+	source: IndexedSource,
 	start: number,
 	close: RegExp,
 ): number {
 	for (let line = start; line < source.lineStarts.length; line++) {
+		let offset = source.lineStarts[line];
+		for (
+			let spaces = 0;
+			spaces < 3 && source.markdown.charCodeAt(offset) === 32;
+			spaces++
+		)
+			offset++;
+		const marker = source.markdown.charCodeAt(offset);
+		if (marker !== 96 && marker !== 126) continue;
 		if (close.test(sourceLine(source.markdown, source.lineStarts, line)))
 			return line;
 	}
@@ -182,7 +204,7 @@ function closingLine(
 }
 
 function swallowedBlocks(
-	source: SourceSnapshot,
+	source: IndexedSource,
 	edit: SourceEdit,
 	openingOffset: number,
 ): number {
@@ -217,7 +239,7 @@ function swallowedBlocks(
 }
 
 function stableRightGuard(
-	source: SourceSnapshot,
+	source: IndexedSource,
 	oldIndex: number,
 	local: SourceWindow,
 	start: number,
@@ -243,7 +265,7 @@ function stableRightGuard(
 }
 
 function spanAnchors(
-	source: SourceSnapshot,
+	source: IndexedSource,
 	from: number,
 	to: number,
 	local: SourceWindow,
@@ -304,6 +326,15 @@ export function applySourceEdit(
 	source: SourceSnapshot,
 	edit: SourceEdit,
 ): SourceUpdate {
+	const result = applyIndexedSourceEdit(partitionSource(source), edit);
+	return { ...result, markdown: result.markdown.slice(0) };
+}
+
+/** Reparse an edit without materializing the rest of the source text. */
+export function applyIndexedSourceEdit(
+	source: IndexedSource,
+	edit: SourceEdit,
+): SourceResult<SourceText> {
 	const { blocks, markdown, ranges, lineStarts } = source;
 	if (
 		!Number.isInteger(edit.from) ||
@@ -313,7 +344,8 @@ export function applySourceEdit(
 		edit.to > markdown.length
 	)
 		throw new RangeError("Invalid source edit");
-	if (markdown.slice(edit.from, edit.to) === edit.insert) {
+	const removed = markdown.slice(edit.from, edit.to);
+	if (removed === edit.insert) {
 		return {
 			...source,
 			deferred: false,
@@ -321,8 +353,7 @@ export function applySourceEdit(
 			affected: { from: 0, to: 0 },
 		};
 	}
-	const nextMarkdown =
-		markdown.slice(0, edit.from) + edit.insert + markdown.slice(edit.to);
+	const nextMarkdown = markdown.splice(edit);
 	const characterDelta = edit.insert.length - (edit.to - edit.from);
 	const from = windowStart(source, lineAtOffset(lineStarts, edit.from));
 	const fromLine = from === 0 ? 0 : ranges[from].from;
@@ -394,33 +425,13 @@ export function applySourceEdit(
 		to: fromLine + range.to,
 	}));
 	const lineDelta = local.lineStarts.length - 1 - (toLine - fromLine);
-	let nextRanges = ranges;
-	const sameRanges =
-		localRanges.length === to - from &&
-		localRanges.every((range, i) => {
-			const old = ranges[from + i];
-			return (
-				old.id === range.id && old.from === range.from && old.to === range.to
-			);
-		});
-	if (!sameRanges || lineDelta) {
-		const updated = replaceRange(ranges, from, to, localRanges);
-		if (lineDelta) {
-			for (
-				let index = from + localRanges.length;
-				index < updated.length;
-				index++
-			) {
-				const range = updated[index];
-				updated[index] = {
-					id: range.id,
-					from: range.from + lineDelta,
-					to: range.to + lineDelta,
-				};
-			}
-		}
-		nextRanges = updated;
-	}
+	const nextRanges = spliceSourceRanges(
+		ranges,
+		from,
+		to,
+		localRanges,
+		lineDelta,
+	);
 	return {
 		deferred: false,
 		markdown: nextMarkdown,
@@ -440,9 +451,68 @@ export function applySourceEdit(
 			to === blocks.length ? Infinity : toLine,
 			lineDelta,
 		),
+		lfCount:
+			source.lfCount + countNewlines(edit.insert) - countNewlines(removed),
 		plan: localBlocks.plan,
 		affected: { from, to },
 	};
+}
+
+/** Retry a pending fence from the last parsed text, using shared pieces as anchors. */
+export function reparseSourceDraft(
+	source: IndexedSource,
+	draft: SourceText,
+): SourceResult<SourceText> {
+	const changed = source.markdown.changedRanges(draft);
+	if (changed.length === 0)
+		return {
+			...source,
+			deferred: false,
+			plan: [],
+			affected: { from: 0, to: 0 },
+		};
+	const first = changed[0];
+	const last = changed[changed.length - 1];
+	const result = applyIndexedSourceEdit(source, {
+		from: first.from,
+		to: last.to,
+		insert: draft.slice(first.nextFrom, last.nextTo),
+	});
+	return result.markdown === source.markdown
+		? result
+		: { ...result, markdown: draft };
+}
+
+export function spliceSourceRanges(
+	ranges: readonly LineRange[],
+	from: number,
+	to: number,
+	local: readonly LineRange[],
+	lineDelta: number,
+): readonly LineRange[] {
+	if (
+		lineDelta === 0 &&
+		local.length === to - from &&
+		local.every((range, i) => {
+			const old = ranges[from + i];
+			return (
+				old.id === range.id && old.from === range.from && old.to === range.to
+			);
+		})
+	)
+		return ranges;
+	const updated = replaceRange(ranges, from, to, local);
+	if (lineDelta) {
+		for (let i = from + local.length; i < updated.length; i++) {
+			const range = updated[i];
+			updated[i] = {
+				id: range.id,
+				from: range.from + lineDelta,
+				to: range.to + lineDelta,
+			};
+		}
+	}
+	return updated;
 }
 
 /** Derive one splice from the longest shared prefix and suffix. */
