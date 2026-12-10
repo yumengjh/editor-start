@@ -1,0 +1,69 @@
+import type { Block } from "../model/types";
+import type { VirtualSwitch } from "../virtualConfig";
+
+export type RenderTheme = "light" | "dark" | "auto";
+
+/** Attributes given to every link; `false` leaves links as serialized. */
+export type LinkOptions = { target?: string; rel?: string } | false;
+
+/** The document: Markdown or blocks, one of the two. */
+export type RenderContent =
+	| { markdown: string; blocks?: undefined }
+	| { blocks: readonly Block[]; markdown?: undefined };
+
+export interface RenderSettings {
+	/** Default "auto": follows the OS. */
+	theme?: RenderTheme;
+	/** Extra class names on the renderer's root element (`.folio-view`). */
+	className?: string;
+	/**
+	 * Highlight code blocks. Default true. The highlighter is downloaded only
+	 * when the document has a code block.
+	 */
+	highlight?: boolean;
+	/**
+	 * Render only the sections near the viewport. Default "auto": above
+	 * `VIRTUAL_PREVIEW_DEFAULTS.after` (300) blocks. `preload: "idle"`
+	 * downloads the sectioned renderer in idle time once the document is
+	 * longer than `preloadAfter`; there is no mode button to hover here, so
+	 * `preload: "hover"` behaves like `false` (download when needed).
+	 * `overscan` is in viewport heights.
+	 */
+	virtualize?: VirtualSwitch;
+	/** Default `{ target: "_blank", rel: "noreferrer noopener" }`, as the editor's preview. */
+	links?: LinkOptions;
+	/**
+	 * What scrolls. Default "self": the renderer's root is the scroll
+	 * container (give its parent a height). "window": the page scrolls (an
+	 * article page). An element: that ancestor scrolls.
+	 */
+	scroller?: HTMLElement | "self" | "window";
+	/** Called once the first content is on screen. */
+	onReady?(view: RenderHandle): void;
+}
+
+export type RenderOptions = RenderContent & RenderSettings;
+
+/** Partial options for `update`: giving `markdown` or `blocks` replaces the content. */
+export type RenderUpdate = Partial<RenderSettings> & {
+	markdown?: string;
+	blocks?: readonly Block[];
+};
+
+/** One heading of the document. */
+export interface RenderOutlineItem {
+	/** The heading block's id (positional, `m<index>`, for Markdown input). */
+	id: string;
+	level: number;
+	text: string;
+}
+
+export interface RenderHandle {
+	/** Change options; only those given change. */
+	update(options: RenderUpdate): void;
+	/** Scroll a heading (outline index or block id) to the top; false when there is none. */
+	scrollToHeading(idOrIndex: string | number): boolean;
+	getOutline(): RenderOutlineItem[];
+	/** Remove the rendering and stop listening. */
+	destroy(): void;
+}

@@ -9,9 +9,12 @@ import type { FenwickHeights } from "../virtual/fenwick";
 import type { IndexRange } from "../virtual/types";
 import { computeRange, sameRange } from "../virtual/windowing";
 import type { SectionHeights } from "./heights";
+import type { ScrollPort } from "./scrollPort";
 
 /** Room left above a heading the outline jumps to, px. */
 const JUMP_GAP = 8;
+/** Commit / align rounds one `sync` may take before it gives up for this frame. */
+const MAX_ROUNDS = 8;
 
 /** What is rendered right now (updated after each commit). */
 export interface WindowModel {
@@ -24,6 +27,11 @@ export interface WindowModel {
 	rendered: IndexRange;
 }
 
+/**
+ * The owner of the DOM. The windowing asks for changes through `setRange`,
+ * `setPin`, `refresh` and `relayout`; they take effect at the next `commit`,
+ * which the windowing calls itself, within the same `sync`.
+ */
 export interface WindowHost {
 	read(): WindowModel;
 	indexOfBlock(id: string): number;
@@ -34,13 +42,22 @@ export interface WindowHost {
 	refresh(): void;
 	/** The preview's width changed. */
 	relayout(): void;
+	/** Apply the requested changes to the DOM now; returns whether anything changed. */
+	commit(): boolean;
+}
+
+/** Height rendered beyond the viewport, in viewport heights. */
+export interface Overscan {
+	before: number;
+	after: number;
 }
 
 /**
  * The preview's windowing: which sections to mount for the scroll position,
  * measured heights, scroll anchoring and jumps, modelled on the editor's
  * virtual list (ui/virtual/VirtualList.tsx) but over plain block elements so
- * the preview's CSS applies to its content unchanged.
+ * the preview's CSS applies to its content unchanged. No framework: the host
+ * (sectionedView.ts) renders, synchronously, inside `sync`.
  *
  * Measurements of the mounted sections are taken right after each commit and
  * in ResizeObserver callbacks, both before the browser paints, and the scroll
@@ -52,6 +69,11 @@ export class PreviewWindow {
 	private readonly elements = new Map<string, HTMLElement>();
 	private readonly keys = new WeakMap<Element, string>();
 	private readonly observer: ResizeObserver;
+	private readonly unlisten: () => void;
+	private syncing = false;
+	private again = false;
+	/** Height rendered beyond the viewport, in viewport heights. */
+	overscan: Overscan = { before: 1, after: 2 };
 	private range: IndexRange | undefined;
 	private frame: number | undefined;
 	private needsRefresh = false;
@@ -73,24 +95,22 @@ export class PreviewWindow {
 
 	constructor(
 		private readonly view: Window,
-		private readonly scroller: HTMLElement,
+		private readonly port: ScrollPort,
 		private readonly article: HTMLElement,
 		private readonly heights: SectionHeights,
 		private readonly host: WindowHost,
-		mounted: ReadonlyMap<string, HTMLElement>,
 	) {
 		this.width = article.clientWidth;
 		this.observer = new ResizeObserver((entries) => this.resized(entries));
-		this.observer.observe(scroller);
 		this.observer.observe(article);
-		for (const [key, element] of mounted) this.observe(key, element);
-		scroller.addEventListener("scroll", this.onScroll, { passive: true });
+		this.unlisten = port.listen(this.onScroll, () => this.sync());
 	}
 
 	disconnect(): void {
 		if (this.frame !== undefined) this.view.cancelAnimationFrame(this.frame);
+		this.frame = undefined;
 		this.observer.disconnect();
-		this.scroller.removeEventListener("scroll", this.onScroll);
+		this.unlisten();
 	}
 
 	/** A section element mounted (or unmounted, with null). */
@@ -187,8 +207,8 @@ export class PreviewWindow {
 		const expected = pinned.top - (userTop - pinned.scrollTop);
 		const delta = pinned.element.getBoundingClientRect().top - expected;
 		if (Math.abs(delta) < 1) return scrollTop;
-		this.scroller.scrollTo({ top: scrollTop + delta, behavior: "instant" });
-		const actual = this.scroller.scrollTop;
+		this.port.scrollTo(scrollTop + delta);
+		const actual = this.port.scrollTop();
 		const key = this.keys.get(pinned.section);
 		// The tracker anchors that section where it now is.
 		if (key !== undefined)
@@ -208,7 +228,6 @@ export class PreviewWindow {
 			if (this.needsRefresh && !this.jump) {
 				this.needsRefresh = false;
 				this.host.refresh();
-				return;
 			}
 			this.sync();
 		});
@@ -223,12 +242,9 @@ export class PreviewWindow {
 				if (width !== this.width) {
 					this.width = width;
 					this.host.relayout();
+					this.sync();
 					return;
 				}
-				continue;
-			}
-			if (entry.target === this.scroller) {
-				changed = true;
 				continue;
 			}
 			const key = this.keys.get(entry.target);
@@ -262,12 +278,12 @@ export class PreviewWindow {
 	}
 
 	private viewport() {
-		const scroller = this.scroller;
-		const top = scroller.scrollTop;
-		const portTop = scroller.getBoundingClientRect().top + scroller.clientTop;
+		const port = this.port;
+		const top = port.scrollTop();
+		const portTop = port.viewTop();
 		const first = this.article.firstElementChild ?? this.article;
 		const listTop = top + first.getBoundingClientRect().top - portTop;
-		return { top, listTop, portTop, height: scroller.clientHeight };
+		return { top, listTop, portTop, height: port.viewHeight() };
 	}
 
 	private scrollModel(model: WindowModel): ScrollModel {
@@ -328,8 +344,31 @@ export class PreviewWindow {
 		else if (moved) this.tracker.reset();
 	}
 
-	/** Re-align after a commit, a measurement or a scroll. */
+	/**
+	 * Re-align after a change, a measurement or a scroll: commit what the
+	 * host has pending, align, and repeat while aligning asks for more (a
+	 * new range mounts sections that are then measured), all before the
+	 * browser paints. Re-entrant calls are folded into the running one.
+	 */
 	sync(): void {
+		if (this.syncing) {
+			this.again = true;
+			return;
+		}
+		this.syncing = true;
+		try {
+			for (let round = 0; round < MAX_ROUNDS; round++) {
+				const committed = this.host.commit();
+				if (round > 0 && !committed && !this.again) break;
+				this.again = false;
+				this.align();
+			}
+		} finally {
+			this.syncing = false;
+		}
+	}
+
+	private align(): void {
 		const model = this.host.read();
 		const scrollModel = this.scrollModel(model);
 		this.measureMounted(model);
@@ -359,8 +398,8 @@ export class PreviewWindow {
 			(viewTop < model.heights.totalHeight() && viewTop + height > 0)
 		) {
 			this.tracker.sync(top, listTop, height, scrollModel, (next) => {
-				this.scroller.scrollTo({ top: next, behavior: "instant" });
-				actual = this.scroller.scrollTop;
+				this.port.scrollTo(next);
+				actual = this.port.scrollTop();
 				return actual;
 			});
 		}
@@ -370,8 +409,8 @@ export class PreviewWindow {
 			heights: model.heights,
 			viewTop: actual - listTop,
 			viewHeight: height,
-			overscanBefore: height,
-			overscanAfter: height * 2,
+			overscanBefore: height * this.overscan.before,
+			overscanAfter: height * this.overscan.after,
 			previous: this.range,
 		});
 		const jumped = target >= 0 && this.jump ? model.sections[target].key : null;
