@@ -18,7 +18,10 @@
   "peerDependencies": {
     "@yumg/yueditor": ">=0.1.0"
   },
+  "peerDependenciesMeta": {
+    "@yumg/yueditor": { "optional": true }
+  },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json"
+    "build": "vite build && tsc -p tsconfig.build.json --emitDeclarationOnly"
   }
 }
