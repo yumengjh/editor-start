@@ -97,6 +97,10 @@
     "build": "vite build && vite build --mode standalone && vite build --mode globals && tsc -p tsconfig.build.json",
     "test": "vitest run"
   },
+  "dependencies": {
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2"
+  },
   "peerDependencies": {
     "react": ">=18.2",
     "react-dom": ">=18.2",

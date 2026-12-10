@@ -29,6 +29,8 @@
     "check": "biome check"
   },
   "dependencies": {
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
     "@resvg/resvg-js": "2.6.2",
     "@tailwindcss/vite": "4.3.3",
     "@tanstack/react-devtools": "0.10.10",
