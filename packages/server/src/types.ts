@@ -45,6 +45,8 @@ export type ConflictKind = "edit-edit" | "edit-delete" | "delete-edit";
 export interface Conflict {
 	id: string;
 	kind: ConflictKind;
+	/** The block as the server has it now (it may predate the client's cursor). */
+	server: RemoteChange;
 }
 
 export type PushResponse =

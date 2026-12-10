@@ -224,7 +224,7 @@ ESM 构建（`@yumg/yueditor`、`@yumg/yueditor/react`）把较重的部分拆�
 | 源码与双栏视图 | 第一次切换到这两种模式时 | `modes` 里没有 `source` 和 `split` |
 | 查找面板 | 第一次按 `Ctrl/⌘ + F` 时 | `shortcuts: false` |
 
-首次下载（不含 React）约 355 KB，gzip 后约 106 KB；拆分前是 463 KB 和 135 KB。单文件版 `folio.standalone.js` 不分包，这些部分都在里面。
+首次下载（不含 React）约 359 KB，gzip 后约 108 KB；拆分前是 463 KB 和 135 KB。单文件版 `folio.standalone.js` 不分包，这些部分都在里面。
 
 **网络慢或下载失败时**：
 

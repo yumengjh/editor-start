@@ -14,7 +14,7 @@
 
 ## 完整编辑器的分包
 
-ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 10 个文件，约 355 KB，gzip 后约 106 KB（不含 React）。拆分前是 463 KB，gzip 后 135 KB。以下几部分拆成单独的文件，文件名按内容命名，方便在 Network 面板里辨认：
+ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 12 个文件，约 359 KB，gzip 后约 108 KB（不含 React）。拆分前是 463 KB，gzip 后 135 KB。以下几部分拆成单独的文件，文件名按内容命名，方便在 Network 面板里辨认：
 
 | 部分 | 文件 | 大小（gzip） | 什么时候下载 | 怎样关掉 |
 | --- | --- | --- | --- | --- |

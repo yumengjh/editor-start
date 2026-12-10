@@ -3,6 +3,7 @@ import type { DeepPartial, Messages, Translate } from "./i18n";
 import type { Block, BlockProps, ViewMode } from "./model/types";
 import type { EditorSelection } from "./store/selection";
 import type { EditorChange, EditorStore, Settings } from "./store/store";
+import type { SyncProvider, SyncSession, SyncStatus } from "./sync/http";
 
 export type Theme = "light" | "dark" | "auto";
 
@@ -245,6 +246,18 @@ export interface FolioOptions {
 	 */
 	versions?: boolean | { auto?: boolean };
 	/**
+	 * Sync the document with a server, e.g.
+	 * `sync: createHttpSync({ url: "/api/yueditor", docId: "post-42" })`.
+	 * Edits are pushed about a second after typing stops and changes from
+	 * elsewhere are pulled on focus and every 30 seconds; conflicts keep both
+	 * versions by default. With `storageKey` the last synced state is kept in
+	 * IndexedDB, so edits made offline survive a reload. Read at mount: pass a
+	 * new provider object to reconnect.
+	 */
+	sync?: SyncProvider;
+	/** Called when the sync status changes (see `sync`). */
+	onSyncStatus?(status: SyncStatus, editor: FolioAPI): void;
+	/**
 	 * Ctrl/⌘+S. Defaults to saving to `storageKey` when set. Read the
 	 * document with `editor.getMarkdown()` or `editor.getBlocks()`.
 	 */
@@ -284,6 +297,8 @@ export interface FolioAPI {
 	readonly store: EditorStore;
 	/** The editor's root element (null before mount / after destroy). */
 	readonly root: HTMLElement | null;
+	/** The sync session when the `sync` option is set: status, `pull()`, `flush()`. */
+	readonly sync: SyncSession | null;
 	readonly t: Translate;
 
 	/** The document as Markdown, generated on demand and cached until the next change. */

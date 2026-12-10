@@ -11,6 +11,7 @@ import { getSchema } from "../model/schema";
 import type { ViewMode } from "../model/types";
 import type { Theme } from "../options";
 import type { EditorStore, Settings } from "../store/store";
+import type { SyncStatus } from "../sync/http";
 import { useEditor, useIdleValue, useRuntime, useStore, useT } from "./context";
 import { type Anchor, useDismiss, useFloating } from "./floating";
 import { type IconComponent, Icons } from "./icons";
@@ -346,10 +347,20 @@ export function Outline() {
 /* Status bar                                                          */
 /* ------------------------------------------------------------------ */
 
+const SYNC_DOT = {
+	connecting: "saving",
+	syncing: "saving",
+	synced: "saved",
+	offline: "error",
+	error: "error",
+} as const;
+
 export function StatusBar({
 	saved,
+	sync = null,
 }: {
 	saved: "saved" | "saving" | "error" | null;
+	sync?: SyncStatus | null;
 }) {
 	const { store, t } = useRuntime();
 	const selected = useEditor((s) =>
@@ -369,7 +380,12 @@ export function StatusBar({
 	const lines = useIdleValue(readLineCount);
 	return (
 		<footer className="fo-statusbar">
-			{saved ? (
+			{sync ? (
+				<output className={`fo-save-state ${SYNC_DOT[sync]}`}>
+					<span className="fo-dot" />
+					{t(`status.sync.${sync}`)}
+				</output>
+			) : saved ? (
 				<span className={`fo-save-state ${saved}`}>
 					<span className="fo-dot" />
 					{t(`status.${saved}`)}

@@ -153,9 +153,13 @@ describe("push", () => {
 			]),
 		)) as Extract<PushResponse, { status: "conflict" }>;
 		expect(res.status).toBe("conflict");
-		expect(res.conflicts).toEqual([
-			{ id: "a", kind: "edit-edit" },
-			{ id: "b", kind: "edit-delete" },
+		expect(res.conflicts).toMatchObject([
+			{
+				id: "a",
+				kind: "edit-edit",
+				server: { id: "a", block: paragraph("a", "A server") },
+			},
+			{ id: "b", kind: "edit-delete", server: { id: "b", deleted: true } },
 		]);
 		expect(res.changes.map((c) => c.id).sort()).toEqual(["a", "b"]);
 		// Nothing was written.

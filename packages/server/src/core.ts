@@ -318,7 +318,14 @@ export function createServerCore<C>(
 					rows.get(change.id),
 					incoming.get(change.id),
 				);
-				if (kind) conflicts.push({ id: change.id, kind });
+				if (kind) {
+					const row = rows.get(change.id);
+					const server: RemoteChange =
+						row === undefined
+							? { id: change.id, deleted: true }
+							: toRemote(row);
+					conflicts.push({ id: change.id, kind, server });
+				}
 			}
 			if (conflicts.length > 0) {
 				const changes = await changesBetween(

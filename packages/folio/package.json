@@ -28,6 +28,10 @@
       "types": "./dist/types/versions.d.ts",
       "import": "./dist/versions.js"
     },
+    "./sync": {
+      "types": "./dist/types/sync.d.ts",
+      "import": "./dist/sync.js"
+    },
     "./style.css": "./dist/style.css",
     "./standalone": "./dist/folio.standalone.js",
     "./package.json": "./package.json",

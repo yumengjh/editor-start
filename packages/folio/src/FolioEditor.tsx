@@ -1,3 +1,4 @@
+import type { SyncSession, SyncStatus } from "./sync/http";
 import "./blocks";
 import {
 	type CSSProperties,
@@ -330,6 +331,9 @@ function EditorRoot({
 		return Boolean(await ask(message));
 	}, []);
 
+	const syncRef = useRef<SyncSession | null>(null);
+	const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
+
 	const [api] = useState<FolioAPI>(() => {
 		const fileName = (ext: string) =>
 			`${
@@ -347,6 +351,9 @@ function EditorRoot({
 			store,
 			get root() {
 				return rootRef.current;
+			},
+			get sync() {
+				return syncRef.current;
 			},
 			get t() {
 				return tRef.current;
@@ -423,6 +430,26 @@ function EditorRoot({
 		return handle;
 	});
 	useImperativeHandle(props.apiRef, () => api, [api]);
+
+	/* -------------------------------- sync -------------------------------- */
+	const syncProvider = props.sync;
+	const syncStorageKey = props.storageKey;
+	useEffect(() => {
+		if (!syncProvider) return;
+		const session = syncProvider.connect(store, { storageKey: syncStorageKey });
+		syncRef.current = session;
+		setSyncStatus(session.status);
+		const off = session.subscribe((status) => {
+			setSyncStatus(status);
+			propsRef.current.onSyncStatus?.(status, api);
+		});
+		return () => {
+			off();
+			session.destroy();
+			syncRef.current = null;
+			setSyncStatus(null);
+		};
+	}, [syncProvider, syncStorageKey, store, api]);
 
 	const [slash] = useState<Runtime["slash"]>(() => ({ current: null }));
 	const [linkListeners] = useState(() => new Set<() => void>());
@@ -615,7 +642,7 @@ function EditorRoot({
 				) : null}
 				<Body toolbarItems={toolbarItems} />
 				{props.statusbar !== false ? (
-					<StatusBar saved={storage ? saved : null} />
+					<StatusBar saved={storage ? saved : null} sync={syncStatus} />
 				) : null}
 				<SlashMenu />
 				<InlineToolbar />
