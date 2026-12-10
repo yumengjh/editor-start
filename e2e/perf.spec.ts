@@ -7,13 +7,11 @@
  *   BENCH_LABEL=baseline pnpm bench                name the result file
  *   playwright test -c playwright.perf.config.ts   measure the current build
  *
- * For each size (BENCH_SIZES, default 1000,10000,100000) it opens
- * `/?bench=<n>&seed=<s>&load=manual` in a fresh browser context and measures:
- * opening the document until it is editable; the JS heap after load;
- * keystroke → next-frame latency while typing at the end of a paragraph in
- * the middle of the document, also under a 4× CPU slowdown; long tasks while
- * scrolling. A phase that exceeds its time limit is recorded as "dnf" (did not
- * finish): that is data, not a failure. Results go to
+ * For each size (BENCH_SIZES) and mode (BENCH_MODES, default wysiwyg), load
+ * the same document from a fresh WYSIWYG context. Measure the switch, heap,
+ * DOM and scrolling, plus typing in each available editing surface at 1× and
+ * 4× CPU slowdown. A phase that exceeds its time limit is recorded as "dnf".
+ * Results go to
  * bench/results/<date>-<label>.json; regressions against the newest
  * *-baseline.json there (or BENCH_BASELINE) are printed as warnings.
  */
@@ -42,10 +40,12 @@ import {
 	compareRuns,
 	formatTable,
 	formatValue,
+	modeOf,
 	sizeLabel,
 	summarize,
 } from "../packages/folio/bench/report";
 import type {
+	BenchMode,
 	BenchRun,
 	KeySample,
 	LoadTimings,
@@ -55,6 +55,7 @@ import type {
 	ScrollResult,
 	SizeResult,
 	TypingResult,
+	TypingTarget,
 } from "../packages/folio/bench/types";
 
 const PERF = Boolean(process.env.FOLIO_PERF);
@@ -69,6 +70,11 @@ const SIZES = (env.BENCH_SIZES ?? "1000,10000,100000")
 	.split(",")
 	.map((s) => Number(s.trim()))
 	.filter((n) => Number.isSafeInteger(n) && n > 0);
+const modes = (env.BENCH_MODES ?? "wysiwyg").split(",").map((mode) => mode.trim());
+if (!modes.every((mode): mode is BenchMode =>
+	mode === "wysiwyg" || mode === "source" || mode === "split" || mode === "preview"))
+	throw new Error("BENCH_MODES must contain wysiwyg, source, split or preview");
+const MODES = [...new Set(modes)];
 const SEED = Number.isSafeInteger(Number(env.BENCH_SEED))
 	? Number(env.BENCH_SEED || 1)
 	: 1;
@@ -97,9 +103,12 @@ function limitsFor(blocks: number): Record<PhaseName, number> {
 	const base: Record<PhaseName, number> = {
 		boot: big ? 120_000 : 60_000, // page load + document generation
 		load: big ? 300_000 : 120_000,
+		switch: big ? 300_000 : 120_000,
 		memory: 120_000,
 		typing: 120_000, // keys are sent during the first half
 		typing4x: 120_000,
+		sourceTyping: 120_000,
+		sourceTyping4x: 120_000,
 		scroll: 120_000,
 	};
 	for (const phase of Object.keys(base) as PhaseName[])
@@ -111,7 +120,7 @@ function limitsFor(blocks: number): Record<PhaseName, number> {
 function testTimeout(blocks: number) {
 	const l = limitsFor(blocks);
 	const sum = Object.values(l).reduce((a, b) => a + b, 0);
-	return sum + l.boot + l.load + 120_000;
+	return sum + l.boot + l.load + l.switch + 120_000;
 }
 
 /* ------------------------------------------------------------------ */
@@ -166,11 +175,13 @@ interface Session {
 }
 
 /** Wait until `frames` consecutive frames came less than 50 ms apart. */
-const settle = (page: Page, frames = 10) =>
-	page.evaluate(
-		([count]) => window.__folioBench?.probes.settle(count, 30_000),
-		[frames] as const,
+async function settle(page: Page, frames = 10) {
+	const quiet = await page.evaluate(
+		(count) => window.__folioBench?.probes.settle(count, 30_000),
+		frames,
 	);
+	if (!quiet) throw new PhaseTimeout("the page did not settle");
+}
 
 /** V8 heap usage right after a full garbage collection. */
 async function heapUsage(cdp: CDPSession) {
@@ -279,15 +290,16 @@ async function measureMemory(
  */
 async function measureTyping(
 	session: Session,
+	target: TypingTarget,
 	keys: number,
 	cpuThrottle: number,
 	limitMs: number,
 ): Promise<TypingResult> {
 	const { page, cdp } = session;
-	const focused = await page.evaluate(() =>
-		window.__folioBench?.probes.focusTarget(),
+	const focused = await page.evaluate((target) =>
+		window.__folioBench?.probes.focusTarget(target), target,
 	);
-	if (!focused) throw new Error("Could not focus the typing target");
+	if (!focused) throw new Error(`Could not focus the ${target} typing target`);
 	await settle(page);
 	if (cpuThrottle !== 1)
 		await cdp.send("Emulation.setCPUThrottlingRate", { rate: cpuThrottle });
@@ -317,6 +329,7 @@ async function measureTyping(
 			const wait = KEY_INTERVAL_MS - (Date.now() - keyStart);
 			if (wait > 0) await sleep(wait);
 		}
+		if (samples.length === 0) status = "dnf";
 		if (status === "ok")
 			await page.evaluate(() => window.__folioBench?.probes.stopKeys());
 	} finally {
@@ -344,24 +357,18 @@ async function checkTyped(session: Session, typed: number) {
 			: undefined;
 		return (block?.content ?? []).map((run) => run.text).join("");
 	});
-	const expected = TYPED.repeat(4).slice(0, Math.min(typed, 20)).trim();
-	expect(text.replace(/ /g, " "), "typed text in the target block").toContain(
-		expected,
-	);
+	const expected = TYPED.repeat(Math.ceil(typed / TYPED.length)).slice(0, typed);
+	expect(text.replace(/ /g, " ").endsWith(expected), "typed suffix in the target block").toBe(true);
 }
 
 async function measureScroll(session: Session): Promise<ScrollResult> {
 	const { page, cdp } = session;
 	await page.evaluate(() => window.__folioBench?.probes.revealTarget());
 	await settle(page);
-	const box = await page.locator(".fo-editor-scroller").boundingBox();
-	if (!box) throw new Error("The editor scroller is not visible");
-	const x = box.x + box.width / 2;
-	const y = box.y + box.height / 2;
-	const started = await page.evaluate(() =>
-		window.__folioBench?.probes.startScroll(),
-	);
-	if (!started) throw new Error("Could not start the scroll probe");
+	const origin = await page.evaluate(() => window.__folioBench?.probes.startScroll());
+	if (!origin) throw new Error("The mode scroller is not visible");
+	const { x, y } = origin;
+	await page.mouse.move(x, y);
 	try {
 		// Chrome's own scroll benchmark input: a continuous wheel gesture.
 		await cdp.send("Input.synthesizeScrollGesture", {
@@ -383,12 +390,15 @@ async function measureScroll(session: Session): Promise<ScrollResult> {
 		window.__folioBench?.probes.stopScroll(),
 	);
 	if (!sample) throw new Error("window.__folioBench is missing");
+	if (sample.scrolledPx <= 0) throw new Error("The scroll gesture did not move the active pane");
+	if (sample.syncedPx === 0) throw new Error("The split editor pane did not follow the source pane");
 	const frames = summarize(sample.frameIntervals);
 	const longest = (values: number[]) =>
 		values.length ? Math.max(...values) : 0;
 	return {
 		requestedPx: SCROLL_PX,
 		scrolledPx: sample.scrolledPx,
+		syncedPx: sample.syncedPx,
 		speedPxPerS: SCROLL_SPEED,
 		durationMs: sample.durationMs,
 		longTasks: {
@@ -441,11 +451,13 @@ async function closeSession(session: Session | null) {
 async function measureSize(
 	browser: Browser,
 	blocks: number,
+	mode: BenchMode,
 ): Promise<SizeResult> {
 	const limits = limitsFor(blocks);
 	const started = Date.now();
 	const result: SizeResult = {
 		blocks,
+		mode,
 		status: "ok",
 		issues: [],
 		loadavg: os.loadavg().map((n) => Math.round(n * 100) / 100),
@@ -478,6 +490,25 @@ async function measureSize(
 				result.reloads = [...(result.reloads ?? []), opened.load];
 			}
 			state.session = opened.session;
+			if (first) {
+				const doc = await within(limits.load, () => opened.session.page.evaluate((mode) => {
+					const bench = window.__folioBench;
+					if (!bench) return undefined;
+					return mode === "wysiwyg" ? { ...bench.doc, markdownChars: bench.editor.getMarkdown().length } : bench.doc;
+				}, mode));
+				if (doc) result.doc = doc;
+			}
+			if (mode !== "wysiwyg") {
+				try {
+					const switched = await within(limits.switch, () => opened.session.page.evaluate((mode) => window.__folioBench?.probes.switchMode(mode), mode));
+					if (!switched) throw new Error("window.__folioBench is missing");
+					if (first) result.switch = switched;
+				} catch (error) {
+					await fail("switch", error);
+					state.opens = 2;
+					return null;
+				}
+			}
 			return opened.session;
 		} catch (error) {
 			if (!(error instanceof OpenError)) throw error;
@@ -499,26 +530,28 @@ async function measureSize(
 	};
 
 	try {
-		const first = await ready();
-		if (first) {
-			const doc = await first.page.evaluate(() => window.__folioBench?.doc);
-			const markdownChars = await first.page.evaluate(
-				() => window.__folioBench?.editor.getMarkdown().length ?? 0,
-			);
-			if (doc) result.doc = { ...doc, markdownChars };
-		}
-		for (const phase of ["memory", "typing", "typing4x", "scroll"] as const) {
+		await ready();
+		const phases: PhaseName[] = ["memory"];
+		// A hung editor must not hide the scroll result for the new modes.
+		if (mode !== "wysiwyg") phases.push("scroll");
+		if (mode === "source" || mode === "split") phases.push("sourceTyping", "sourceTyping4x");
+		if (mode === "wysiwyg" || mode === "split") phases.push("typing", "typing4x");
+		if (mode === "wysiwyg") phases.push("scroll");
+		for (const phase of phases) {
 			if (phase === "memory" && state.heapBefore === null) {
 				skip(phase, "the document did not open");
 				continue;
 			}
-			if (phase === "typing4x") {
-				const p50 = result.typing?.latency?.p50;
-				if (result.typing?.status !== "ok" || p50 === undefined) {
+			const source = phase === "sourceTyping" || phase === "sourceTyping4x";
+			const throttled = phase === "typing4x" || phase === "sourceTyping4x";
+			if (throttled) {
+				const normal = source ? result.sourceTyping : result.typing;
+				const p50 = normal?.latency?.p50;
+				if (normal?.status !== "ok" || p50 === undefined) {
 					skip(phase, "the unthrottled typing test did not finish");
 					continue;
 				}
-				if (p50 * CPU_THROTTLE > limits.typing4x / 2) {
+				if (p50 * CPU_THROTTLE > limits[phase] / 2) {
 					skip(
 						phase,
 						`unthrottled keys already take ${formatValue(p50, "ms")} (p50)`,
@@ -541,22 +574,24 @@ async function measureSize(
 				} else if (phase === "scroll") {
 					result.scroll = await within(limits.scroll, () => measureScroll(s));
 				} else {
-					const throttled = phase === "typing4x";
 					const typing = await within(limits[phase] + 30_000, () =>
 						measureTyping(
 							s,
+							source ? "source" : "blocks",
 							throttled ? THROTTLED_KEYS : KEYS,
 							throttled ? CPU_THROTTLE : 1,
 							limits[phase],
 						),
 					);
-					if (throttled) result.typingThrottled = typing;
+					if (source && throttled) result.sourceTypingThrottled = typing;
+					else if (source) result.sourceTyping = typing;
+					else if (throttled) result.typingThrottled = typing;
 					else result.typing = typing;
 					if (typing.status === "dnf") {
 						await fail(phase, new PhaseTimeout("a key did not finish"));
 						continue;
 					}
-					if (!throttled) await checkTyped(s, typing.latency?.n ?? 0);
+					await within(limits[phase], () => checkTyped(s, typing.latency?.n ?? 0));
 				}
 			} catch (error) {
 				await fail(phase, error);
@@ -653,40 +688,40 @@ function save(run: BenchRun, file: URL) {
 	writeFileSync(file, `${JSON.stringify(run, null, "\t")}\n`);
 }
 
-/** BENCH_BASELINE, or the newest *-baseline.json other than the output file. */
+/** Explicit baseline, or the newest saved baseline sharing a measured mode. */
 function findBaseline(out: URL): BenchRun | null {
+	const readRun = (file: string) => JSON.parse(readFileSync(file, "utf8")) as BenchRun;
+	if (env.BENCH_BASELINE)
+		return existsSync(env.BENCH_BASELINE) ? readRun(env.BENCH_BASELINE) : null;
+	const dir = fileURLToPath(RESULTS);
+	if (!existsSync(dir)) return null;
 	const outPath = fileURLToPath(out);
-	let file = env.BENCH_BASELINE;
-	if (!file) {
-		const dir = fileURLToPath(RESULTS);
-		const names = existsSync(dir)
-			? readdirSync(dir)
-					.filter((n) => n.endsWith("-baseline.json"))
-					.sort()
-			: [];
-		file = names
-			.map((n) => join(dir, n))
-			.filter((p) => p !== outPath)
-			.at(-1);
+	for (const name of readdirSync(dir).sort().reverse()) {
+		if (!name.endsWith("-baseline.json")) continue;
+		const file = join(dir, name);
+		if (file === outPath) continue;
+		const run = readRun(file);
+		if (run.sizes.some((size) => MODES.includes(modeOf(size)))) return run;
 	}
-	if (!file || !existsSync(file)) return null;
-	return JSON.parse(readFileSync(file, "utf8")) as BenchRun;
+	return null;
 }
 
 function describeSize(r: SizeResult) {
-	const parts = [`${sizeLabel(r.blocks)} blocks: ${r.status}`];
+	const parts = [`${sizeLabel(r.blocks)} blocks ${r.mode ?? "wysiwyg"}: ${r.status}`];
 	if (r.load)
 		parts.push(
 			`open ${formatValue(r.load.openMs, "ms")} (load ${formatValue(r.load.loadMs, "ms")})`,
 		);
+	if (r.switch)
+		parts.push(`switch ${formatValue(r.switch.readyMs, "ms")}${r.switch.sourceSurface ? ` (${r.switch.sourceSurface})` : ""}`);
 	if (r.memory)
 		parts.push(
 			`heap ${r.memory.heapAfterLoadMB} MB, ${r.memory.domNodes} nodes`,
 		);
-	for (const t of [r.typing, r.typingThrottled]) {
+	for (const [surface, t] of [["blocks", r.typing], ["blocks", r.typingThrottled], ["source", r.sourceTyping], ["source", r.sourceTypingThrottled]] as const) {
 		if (t?.latency)
 			parts.push(
-				`keys${t.cpuThrottle > 1 ? ` ${t.cpuThrottle}×` : ""} p50 ${formatValue(t.latency.p50, "ms")} p95 ${formatValue(t.latency.p95, "ms")} (n=${t.latency.n}${t.status === "dnf" ? ", dnf" : ""})`,
+				`${surface} keys${t.cpuThrottle > 1 ? ` ${t.cpuThrottle}×` : ""} p50 ${formatValue(t.latency.p50, "ms")} p95 ${formatValue(t.latency.p95, "ms")} (n=${t.latency.n}${t.status === "dnf" ? ", dnf" : ""})`,
 			);
 	}
 	if (r.scroll)
@@ -728,24 +763,27 @@ test.describe("large-document performance", () => {
 				cpuThrottle: CPU_THROTTLE,
 				scrollPx: SCROLL_PX,
 				scrollSpeedPxPerS: SCROLL_SPEED,
+				modes: MODES,
 			},
 			sizes: [],
 		};
 	});
 
 	for (const blocks of SIZES) {
-		test(`${sizeLabel(blocks)} blocks`, async ({ browser }) => {
-			test.setTimeout(testTimeout(blocks));
-			if (!run) throw new Error("The run was not initialized");
-			const result = await measureSize(browser, blocks);
-			run.sizes.push(result);
-			save(run, out);
-			console.log(describeSize(result));
-			expect(
-				result.issues.filter((i) => i.kind === "error"),
-				"benchmark errors",
-			).toEqual([]);
-		});
+		for (const mode of MODES) {
+			test(`${sizeLabel(blocks)} blocks ${mode}`, async ({ browser }) => {
+				test.setTimeout(testTimeout(blocks));
+				if (!run) throw new Error("The run was not initialized");
+				const result = await measureSize(browser, blocks, mode);
+				run.sizes.push(result);
+				save(run, out);
+				console.log(describeSize(result));
+				expect(
+					result.issues.filter((i) => i.kind === "error"),
+					"benchmark errors",
+				).toEqual([]);
+			});
+		}
 	}
 
 	test.afterAll(() => {
@@ -764,7 +802,7 @@ test.describe("large-document performance", () => {
 		console.warn(`Possible regressions against ${against} (tolerance 25%):`);
 		for (const r of regressions)
 			console.warn(
-				`  ${sizeLabel(r.blocks)} · ${r.metric}: ${r.baseline} → ${r.current}${r.ratio ? ` (×${r.ratio})` : ""}`,
+				`  ${r.mode} · ${sizeLabel(r.blocks)} · ${r.metric}: ${r.baseline} → ${r.current}${r.ratio ? ` (×${r.ratio})` : ""}`,
 			);
 	});
 });

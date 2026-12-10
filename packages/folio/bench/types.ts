@@ -3,8 +3,19 @@
  * handle (bench/page.ts), the Playwright suite (e2e/perf.spec.ts) and the
  * result files in bench/results/.
  */
+import type { ViewMode } from "../src/model/types";
 import type { FolioAPI } from "../src/options";
 import type { BenchLocale, DocStats } from "./genDoc";
+
+export type BenchMode = ViewMode;
+export type TypingTarget = "blocks" | "source";
+export type SourceSurface = "textarea" | "codemirror";
+
+export interface ModeTimings {
+	paintMs: number;
+	readyMs: number;
+	sourceSurface?: SourceSurface;
+}
 
 /** Bench page URL options: `?bench=<blocks>&seed=<n>&locale=<zh|en|mixed>&load=manual`. */
 export interface BenchParams {
@@ -42,6 +53,8 @@ export interface KeySample {
 export interface ScrollSample {
 	durationMs: number;
 	scrolledPx: number;
+	/** Right-hand scroller movement during a split view gesture. */
+	syncedPx?: number;
 	/** Durations of the long tasks (> 50 ms) observed during the gesture. */
 	longTasks: number[];
 	/** Durations of long animation frames, or null where the API is missing. */
@@ -52,10 +65,12 @@ export interface ScrollSample {
 
 /** Measurement helpers that run inside the bench page. */
 export interface BenchProbes {
-	/** Put the caret at the end of the typing target; false if it is not mounted. */
-	focusTarget(): boolean;
-	/** Scroll the typing target to the top of the editor viewport. */
-	revealTarget(): boolean;
+	/** Switch from the loaded WYSIWYG view and wait for a usable frame. */
+	switchMode(mode: BenchMode): Promise<ModeTimings>;
+	/** Put the caret at the end of the typing target. */
+	focusTarget(target: TypingTarget): Promise<boolean>;
+	/** Bring the scroll target into view. */
+	revealTarget(): void;
 	/** Resolve once `count` consecutive frames came less than 50 ms apart (false on timeout). */
 	settle(count: number, timeoutMs: number): Promise<boolean>;
 	/** Start recording keydown → next-frame latency. */
@@ -63,8 +78,8 @@ export interface BenchProbes {
 	/** The `index`-th key sample, once recorded; null after `timeoutMs`. */
 	waitKey(index: number, timeoutMs: number): Promise<KeySample | null>;
 	stopKeys(): KeySample[];
-	/** Start observing long tasks and frames; false if there is no editor scroller. */
-	startScroll(): boolean;
+	/** Start observing the active scroller and return the gesture origin. */
+	startScroll(): { x: number; y: number } | null;
 	stopScroll(): ScrollSample;
 }
 
@@ -108,9 +123,12 @@ export interface Summary {
 export type PhaseName =
 	| "boot"
 	| "load"
+	| "switch"
 	| "memory"
 	| "typing"
 	| "typing4x"
+	| "sourceTyping"
+	| "sourceTyping4x"
 	| "scroll";
 
 /** A phase that did not produce a result. */
@@ -137,6 +155,7 @@ export interface TypingResult {
 export interface ScrollResult {
 	requestedPx: number;
 	scrolledPx: number;
+	syncedPx?: number;
 	speedPxPerS: number;
 	durationMs: number;
 	longTasks: { count: number; maxMs: number; totalMs: number };
@@ -157,19 +176,24 @@ export interface MemoryResult {
 
 export interface SizeResult {
 	blocks: number;
+	/** Older result files omit this for WYSIWYG. */
+	mode?: BenchMode;
 	/** `dnf` if any phase did not finish; `error` if the benchmark itself failed. */
 	status: "ok" | "dnf" | "error";
 	issues: PhaseIssue[];
 	/** Machine load average (1, 5, 15 min) when the size started: a noise hint. */
 	loadavg: number[];
 	elapsedMs: number;
-	doc?: DocStats & { markdownChars: number };
+	doc?: DocStats & { markdownChars?: number };
 	load?: LoadTimings;
+	switch?: ModeTimings;
 	/** Extra page loads needed after a phase hung the page. */
 	reloads?: LoadTimings[];
 	memory?: MemoryResult;
 	typing?: TypingResult;
 	typingThrottled?: TypingResult;
+	sourceTyping?: TypingResult;
+	sourceTypingThrottled?: TypingResult;
 	scroll?: ScrollResult;
 }
 
@@ -202,6 +226,7 @@ export interface BenchRun {
 		cpuThrottle: number;
 		scrollPx: number;
 		scrollSpeedPxPerS: number;
+		modes?: BenchMode[];
 	};
 	sizes: SizeResult[];
 }

@@ -3,7 +3,13 @@
  * baseline run (flag a metric that exceeds its tolerance) and the Markdown
  * table printed by the perf suite and used in docs/design/perf-baseline.md.
  */
-import type { BenchRun, PhaseName, SizeResult, Summary } from "./types";
+import type {
+	BenchMode,
+	BenchRun,
+	PhaseName,
+	SizeResult,
+	Summary,
+} from "./types";
 
 /** Percentile `p` (0–100) of ascending values, interpolating between ranks. */
 export function percentile(sorted: readonly number[], p: number): number {
@@ -39,11 +45,14 @@ export interface Metric {
 	slack: number;
 	/** Informational only: never reported as a regression. */
 	compare?: false;
+	modes?: readonly BenchMode[];
 	value(size: SizeResult): number | undefined;
 }
 
 const finished = <T extends { status: "ok" | "dnf" }>(r: T | undefined) =>
 	r?.status === "ok" ? r : undefined;
+
+export const modeOf = (size: SizeResult): BenchMode => size.mode ?? "wysiwyg";
 
 /** Metrics in table order. Lower is better for every compared metric. */
 export const METRICS: readonly Metric[] = [
@@ -64,11 +73,21 @@ export const METRICS: readonly Metric[] = [
 		value: (s) => s.load?.loadMs,
 	},
 	{
+		key: "switchMs",
+		label: "Mode switch → ready",
+		unit: "ms",
+		phase: "switch",
+		slack: 50,
+		modes: ["source", "split", "preview"],
+		value: (s) => s.switch?.readyMs,
+	},
+	{
 		key: "keyP50",
 		label: "Keystroke → next frame, p50",
 		unit: "ms",
 		phase: "typing",
 		slack: 4,
+		modes: ["wysiwyg", "split"],
 		value: (s) => finished(s.typing)?.latency?.p50,
 	},
 	{
@@ -77,6 +96,7 @@ export const METRICS: readonly Metric[] = [
 		unit: "ms",
 		phase: "typing",
 		slack: 4,
+		modes: ["wysiwyg", "split"],
 		value: (s) => finished(s.typing)?.latency?.p95,
 	},
 	{
@@ -85,7 +105,35 @@ export const METRICS: readonly Metric[] = [
 		unit: "ms",
 		phase: "typing4x",
 		slack: 8,
+		modes: ["wysiwyg", "split"],
 		value: (s) => finished(s.typingThrottled)?.latency?.p95,
+	},
+	{
+		key: "sourceKeyP50",
+		label: "Source keystroke → next frame, p50",
+		unit: "ms",
+		phase: "sourceTyping",
+		slack: 4,
+		modes: ["source", "split"],
+		value: (s) => finished(s.sourceTyping)?.latency?.p50,
+	},
+	{
+		key: "sourceKeyP95",
+		label: "Source keystroke → next frame, p95",
+		unit: "ms",
+		phase: "sourceTyping",
+		slack: 4,
+		modes: ["source", "split"],
+		value: (s) => finished(s.sourceTyping)?.latency?.p95,
+	},
+	{
+		key: "sourceKey4xP95",
+		label: "Source keystroke → next frame, p95, 4× CPU slowdown",
+		unit: "ms",
+		phase: "sourceTyping4x",
+		slack: 8,
+		modes: ["source", "split"],
+		value: (s) => finished(s.sourceTypingThrottled)?.latency?.p95,
 	},
 	{
 		key: "scrollLongTasks",
@@ -111,6 +159,16 @@ export const METRICS: readonly Metric[] = [
 		slack: 0,
 		compare: false,
 		value: (s) => s.scroll?.frames.fps,
+	},
+	{
+		key: "scrollSyncedPx",
+		label: "Right pane movement during left scroll (px)",
+		unit: "count",
+		phase: "scroll",
+		slack: 0,
+		compare: false,
+		modes: ["split"],
+		value: (s) => s.scroll?.syncedPx,
 	},
 	{
 		key: "heapMB",
@@ -163,7 +221,11 @@ function missing(size: SizeResult, phase: PhaseName): string {
 				? size.typing
 				: phase === "typing4x"
 					? size.typingThrottled
-					: undefined;
+					: phase === "sourceTyping"
+						? size.sourceTyping
+						: phase === "sourceTyping4x"
+							? size.sourceTypingThrottled
+							: undefined;
 		return typing?.status === "dnf" ? "DNF" : "—";
 	}
 	if (issue.kind !== "dnf") return issue.kind;
@@ -172,24 +234,40 @@ function missing(size: SizeResult, phase: PhaseName): string {
 		: "DNF";
 }
 
-/** One row per metric, one column per document size. */
+function metricsFor(mode: BenchMode) {
+	return METRICS.filter(
+		(metric) => !metric.modes || metric.modes.includes(mode),
+	);
+}
+
+/** One table per mode, with one column per document size. */
 export function formatTable(run: BenchRun): string {
-	const header = `| Metric | ${run.sizes.map((s) => `${sizeLabel(s.blocks)} blocks`).join(" | ")} |`;
-	const rule = `| --- | ${run.sizes.map(() => "---:").join(" | ")} |`;
-	const rows = METRICS.map((metric) => {
-		const cells = run.sizes.map((size) => {
-			const value = metric.value(size);
-			return value === undefined
-				? missing(size, metric.phase)
-				: formatValue(value, metric.unit);
-		});
-		return `| ${metric.label} | ${cells.join(" | ")} |`;
-	});
-	return [header, rule, ...rows].join("\n");
+	const modes = [...new Set(run.sizes.map(modeOf))];
+	return modes
+		.map((mode) => {
+			const sizes = run.sizes.filter((size) => modeOf(size) === mode);
+			const header = `| Metric | ${sizes.map((s) => `${sizeLabel(s.blocks)} blocks`).join(" | ")} |`;
+			const rule = `| --- | ${sizes.map(() => "---:").join(" | ")} |`;
+			const rows = metricsFor(mode).map((metric) => {
+				const cells = sizes.map((size) => {
+					const value = metric.value(size);
+					return value === undefined
+						? missing(size, metric.phase)
+						: formatValue(value, metric.unit);
+				});
+				return `| ${metric.label} | ${cells.join(" | ")} |`;
+			});
+			const table = [header, rule, ...rows].join("\n");
+			return modes.length === 1 && mode === "wysiwyg"
+				? table
+				: `### ${mode}\n\n${table}`;
+		})
+		.join("\n\n");
 }
 
 export interface Regression {
 	blocks: number;
+	mode: BenchMode;
 	metric: string;
 	baseline: string;
 	current: string;
@@ -209,15 +287,19 @@ export function compareRuns(
 ): Regression[] {
 	const out: Regression[] = [];
 	for (const size of current.sizes) {
-		const base = baseline.sizes.find((s) => s.blocks === size.blocks);
+		const mode = modeOf(size);
+		const base = baseline.sizes.find(
+			(s) => s.blocks === size.blocks && modeOf(s) === mode,
+		);
 		if (!base) continue;
-		for (const metric of METRICS) {
+		for (const metric of metricsFor(mode)) {
 			if (metric.compare === false) continue;
 			const before = metric.value(base);
 			if (before === undefined) continue;
 			const now = metric.value(size);
 			const entry = {
 				blocks: size.blocks,
+				mode,
 				metric: metric.label,
 				baseline: formatValue(before, metric.unit),
 			};

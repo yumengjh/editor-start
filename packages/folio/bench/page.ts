@@ -9,6 +9,14 @@ import { flushSync } from "react-dom";
 import type { Block } from "../src/model/types";
 import type { FolioAPI } from "../src/options";
 import { docStats, findTypingTarget, generateBlocks } from "./genDoc";
+import {
+	blockScroller,
+	focusSourceTarget,
+	modeScroller,
+	revealScrollTarget,
+	sourceSurface,
+	surfaceReady,
+} from "./surfaces";
 import type {
 	BenchParams,
 	BenchProbes,
@@ -145,6 +153,7 @@ export function startBench(editor: FolioAPI, params: BenchParams): FolioBench {
 interface ScrollState {
 	scroller: HTMLElement;
 	top: number;
+	synced?: { scroller: HTMLElement; top: number };
 	start: number;
 	longTasks: number[];
 	longFrames: number[] | null;
@@ -180,7 +189,28 @@ function createProbes(
 	let scroll: ScrollState | null = null;
 
 	return {
-		focusTarget() {
+		async switchMode(mode) {
+			if (mode === "split" && !editor.getSettings().syncScroll)
+				editor.setSettings({ syncScroll: true });
+			const start = performance.now();
+			editor.setMode(mode);
+			let paintedAt = 0;
+			let previous = 0;
+			for (;;) {
+				const now = await afterNextFrame();
+				if (paintedAt && now - previous < QUIET_FRAME_MS) {
+					return {
+						paintMs: round1(paintedAt - start),
+						readyMs: round1(previous - start),
+						sourceSurface: sourceSurface(editor),
+					};
+				}
+				if (!paintedAt && surfaceReady(editor, mode)) paintedAt = now;
+				previous = now;
+			}
+		},
+		async focusTarget(target) {
+			if (target === "source") return focusSourceTarget(editor, targetId);
 			if (!targetId) return false;
 			if (!targetEl()) {
 				flushSync(() => editor.store.scrollToBlock(targetId, "center"));
@@ -191,7 +221,7 @@ function createProbes(
 			return Boolean(active && targetEl()?.contains(active));
 		},
 		revealTarget() {
-			return targetId ? editor.store.scrollToBlock(targetId, "start") : false;
+			revealScrollTarget(editor, targetId);
 		},
 		async settle(count, timeoutMs) {
 			const deadline = performance.now() + timeoutMs;
@@ -232,14 +262,19 @@ function createProbes(
 			return keys;
 		},
 		startScroll() {
-			const scroller = editor.root?.querySelector<HTMLElement>(
-				".fo-editor-scroller",
-			);
-			if (!scroller) return false;
+			const scroller = modeScroller(editor);
+			if (!scroller) return null;
+			const box = scroller.getBoundingClientRect();
+			if (!box.width || !box.height) return null;
+			const synced =
+				editor.getMode() === "split" ? blockScroller(editor) : undefined;
 			const types = PerformanceObserver.supportedEntryTypes;
 			const state: ScrollState = {
 				scroller,
 				top: scroller.scrollTop,
+				synced: synced
+					? { scroller: synced, top: synced.scrollTop }
+					: undefined,
 				start: performance.now(),
 				longTasks: [],
 				longFrames: types.includes("long-animation-frame") ? [] : null,
@@ -263,7 +298,7 @@ function createProbes(
 			};
 			requestAnimationFrame(tick);
 			scroll = state;
-			return true;
+			return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 		},
 		stopScroll(): ScrollSample {
 			const state = scroll;
@@ -278,6 +313,9 @@ function createProbes(
 			return {
 				durationMs: round1(performance.now() - state.start),
 				scrolledPx: Math.round(state.scroller.scrollTop - state.top),
+				syncedPx: state.synced
+					? Math.round(state.synced.scroller.scrollTop - state.synced.top)
+					: undefined,
 				longTasks: state.longTasks.map(round1),
 				longFrames: state.longFrames?.map(round1) ?? null,
 				frameIntervals: frames.slice(1).map((t, i) => round1(t - frames[i])),
