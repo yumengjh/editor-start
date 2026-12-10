@@ -48,15 +48,19 @@ export function modeScroller(editor: FolioAPI): HTMLElement | undefined {
 }
 
 function revealSourceLine(editor: FolioAPI, line: number) {
-	const handle = getViewHandle(editor.store, "source");
-	if (handle) {
-		handle.scrollToLine(line);
-		return;
-	}
 	const scroller = modeScroller(editor);
 	const row = editor.root?.querySelector(".fo-md-source .fo-code-area-layer")
 		?.children[line];
-	if (row && scroller) scroller.scrollTop = relativeTop(row, scroller);
+	if (row && scroller) {
+		// The textarea's navigation handle scrolls smoothly. Place the benchmark
+		// at its start line before the measured wheel gesture can begin.
+		scroller.scrollTo({
+			top: relativeTop(row, scroller) - 24,
+			behavior: "instant",
+		});
+	} else {
+		getViewHandle(editor.store, "source")?.scrollToLine(line);
+	}
 }
 
 export function revealScrollTarget(editor: FolioAPI, targetId: string | null) {
@@ -68,8 +72,7 @@ export function revealScrollTarget(editor: FolioAPI, targetId: string | null) {
 		return;
 	}
 	if (!targetId) return;
-	if (mode === "wysiwyg" || mode === "split")
-		editor.store.scrollToBlock(targetId, "start");
+	if (mode === "wysiwyg") editor.store.scrollToBlock(targetId, "start");
 	if (mode !== "wysiwyg") {
 		const line = editor.store.rangeOf(targetId)?.from;
 		if (line !== undefined) revealSourceLine(editor, line);

@@ -363,12 +363,15 @@ async function checkTyped(session: Session, typed: number) {
 
 async function measureScroll(session: Session): Promise<ScrollResult> {
 	const { page, cdp } = session;
-	await page.evaluate(() => window.__folioBench?.probes.revealTarget());
-	await settle(page);
-	const origin = await page.evaluate(() => window.__folioBench?.probes.startScroll());
+	const origin = await page.evaluate(() => window.__folioBench?.probes.scrollOrigin());
 	if (!origin) throw new Error("The mode scroller is not visible");
 	const { x, y } = origin;
+	// Claim the source pane as the split scroll driver before positioning it.
 	await page.mouse.move(x, y);
+	await page.evaluate(() => window.__folioBench?.probes.revealTarget());
+	await settle(page);
+	const started = await page.evaluate(() => window.__folioBench?.probes.startScroll());
+	if (!started) throw new Error("Could not start the scroll probe");
 	try {
 		// Chrome's own scroll benchmark input: a continuous wheel gesture.
 		await cdp.send("Input.synthesizeScrollGesture", {
@@ -391,7 +394,8 @@ async function measureScroll(session: Session): Promise<ScrollResult> {
 	);
 	if (!sample) throw new Error("window.__folioBench is missing");
 	if (sample.scrolledPx <= 0) throw new Error("The scroll gesture did not move the active pane");
-	if (sample.syncedPx === 0) throw new Error("The split editor pane did not follow the source pane");
+	if (sample.syncedPx !== undefined && sample.syncedPx <= 0)
+		throw new Error("The split editor pane did not follow the source pane downward");
 	const frames = summarize(sample.frameIntervals);
 	const longest = (values: number[]) =>
 		values.length ? Math.max(...values) : 0;
