@@ -304,6 +304,22 @@ const html = serializeHtml(parseMarkdown(post.body));
 
 `createEditor()` 是浏览器 API，调用时同步挂载，没有占位阶段，在服务端不要调用。
 
+### 只读渲染器样式
+
+在应用入口导入 `@yumg/yueditor/render.css`。通过静态文件部署时，用 `<link rel="stylesheet" href="/folio/render.css">` 加载库产物。样式作用于 `.folio-view` 根元素及其 `.fo-preview` 正文。
+
+根元素的 `data-theme` 可选 `light`、`dark` 和 `auto`，默认的 `auto` 跟随系统主题。在根元素上可以覆盖 `--fo-bg`、`--fo-text`、`--fo-primary`、`--fo-border` 和 `--fo-font-sans` 等变量。使用 `data-font="serif"` 时，正文采用 `--fo-font-serif`，代码继续采用 `--fo-font-mono`。
+
+```css
+.folio-view.article-body {
+  --fo-primary: #005eb8;
+  max-width: 46rem;
+  margin-inline: auto;
+}
+```
+
+宿主通过容器的 CSS 控制正文宽度。编辑器继续引入自包含的 `@yumg/yueditor/style.css`。
+
 ## 注意事项
 
 接入时容易出问题的地方集中在这里，细节见前面各节。

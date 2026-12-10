@@ -7,230 +7,61 @@
 /* variable on .folio, .folio-layer to theme the editor.                 */
 /* ==================================================================== */
 
+@import "./render.css";
+
+/* Editor chrome colors. Document colors are shared with render.css. */
 .folio,
 .folio-layer {
-	--fo-font-sans:
-		-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC",
-		"Hiragino Sans GB", "Microsoft YaHei", Helvetica, Arial, sans-serif;
-	--fo-font-serif:
-		"Iowan Old Style", "Charter", Georgia, "Songti SC", "Noto Serif SC",
-		"Source Han Serif SC", serif;
-	--fo-font-mono:
-		ui-monospace, "SF Mono", SFMono-Regular, "JetBrains Mono", Menlo, Consolas,
-		monospace;
-	--fo-bg: #fff;
-	--fo-bg-1: #f6f6f7;
 	--fo-bg-2: #ececee;
 	--fo-elev: #fff;
-	--fo-text: #1d1d1f;
-	--fo-text-2: #6e6e73;
-	--fo-text-3: #a7a7ac;
-	--fo-border: #e6e6e9;
-	--fo-border-strong: #d2d2d7;
 	--fo-hover: rgba(0, 0, 0, 0.045);
 	--fo-active: rgba(0, 0, 0, 0.08);
-	--fo-primary: #0066cc;
 	--fo-primary-hover: #0077ed;
 	--fo-primary-text: #fff;
 	--fo-accent-soft: rgba(0, 102, 204, 0.09);
 	--fo-cell-sel: rgba(0, 102, 204, 0.08);
 	--fo-cell-sel-border: rgba(0, 102, 204, 0.45);
-	--fo-sel: rgba(0, 102, 204, 0.16);
-	--fo-code-bg: #f6f6f8;
-	--fo-inline-code: #c2410c;
-	--fo-danger: #d70015;
 	--fo-shadow: 0 6px 20px rgba(0, 0, 0, 0.08), 0 1px 4px rgba(0, 0, 0, 0.05);
-	--fo-callout-note: #f1f5ff;
-	--fo-callout-note-fg: #2f6bd9;
-	--fo-callout-tip: #eef9f1;
-	--fo-callout-tip-fg: #1f8a4c;
-	--fo-callout-warning: #fff7e6;
-	--fo-callout-warning-fg: #b76e00;
-	--fo-callout-danger: #fff1f1;
-	--fo-callout-danger-fg: #d1293d;
-	--fo-tk-keyword: #9b2fae;
-	--fo-tk-string: #2e7d32;
-	--fo-tk-number: #c25e00;
-	--fo-tk-comment: #9a9aa0;
-	--fo-tk-fn: #1f5fbf;
-	--fo-tk-type: #00788a;
-	color-scheme: light;
 }
 
 .folio[data-theme="dark"],
 .folio-layer[data-theme="dark"] {
-	--fo-bg: #151517;
-	--fo-bg-1: #1c1c1f;
 	--fo-bg-2: #2a2a2e;
 	--fo-elev: #202023;
-	--fo-text: #ececef;
-	--fo-text-2: #a1a1a6;
-	--fo-text-3: #6a6a70;
-	--fo-border: #2b2b2f;
-	--fo-border-strong: #3a3a3f;
 	--fo-hover: rgba(255, 255, 255, 0.06);
 	--fo-active: rgba(255, 255, 255, 0.1);
-	--fo-primary: #4ba3ff;
 	--fo-primary-hover: #6bb3ff;
 	--fo-primary-text: #fff;
 	--fo-accent-soft: rgba(75, 163, 255, 0.13);
 	--fo-cell-sel: rgba(75, 163, 255, 0.2);
 	--fo-cell-sel-border: rgba(75, 163, 255, 0.6);
-	--fo-sel: rgba(75, 163, 255, 0.28);
-	--fo-code-bg: #1c1c1f;
-	--fo-inline-code: #ff9f6b;
-	--fo-danger: #ff6369;
 	--fo-shadow: 0 12px 34px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
-	--fo-callout-note: #1a2233;
-	--fo-callout-note-fg: #7aaeff;
-	--fo-callout-tip: #172a20;
-	--fo-callout-tip-fg: #5fd394;
-	--fo-callout-warning: #2e2514;
-	--fo-callout-warning-fg: #f2b54b;
-	--fo-callout-danger: #301a1d;
-	--fo-callout-danger-fg: #ff7b86;
-	--fo-tk-keyword: #d494ff;
-	--fo-tk-string: #8fd18f;
-	--fo-tk-number: #ffad66;
-	--fo-tk-comment: #6f6f76;
-	--fo-tk-fn: #7cb6ff;
-	--fo-tk-type: #5fd0e0;
-	color-scheme: dark;
 }
 
 @media (prefers-color-scheme: dark) {
 	.folio[data-theme="auto"],
 	.folio-layer[data-theme="auto"] {
-		--fo-bg: #151517;
-		--fo-bg-1: #1c1c1f;
 		--fo-bg-2: #2a2a2e;
 		--fo-elev: #202023;
-		--fo-text: #ececef;
-		--fo-text-2: #a1a1a6;
-		--fo-text-3: #6a6a70;
-		--fo-border: #2b2b2f;
-		--fo-border-strong: #3a3a3f;
 		--fo-hover: rgba(255, 255, 255, 0.06);
 		--fo-active: rgba(255, 255, 255, 0.1);
-		--fo-primary: #4ba3ff;
 		--fo-primary-hover: #6bb3ff;
 		--fo-primary-text: #fff;
 		--fo-accent-soft: rgba(75, 163, 255, 0.13);
 		--fo-cell-sel: rgba(75, 163, 255, 0.2);
 		--fo-cell-sel-border: rgba(75, 163, 255, 0.6);
-		--fo-sel: rgba(75, 163, 255, 0.28);
-		--fo-code-bg: #1c1c1f;
-		--fo-inline-code: #ff9f6b;
-		--fo-danger: #ff6369;
 		--fo-shadow: 0 12px 34px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
-		--fo-callout-note: #1a2233;
-		--fo-callout-note-fg: #7aaeff;
-		--fo-callout-tip: #172a20;
-		--fo-callout-tip-fg: #5fd394;
-		--fo-callout-warning: #2e2514;
-		--fo-callout-warning-fg: #f2b54b;
-		--fo-callout-danger: #301a1d;
-		--fo-callout-danger-fg: #ff7b86;
-		--fo-tk-keyword: #d494ff;
-		--fo-tk-string: #8fd18f;
-		--fo-tk-number: #ffad66;
-		--fo-tk-comment: #6f6f76;
-		--fo-tk-fn: #7cb6ff;
-		--fo-tk-type: #5fd0e0;
-		color-scheme: dark;
 	}
 }
 
-/* ---------------------------- base / reset ---------------------------- */
-/* A scoped subset of a CSS reset, so host page styles neither leak in   */
-/* nor are required. `.folio :where(...)` keeps specificity at one class. */
-
-.folio,
-.folio-layer {
-	color: var(--fo-text);
-	font-family: var(--fo-font-sans);
-	line-height: 1.5;
-	text-align: left;
-	-webkit-font-smoothing: antialiased;
-	-moz-osx-font-smoothing: grayscale;
-}
-.folio {
-	background: var(--fo-bg);
-}
 .folio-layer {
 	position: relative;
 	z-index: 1000;
 	font-size: 16px;
 }
-.folio :where(*, ::before, ::after),
-.folio-layer :where(*, ::before, ::after) {
-	box-sizing: border-box;
-	margin: 0;
-	padding: 0;
-	border: 0 solid;
-}
-.folio :where(h1, h2, h3, h4, h5, h6),
-.folio-layer :where(h1, h2, h3, h4, h5, h6) {
-	font-size: inherit;
-	font-weight: inherit;
-}
-.folio :where(ol, ul, menu),
-.folio-layer :where(ol, ul, menu) {
-	list-style: none;
-}
-.folio :where(img, svg, video, canvas, audio, iframe, embed, object),
-.folio-layer :where(img, svg, video, canvas, audio, iframe, embed, object) {
-	display: block;
-	vertical-align: middle;
-}
-.folio :where(img, video) {
-	max-width: 100%;
-	height: auto;
-}
-.folio :where(button, input, select, optgroup, textarea),
-.folio-layer :where(button, input, select, optgroup, textarea) {
-	font: inherit;
-	letter-spacing: inherit;
-	color: inherit;
-	border-radius: 0;
-	background-color: transparent;
-	opacity: 1;
-}
 .folio :where(button, [role="button"]),
 .folio-layer :where(button, [role="button"]) {
 	cursor: pointer;
-}
-.folio :where(a),
-.folio-layer :where(a) {
-	color: inherit;
-	text-decoration: inherit;
-}
-.folio :where(b, strong) {
-	font-weight: bolder;
-}
-.folio :where(code, kbd, samp, pre),
-.folio-layer :where(code, kbd, samp, pre) {
-	font-family: var(--fo-font-mono);
-	font-size: 1em;
-}
-.folio :where(table) {
-	border-collapse: collapse;
-	text-indent: 0;
-	border-color: inherit;
-}
-.folio :where(hr) {
-	height: 0;
-	color: inherit;
-	border-top-width: 1px;
-}
-.folio :where([hidden]:not([hidden="until-found"])),
-.folio-layer :where([hidden]:not([hidden="until-found"])) {
-	/* biome-ignore lint/complexity/noImportantStyles: [hidden] must beat component display rules */
-	display: none !important;
-}
-.folio ::selection,
-.folio-layer ::selection {
-	background: var(--fo-sel);
 }
 .folio-loading {
 	min-height: 18rem;
@@ -1022,23 +853,6 @@ body.fo-dragging-blocks * {
 .fo-rich strong {
 	font-weight: 650;
 }
-.fo-rich a,
-.fo-preview a {
-	color: var(--fo-primary);
-	text-decoration: underline;
-	text-decoration-color: color-mix(in srgb, var(--fo-primary) 35%, transparent);
-	text-underline-offset: 2px;
-}
-.fo-rich code,
-.fo-preview :not(pre) > code {
-	padding: 0.12em 0.36em;
-	border-radius: 5px;
-	background: var(--fo-code-bg);
-	box-shadow: inset 0 0 0 1px var(--fo-border);
-	color: var(--fo-inline-code);
-	font-family: var(--fo-font-mono);
-	font-size: 0.86em;
-}
 .fo-rich s {
 	color: var(--fo-text-2);
 }
@@ -1313,69 +1127,6 @@ body.fo-dragging-blocks * {
 	user-select: none;
 }
 
-/* tokens */
-.fo-tk-keyword {
-	color: var(--fo-tk-keyword);
-}
-.fo-tk-string {
-	color: var(--fo-tk-string);
-}
-.fo-tk-number {
-	color: var(--fo-tk-number);
-}
-.fo-tk-comment {
-	color: var(--fo-tk-comment);
-	font-style: italic;
-}
-.fo-tk-fn {
-	color: var(--fo-tk-fn);
-}
-.fo-tk-type {
-	color: var(--fo-tk-type);
-}
-.fo-tk-inserted {
-	color: var(--fo-tk-string);
-}
-.fo-tk-deleted {
-	color: var(--fo-danger);
-}
-.fo-tk-heading {
-	color: var(--fo-text);
-	font-weight: 700;
-}
-.fo-tk-punct,
-.fo-tk-quote,
-.fo-tk-fence,
-.fo-tk-hr,
-.fo-tk-url {
-	color: var(--fo-text-3);
-}
-.fo-tk-list,
-.fo-tk-task {
-	color: var(--fo-primary);
-}
-.fo-tk-code {
-	color: var(--fo-inline-code);
-}
-.fo-tk-link {
-	color: var(--fo-primary);
-}
-.fo-tk-bold {
-	font-weight: 700;
-}
-.fo-tk-italic {
-	font-style: italic;
-}
-.fo-tk-strike {
-	text-decoration: line-through;
-}
-.fo-tk-underline {
-	text-decoration: underline;
-}
-.fo-tk-codeblock {
-	color: var(--fo-text-2);
-}
-
 /* ---------------------------- divider ---------------------------- */
 
 .fo-divider-block {
@@ -1487,27 +1238,6 @@ body.fo-dragging-blocks * {
 .fo-table-scroll {
 	overflow-x: auto;
 	scrollbar-width: thin;
-}
-.fo-table-block table,
-.fo-preview table {
-	width: 100%;
-	border-collapse: collapse;
-	font-size: 0.94em;
-}
-.fo-table-block td,
-.fo-table-block th,
-.fo-preview td,
-.fo-preview th {
-	min-width: 5.5rem;
-	padding: 0.4rem 0.65rem;
-	border: 1px solid var(--fo-border-strong);
-	text-align: left;
-	vertical-align: top;
-}
-.fo-table-block th,
-.fo-preview th {
-	background: var(--fo-bg-1);
-	font-weight: 600;
 }
 .fo-table-block td,
 .fo-table-block th {
@@ -2013,141 +1743,8 @@ body.fo-dragging-blocks * {
 	padding: 2rem 1.75rem 0;
 }
 
-/* preview */
-.fo-preview {
+.folio :where(.fo-preview) {
 	padding-bottom: 30vh;
-	line-height: var(--lh);
-}
-.fo-preview > :first-child {
-	margin-top: 0;
-}
-.fo-preview h1,
-.fo-preview h2,
-.fo-preview h3,
-.fo-preview h4 {
-	margin: 1.4em 0 0.4em;
-	letter-spacing: -0.02em;
-	line-height: 1.3;
-}
-.fo-preview h1 {
-	font-size: 1.95em;
-}
-.fo-preview h2 {
-	font-size: 1.5em;
-}
-.fo-preview h3 {
-	font-size: 1.22em;
-}
-.fo-preview p {
-	margin: 0.5em 0;
-	white-space: pre-wrap;
-}
-.fo-preview ul {
-	list-style: disc;
-}
-.fo-preview ol {
-	list-style: decimal;
-}
-.fo-preview ul,
-.fo-preview ol {
-	margin: 0.4em 0;
-	padding-left: 1.6em;
-}
-.fo-preview li {
-	margin: 0.15em 0;
-}
-.fo-preview .task-list {
-	list-style: none;
-	padding-left: 0.4em;
-}
-.fo-preview .task-list input {
-	margin-right: 0.45em;
-	accent-color: var(--fo-primary);
-}
-.fo-preview blockquote {
-	margin: 0.6em 0;
-	padding-left: 0.95em;
-	border-left: 3px solid var(--fo-border-strong);
-	color: var(--fo-text-2);
-}
-.fo-preview blockquote p {
-	margin: 0;
-}
-.fo-preview pre {
-	margin: 0.8em 0;
-	padding: 0.85rem 1rem;
-	overflow-x: auto;
-	border: 1px solid var(--fo-border);
-	border-radius: 10px;
-	background: var(--fo-code-bg);
-	font-size: 0.84rem;
-	line-height: 1.65;
-}
-.fo-preview pre code {
-	font-family: var(--fo-font-mono);
-}
-.fo-preview hr {
-	margin: 1.6em 0;
-	border: 0;
-	border-top: 1px solid var(--fo-border-strong);
-}
-.fo-preview figure {
-	margin: 1.2em 0;
-}
-.fo-preview img {
-	max-width: 100%;
-	border-radius: 8px;
-}
-.fo-preview figcaption {
-	margin-top: 0.4rem;
-	color: var(--fo-text-2);
-	font-size: 0.8125rem;
-	text-align: center;
-}
-.fo-preview .callout {
-	margin: 0.8em 0;
-	padding: 0.6rem 1rem;
-	border-radius: 10px;
-	background: var(--fo-callout-note);
-	border-left: 3px solid var(--fo-callout-note-fg);
-}
-.fo-preview .callout p {
-	margin: 0;
-}
-.fo-preview .callout-tip {
-	background: var(--fo-callout-tip);
-	border-left-color: var(--fo-callout-tip-fg);
-}
-.fo-preview .callout-warning {
-	background: var(--fo-callout-warning);
-	border-left-color: var(--fo-callout-warning-fg);
-}
-.fo-preview .callout-danger {
-	background: var(--fo-callout-danger);
-	border-left-color: var(--fo-callout-danger-fg);
-}
-.fo-preview table {
-	margin: 0.8em 0;
-}
-/* Long documents: only sections near the viewport are mounted
-   (ui/preview). Each section contains its own margins so its measured
-   height is exact; a seam keeps the next section's top margin only, the
-   larger one at the seams sections are cut at (before headings, between
-   blocks of one kind). */
-.fo-preview-virtual {
-	overflow-anchor: none;
-}
-.fo-preview-section {
-	display: flow-root;
-}
-.fo-preview-first > :first-child {
-	margin-top: 0;
-}
-.fo-preview-section:not(.fo-preview-last) > :last-child {
-	margin-bottom: 0;
-}
-.fo-preview-spacer {
-	display: block;
 }
 
 /* ==================================================================== */
