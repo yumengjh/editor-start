@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { serializeHtml } from "../markdown";
+import { isVirtual, type ResolvedVirtual } from "../virtualConfig";
 import { BlockList } from "./BlockList";
 import { useEditor, useRuntime } from "./context";
 import { LazyBoundary, lazyPart } from "./LazyPart";
@@ -24,23 +25,10 @@ export function WysiwygView() {
 /* Preview (read-only rendering of the exported HTML)                  */
 /* ------------------------------------------------------------------ */
 
-/** Above this many blocks, `virtualPreview: "auto"` renders only nearby sections. */
-const AUTO_VIRTUAL_PREVIEW_AFTER = 300;
-
-export function wantsVirtualPreview(
-	option: boolean | "auto",
-	blocks: number,
-): boolean {
-	return (
-		option === true ||
-		(option === "auto" && blocks > AUTO_VIRTUAL_PREVIEW_AFTER)
-	);
-}
-
 const importVirtualPreview = retryableImport(
 	() => import("./preview/VirtualPreview"),
 );
-const VirtualPreview = lazyPart(() =>
+const VirtualPreview = lazyPart<Pick<ResolvedVirtual, "overscan">>(() =>
 	importVirtualPreview().then((module) => module.VirtualPreview),
 );
 
@@ -51,15 +39,13 @@ export function preloadVirtualPreview() {
 
 export function PreviewView() {
 	const { store, options } = useRuntime();
-	const auto = options.virtualPreview === "auto";
+	const config = options.virtualPreview;
 	// Decided when preview mode opens. "auto" only ever switches on while the
 	// view is shown: a long document loaded into an open preview.
 	const long = useEditor(
-		(s) => auto && s.blocks.length > AUTO_VIRTUAL_PREVIEW_AFTER,
+		(s) => config.mode === "auto" && isVirtual(config, s.blocks.length),
 	);
-	const [virtual, setVirtual] = useState(
-		() => options.virtualPreview === true || long,
-	);
+	const [virtual, setVirtual] = useState(() => config.mode === "on" || long);
 	if (long && !virtual) setVirtual(true);
 	if (!virtual) return <FullPreview />;
 	return (
@@ -68,7 +54,7 @@ export function PreviewView() {
 			kind="fill"
 			onClose={() => store.setMode("wysiwyg")}
 		>
-			<VirtualPreview />
+			<VirtualPreview overscan={config.overscan} />
 		</LazyBoundary>
 	);
 }

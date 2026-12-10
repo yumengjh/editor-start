@@ -135,9 +135,9 @@ export const FolioEditor = defineComponent({
 | `statusbar` | 底部状态栏 | `true` |
 | `logo` | 顶栏 Logo：SVG 字符串 / React 元素 / `false` | 内置 |
 | `readOnly` | 只读 | `false` |
-| `virtualize` | 只渲染视口附近的块：`"auto"` 超过 300 块时启用，`true` 总是启用，`false` 不启用（也不会下载这部分代码） | `"auto"`；`compact` 布局为 `false` |
-| `virtualSource` | 源码和双栏模式改用只渲染视口附近行的编辑器（CodeMirror 6），代替普通文本框：`"auto"` 超过 1000 块时启用，`true` 总是启用，`false` 一直用文本框（也不会下载 CodeMirror）。在进入源码或双栏模式时决定，编辑中不切换 | `"auto"`；`compact` 布局为 `false` |
-| `virtualPreview` | 预览模式分段渲染，只挂载视口附近的段：`"auto"` 超过 300 块时启用，`true` 总是启用，`false` 整篇渲染 | `"auto"`；`compact` 布局为 `false` |
+| `virtualize` | 只渲染视口附近的块。对象可设置启用阈值、提前下载和视口外渲染范围。 | `"auto"`，超过 300 块启用；`compact` 布局缺省为 `false` |
+| `virtualSource` | 进入源码或双栏模式时选择普通文本框或 CodeMirror 6。对象可设置启用阈值与提前下载，CodeMirror 自行管理视口外渲染范围。 | `"auto"`，超过 1,000 块启用 CodeMirror；`compact` 布局缺省为 `false` |
+| `virtualPreview` | 预览只挂载视口附近的段。对象可设置启用阈值、提前下载和视口外渲染范围。 | `"auto"`，超过 300 块启用；`compact` 布局缺省为 `false` |
 | `slashMenu` | `/` 菜单；传 id 数组只提供这些块，如 `["paragraph","h1","bulleted"]` | `true` |
 | `inlineToolbar` | 是否提供选中文字时的浮动工具栏（用户还可以在“显示设置”里开关，设置会持久化） | `true` |
 | `blockHandles` | 块左侧的拖动手柄和 `+` | `true` |
@@ -217,17 +217,34 @@ createEditor("#editor", { defaultTheme: "dark", storageKey: "post-42" });
 
 ### 分包与按需加载
 
-ESM 构建（`@yumg/yueditor`、`@yumg/yueditor/react`）把较重的部分拆成单独的文件。不需要任何设置：关掉的功能不下载，开着的功能第一次用到时才下载。
+ESM 构建（`@yumg/yueditor`、`@yumg/yueditor/react`）把较重的部分拆成单独的文件。各部分会按下表提前下载，或在首次渲染时下载。
 
 | 部分 | 什么时候下载 | 不会下载的情况 |
 | --- | --- | --- |
 | 版本控制器（自动保存、IndexedDB） | 挂载后立即开始；此前调用 `saveVersion()` 等方法会等它下载完 | `versions: false` |
 | 版本历史面板与对比 | 第一次打开历史时；鼠标移到历史按钮上会提前下载 | 不打开历史 |
-| 虚拟滚动 | 文档超过 200 块时提前下载，超过 300 块启用 | 文档一直不长，或 `virtualize: false` |
-| 源码与双栏视图 | 第一次切换到这两种模式时；鼠标移到模式按钮上或按钮获得焦点时提前下载 | `modes` 里没有 `source` 和 `split` |
-| 大文档源码编辑器（CodeMirror） | 超过 1000 块的文档第一次进入源码或双栏模式时；同样在鼠标移到模式按钮上时提前下载 | 文档一直不超过 1000 块，或 `virtualSource: false` |
-| 分段预览 | 文档超过 300 块时提前下载 | 文档一直不长，或 `virtualPreview: false` |
+| 虚拟滚动 | 默认超过 200 块空闲时提前下载，超过 300 块启用 | `virtualize: false`，或始终未达到下载条件 |
+| 源码与双栏视图 | 首次进入时下载。默认在模式按钮悬停或聚焦时提前下载，也可配置为空闲提前下载 | 始终未进入源码和双栏模式，且未触发提前下载 |
+| 大文档源码编辑器（CodeMirror） | 默认超过 1,000 块时，进入源码或双栏模式会下载，悬停或聚焦模式按钮可提前下载 | `virtualSource: false`，或始终未达到下载条件 |
+| 分段预览 | 默认超过 300 块空闲时提前下载。悬停或聚焦预览按钮也可提前下载 | `virtualPreview: false`，或始终未达到下载条件 |
 | 查找面板 | 第一次按 `Ctrl/⌘ + F` 时 | `shortcuts: false` |
+
+三个虚拟化选项都接受 `true`（始终启用）、`false`（关闭）、`"auto"`（按默认阈值启用）或配置对象。对象的字段可分别省略。
+
+| 字段 | 含义与默认值 |
+| --- | --- |
+| `after` | 块数超过此值时启用。`virtualize` 和 `virtualPreview` 默认 300，`virtualSource` 默认 1,000。 |
+| `preload` | `"idle"` 在空闲时下载，`"hover"` 在模式按钮悬停或聚焦时下载，`false` 在首次渲染时下载。块视图和预览默认 `"idle"`，源码默认 `"hover"`。空闲预加载也允许在达到启用阈值时通过模式按钮提前下载。块视图的 `"hover"` 按首次渲染处理。 |
+| `preloadAfter` | 仅 `"idle"` 使用，块数超过此值时提前下载。块视图默认比 `after` 提前 100 块（最低为 0），源码与预览默认等于 `after`。 |
+| `overscan` | `{ before, after }` 以视口高度为单位，默认上方 1 屏、下方 2 屏。适用于块视图和预览，可分别设置两边。 |
+
+```ts
+createEditor(element, {
+  virtualize: { after: 500, preload: "idle", preloadAfter: 350, overscan: { before: 1, after: 3 } },
+  virtualSource: { after: 750, preload: "hover" },
+  virtualPreview: { after: 250, preload: false },
+});
+```
 
 首次下载（不含 React）约 359 KB，gzip 后约 108 KB；拆分前是 463 KB 和 135 KB。单文件版 `folio.standalone.js` 不分包，这些部分都在里面。
 

@@ -12,11 +12,12 @@ import type { ViewMode } from "../model/types";
 import type { Theme } from "../options";
 import type { EditorStore, Settings } from "../store/store";
 import type { SyncStatus } from "../sync/http";
+import { preloadsOnHover } from "../virtualConfig";
 import { useEditor, useIdleValue, useRuntime, useStore, useT } from "./context";
 import { type Anchor, useDismiss, useFloating } from "./floating";
 import { type IconComponent, Icons } from "./icons";
-import { preloadSourceViews, wantsVirtualSource } from "./sourceViewLoader";
-import { preloadVirtualPreview, wantsVirtualPreview } from "./Views";
+import { preloadSourceViews } from "./sourceViewLoader";
+import { preloadVirtualPreview } from "./Views";
 import { hasVersions } from "./versions/host";
 import { getViewHandle } from "./viewHandles";
 
@@ -135,16 +136,20 @@ export function ModeSwitch({ modes }: { modes: ViewMode[] }) {
 	const { store, options } = useRuntime();
 	const mode = useEditor((s) => s.mode);
 	const t = useT();
-	// The pointer on a mode's button: download what that mode renders.
 	const preload = (m: ViewMode) => {
 		const blocks = store.state.blocks.length;
-		if (m === "source" || m === "split")
-			preloadSourceViews(wantsVirtualSource(options.virtualSource, blocks));
-		else if (
+		if (m === "source" || m === "split") {
+			const config = options.virtualSource;
+			const codeMirror = preloadsOnHover(config, blocks);
+			// The default hover also downloads the source view for the textarea.
+			if (config.preload === "hover" || codeMirror)
+				preloadSourceViews(codeMirror);
+		} else if (
 			m === "preview" &&
-			wantsVirtualPreview(options.virtualPreview, blocks)
-		)
+			preloadsOnHover(options.virtualPreview, blocks)
+		) {
 			preloadVirtualPreview();
+		}
 	};
 	return (
 		<div className="fo-segmented" role="tablist" aria-label={t("modes.label")}>

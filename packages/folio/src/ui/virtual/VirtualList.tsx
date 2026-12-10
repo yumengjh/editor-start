@@ -39,7 +39,7 @@ export interface VirtualListProps {
 	/** Apply the reported heights by the next render. */
 	onMeasure?(measurements: readonly Measurement[]): void;
 	pinnedKeys?: readonly ItemKey[];
-	/** Extra CSS pixels. Defaults to one viewport above and two below. */
+	/** Extra viewport heights. Defaults to one viewport above and two below. */
 	overscan?: { before?: number; after?: number };
 	/** Scroll the page, this wrapper, or a containing scroll element. */
 	scrollTarget?:
@@ -272,8 +272,8 @@ function connectViewport(
 			heights: model.heights,
 			viewTop: actual - listTop,
 			viewHeight: height,
-			overscanBefore: layout.overscan?.before ?? height,
-			overscanAfter: layout.overscan?.after ?? height * 2,
+			overscanBefore: (layout.overscan?.before ?? 1) * height,
+			overscanAfter: (layout.overscan?.after ?? 2) * height,
 			previous: range,
 		});
 		const alignedRow = alignment && rows.get(alignment.key);

@@ -4,6 +4,8 @@ import {
 	type FolioAPI,
 	FolioEditor,
 	type Theme,
+	type VirtualOptions,
+	type VirtualSwitch,
 } from "@folio/editor/react";
 import "@folio/editor/style.css";
 import { useMemo, useState } from "react";
@@ -58,10 +60,70 @@ async function startBench(editor: FolioAPI, params: BenchParams) {
 }
 
 /** A `?name=1` / `?name=0` switch in the URL: true, false, or unset. */
-function switchParam(name: string): boolean | undefined {
-	if (typeof window === "undefined") return undefined;
-	const value = new URLSearchParams(window.location.search).get(name);
+function switchParam(
+	params: URLSearchParams,
+	name: string,
+): boolean | undefined {
+	const value = params.get(name);
 	return value === "1" ? true : value === "0" ? false : undefined;
+}
+
+function numberParam(
+	params: URLSearchParams,
+	name: string,
+): number | undefined {
+	const value = params.get(name)?.trim();
+	if (!value) return undefined;
+	const number = Number(value);
+	return Number.isFinite(number) && number >= 0 ? number : undefined;
+}
+
+/**
+ * Demo virtualization settings for browser tests. `virtualizeAfter`,
+ * `sourceAfter`, and `previewAfter` set block thresholds. `preload=idle|hover|0`
+ * and `preloadAfter` (blocks) apply to all three. `overscanBefore` and
+ * `overscanAfter` (screens) apply to WYSIWYG and preview. The corresponding
+ * `virtualize=1|0`, `virtualSource=1|0`, or `virtualPreview=1|0` takes precedence.
+ */
+function readEditorParams() {
+	const params = new URLSearchParams(
+		typeof window === "undefined" ? "" : window.location.search,
+	);
+	const timing = params.get("preload");
+	const preload =
+		timing === "idle" || timing === "hover"
+			? timing
+			: timing === "0"
+				? false
+				: undefined;
+	const preloadAfter = numberParam(params, "preloadAfter");
+	const before = numberParam(params, "overscanBefore");
+	const after = numberParam(params, "overscanAfter");
+	const overscan =
+		before !== undefined || after !== undefined ? { before, after } : undefined;
+	const virtualParam = (
+		name: string,
+		afterName: string,
+		overscan?: VirtualOptions["overscan"],
+	): VirtualSwitch | undefined => {
+		const forced = switchParam(params, name);
+		if (forced !== undefined) return forced;
+		const after = numberParam(params, afterName);
+		if (
+			after === undefined &&
+			preload === undefined &&
+			preloadAfter === undefined &&
+			overscan === undefined
+		)
+			return undefined;
+		return { after, preload, preloadAfter, overscan };
+	};
+	return {
+		virtualize: virtualParam("virtualize", "virtualizeAfter", overscan),
+		virtualSource: virtualParam("virtualSource", "sourceAfter"),
+		virtualPreview: virtualParam("virtualPreview", "previewAfter", overscan),
+		readOnly: switchParam(params, "readOnly"),
+	};
 }
 
 /**
@@ -73,12 +135,8 @@ export function EditorPage() {
 	const { t } = useTranslation();
 	const [theme, setTheme] = useState<Theme>(readTheme);
 	const [bench] = useState(readBenchParams);
-	const [virtualize] = useState(() => switchParam("virtualize"));
-	// `?virtualSource=1` forces the CodeMirror source editor (e2e), `0` the textarea;
-	// `?virtualPreview=1|0` does the same for the sectioned preview.
-	const [virtualSource] = useState(() => switchParam("virtualSource"));
-	const [virtualPreview] = useState(() => switchParam("virtualPreview"));
-	const [readOnly] = useState(() => switchParam("readOnly"));
+	const [{ virtualize, virtualSource, virtualPreview, readOnly }] =
+		useState(readEditorParams);
 
 	const header = useMemo(() => {
 		const language: CustomItem = {

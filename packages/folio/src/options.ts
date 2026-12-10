@@ -4,6 +4,13 @@ import type { Block, BlockProps, ViewMode } from "./model/types";
 import type { EditorSelection } from "./store/selection";
 import type { EditorChange, EditorStore, Settings } from "./store/store";
 import type { SyncProvider, SyncSession, SyncStatus } from "./sync/http";
+import type { VirtualSwitch } from "./virtualConfig";
+
+export type {
+	PreloadTiming,
+	VirtualOptions,
+	VirtualSwitch,
+} from "./virtualConfig";
 
 export type Theme = "light" | "dark" | "auto";
 
@@ -179,7 +186,7 @@ export interface FolioOptions {
 	 * replies and short forms: bordered, small margins, and its height
 	 * follows the content between `--fo-min-height` (default 6rem) and
 	 * `--fo-max-height` (default none), set on the root or a parent.
-	 * Compact editors do not virtualize unless `virtualize: true`.
+	 * Compact editors default their virtualization switches to `false`.
 	 */
 	layout?: "page" | "compact";
 	/**
@@ -218,20 +225,32 @@ export interface FolioOptions {
 
 	/* ------------------------------- behaviour ----------------------------- */
 	readOnly?: boolean;
-	/** Render only nearby blocks. Default "auto" enables this above 300 blocks. */
-	virtualize?: boolean | "auto";
+	/**
+	 * Render nearby blocks only. `true` always enables it and `false` disables it.
+	 * `"auto"` and `{ after, preload, preloadAfter, overscan }` enable it above
+	 * `after` blocks (default 300). Defaults to `"idle"` preloading above 200
+	 * blocks and overscan of 1 viewport before and 2 after. `"hover"` loads on
+	 * render, as the block view has no dedicated preload button.
+	 */
+	virtualize?: VirtualSwitch;
 	/**
 	 * Source and split modes: edit the Markdown in an editor that renders only
 	 * the lines near the viewport (CodeMirror, downloaded with source mode)
-	 * instead of a plain textarea. Default "auto" enables it above 1,000
-	 * blocks; the choice is made when source or split mode opens.
+	 * instead of a plain textarea. `true` always enables it and `false` uses
+	 * the textarea. `"auto"` and `{ after, preload, preloadAfter }` enable it
+	 * above `after` blocks (default 1,000). Defaults to `"hover"` preloading.
+	 * Idle preloading defaults to `after`. CodeMirror controls its own overscan.
+	 * The editor is chosen when source or split mode opens.
 	 */
-	virtualSource?: boolean | "auto";
+	virtualSource?: VirtualSwitch;
 	/**
-	 * Preview mode: render only the sections near the viewport. Default "auto"
-	 * enables it above 300 blocks.
+	 * Preview mode: render nearby sections only. `true` always enables it and
+	 * `false` renders the full document. `"auto"` and
+	 * `{ after, preload, preloadAfter, overscan }` enable it above `after`
+	 * blocks (default 300). Defaults to `"idle"` preloading above `after` and
+	 * overscan of 1 viewport before and 2 after.
 	 */
-	virtualPreview?: boolean | "auto";
+	virtualPreview?: VirtualSwitch;
 	/** "/" block menu; pass item ids to offer only those blocks. Default true. */
 	slashMenu?: boolean | string[];
 	/** Floating toolbar on text selection. Default true. */
