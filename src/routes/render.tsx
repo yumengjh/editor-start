@@ -236,8 +236,6 @@ function ClientDemo({ search, html }: { search: RenderSearch; html?: string }) {
 	const ref = useRef<RenderHandle>(null);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: set up once per page load
 	useEffect(() => {
-		const element = host.current;
-		if (!element) return;
 		let cleanup = () => {};
 		let cancelled = false;
 		window.__folioView = {
@@ -258,6 +256,8 @@ function ClientDemo({ search, html }: { search: RenderSearch; html?: string }) {
 				}
 				return;
 			}
+			const element = host.current;
+			if (!element) return;
 			if (search.mode === "vue") {
 				const [{ createApp, h }, { FolioView: VueView }] = await Promise.all([
 					import("vue"),
