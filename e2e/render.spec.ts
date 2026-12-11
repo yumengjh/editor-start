@@ -362,6 +362,20 @@ test("<FolioView> renders on the server and hydrates without re-rendering", asyn
 	expect(errors).toEqual([]);
 });
 
+test("the React component mounts a generated benchmark document", async ({ page }) => {
+	const errors: string[] = [];
+	page.on("pageerror", (error) => errors.push(error.message));
+	await open(page, "mode=react&doc=bench&blocks=5000");
+	await expect(page.locator(SECTION).first()).toBeVisible();
+	const result = await page.evaluate(() => ({
+		blocks: window.__folioView?.blocks,
+		outline: window.__folioView?.handle?.getOutline().length ?? 0,
+	}));
+	expect(result.blocks).toBe(5000);
+	expect(result.outline).toBeGreaterThan(0);
+	expect(errors).toEqual([]);
+});
+
 test("the Vue component renders and exposes the renderer", async ({ page }) => {
 	const errors: string[] = [];
 	page.on("pageerror", (error) => errors.push(error.message));
