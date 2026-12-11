@@ -134,7 +134,25 @@ CDN 版适合没有构建步骤的页面：静态页、后台模板、原型和�
 </script>
 ```
 
-`folio.iife.js` **只有模块化入口的底座**，也就是一个纯文本输入框，没有工具栏、加粗、列表和字数统计。这些功能是单独的 ESM 文件（`dist/features/*.js`），目前没有打进 IIFE。没有构建工具又需要工具栏时，有两种做法：
+`folio.iife.js` **只有模块化入口的底座**，也就是一个纯文本输入框，没有工具栏、加粗、列表和字数统计。这些功能是单独的 ESM 文件（`dist/features/*.js`），目前没有打进 IIFE。没有构建工具又需要带工具栏的评论框时，有两种做法：
+
+- **推荐**：用完整编辑器的紧凑布局，外观和完整编辑器一致，样式都在 `style.css` 里。配置见下面的例子；宽屏时紧凑布局也会显示大纲侧栏，评论框里用 `settings: { outline: false }` 关掉：
+
+```html
+<script>
+	Folio.createEditor("#comment", {
+		layout: "compact",
+		placeholder: "写下你的评论…",
+		header: false,
+		statusbar: false,
+		blockHandles: false,
+		slashMenu: false,
+		versions: false,
+		settings: { outline: false },
+		toolbar: ["bold", "italic", "underline", "strike", "code", "|", "link", "bulleted", "numbered", "quote"],
+	});
+</script>
+```
 
 - 用 `<script type="module">` 从 CDN 直接导入 ESM 版的底座和功能，它们只引用相对路径，不依赖 React，功能实现仍然第一次使用时才下载：
 
@@ -161,9 +179,7 @@ CDN 版适合没有构建步骤的页面：静态页、后台模板、原型和�
 </script>
 ```
 
-- 改用完整编辑器的紧凑布局（`layout: "compact"`，见“按场景开关功能”），功能更全，但要下载 CDN 完整版。
-
-模块化入口的默认样式很简单：颜色和字体继承宿主页面，没有自己的主题，与完整编辑器的外观不同。需要调整时覆盖 CSS 变量，或者自己写样式，见“模块化入口”的“样式”一节。
+这种做法体积小，但模块化入口的默认样式很简单：颜色和字体继承宿主页面，没有自己的主题，与完整编辑器的外观不同。需要调整时覆盖 CSS 变量，或者自己写样式，见“模块化入口”的“样式”一节。
 
 三个 IIFE 可在同一页任意顺序加载，`window.Folio` 会同时提供 `createEditor`、`renderDocument` 和 `createModularEditor`。
 
