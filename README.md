@@ -6,11 +6,23 @@
 
 仓库分为三部分：
 
-- **`packages/folio/`**：编辑器本身，以 [`@yumg/yueditor`](https://www.npmjs.com/package/@yumg/yueditor) 发布到 npm，不依赖 TanStack、i18next 或 Tailwind。它提供原生挂载 API `createEditor()`、React 组件 `<FolioEditor />`、不含 UI 的核心 `@yumg/yueditor/core`，以及不依赖 React 的模块化入口 `@yumg/yueditor/modular`。用法、配置项和自定义方式见 [packages/folio/README.md](packages/folio/README.md)。
+- **`packages/folio/`**：编辑器本身，以 [`@yumg/yueditor`](https://www.npmjs.com/package/@yumg/yueditor) 发布到 npm，不依赖 TanStack、i18next 或 Tailwind。它提供原生挂载 API `createEditor()`、React 组件 `<FolioEditor />`、不含 UI 的核心 `@yumg/yueditor/core`，不依赖 React 的模块化入口 `@yumg/yueditor/modular`，以及只读渲染器 `@yumg/yueditor/render`（另有 `render-react`、`render-vue`、`render-server`）。用法、配置项和自定义方式见 [packages/folio/README.md](packages/folio/README.md)。
 - **`packages/server/`**：文档服务核心 `@yumg/yueditor-server`，给编辑器提供增量同步、冲突检测、服务端版本与恢复。它不是一个后端应用，而是一组嵌进宿主后端的函数：Web 标准的 `Request → Response` 处理器，可挂到 Hono、Express 等框架上，存储可用内存、SQLite（`node:sqlite`）或 PostgreSQL，鉴权由宿主决定。接入方式见 [packages/server/README.md](packages/server/README.md)。
 - **`src/`**：基于 TanStack Start 模板的演示站。它像普通项目一样通过 `@folio/editor/react` 引入编辑器（`src/components/EditorPage.tsx`；`@folio/editor` 是指向 `packages/folio/src` 的别名），并负责路由、SEO、页面主题和语言切换。中文站点在 `/`，英文站点在 `/en`；文档自动保存在浏览器的 IndexedDB。
 
 编辑器不使用组件库，图标全部为内联 SVG，样式完全隔离（类名带 `fo-` 前缀）。
+
+## 亮点
+
+- **开箱即用**：一行 `createEditor(el)` 或一个 `<FolioEditor />` 就是完整的编辑器。工具栏、斜杠菜单、四种视图模式、大纲、查找、撤销、IndexedDB 自动保存和版本历史默认都已就绪，不需要先拼装插件。原生 JS、React、Vue 三种接入方式用同一套配置。
+- **按需配置**：顶栏、工具栏的每个按钮、拖动手柄、浮动工具栏、斜杠菜单、Markdown 快捷输入、状态栏、版本历史都能单独开关。工具栏按钮可以重排和自定义，`layout: "compact"` 直接变成评论框大小的输入框，主题和语言可以运行中切换。
+- **复杂能力不强迫使用**：版本历史、多设备同步、超大文档的虚拟滚动都是可选的，不打开就不加载、不占空间。同步的客户端在单独的子路径 `@yumg/yueditor/sync`，服务端是可以嵌进任意后端的一组函数，而不是必须部署的服务。不想要 React 时有约 2 KB 的模块化入口，只需要显示文档时有不带编辑功能的只读渲染器。
+- **功能模块按需懒加载**：版本历史、虚拟滚动、源码与双栏视图、CodeMirror、分段预览、查找面板都拆成单独的文件，第一次用到时才下载，完整编辑器首次下载约 108 KB（gzip，不含 React）。鼠标移到模式按钮上或浏览器空闲时提前下载，下载完的部分同步渲染，切换时不闪加载提示。网络慢时显示提示，下载失败可以重试，其余部分照常可用。触发阈值、提前下载时机和视口外渲染范围都能配置。
+- **为超大文档设计**：10 万块（约 500 万字）的文档 0.6 秒打开，按键到下一帧 p95 约 5 ms，滚动 60 fps。所见即所得、源码、双栏、预览四种模式在这个规模下都能流畅编辑和滚动，全文查找覆盖没有渲染出来的块。
+- **只读渲染器**：`@yumg/yueditor/render`、`render-react`、`render-vue` 只负责显示文档，原生入口首次下载约 17.5 KB。长文档只把视口附近的段放进页面，10 万块首屏约 90 ms。`render-server` 在服务端同步生成 HTML，浏览器端直接接管，不重新渲染。正文样式可以单独引入 `render.css`（约 3 KB）。
+- **块级版本历史**：版本按块内容去重，只多存变化的块。对比先找出增删改移的块，再在块内标出字词差异，可以整篇或单块恢复。
+- **安全默认值**：生成 HTML 时转义文字，内置块的属性先校验再输出，链接和图片地址过滤 `javascript:` 等协议，包括夹带空白和控制字符的写法。
+- **边界有测试守着**：`e2e/chunks.spec.ts` 检查每个懒加载部分都不在首次下载里，`e2e/lazy-loading.spec.ts` 模拟慢网和下载失败，`pnpm bench` 跟踪 1 千到 10 万块的打开、输入、滚动和内存。
 
 ## 按需接入
 
@@ -116,7 +128,10 @@ defineBlock<{ src: string }>({
 	type: "video",
 	defaults: () => ({ src: "" }),
 	render(el, { block }) {
-		el.innerHTML = `<video controls src="${block.props.src}"></video>`;
+		const video = document.createElement("video");
+		video.controls = true;
+		video.src = block.props.src; // 用属性赋值，不要拼进 innerHTML
+		el.replaceChildren(video);
 	},
 	slash: { label: "视频", keywords: ["video", "视频"] },
 });
@@ -166,7 +181,8 @@ defineBlock<{ src: string }>({
 ## 已知限制
 
 - 跨块选区和输入法在 Chromium 中用模拟输入法测试过；Safari、Firefox 与真实中文 / 日文输入法需要手测，清单见 [ime-spike.md](docs/design/ime-spike.md)。
-- 源码模式是一个完整的文本框，10 万块级别的文档在源码模式下打开较慢；所见即所得与双栏的渲染侧不受影响。
+- 10 万块的文档第一次切换到源码或双栏模式约需 0.7 秒，要先生成整篇 Markdown；之后的输入和滚动不受文档大小影响。
+- 只读渲染器的服务端分段输出仍要读取整份文档，未渲染部分的高度按 720 px 宽估算，到浏览器后再校正；Vue 组件没有服务端渲染。
 - 图片以 data URL 存储，大图会让文档和版本变大。
 - 按需加载的文件下载失败后可以重试，这在 Chrome 中验证过；Safari 上重试能否成功还没有验证，最坏情况需要刷新页面。
 - 不接服务核心时，数据只保存在当前浏览器（IndexedDB），同一文档在多个标签页同时编辑时以最后保存的为准。
