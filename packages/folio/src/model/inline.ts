@@ -221,10 +221,17 @@ function escapeTextHtml(text: string): string {
 		.replace(/>/g, "&gt;");
 }
 
+// biome-ignore lint/suspicious/noControlCharactersInRegex: Match URL Standard C0 controls as well as the existing trim whitespace.
+const URL_EDGE_WHITESPACE = /[\s\u0000-\u001f]/;
+
 export function safeHref(href: string): string {
-	const trimmed = href.trim();
-	if (/^(javascript|vbscript|data):/i.test(trimmed)) return "#";
-	return trimmed;
+	let start = 0;
+	let end = href.length;
+	while (start < end && URL_EDGE_WHITESPACE.test(href[start])) start++;
+	while (start < end && URL_EDGE_WHITESPACE.test(href[end - 1])) end--;
+	const normalized = href.slice(start, end).replace(/[\t\n\r]/g, "");
+	if (/^(javascript|vbscript|data):/i.test(normalized)) return "#";
+	return normalized;
 }
 
 const SAFE_CSS_VALUE = /^[#\w\s.,%()-]{1,40}$/;

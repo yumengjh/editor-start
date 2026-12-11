@@ -10,7 +10,8 @@ import {
 	type ParseContext,
 	type SerializeContext,
 } from "../model/schema";
-import type { Block, BlockProps, Run } from "../model/types";
+import type { Block } from "../model/types";
+import { readFencedBlock } from "./fencedBlock";
 import { escapeLineStarts, parseInline, serializeInline } from "./inline";
 
 /* ------------------------------------------------------------------ */
@@ -30,16 +31,13 @@ const customFenceParser: MarkdownBlockParser = {
 	parse(lines, index) {
 		const open = lines[index].match(/^```block:([\w-]+)\s*$/);
 		if (!open) return null;
-		const end = lines.findIndex((l, i) => i > index && /^```\s*$/.test(l));
-		if (end === -1) return null;
+		let end = index + 1;
+		while (end < lines.length && !/^```\s*$/.test(lines[end])) end++;
+		if (end === lines.length) return null;
 		try {
-			const data = JSON.parse(lines.slice(index + 1, end).join("\n")) as {
-				props?: BlockProps;
-				content?: Run[];
-			};
-			const block = createBlock(open[1], data.props ?? {}, data.content);
-			if (!data.content && !getSchema(open[1])) delete block.content;
-			return { blocks: [block], next: end + 1 };
+			const data: unknown = JSON.parse(lines.slice(index + 1, end).join("\n"));
+			const block = readFencedBlock(open[1], data, lines.length);
+			return block ? { blocks: [block], next: end + 1 } : null;
 		} catch {
 			return null;
 		}
@@ -79,29 +77,36 @@ function textIndent(block: Block) {
 	return getSchema(block.type)?.list ? 0 : indentOf(block);
 }
 
+function positiveLineHeight(value: unknown): number | undefined {
+	if (typeof value !== "number" && typeof value !== "string") return;
+	const height = Number(value);
+	return Number.isFinite(height) && height > 0 ? height : undefined;
+}
+
 /** The block's style comment, or "" (only text blocks carry one). */
 export function blockStyleComment(block: Block): string {
 	if (!block.content) return "";
-	const { align, lineHeight } = block.props as BlockStyle;
+	const { align } = block.props as BlockStyle;
+	const lineHeight = positiveLineHeight(block.props.lineHeight);
 	const parts: string[] = [];
 	const indent = textIndent(block);
 	if (indent) parts.push(`indent: ${indent}`);
 	if (align && ALIGNS.has(align) && align !== "left")
 		parts.push(`align: ${align}`);
-	if (lineHeight && lineHeight > 0) parts.push(`line-height: ${lineHeight}`);
+	if (lineHeight !== undefined) parts.push(`line-height: ${lineHeight}`);
 	return parts.length ? ` <!-- ${parts.join("; ")} -->` : "";
 }
 
 /** Inline CSS for a text block's alignment and line height. */
 export function blockStyleCss(block: Block): string {
-	const { align, lineHeight } = block.props as BlockStyle;
+	const { align } = block.props as BlockStyle;
+	const lineHeight = positiveLineHeight(block.props.lineHeight);
 	const parts: string[] = [];
 	const indent = textIndent(block);
 	if (indent) parts.push(`margin-left: ${indent * 2}em`);
 	if (align && ALIGNS.has(align) && align !== "left")
 		parts.push(`text-align: ${align}`);
-	if (lineHeight && lineHeight > 0)
-		parts.push(`line-height: ${Number(lineHeight)}`);
+	if (lineHeight !== undefined) parts.push(`line-height: ${lineHeight}`);
 	return parts.join("; ");
 }
 

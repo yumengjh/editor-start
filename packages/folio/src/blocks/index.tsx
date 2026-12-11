@@ -8,13 +8,14 @@ import { useStore, useT } from "../ui/context";
 import { Icons } from "../ui/icons";
 import { CodeBlock } from "./CodeBlock";
 import { DividerBlock, ImageBlock } from "./MediaBlocks";
+import { CALLOUT_VARIANTS, type CalloutVariant, calloutVariant } from "./props";
 import {
 	type BlockViewProps,
 	registerBlockView,
 	registerSlashItem,
 	registerTextBlock,
 } from "./registry";
-import { CALLOUT_VARIANTS, type CalloutVariant, emptyTable } from "./schemas";
+import { emptyTable } from "./schemas";
 import { TableBlock } from "./TableBlock";
 
 /* ------------------------------------------------------------------ */
@@ -86,8 +87,8 @@ const CALLOUT_ICONS: Record<CalloutVariant, typeof Icons.Info> = {
 function CalloutPrefix({ block, readOnly }: BlockViewProps) {
 	const store = useStore();
 	const t = useT();
-	const variant = (block.props.variant as CalloutVariant) ?? "note";
-	const Icon = CALLOUT_ICONS[variant] ?? Icons.Info;
+	const variant = calloutVariant(block.props.variant);
+	const Icon = CALLOUT_ICONS[variant];
 	const next =
 		CALLOUT_VARIANTS[
 			(CALLOUT_VARIANTS.indexOf(variant) + 1) % CALLOUT_VARIANTS.length
@@ -122,7 +123,7 @@ registerTextBlock("todo", {
 });
 registerTextBlock<{ variant: CalloutVariant }>("callout", {
 	Prefix: CalloutPrefix,
-	className: (b) => `fo-callout-${b.props.variant}`,
+	className: (b) => `fo-callout-${calloutVariant(b.props.variant)}`,
 	placeholder: () => "placeholder.callout",
 });
 

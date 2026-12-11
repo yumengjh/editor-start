@@ -362,8 +362,9 @@ function opener(open: Open) {
 	return open.key === "link" ? "[" : (DELIMS[open.key as MarkKey] ?? "");
 }
 
-function encodeHref(href: string) {
-	return /[\s()]/.test(href) ? `<${href.replace(/>/g, "%3E")}>` : href;
+export function encodeHref(href: string): string {
+	const inline = href.replace(/[\r\n]/g, "");
+	return /[\s()>]/.test(inline) ? `<${inline.replaceAll(">", "%3E")}>` : inline;
 }
 
 function same(a: Open, b: Open) {
