@@ -72,7 +72,17 @@ editor.destroy();
 | `folio.render.iife.js` | `render.css` | 约 19 KB | 只显示文档，含代码高亮和长文档分段渲染，无框架依赖 |
 | `folio.iife.js` 或 `folio.umd.js` | 可选 `modular.css` | 约 2.5 / 2.6 KB | 只需要原生输入区或自接扩展，含模块化 DOM 底座 |
 
-CDN 版首次就下载所选入口的全部 JavaScript，打开源码模式等功能时无须请求分包。已有构建工具、希望按需下载或复用宿主 React 的项目，用上面的 ESM 导入。只显示文档时用只读渲染器，省去编辑运行时的下载。
+CDN 版首次就下载所选入口的全部 JavaScript，打开源码模式等功能时无须请求分包。只显示文档时用只读渲染器，省去编辑运行时的下载。
+
+**推荐用 ESM。** 有构建工具（Vite、webpack 等）的项目，请用上面的 `import` 方式，而不是 CDN 版：
+
+- **按需下载**：ESM 版的版本历史、源码视图、CodeMirror 等第一次用到才下载，首次下载约 108 KB（gzip，不含 React）。CDN 完整版不能分包，约 266 KB 一次下完。
+- **共用 React**：ESM 版用宿主的 React，CDN 完整版自带一份。React 项目里用 CDN 版，页面上会有两份 React。
+- **类型和摇树**：ESM 版有类型声明，打包工具可以去掉没用到的导出。
+
+CDN 版适合没有构建步骤的页面：静态页、后台模板、原型和演示。
+
+**国内网络**：有的网络连不上 `cdn.jsdelivr.net`，可以把地址换成 jsDelivr 的镜像 `fastly.jsdelivr.net`，或者用 `unpkg.com`，路径不变。对可用性要求高的页面，建议把 `dist` 里用到的文件放到自己的服务器或 CDN 上。
 
 **完整编辑器**
 
@@ -123,6 +133,37 @@ CDN 版首次就下载所选入口的全部 JavaScript，打开源码模式等�
 	Folio.createModularEditor("#comment", { placeholder: "写下你的想法…" });
 </script>
 ```
+
+`folio.iife.js` **只有模块化入口的底座**，也就是一个纯文本输入框，没有工具栏、加粗、列表和字数统计。这些功能是单独的 ESM 文件（`dist/features/*.js`），目前没有打进 IIFE。没有构建工具又需要工具栏时，有两种做法：
+
+- 用 `<script type="module">` 从 CDN 直接导入 ESM 版的底座和功能，它们只引用相对路径，不依赖 React，功能实现仍然第一次使用时才下载：
+
+```html
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@yumg/yueditor@VERSION/dist/modular.css" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@yumg/yueditor@VERSION/dist/toolbar.css" />
+<div id="comment"></div>
+<script type="module">
+	const cdn = "https://cdn.jsdelivr.net/npm/@yumg/yueditor@VERSION/dist/";
+	const { createModularEditor } = await import(cdn + "modular.js");
+	const { formatting } = await import(cdn + "features/formatting.js");
+	const { toolbar } = await import(cdn + "features/toolbar.js");
+
+	createModularEditor("#comment", {
+		placeholder: "写下你的想法…",
+		extensions: [
+			formatting(["bold", "italic"]),
+			toolbar([
+				{ command: "bold", label: "加粗" },
+				{ command: "italic", label: "斜体" },
+			]),
+		],
+	});
+</script>
+```
+
+- 改用完整编辑器的紧凑布局（`layout: "compact"`，见“按场景开关功能”），功能更全，但要下载 CDN 完整版。
+
+模块化入口的默认样式很简单：颜色和字体继承宿主页面，没有自己的主题，与完整编辑器的外观不同。需要调整时覆盖 CSS 变量，或者自己写样式，见“模块化入口”的“样式”一节。
 
 三个 IIFE 可在同一页任意顺序加载，`window.Folio` 会同时提供 `createEditor`、`renderDocument` 和 `createModularEditor`。
 

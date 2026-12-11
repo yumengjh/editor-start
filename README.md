@@ -15,7 +15,7 @@
 ## 亮点
 
 - **开箱即用**：一行 `createEditor(el)` 或一个 `<FolioEditor />` 就是完整的编辑器。工具栏、斜杠菜单、四种视图模式、大纲、查找、撤销、IndexedDB 自动保存和版本历史默认都已就绪，不需要先拼装插件。原生 JS、React、Vue 三种接入方式用同一套配置。
-- **支持 CDN 引入**：普通 `<script>` 可以直接加载完整编辑器、只读渲染器或模块化底座，通过 `window.Folio` 使用。见 [CDN 引入](packages/folio/README.md#cdn-引入)。
+- **支持 CDN 引入**：普通 `<script>` 可以直接加载完整编辑器、只读渲染器或模块化底座，通过 `window.Folio` 使用。CDN 版不分包，适合没有构建步骤的页面；有构建工具时推荐用 ESM，按需下载并共用宿主的 React。见 [CDN 引入](packages/folio/README.md#cdn-引入)。
 - **接口不绑定框架，但完整编辑器带着 React 运行时**：`createEditor()` 是普通函数，原生页面、Vue 都能直接用，宿主不用写 React。完整界面需要 React（约 60 KB gzip），ESM 版通过 `react`、`react-dom` peer 依赖接入，可复用宿主的 React。页面里完全不能有 React 时，用模块化入口或只读渲染器。见[关于 React 运行时](packages/folio/README.md#关于-react-运行时)。
 - **按需配置**：顶栏、工具栏的每个按钮、拖动手柄、浮动工具栏、斜杠菜单、Markdown 快捷输入、状态栏、版本历史都能单独开关。工具栏按钮可以重排和自定义，`layout: "compact"` 直接变成评论框大小的输入框，主题和语言可以运行中切换。
 - **复杂能力不强迫使用**：版本历史、多设备同步、超大文档的虚拟滚动都是可选的，不打开就不加载、不占空间。同步的客户端在单独的子路径 `@yumg/yueditor/sync`，服务端是可以嵌进任意后端的一组函数，而不是必须部署的服务。不想要 React 时有约 2 KB 的模块化入口，只需要显示文档时有不带编辑功能的只读渲染器。
