@@ -145,3 +145,34 @@ createEditor("#c", { header: ["title"], toolbar: false, versions: false, toolbar
 	await page.evaluate(() => (window as unknown as { a: { update(o: object): void } }).a.update({ toolbarDivider: false }));
 	await expect.poll(() => line("#a .fo-format-toolbar")).toBe("rgba(0, 0, 0, 0)");
 });
+
+test("compact layout hides the outline by default, even when wide", async ({ page }) => {
+	test.skip(!existsSync(new URL("folio.standalone.js", dist)), "run `pnpm --dir packages/folio build` first");
+	await page.setViewportSize({ width: 1600, height: 1200 });
+	await page.route("http://folio.test/**", (route) => {
+		const name = new URL(route.request().url()).pathname.slice(1);
+		if (name === "") {
+			return route.fulfill({
+				contentType: "text/html",
+				body: `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/style.css"><style>#page{height:500px}</style></head><body>
+<div id="c"></div><div id="on"></div><div id="page"></div>
+<script type="module">
+import { createEditor } from "/folio.standalone.js";
+const compact = { locale: "zh", layout: "compact", header: false, versions: false, defaultValue: "# 标题\\n\\n正文" };
+createEditor("#c", compact);
+createEditor("#on", { ...compact, settings: { outline: true } });
+createEditor("#page", { locale: "zh", header: false, versions: false, defaultValue: "# 标题\\n\\n正文" });
+</script></body></html>`,
+			});
+		}
+		return route.fulfill({
+			contentType: name.endsWith(".css") ? "text/css" : "text/javascript",
+			body: readFileSync(new URL(name, dist)),
+		});
+	});
+	await page.goto("http://folio.test/");
+	await expect(page.locator("#page .fo-outline")).toBeVisible();
+	await expect(page.locator("#on .fo-outline")).toBeVisible();
+	await expect(page.locator("#c .fo-blk-heading")).toBeVisible();
+	await expect(page.locator("#c .fo-outline")).toHaveCount(0);
+});

@@ -136,7 +136,7 @@ CDN 版适合没有构建步骤的页面：静态页、后台模板、原型和�
 
 `folio.iife.js` **只有模块化入口的底座**，也就是一个纯文本输入框，没有工具栏、加粗、列表和字数统计。这些功能是单独的 ESM 文件（`dist/features/*.js`），目前没有打进 IIFE。没有构建工具又需要带工具栏的评论框时，有两种做法：
 
-- **推荐**：用完整编辑器的紧凑布局，外观和完整编辑器一致，样式都在 `style.css` 里。配置见下面的例子；宽屏时紧凑布局也会显示大纲侧栏，评论框里用 `settings: { outline: false }` 关掉：
+- **推荐**：用完整编辑器的紧凑布局，外观和完整编辑器一致，样式都在 `style.css` 里。配置见下面的例子（0.2.1 在宽屏时还会显示大纲侧栏，需要加 `settings: { outline: false }`；之后的版本默认不显示）：
 
 ```html
 <script>
@@ -148,7 +148,6 @@ CDN 版适合没有构建步骤的页面：静态页、后台模板、原型和�
 		blockHandles: false,
 		slashMenu: false,
 		versions: false,
-		settings: { outline: false },
 		toolbar: ["bold", "italic", "underline", "strike", "code", "|", "link", "bulleted", "numbered", "quote"],
 	});
 </script>
@@ -292,7 +291,7 @@ export const FolioEditor = defineComponent({
 | `confirm(message)` | 新建、导入前的确认，可返回 Promise | `window.confirm` |
 | `sync` / `onSyncStatus` | 与文档服务核心同步（见“同步到服务端”）；挂载时读取，换一个对象会重新连接 / 同步状态变化回调 | — |
 | `versions` | 版本历史（见下文“版本历史”）：`true` / `false` / `{ auto: false }`（不自动保存，只保留手动保存的版本）。`false` 时不下载版本相关的代码 | `true` |
-| `layout` | `page`：撑满容器高度的文档工作台；`compact`：评论、回复等短内容用的输入框样式，自带边框、留白小，高度随内容在 `--fo-min-height`（默认 `6rem`）和 `--fo-max-height`（默认不限）之间变化，默认不虚拟滚动 | `page` |
+| `layout` | `page`：撑满容器高度的文档工作台；`compact`：评论、回复等短内容用的输入框样式，自带边框、留白小，高度随内容在 `--fo-min-height`（默认 `6rem`）和 `--fo-max-height`（默认不限）之间变化，默认不虚拟滚动，也不显示大纲侧栏（需要时传 `settings: { outline: true }`） | `page` |
 | `toolbarDivider` | 顶栏、格式工具栏与编辑区之间的分隔线；`false` 隐藏，紧凑评论框看上去就是一个整框 | `true` |
 | `className` / `style` | 根元素的类名 / 样式（`style` 仅 React） | — |
 | `fallback` / `immediate` | 仅 React：挂载前的占位内容（`null` 不显示）/ 第一次渲染就挂载 | 0.3 秒后显示“正在加载编辑器…” / `false` |

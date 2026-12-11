@@ -233,6 +233,8 @@ function EditorRoot({
 	const [store] = useState(() => {
 		const settings = {
 			...defaultSettings,
+			// A compact box (a comment field) has no room for an outline.
+			...(props.layout === "compact" ? { outline: false } : null),
 			...props.settings,
 			...storage?.loadSettings(),
 		};
