@@ -2,7 +2,7 @@
 
 基于块的 Markdown 编辑器，支持所见即所得、双栏对照、源码、预览四种模式，10 万块的文档也能流畅编辑。带版本历史与对比、跨块选区、虚拟滚动，较重的部分第一次用到时才下载。
 
-- **任何页面都能用**：原生页面用 `createEditor(element, options)`，React 用 `<FolioEditor />`，Vue 等其他框架用 `createEditor()` 包一层。内部由 React 渲染，宿主不必是 React 项目。
+- **任何页面都能用**：原生页面用 `createEditor(element, options)`，React 用 `<FolioEditor />`，Vue 等其他框架用 `createEditor()` 包一层。宿主不必是 React 项目，但完整编辑器内部用 React 渲染，页面上会运行一份 React，见“关于 React 运行时”。
 - **按场景开关功能**：顶栏、工具栏按钮、左侧拖动手柄、选中文字浮动工具栏、斜杠菜单、Markdown 快捷输入、状态栏、版本历史都能单独开关，`layout: "compact"` 给出评论框样式。
 - **按需加载**：版本历史、虚拟滚动、源码视图、查找面板拆成单独的文件，关掉的不下载，开着的第一次用到才下载；网络慢时显示加载提示，下载失败可以重试。
 - **样式全部隔离**：类名带 `fo-` 前缀，CSS 变量带 `--fo-` 前缀，只作用于编辑器根元素和它的浮层，不依赖、也不影响宿主样式。
@@ -113,6 +113,27 @@ export const FolioEditor = defineComponent({
 	},
 });
 ```
+
+### 关于 React 运行时
+
+完整编辑器的接口不绑定框架：`createEditor(element, options)` 是普通函数，原生页面、Vue、Svelte 都能直接调用，宿主不用写一行 React。**但它的界面是用 React 写的**，`createEditor` 内部会用 `react-dom/client` 的 `createRoot` 在容器里挂一棵 React 树。所以页面上总会运行一份 React，这一点要提前知道：
+
+- **要安装 `react` 和 `react-dom`（≥ 18.2）**：它们是 peer 依赖，原生页面和 Vue 页面也一样，漏装时构建会报找不到模块。
+- **体积**：React 19 的 `react` 加 `react-dom` 约 60 KB（gzip），这部分不算在编辑器自己的约 108 KB 首次下载里。宿主本来就是 React 项目时，编辑器用的是宿主那一份，不会多下载。
+- **只能有一份 React**：React 项目里要确认依赖树里只装了一份 `react`，否则 hooks 会报错。不要在 React 项目里用内置 React 的单文件版 `folio.standalone.js`，那样页面上会有两份。
+- **与宿主框架互不干扰**：在 Vue 等页面里，React 树只挂在你给的容器里，`destroy()` 时卸载，不接触容器以外的 DOM，也不读写宿主的状态。
+- **服务端**：完整编辑器只在浏览器里运行，React 组件 `<FolioEditor />` 在服务端只输出占位。
+
+页面里完全不能有 React 时，按场景换入口：
+
+| 场景 | 入口 | 需要 React |
+| --- | --- | --- |
+| 完整编辑 | `@yumg/yueditor`、`@yumg/yueditor/react` | 需要 |
+| 加粗、列表等基础编辑 | `@yumg/yueditor/modular`（Vue 用 `@yumg/yueditor/vue`） | 不需要 |
+| 只显示文档 | `@yumg/yueditor/render`、`render-vue` | 不需要 |
+| 在 React 里只显示文档 | `@yumg/yueditor/render-react` | 用宿主的 React |
+| 服务端生成 HTML | `@yumg/yueditor/render-server` | 不需要 |
+| 文档模型、Markdown 转换、状态 | `@yumg/yueditor/core` | 不需要 |
 
 ## 配置项
 
@@ -379,7 +400,7 @@ const { html } = renderToHtml({ markdown }, { shell: true, scroller: "window" })
 **引入与部署**
 
 - `style.css` 要自己导入，JS 不会自动带上；漏了它编辑器没有样式。
-- 原生页面和 Vue 页面也要安装 `react`、`react-dom`：完整编辑器内部用 React 渲染。页面里完全不能有 React 时用“模块化入口”。
+- 原生页面和 Vue 页面也要安装 `react`、`react-dom`：完整编辑器内部用 React 渲染，详见“关于 React 运行时”。页面里完全不能有 React 时用“模块化入口”或只读渲染器。
 - 按需加载的部分是 `dist` 里带哈希的文件，主文件用相对路径导入它们。用 Vite、webpack 等构建工具时它们会自动打包进去；自己托管 `dist` 时要整个目录一起发布，不要只拷 `index.js`，否则版本历史、源码视图这些功能会显示加载失败。不想管这些文件时用单文件版 `folio.standalone.js`。
 - `layout: "page"` 要给容器一个高度，否则编辑器只有最小高度 18rem。
 

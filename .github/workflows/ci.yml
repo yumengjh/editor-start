@@ -1,9 +1,9 @@
 name: CI
 
+# Not run on every push: checks run locally. Run it by hand from the Actions tab when needed.
 on:
   pull_request:
-  push:
-    branches: [main, master]
+  workflow_dispatch:
 
 permissions:
   contents: read

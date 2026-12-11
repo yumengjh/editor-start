@@ -15,6 +15,7 @@
 ## 亮点
 
 - **开箱即用**：一行 `createEditor(el)` 或一个 `<FolioEditor />` 就是完整的编辑器。工具栏、斜杠菜单、四种视图模式、大纲、查找、撤销、IndexedDB 自动保存和版本历史默认都已就绪，不需要先拼装插件。原生 JS、React、Vue 三种接入方式用同一套配置。
+- **接口不绑定框架，但完整编辑器带着 React 运行时**：`createEditor()` 是普通函数，原生页面、Vue 都能直接用，宿主不用写 React。但它的界面是用 React 写的，页面上总会运行一份 React（约 60 KB gzip，需要安装 `react`、`react-dom`）；宿主本来是 React 项目时共用同一份。页面里完全不能有 React 时，用模块化入口或只读渲染器，见[关于 React 运行时](packages/folio/README.md#关于-react-运行时)。
 - **按需配置**：顶栏、工具栏的每个按钮、拖动手柄、浮动工具栏、斜杠菜单、Markdown 快捷输入、状态栏、版本历史都能单独开关。工具栏按钮可以重排和自定义，`layout: "compact"` 直接变成评论框大小的输入框，主题和语言可以运行中切换。
 - **复杂能力不强迫使用**：版本历史、多设备同步、超大文档的虚拟滚动都是可选的，不打开就不加载、不占空间。同步的客户端在单独的子路径 `@yumg/yueditor/sync`，服务端是可以嵌进任意后端的一组函数，而不是必须部署的服务。不想要 React 时有约 2 KB 的模块化入口，只需要显示文档时有不带编辑功能的只读渲染器。
 - **功能模块按需懒加载**：版本历史、虚拟滚动、源码与双栏视图、CodeMirror、分段预览、查找面板都拆成单独的文件，第一次用到时才下载，完整编辑器首次下载约 108 KB（gzip，不含 React）。鼠标移到模式按钮上或浏览器空闲时提前下载，下载完的部分同步渲染，切换时不闪加载提示。网络慢时显示提示，下载失败可以重试，其余部分照常可用。触发阈值、提前下载时机和视口外渲染范围都能配置。
@@ -168,7 +169,7 @@ defineBlock<{ src: string }>({
 
 ## 部署
 
-网站由 Vercel 从 `main` 部署，不再通过 GitHub Pages 自动发布。GitHub Actions 校验提交；从 `main` 打与包版本一致的 `v*` tag 会通过 npm Trusted Publishing 发包。
+网站由 Vercel 从 `main` 部署，不再通过 GitHub Pages 自动发布。推送到 `main` 不再自动跑 CI，检查在本地跑；需要时在 GitHub 的 Actions 页面手动运行 CI，提 Pull Request 时仍会自动运行。从 `main` 打与包版本一致的 `v*` tag 会通过 npm Trusted Publishing 发包。
 
 ## 设计文档
 
