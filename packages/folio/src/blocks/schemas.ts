@@ -1,4 +1,4 @@
-import { escapeLineStarts } from "../markdown/inline";
+import { encodeHref, escapeLineStarts } from "../markdown/inline";
 import { escapeHtml, safeHref, textOf } from "../model/inline";
 import {
 	createBlock,
@@ -6,6 +6,15 @@ import {
 	registerSchema,
 } from "../model/schema";
 import type { Block, Run } from "../model/types";
+import {
+	type Align,
+	type CalloutVariant,
+	calloutVariant,
+	headingLevel,
+	tableAlignment,
+} from "./props";
+
+export { type Align, CALLOUT_VARIANTS, type CalloutVariant } from "./props";
 
 /* ------------------------------------------------------------------ */
 /* Text blocks                                                         */
@@ -44,9 +53,11 @@ registerSchema<{ level: number }>({
 	defaults: () => ({ level: 1 }),
 	parsers: [headingParser],
 	toMarkdown: (b, ctx) =>
-		`${"#".repeat(b.props.level)} ${ctx.inline(b.content).replace(/\n/g, " ")}`,
-	toHtml: (b, ctx) =>
-		`<h${b.props.level}>${ctx.inlineHtml(b.content)}</h${b.props.level}>`,
+		`${"#".repeat(headingLevel(b.props.level))} ${ctx.inline(b.content).replace(/\n/g, " ")}`,
+	toHtml: (b, ctx) => {
+		const level = headingLevel(b.props.level);
+		return `<h${level}>${ctx.inlineHtml(b.content)}</h${level}>`;
+	},
 });
 
 function quoteLines(lines: string[], index: number) {
@@ -92,9 +103,6 @@ registerSchema({
 		`<blockquote><p>${ctx.inlineHtml(b.content)}</p></blockquote>`,
 });
 
-export const CALLOUT_VARIANTS = ["note", "tip", "warning", "danger"] as const;
-export type CalloutVariant = (typeof CALLOUT_VARIANTS)[number];
-
 const GFM_ALERT: Record<string, CalloutVariant> = {
 	NOTE: "note",
 	IMPORTANT: "note",
@@ -137,10 +145,12 @@ registerSchema<{ variant: CalloutVariant }>({
 	],
 	toMarkdown: (b, ctx) => {
 		const body = escapeLineStarts(ctx.inline(b.content));
-		return prefixQuote(`[!${ALERT_OF[b.props.variant] ?? "NOTE"}]\n${body}`);
+		return prefixQuote(
+			`[!${ALERT_OF[calloutVariant(b.props.variant)]}]\n${body}`,
+		);
 	},
 	toHtml: (b, ctx) =>
-		`<div class="callout callout-${b.props.variant}"><p>${ctx.inlineHtml(
+		`<div class="callout callout-${calloutVariant(b.props.variant)}"><p>${ctx.inlineHtml(
 			b.content,
 		)}</p></div>`,
 });
@@ -310,7 +320,8 @@ registerSchema<{ language: string; code: string }>({
 	toMarkdown: (b) => {
 		let fence = "```";
 		while (b.props.code.includes(fence)) fence += "`";
-		return `${fence}${b.props.language}\n${b.props.code}\n${fence}`;
+		const language = /^[ \t]*([^\s`]*)/.exec(b.props.language)?.[1] ?? "";
+		return `${fence}${language}\n${b.props.code}\n${fence}`;
 	},
 	toHtml: (b) =>
 		`<pre><code${
@@ -370,10 +381,12 @@ registerSchema<{ src: string; alt: string; width?: number }>({
 		},
 	],
 	plainText: (b) => b.props.alt,
-	toMarkdown: (b) =>
-		`![${b.props.alt.replace(/([\\[\]])/g, "\\$1")}](${
-			/[\s()]/.test(b.props.src) ? `<${b.props.src}>` : b.props.src
-		})`,
+	toMarkdown: (b) => {
+		const alt = b.props.alt
+			.replace(/[\r\n]+/g, " ")
+			.replace(/([\\[\]])/g, "\\$1");
+		return `![${alt}](${encodeHref(b.props.src)})`;
+	},
 	toHtml: (b) =>
 		`<figure><img src="${escapeHtml(safeHref(b.props.src))}" alt="${escapeHtml(
 			b.props.alt,
@@ -384,7 +397,6 @@ registerSchema<{ src: string; alt: string; width?: number }>({
 /* Table                                                               */
 /* ------------------------------------------------------------------ */
 
-export type Align = "left" | "center" | "right" | null;
 export interface TableProps {
 	[key: string]: unknown;
 	rows: Run[][][];
@@ -482,8 +494,10 @@ registerSchema<TableProps>({
 		return lines.join("\n");
 	},
 	toHtml: (b, ctx) => {
-		const style = (c: number) =>
-			b.props.align[c] ? ` style="text-align:${b.props.align[c]}"` : "";
+		const style = (c: number) => {
+			const align = tableAlignment(b.props.align?.[c]);
+			return align ? ` style="text-align:${align}"` : "";
+		};
 		const [head, ...body] = b.props.rows;
 		return `<table><thead><tr>${(head ?? [])
 			.map((c, i) => `<th${style(i)}>${ctx.inlineHtml(c)}</th>`)

@@ -83,6 +83,31 @@ async function headingTop(page: Page, text: string) {
 	);
 }
 
+test("whole and sectioned preview consume safe HTML for untrusted block values", async ({ page }) => {
+	await openBench(page, 1);
+	for (const extra of [0, 400]) {
+		await page.evaluate((count) => {
+			const editor = window.__folioBench?.editor;
+			if (!editor) throw new Error("The editor bench did not open");
+			editor.setMode("preview");
+			editor.setBlocks([
+				{ id: "header", type: "heading", props: { level: '2"<>' }, content: [{ text: "Safe preview" }] },
+				{ id: "link", type: "paragraph", props: {}, content: [{ text: "Link", marks: { link: "java\tscript:" } }] },
+				{ id: "image", type: "image", props: { src: "da\tta:text/plain,review", alt: "Image" } },
+				...Array.from({ length: count }, (_, index) => ({
+					id: `rest-${index}`, type: "paragraph", props: {}, content: [{ text: "More content" }],
+				})),
+			], { history: false });
+		}, extra);
+		const article = page.locator(ARTICLE);
+		if (extra) await expect(page.locator(SECTION).first()).toBeVisible();
+		else await expect(page.locator(SECTION)).toHaveCount(0);
+		await expect(article.locator("h1")).toHaveText("Safe preview");
+		await expect(article.getByRole("link", { name: "Link" })).toHaveAttribute("href", "#");
+		await expect(article.getByAltText("Image")).toHaveAttribute("src", "#");
+	}
+});
+
 test("a 100,000-block document previews in sections", async ({ page }) => {
 	test.setTimeout(480_000);
 	await openBench(page, 100_000);
