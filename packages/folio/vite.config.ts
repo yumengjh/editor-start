@@ -37,49 +37,58 @@ function emitStyles(): Plugin {
 	};
 }
 
-/**
- * `vite build`                   → dist/{index,react,core}.js (ESM, React as a peer)
- * `vite build --mode standalone` → dist/folio.standalone.js (React bundled in,
- *                                  for <script type="module"> pages without a build step)
- */
+const bundledReact = { "process.env.NODE_ENV": JSON.stringify("production") };
+
+const globalBuilds = new Map([
+	["globals", { entry: "modular.ts", basename: "folio" }],
+	["cdn-full", { entry: "index.ts", basename: "folio.full" }],
+	["cdn-render", { entry: "render.ts", basename: "folio.render" }],
+]);
+
+function copyModularUmdForNode(): Plugin {
+	return {
+		name: "folio-copy-umd-for-node",
+		generateBundle(_options, bundle) {
+			const umd = bundle["folio.umd.js"];
+			if (umd?.type === "chunk") {
+				this.emitFile({
+					type: "asset",
+					fileName: "folio.umd.cjs",
+					source: umd.code,
+				});
+			}
+		},
+	};
+}
+
 export default defineConfig(({ mode }) => {
 	const standalone = mode === "standalone";
-	const globals = mode === "globals";
-	if (globals) {
+	const globalBuild = globalBuilds.get(mode);
+	if (globalBuild) {
+		const full = mode === "cdn-full";
+		const plugins = [];
+		if (full) plugins.push(react());
+		if (mode === "globals") plugins.push(copyModularUmdForNode());
 		return {
-			plugins: [
-				{
-					name: "folio-copy-umd-for-node",
-					generateBundle(_options, bundle) {
-						const umd = bundle["folio.umd.js"];
-						if (umd?.type === "chunk") {
-							this.emitFile({
-								type: "asset",
-								fileName: "folio.umd.cjs",
-								source: umd.code,
-							});
-						}
-					},
-				},
-			],
+			plugins,
+			define: full ? bundledReact : {},
 			build: {
 				emptyOutDir: false,
 				outDir: "dist",
 				minify: true,
 				lib: {
-					entry: src("modular.ts"),
+					entry: src(globalBuild.entry),
 					name: "Folio",
-					formats: ["iife", "umd"],
-					fileName: (format) => `folio.${format}.js`,
+					formats: mode === "cdn-render" ? ["iife"] : ["iife", "umd"],
+					fileName: (format) => `${globalBuild.basename}.${format}.js`,
 				},
+				rolldownOptions: { output: { codeSplitting: false, extend: true } },
 			},
 		};
 	}
 	return {
 		plugins: [react(), emitStyles()],
-		define: standalone
-			? { "process.env.NODE_ENV": JSON.stringify("production") }
-			: {},
+		define: standalone ? bundledReact : {},
 		build: {
 			outDir: "dist",
 			emptyOutDir: !standalone,

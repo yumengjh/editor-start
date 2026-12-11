@@ -10,10 +10,13 @@
   ],
   "main": "./dist/index.js",
   "module": "./dist/index.js",
+  "unpkg": "./dist/folio.full.iife.js",
+  "jsdelivr": "./dist/folio.full.iife.js",
   "types": "./dist/types/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/types/index.d.ts",
+      "unpkg": "./dist/folio.full.iife.js",
       "import": "./dist/index.js"
     },
     "./react": {
@@ -111,7 +114,7 @@
     }
   },
   "scripts": {
-    "build": "vite build && vite build --mode standalone && vite build --mode globals && tsc -p tsconfig.build.json",
+    "build": "vite build && vite build --mode standalone && vite build --mode globals && vite build --mode cdn-full && vite build --mode cdn-render && tsc -p tsconfig.build.json",
     "test": "vitest run"
   },
   "dependencies": {

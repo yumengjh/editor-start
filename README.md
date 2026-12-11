@@ -15,10 +15,11 @@
 ## 亮点
 
 - **开箱即用**：一行 `createEditor(el)` 或一个 `<FolioEditor />` 就是完整的编辑器。工具栏、斜杠菜单、四种视图模式、大纲、查找、撤销、IndexedDB 自动保存和版本历史默认都已就绪，不需要先拼装插件。原生 JS、React、Vue 三种接入方式用同一套配置。
-- **接口不绑定框架，但完整编辑器带着 React 运行时**：`createEditor()` 是普通函数，原生页面、Vue 都能直接用，宿主不用写 React。但它的界面是用 React 写的，页面上总会运行一份 React（约 60 KB gzip，需要安装 `react`、`react-dom`）；宿主本来是 React 项目时共用同一份。页面里完全不能有 React 时，用模块化入口或只读渲染器，见[关于 React 运行时](packages/folio/README.md#关于-react-运行时)。
+- **支持 CDN 引入**：普通 `<script>` 可以直接加载完整编辑器、只读渲染器或模块化底座，通过 `window.Folio` 使用。见 [CDN 引入](packages/folio/README.md#cdn-引入)。
+- **接口不绑定框架，但完整编辑器带着 React 运行时**：`createEditor()` 是普通函数，原生页面、Vue 都能直接用，宿主不用写 React。完整界面需要 React（约 60 KB gzip），ESM 版通过 `react`、`react-dom` peer 依赖接入，可复用宿主的 React。页面里完全不能有 React 时，用模块化入口或只读渲染器。见[关于 React 运行时](packages/folio/README.md#关于-react-运行时)。
 - **按需配置**：顶栏、工具栏的每个按钮、拖动手柄、浮动工具栏、斜杠菜单、Markdown 快捷输入、状态栏、版本历史都能单独开关。工具栏按钮可以重排和自定义，`layout: "compact"` 直接变成评论框大小的输入框，主题和语言可以运行中切换。
 - **复杂能力不强迫使用**：版本历史、多设备同步、超大文档的虚拟滚动都是可选的，不打开就不加载、不占空间。同步的客户端在单独的子路径 `@yumg/yueditor/sync`，服务端是可以嵌进任意后端的一组函数，而不是必须部署的服务。不想要 React 时有约 2 KB 的模块化入口，只需要显示文档时有不带编辑功能的只读渲染器。
-- **功能模块按需懒加载**：版本历史、虚拟滚动、源码与双栏视图、CodeMirror、分段预览、查找面板都拆成单独的文件，第一次用到时才下载，完整编辑器首次下载约 108 KB（gzip，不含 React）。鼠标移到模式按钮上或浏览器空闲时提前下载，下载完的部分同步渲染，切换时不闪加载提示。网络慢时显示提示，下载失败可以重试，其余部分照常可用。触发阈值、提前下载时机和视口外渲染范围都能配置。
+- **功能模块按需懒加载**：ESM 版的版本历史、虚拟滚动、源码与双栏视图、CodeMirror、分段预览、查找面板都拆成单独的文件，第一次用到时才下载，完整编辑器首次下载约 108 KB（gzip，不含 React）。鼠标移到模式按钮上或浏览器空闲时提前下载，下载完的部分同步渲染，切换时不闪加载提示。网络慢时显示提示，下载失败可以重试，其余部分照常可用。触发阈值、提前下载时机和视口外渲染范围都能配置。
 - **为超大文档设计**：10 万块（约 500 万字）的文档 0.6 秒打开，按键到下一帧 p95 约 5 ms，滚动 60 fps。所见即所得、源码、双栏、预览四种模式在这个规模下都能流畅编辑和滚动，全文查找覆盖没有渲染出来的块。
 - **只读渲染器**：`@yumg/yueditor/render`、`render-react`、`render-vue` 只负责显示文档，原生入口首次下载约 17.5 KB。长文档只把视口附近的段放进页面，10 万块首屏约 90 ms。`render-server` 在服务端同步生成 HTML，浏览器端直接接管，不重新渲染。正文样式可以单独引入 `render.css`（约 3 KB）。
 - **块级版本历史**：版本按块内容去重，只多存变化的块。对比先找出增删改移的块，再在块内标出字词差异，可以整篇或单块恢复。
@@ -149,11 +150,11 @@ defineBlock<{ src: string }>({
 | `pnpm build:pages` | 静态构建到 `.output/public`，默认部署在 `/editor-start/` 子路径（`FOLIO_PAGES_BASE` 可改） |
 | `pnpm bench` | 性能套件：1 千、1 万、10 万块的打开、输入、滚动和内存，结果写入 `bench/results/` |
 | `pnpm test` | Vitest：Markdown 往返、行内运算、编辑命令、撤销与源码同步、BlockTree、虚拟列表、版本 diff 与存储、文案、自定义块 |
-| `cd packages/folio && pnpm build` | 构建编辑器包（ESM、单文件版、样式、类型声明） |
+| `cd packages/folio && pnpm build` | 构建编辑器包（按需分包 ESM、单文件 ESM、CDN IIFE/UMD、样式和类型声明） |
 | `cd packages/server && pnpm build` | 构建服务核心包（ESM 与类型声明；先构建编辑器包，类型声明要用它的） |
 | `pnpm typecheck` | TypeScript 检查 |
 | `pnpm check` | Biome 检查（格式化可用 `pnpm biome check --write`） |
-| `pnpm test:e2e` | Playwright（需先 `pnpm exec playwright install chromium`）；含分包检查 `e2e/chunks.spec.ts` 和慢网、下载失败模拟 `e2e/lazy-loading.spec.ts` |
+| `pnpm test:e2e` | Playwright（需先 `pnpm exec playwright install chromium`），含 ESM 分包、CDN 单文件和慢网下载失败检查 |
 
 ## 性能
 

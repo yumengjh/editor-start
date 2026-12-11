@@ -32,7 +32,7 @@ ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 12 个文件，约
 
 虚拟滚动的代码在下载期间，不超过 1000 块的文档先完整渲染，下载完再切换到虚拟列表；超过 1000 块时完整渲染太慢，会显示加载提示，下载完再渲染。
 
-`dist/folio.standalone.js` 是给不经过构建工具的页面用的单文件版，内置 React，构建时设置 `inlineDynamicImports`，所有部分都打在这一个文件里（约 744 KB，gzip 后约 203 KB），没有按需下载，也就不会出现下面的加载提示。
+`dist/folio.standalone.js` 是可以自托管的单文件 ESM，内置 React（约 302 KB gzip）。普通 `<script>` 可改用 CDN 完整版 `dist/folio.full.iife.js` 或 `dist/folio.full.umd.js`（各约 266 KB gzip）。这三份产物都内联 React、CodeMirror 和异步模块，浏览器首次下载整个脚本。
 
 ### 实现位置
 
@@ -117,15 +117,18 @@ ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 12 个文件，约
 - 浏览器端的三个入口都不能静态依赖高亮器和分段渲染核心，`e2e/chunks.spec.ts` 会检查这一点。
 - 渲染器不包含编辑器、工具栏、版本控制和 CodeMirror。
 
+CDN 版 `dist/folio.render.iife.js` 面向直接用普通 `<script>` 的页面，将分段渲染核心与代码高亮器内联到同一个文件（约 19 KB gzip）。这样长文档和含代码块的文档只需要一个 JS 文件，CSS 仍单独引入。长文档仍仅渲染视口附近的分段。完整编辑器和模块化底座的 IIFE 也采用单文件输出，三个入口通过 `output.extend: true` 共用 `window.Folio`。
+
 ## 怎样确认边界没有退化
 
 | 检查 | 内容 |
 | --- | --- |
-| `e2e/chunks.spec.ts` | 从 `dist/index.js` 和 `dist/react.js` 沿静态 `import` 走一遍，每个懒加载部分的特征字符串不能出现在首次下载里，但要能经 `import()` 找到；单文件版里不能有 `import("./`。 |
+| `e2e/chunks.spec.ts` | 沿 ESM 静态 `import` 检查重功能仍按需下载，并检查单文件版不引用相对路径的分包。 |
 | `e2e/lazy-loading.spec.ts` | 在演示站上用 `page.route` 拖慢或中断各部分的文件：历史面板、源码视图、查找、长文档的加载提示、失败提示、重试和关闭，以及下载很快时不出现提示。 |
 | `e2e/compact.spec.ts` | 紧凑布局的高度变化；服务端渲染的占位和挂载后的高度基本一致。 |
 | `e2e/modular.spec.ts`、`e2e/modular-adapters.spec.ts` | 模块化入口的实际请求：空底座不请求框架、功能和完整编辑器；界面在挂载时、格式命令在第一次使用时下载；React 和 Vue 适配器能挂载和销毁。 |
-| `scripts/check-npm-artifacts.mjs` | 包的 ESM 导出、IIFE 和 UMD 全局变量、UMD 的 CommonJS 用法。 |
+| `e2e/cdn.spec.ts` | 用纯 HTML 页面检查 CDN 编辑、源码模式、版本历史、代码高亮和分段渲染，验证 IIFE 共存及无额外 JS 请求。 |
+| `scripts/check-npm-artifacts.mjs` | 检查 ESM 导出、CDN 默认入口、IIFE 全局合并、UMD 全局和 CommonJS 导出，以及只读 IIFE 的 React 边界。 |
 
 在浏览器里看：打开开发者工具的 Network 面板，按上表的文件名观察什么时候出现；网速选 Slow 4G 可以看到加载提示，勾选 Offline 可以看到失败提示和重试。演示项目 `yueditor-examples` 的"文档编辑与按需加载"一节把这些按钮和下载记录放在了一起。
 
@@ -142,7 +145,7 @@ ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 12 个文件，约
 - 重试在 Chrome 中验证过；Safari 的错误信息不带模块地址，重试能否成功还没有验证，最坏情况下需要刷新页面。
 - 没有公开的预加载 API，也没有"全部提前下载"的选项。
 - 完整编辑器内部用 React 渲染，Vue 等其他框架的页面使用它时同样会下载 React。
-- 单文件版 `folio.standalone.js` 不分包。
+- CDN IIFE、UMD 和单文件 ESM `folio.standalone.js` 首次下载所选入口的完整脚本。
 
 ## 下载完之后同步渲染
 

@@ -4,7 +4,7 @@
 
 - **任何页面都能用**：原生页面用 `createEditor(element, options)`，React 用 `<FolioEditor />`，Vue 等其他框架用 `createEditor()` 包一层。宿主不必是 React 项目，但完整编辑器内部用 React 渲染，页面上会运行一份 React，见“关于 React 运行时”。
 - **按场景开关功能**：顶栏、工具栏按钮、左侧拖动手柄、选中文字浮动工具栏、斜杠菜单、Markdown 快捷输入、状态栏、版本历史都能单独开关，`layout: "compact"` 给出评论框样式。
-- **按需加载**：版本历史、虚拟滚动、源码视图、查找面板拆成单独的文件，关掉的不下载，开着的第一次用到才下载；网络慢时显示加载提示，下载失败可以重试。
+- **按需加载**：ESM 版将版本历史、虚拟滚动、源码视图、查找面板拆成单独的文件，关掉的不下载，开着的第一次用到才下载；网络慢时显示加载提示，下载失败可以重试。
 - **样式全部隔离**：类名带 `fo-` 前缀，CSS 变量带 `--fo-` 前缀，只作用于编辑器根元素和它的浮层，不依赖、也不影响宿主样式。
 - **同一页面可以放多个编辑器**：状态、菜单、快捷键、文案都按实例隔离。
 - **内置中英文案和浅色、深色主题**，可以运行中切换，文案可以逐条覆盖或接入你自己的 i18n。
@@ -16,7 +16,7 @@
 | --- | --- |
 | 文档、公告、知识库等完整编辑 | 完整编辑器，默认配置 |
 | 评论框、回复框、短表单 | 完整编辑器，`layout: "compact"` 并关掉不需要的界面（见“按场景开关功能”） |
-| 不经过构建工具的页面 | `folio.standalone.js`，内置 React 的单文件版 |
+| 不经过构建工具的页面 | [CDN 引入](#cdn-引入)提供完整编辑器、只读渲染器和模块化底座；也可自托管 ESM 单文件版 `folio.standalone.js` |
 | 页面里完全不能有 React、只要加粗列表等基础格式 | 模块化入口 |
 
 ## 安装与引入
@@ -61,6 +61,70 @@ editor.destroy();
 	createEditor("#editor", { locale: "zh" });
 </script>
 ```
+
+### CDN 引入
+
+普通 `<script src>` 加载后，通过 `window.Folio` 调用接口。样式用 `<link rel="stylesheet">` 单独引入。下方 URL 中的 `VERSION` 请换成包含这些产物的已发布版本号，生产环境建议锁定具体版本。jsDelivr 和 unpkg 的包根 URL 默认返回 `dist/folio.full.iife.js`。
+
+| JavaScript 文件 | 样式 | JS 体积（gzip） | 适用场景 |
+| --- | --- | --- | --- |
+| `folio.full.iife.js` 或 `folio.full.umd.js` | `style.css` | 各约 266 KB | 需要完整 Markdown 编辑功能的原生页面，内置 React 和 CodeMirror |
+| `folio.render.iife.js` | `render.css` | 约 19 KB | 只显示文档，含代码高亮和长文档分段渲染，无框架依赖 |
+| `folio.iife.js` 或 `folio.umd.js` | 可选 `modular.css` | 约 2.5 / 2.6 KB | 只需要原生输入区或自接扩展，含模块化 DOM 底座 |
+
+CDN 版首次就下载所选入口的全部 JavaScript，打开源码模式等功能时无须请求分包。已有构建工具、希望按需下载或复用宿主 React 的项目，用上面的 ESM 导入。只显示文档时用只读渲染器，省去编辑运行时的下载。
+
+**完整编辑器**
+
+```html
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@yumg/yueditor@VERSION/dist/style.css" />
+<script src="https://cdn.jsdelivr.net/npm/@yumg/yueditor@VERSION/dist/folio.full.iife.js"></script>
+<!-- unpkg 也可以，替换上面的样式和脚本：
+<link rel="stylesheet" href="https://unpkg.com/@yumg/yueditor@VERSION/dist/style.css" />
+<script src="https://unpkg.com/@yumg/yueditor@VERSION/dist/folio.full.iife.js"></script>
+-->
+<div id="editor" style="height: 600px"></div>
+<script>
+	Folio.createEditor("#editor", { defaultValue: "# 你好", locale: "zh" });
+</script>
+```
+
+用 AMD 加载器时可以换成 `folio.full.umd.js`。同一份 UMD 代码以 `.cjs` 保存时可在 Node 中加载出 CommonJS 接口，挂载编辑器仍需要浏览器 DOM。发布包声明了 `type: "module"`，因此直接 `require` 包内的 `folio.full.umd.js` 无法取得这些 CommonJS 导出。
+
+**只读渲染器**
+
+```html
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@yumg/yueditor@VERSION/dist/render.css" />
+<script src="https://cdn.jsdelivr.net/npm/@yumg/yueditor@VERSION/dist/folio.render.iife.js"></script>
+<!-- unpkg 也可以，替换上面的样式和脚本：
+<link rel="stylesheet" href="https://unpkg.com/@yumg/yueditor@VERSION/dist/render.css" />
+<script src="https://unpkg.com/@yumg/yueditor@VERSION/dist/folio.render.iife.js"></script>
+-->
+<div id="article"></div>
+<script>
+	Folio.renderDocument(document.getElementById("article"), {
+		markdown: "# 你好\n\n这是只读文档。",
+		scroller: "window",
+	});
+</script>
+```
+
+**模块化入口**
+
+```html
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@yumg/yueditor@VERSION/dist/modular.css" />
+<script src="https://cdn.jsdelivr.net/npm/@yumg/yueditor@VERSION/dist/folio.iife.js"></script>
+<!-- unpkg 也可以，替换上面的样式和脚本：
+<link rel="stylesheet" href="https://unpkg.com/@yumg/yueditor@VERSION/dist/modular.css" />
+<script src="https://unpkg.com/@yumg/yueditor@VERSION/dist/folio.iife.js"></script>
+-->
+<div id="comment"></div>
+<script>
+	Folio.createModularEditor("#comment", { placeholder: "写下你的想法…" });
+</script>
+```
+
+三个 IIFE 可在同一页任意顺序加载，`window.Folio` 会同时提供 `createEditor`、`renderDocument` 和 `createModularEditor`。
 
 ### React
 
@@ -118,9 +182,9 @@ export const FolioEditor = defineComponent({
 
 完整编辑器的接口不绑定框架：`createEditor(element, options)` 是普通函数，原生页面、Vue、Svelte 都能直接调用，宿主不用写一行 React。**但它的界面是用 React 写的**，`createEditor` 内部会用 `react-dom/client` 的 `createRoot` 在容器里挂一棵 React 树。所以页面上总会运行一份 React，这一点要提前知道：
 
-- **要安装 `react` 和 `react-dom`（≥ 18.2）**：它们是 peer 依赖，原生页面和 Vue 页面也一样，漏装时构建会报找不到模块。
-- **体积**：React 19 的 `react` 加 `react-dom` 约 60 KB（gzip），这部分不算在编辑器自己的约 108 KB 首次下载里。宿主本来就是 React 项目时，编辑器用的是宿主那一份，不会多下载。
-- **只能有一份 React**：React 项目里要确认依赖树里只装了一份 `react`，否则 hooks 会报错。不要在 React 项目里用内置 React 的单文件版 `folio.standalone.js`，那样页面上会有两份。
+- **ESM 要安装 `react` 和 `react-dom`（≥ 18.2）**：它们是 peer 依赖，原生页面和 Vue 页面也一样，漏装时构建会报找不到模块。完整编辑器的 CDN IIFE、UMD 和 `folio.standalone.js` 都已内置 React。
+- **体积**：React 19 的 `react` 加 `react-dom` 约 60 KB（gzip），这部分不算在编辑器 ESM 版的约 108 KB 首次下载里。
+- **宿主为 React 时用常规 ESM 入口**：编辑器和宿主共用同一份 React。内置 React 的 CDN IIFE、UMD 及 `folio.standalone.js` 会另外加载一份 React，适合宿主没有 React 的页面。
 - **与宿主框架互不干扰**：在 Vue 等页面里，React 树只挂在你给的容器里，`destroy()` 时卸载，不接触容器以外的 DOM，也不读写宿主的状态。
 - **服务端**：完整编辑器只在浏览器里运行，React 组件 `<FolioEditor />` 在服务端只输出占位。
 
@@ -631,8 +695,10 @@ pnpm build
 | `dist/index.js`、`dist/react.js`、`dist/core.js` 及分出的文件 | ESM，React 为 peer 依赖；完整编辑器按需加载的部分是单独的文件 |
 | `dist/folio.standalone.js` | 内置 React 的单文件 ESM，不分包 |
 | `dist/modular.js`、`dist/modular-react.js`、`dist/vue.js`、`dist/load-full.js`、`dist/features/*` | 模块化入口 |
-| `dist/folio.iife.js`、`dist/folio.umd.js` | 模块化入口的 DOM 底座，暴露 `window.Folio.createModularEditor` |
-| `dist/style.css`、`dist/modular.css`、`dist/features/*.css` | 样式，JS 不会自动导入 |
+| `dist/folio.iife.js`、`dist/folio.umd.js`、`dist/folio.umd.cjs` | 模块化 DOM 底座，浏览器全局接口是 `window.Folio.createModularEditor` |
+| `dist/folio.full.iife.js`、`dist/folio.full.umd.js` | CDN 完整编辑器，内置 React 和 CodeMirror，不分包，暴露 `window.Folio.createEditor` 等接口 |
+| `dist/folio.render.iife.js` | CDN 只读渲染器，内置分段渲染和高亮器，不分包，暴露 `window.Folio.renderDocument` 等接口 |
+| `dist/style.css`、`dist/render.css`、`dist/modular.css`、`dist/toolbar.css`、`dist/counter.css` | 样式，JS 不会自动导入 |
 | `dist/types` | 类型声明 |
 
 ## 模块化入口
@@ -645,7 +711,8 @@ pnpm build
 | React | `@yumg/yueditor/modular-react` 的 `FolioModular` | 宿主的 React |
 | Vue 3 | `@yumg/yueditor/vue` 的 `FolioVue` | 宿主的 Vue，不需要 React |
 | 需要时再换成完整编辑器 | `@yumg/yueditor/load-full` 的 `mountFullEditor` | React、React DOM 和 `style.css` |
-| 不经过构建工具 | `dist/folio.iife.js` 或 `dist/folio.umd.js`，`window.Folio.createModularEditor` | 无，只有 DOM 底座 |
+| 原生 `<script>` / CDN | `folio.iife.js` 或 `folio.umd.js` 的 `window.Folio.createModularEditor`，见 [CDN 引入](#cdn-引入) | 无，只有 DOM 底座 |
+| Node CommonJS | `require("@yumg/yueditor/umd")` 的 `createModularEditor` | 可加载模块，挂载时需要 DOM |
 
 ### 功能和界面分开选择
 

@@ -80,10 +80,22 @@ test("the full editor's entries load heavy parts lazily", () => {
 	const withViews = staticGraph(sourceViews as string);
 	for (const marker of ["fo-ln-active", "cm-gutterElement"])
 		expect(contains(withViews, marker), `${marker} loads with the source views`).toBe(false);
-	// The standalone file stays self-contained: no chunk imports at all.
-	const standalone = readFileSync(new URL("folio.standalone.js", dist), "utf8");
-	expect(standalone).not.toMatch(/import\(\s*["']\.\//);
-	for (const { marker } of lazyParts) expect(standalone).toContain(marker);
+	for (const file of ["folio.standalone.js", "folio.full.iife.js", "folio.full.umd.js"]) {
+		const code = readFileSync(new URL(file, dist), "utf8");
+		expect(code, file).not.toMatch(/import\(\s*["'`]\.\//);
+		for (const { marker } of lazyParts) expect(code, file).toContain(marker);
+	}
+});
+
+test("the CDN renderer inlines sectioning and highlighting without editor code", () => {
+	const code = readFileSync(new URL("folio.render.iife.js", dist), "utf8");
+	expect(code).not.toMatch(/import\(\s*["'`]\.\//);
+	expect(code).toContain("abstract as async await");
+	expect(code).toContain("fo-preview-spacer");
+	for (const { part, marker } of [...editorParts, ...lazyEditorParts]) {
+		expect(code, `renderer includes the ${part}`).not.toContain(marker);
+	}
+	expect(code).not.toContain("cm-gutterElement");
 });
 
 test("the browser renderer entries exclude the editor and highlighter from static imports", () => {
