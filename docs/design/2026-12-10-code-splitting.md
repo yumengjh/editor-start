@@ -101,6 +101,22 @@ ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 12 个文件，约
 
 模块化入口没有内置的加载提示，因为它没有自己的界面层。命令实现下载失败时 `run()` 以错误 reject，工具栏或字数统计下载失败时 `editor.ready` reject，由宿主决定怎样提示。下载同样经过 `retryableImport`：再次调用命令会重新下载；挂载阶段失败时重新挂载即可。
 
+## 只读渲染器的分包
+
+渲染器只显示文档，不带编辑功能，四个入口各自独立，互不引用：
+
+| 入口 | 用途 | 首次下载（gzip，含静态依赖） | 按需下载 |
+| --- | --- | --- | --- |
+| `@yumg/yueditor/render` | 原生 DOM，`renderDocument` | 约 17.5 KB | 分段渲染核心约 4 KB（文档超过 300 块时）；高亮器约 2.4 KB（文档里有代码块且 `highlight` 不为 `false` 时） |
+| `@yumg/yueditor/render-react` | `<FolioView>`，支持服务端渲染和接管 | 约 22.5 KB，不含 React | 同上 |
+| `@yumg/yueditor/render-vue` | Vue 组件 | 约 18.1 KB，不含 Vue | 同上 |
+| `@yumg/yueditor/render-server` | `renderToHtml`，同步生成 HTML，只在服务端用 | 约 21.6 KB | 无，高亮器静态打包进来 |
+| `@yumg/yueditor/render.css` | 正文排版与主题 | 约 3 KB | — |
+
+- `renderToHtml` 放在单独的 `render-server` 入口，是因为它要同步高亮，必须静态引入高亮器。如果把它从 `render` 导出，浏览器端只要引入渲染器就会下载高亮器。
+- 浏览器端的三个入口都不能静态依赖高亮器和分段渲染核心，`e2e/chunks.spec.ts` 会检查这一点。
+- 渲染器不包含编辑器、工具栏、版本控制和 CodeMirror。
+
 ## 怎样确认边界没有退化
 
 | 检查 | 内容 |

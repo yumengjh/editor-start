@@ -344,7 +344,7 @@ Vue 里写 `<FolioView :markdown="body" scroller="window" @ready="onReady" />`�
 | `scroller` | 谁来滚动：默认 `"self"`，渲染器的根元素自己滚动，需要给父元素一个高度；`"window"` 跟随整页滚动，适合文章页；也可以传一个祖先元素。三种方式都支持分段渲染 |
 | `onReady` | 第一屏内容出现后调用一次，参数是同一组方法 |
 
-用 `defineBlock` 注册的自定义块照常输出它的 `toHtml`。
+用 `defineBlock` 注册的自定义块照常输出它的 `toHtml`。内置块的属性在生成 HTML 前会先校验：标题级别只取 1–6，提示框类型和表格对齐只取内置值，链接和图片地址过滤 `javascript:` 等协议（包括夹带空白和控制字符的写法）。自定义块的 `toHtml` 和自定义按钮的图标由注册方自己负责转义，渲染器不会再处理。
 
 **服务端渲染**：`<FolioView>` 在服务端输出正文。虚拟化启用时，它先输出若干段，并用估算高度的占位元素代表其余内容。浏览器接管视口内的服务端段。高亮器在浏览器按需下载。若需要在 React 服务端 HTML 中生成高亮，可先 `await loadHighlighter()`（从 `render-react` 导入），否则浏览器会在接管时补上高亮。
 
