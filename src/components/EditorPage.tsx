@@ -126,6 +126,8 @@ function readEditorParams() {
 	};
 }
 
+const SKIN = `${import.meta.env.BASE_URL}skins/liquid-glass/liquid-glass`;
+
 /**
  * The demo app: the Folio editor used as a regular package, the same way any
  * other React project would embed it.
@@ -153,29 +155,34 @@ export function EditorPage() {
 	}, [locale, t]);
 
 	return (
-		<FolioEditor
-			className="app-editor"
-			locale={locale}
-			defaultValue={bench ? "" : sampleMarkdown(locale)}
-			virtualize={virtualize}
-			virtualSource={virtualSource}
-			virtualPreview={virtualPreview}
-			readOnly={readOnly}
-			storageKey={bench ? undefined : "folio"}
-			header={header}
-			theme={theme}
-			onThemeChange={(next) => {
-				setTheme(next);
-				applyPageTheme(next, !bench);
-			}}
-			onChange={(_, editor) => {
-				document.title = `${editor.getTitle()} · Folio`;
-			}}
-			onReady={(editor) => {
-				document.title = `${editor.getTitle()} · Folio`;
-				if (bench) void startBench(editor, bench);
-			}}
-			fallback={<output className="app-loading">{t("app.loading")}</output>}
-		/>
+		<>
+			{/* The toolbar's look comes from outside the editor: see public/skins. */}
+			<link rel="stylesheet" href={`${SKIN}.css`} />
+			<script type="module" async src={`${SKIN}.js`} />
+			<FolioEditor
+				className="app-editor"
+				locale={locale}
+				defaultValue={bench ? "" : sampleMarkdown(locale)}
+				virtualize={virtualize}
+				virtualSource={virtualSource}
+				virtualPreview={virtualPreview}
+				readOnly={readOnly}
+				storageKey={bench ? undefined : "folio"}
+				header={header}
+				theme={theme}
+				onThemeChange={(next) => {
+					setTheme(next);
+					applyPageTheme(next, !bench);
+				}}
+				onChange={(_, editor) => {
+					document.title = `${editor.getTitle()} · Folio`;
+				}}
+				onReady={(editor) => {
+					document.title = `${editor.getTitle()} · Folio`;
+					if (bench) void startBench(editor, bench);
+				}}
+				fallback={<output className="app-loading">{t("app.loading")}</output>}
+			/>
+		</>
 	);
 }

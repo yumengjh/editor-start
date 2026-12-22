@@ -1,0 +1,360 @@
+/*
+ * Liquid glass for the editor's keyboard toolbar (.fo-dock).
+ *
+ * An outside skin: it only overrides the editor's published class names, and
+ * works without the script next to it (which adds the light that follows the
+ * finger and the exit animation). See README.md.
+ */
+
+/* ------------------------------ material ------------------------------ */
+
+.folio-layer {
+	--lg-gap: 8px;
+	--lg-bar: 52px;
+	--lg-radius: 28px;
+	--lg-tint: linear-gradient(rgb(252 252 254 / 0.62), rgb(232 235 242 / 0.5));
+	--lg-edge: rgb(0 0 0 / 0.08);
+	--lg-rim: rgb(255 255 255 / 0.95);
+	--lg-rim-soft: rgb(255 255 255 / 0.25);
+	--lg-glow: rgb(255 255 255 / 0.95);
+	/* Around the glow, so that it also shows on a white page. */
+	--lg-halo: rgb(70 130 255 / 0.24);
+	--lg-lens: rgb(255 255 255 / 0.75);
+	--lg-lens-shadow: rgb(20 40 90 / 0.24);
+	--lg-tile: rgb(255 255 255 / 0.7);
+	--lg-tile-edge: rgb(20 30 60 / 0.07);
+	--lg-shadow: 0 10px 34px rgb(20 30 60 / 0.18), 0 2px 6px rgb(20 30 60 / 0.08);
+	/* A soft spring; the plain curve is for browsers without linear(). */
+	--lg-spring: cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.folio-layer[data-theme="dark"] {
+	--lg-tint: linear-gradient(rgb(62 62 68 / 0.55), rgb(30 30 34 / 0.58));
+	--lg-edge: rgb(0 0 0 / 0.5);
+	--lg-rim: rgb(255 255 255 / 0.5);
+	--lg-rim-soft: rgb(255 255 255 / 0.08);
+	--lg-glow: rgb(255 255 255 / 0.24);
+	--lg-halo: rgb(120 165 255 / 0.2);
+	--lg-lens: rgb(255 255 255 / 0.17);
+	--lg-lens-shadow: rgb(0 0 0 / 0.35);
+	--lg-tile: rgb(255 255 255 / 0.09);
+	--lg-tile-edge: rgb(255 255 255 / 0.08);
+	--lg-shadow: 0 10px 34px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.3);
+}
+@media (prefers-color-scheme: dark) {
+	.folio-layer[data-theme="auto"] {
+		--lg-tint: linear-gradient(rgb(62 62 68 / 0.55), rgb(30 30 34 / 0.58));
+		--lg-edge: rgb(0 0 0 / 0.5);
+		--lg-rim: rgb(255 255 255 / 0.5);
+		--lg-rim-soft: rgb(255 255 255 / 0.08);
+		--lg-glow: rgb(255 255 255 / 0.24);
+	--lg-halo: rgb(120 165 255 / 0.2);
+		--lg-lens: rgb(255 255 255 / 0.17);
+		--lg-lens-shadow: rgb(0 0 0 / 0.35);
+		--lg-tile: rgb(255 255 255 / 0.09);
+	--lg-tile-edge: rgb(255 255 255 / 0.08);
+		--lg-shadow: 0 10px 34px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.3);
+	}
+}
+@supports (transition-timing-function: linear(0, 1)) {
+	.folio-layer {
+		--lg-spring: linear(
+			0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%,
+			1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%,
+			1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%,
+			0.975 57.1%, 0.997 69.8%, 1.003 76.9%, 1.004 83.8%, 1
+		);
+	}
+}
+
+/* -------------------------------- frame ------------------------------- */
+
+/* The element stays full width, as the editor measures and moves it; what is
+   seen is the inset frame drawn by its pseudo-elements. */
+.folio-layer .fo-dock {
+	--lg-bottom: max(var(--lg-gap), env(safe-area-inset-bottom));
+	padding: 0 var(--lg-gap) var(--lg-bottom);
+	border: 0;
+	background: none;
+}
+.folio-layer .fo-dock[data-keyboard] {
+	--lg-bottom: var(--lg-gap);
+}
+.folio-layer .fo-dock::before,
+.folio-layer .fo-dock::after,
+.folio-layer .fo-dock-bar::before {
+	content: "";
+	position: absolute;
+	inset: 0 var(--lg-gap) var(--lg-bottom);
+	border-radius: var(--lg-radius);
+	pointer-events: none;
+}
+/* The glass itself. */
+.folio-layer .fo-dock::before {
+	z-index: -2;
+	background: var(--lg-tint);
+	-webkit-backdrop-filter: blur(18px) saturate(190%) brightness(1.04);
+	backdrop-filter: blur(18px) saturate(190%) brightness(1.04);
+	box-shadow:
+		var(--lg-shadow),
+		0 0 0 0.5px var(--lg-edge),
+		inset 0 0 14px var(--lg-rim-soft),
+		inset 0 -6px 12px -8px var(--lg-rim-soft);
+	transition: transform 0.5s var(--lg-spring);
+	animation: lg-frame-in 0.55s var(--lg-spring) backwards;
+}
+/* The bright rim: light caught at two corners, and near the finger. */
+.folio-layer .fo-dock-bar::before {
+	padding: 1px;
+	background:
+		radial-gradient(
+			110px circle at var(--lg-x, 50%) var(--lg-y, 0),
+			color-mix(in srgb, var(--lg-rim) calc(var(--lg-on, 0) * 100%), transparent),
+			transparent
+		),
+		linear-gradient(
+			128deg,
+			var(--lg-rim),
+			var(--lg-rim-soft) 28% 68%,
+			var(--lg-rim)
+		);
+	-webkit-mask:
+		linear-gradient(#000 0 0) content-box,
+		linear-gradient(#000 0 0);
+	-webkit-mask-composite: xor;
+	mask:
+		linear-gradient(#000 0 0) content-box exclude,
+		linear-gradient(#000 0 0);
+	/* Moves with the glass. */
+	transition: transform 0.5s var(--lg-spring);
+	animation: lg-frame-in 0.55s var(--lg-spring) backwards;
+}
+/* The light under the finger: over the glass and the lens, under the icons.
+   No mix-blend-mode here: it would cut the glass off from what is behind it. */
+.folio-layer .fo-dock::after {
+	z-index: -1;
+	background: radial-gradient(
+		104px circle at var(--lg-x, 50%) var(--lg-y, 50%),
+		var(--lg-glow) 12%,
+		var(--lg-halo) 46%,
+		transparent
+	);
+	opacity: var(--lg-on, 0);
+	transition: opacity 0.55s ease-out;
+}
+.folio-layer .fo-dock[data-lg-press]::after {
+	transition-duration: 0.1s;
+}
+.folio-layer .fo-dock[data-lg-press]::before,
+.folio-layer .fo-dock[data-lg-press] .fo-dock-bar::before {
+	transform: scale(1.012, 1.03);
+}
+
+/* --------------------------------- bar -------------------------------- */
+
+.folio-layer .fo-dock-bar {
+	height: var(--lg-bar);
+	padding: 0 4px;
+}
+.folio-layer .fo-dock-bar .fo-icon-btn {
+	height: 44px;
+	border: 0;
+	border-radius: 22px;
+	transition:
+		transform 0.45s var(--lg-spring),
+		background-color 0.25s,
+		color 0.25s;
+}
+.folio-layer .fo-dock-bar > .fo-icon-btn {
+	width: 46px;
+}
+.folio-layer .fo-dock .fo-dock-bar .fo-icon-btn:active:not(:disabled) {
+	transform: scale(1.16);
+	transition-duration: 0.18s, 0.1s, 0.1s;
+}
+.folio-layer .fo-dock .fo-dock-bar .fo-icon-btn.on {
+	background: color-mix(in srgb, var(--fo-primary) 16%, transparent);
+	box-shadow:
+		inset 0 1px 0 var(--lg-rim-soft),
+		inset 0 0 0 0.5px color-mix(in srgb, var(--fo-primary) 22%, transparent);
+	color: var(--fo-primary);
+}
+/* Buttons melt into the edges of the strip instead of being cut. */
+.folio-layer .fo-dock-items {
+	height: 100%;
+	padding: 0 8px;
+	-webkit-mask: linear-gradient(90deg, transparent, #000 14px calc(100% - 22px), transparent);
+	mask: linear-gradient(90deg, transparent, #000 14px calc(100% - 22px), transparent);
+}
+/* The lens: slides to the button under the finger or the mouse. */
+.folio-layer .fo-dock-bar::after {
+	content: "";
+	position: absolute;
+	z-index: -1;
+	top: 0;
+	left: 0;
+	width: var(--lg-lens-w, 44px);
+	height: 40px;
+	border-radius: 20px;
+	background: radial-gradient(
+		120% 100% at 50% 0,
+		var(--lg-lens),
+		color-mix(in srgb, var(--lg-lens) 45%, transparent)
+	);
+	box-shadow:
+		0 3px 10px var(--lg-lens-shadow),
+		inset 0 1px 1px var(--lg-rim),
+		inset 0 -1px 1px var(--lg-rim-soft);
+	pointer-events: none;
+	opacity: 0;
+	transform: translate(var(--lg-lens-x, 50vw), 6px) scale(0.7);
+	transition:
+		transform 0.5s var(--lg-spring),
+		width 0.3s ease-out,
+		opacity 0.4s ease-out;
+}
+.folio-layer .fo-dock[data-lg-lens] .fo-dock-bar::after {
+	opacity: 1;
+	transform: translate(var(--lg-lens-x), 6px);
+	transition-duration: 0.45s, 0.25s, 0.12s;
+}
+
+/* Icons pop in one after another: on opening, and when the buttons change. */
+.folio-layer .fo-dock-bar svg {
+	animation: lg-pop 0.5s var(--lg-spring) backwards;
+}
+.folio-layer .fo-dock-items > :nth-child(2) svg {
+	animation-delay: 25ms;
+}
+.folio-layer .fo-dock-items > :nth-child(3) svg {
+	animation-delay: 50ms;
+}
+.folio-layer .fo-dock-items > :nth-child(4) svg {
+	animation-delay: 75ms;
+}
+.folio-layer .fo-dock-items > :nth-child(5) svg {
+	animation-delay: 100ms;
+}
+.folio-layer .fo-dock-items > :nth-child(n + 6) svg {
+	animation-delay: 125ms;
+}
+
+/* ------------------------------- panels ------------------------------- */
+
+.folio-layer .fo-dock-panel {
+	/* What the bottom inset takes comes off the panel: the bar stays put. */
+	height: calc(var(--fo-panel, 300px) + var(--lg-gap) - var(--lg-bottom));
+	border-top: 0.5px solid var(--lg-edge);
+	border-radius: 0 0 var(--lg-radius) var(--lg-radius);
+	scrollbar-width: none;
+}
+.folio-layer .fo-dock-panel > * {
+	animation: lg-panel-in 0.5s var(--lg-spring) backwards;
+}
+.folio-layer .fo-dock :is(.fo-dock-tile, .fo-dock-row, .fo-dock-types button, .fo-dock-chips button) {
+	background-color: var(--lg-tile);
+	box-shadow:
+		inset 0 1px 0 var(--lg-rim-soft),
+		0 0 0 0.5px var(--lg-tile-edge),
+		0 2px 6px var(--lg-tile-edge);
+}
+.folio-layer .fo-dock-tile {
+	border-radius: 18px;
+	transition: transform 0.45s var(--lg-spring);
+}
+.folio-layer .fo-dock-row,
+.folio-layer .fo-dock-types button,
+.folio-layer .fo-dock-chips button {
+	border-radius: 16px;
+}
+.folio-layer .fo-dock :is(.fo-dock-types, .fo-dock-chips) button {
+	transition:
+		transform 0.45s var(--lg-spring),
+		background-color 0.25s;
+}
+.folio-layer .fo-dock :is(.fo-dock-types, .fo-dock-chips) button.on {
+	background-color: var(--fo-primary);
+}
+.folio-layer .fo-dock-colors i {
+	transition: transform 0.45s var(--lg-spring);
+}
+.folio-layer .fo-dock-grid button:active .fo-dock-tile,
+.folio-layer .fo-dock-colors button:active i {
+	transform: scale(1.14);
+	transition-duration: 0.15s;
+}
+.folio-layer .fo-dock :is(.fo-dock-types, .fo-dock-chips) button:active {
+	transform: scale(0.94);
+	transition-duration: 0.12s;
+}
+
+/* ---------------------- the page behind the glass --------------------- */
+
+/* The editor keeps its text above the toolbar. Give the bar's own height back,
+   so text runs on behind the glass, and let the last line scroll clear of it. */
+.folio[style*="--fo-dock"]:not([data-layout="compact"]) {
+	padding-bottom: max(0px, calc(var(--fo-dock) - 60px));
+}
+.folio[style*="--fo-dock"]:not([data-layout="compact"]) :is(.fo-page, .cm-content) {
+	padding-bottom: 76px;
+}
+.folio[style*="--fo-dock"]:not([data-layout="compact"]) .fo-statusbar {
+	display: none;
+}
+
+/* ------------------------------- leaving ------------------------------ */
+
+/* A copy the script leaves behind for a moment when the toolbar goes away. */
+.folio-layer .fo-dock[data-lg-leaving] {
+	pointer-events: none;
+}
+.folio-layer .fo-dock[data-lg-leaving] * {
+	animation: none;
+}
+.folio-layer .fo-dock[data-lg-leaving]::before,
+.folio-layer .fo-dock[data-lg-leaving] .fo-dock-bar::before,
+.folio-layer .fo-dock[data-lg-leaving] :is(.fo-dock-bar > *, .fo-dock-panel) {
+	animation: lg-out 0.26s cubic-bezier(0.4, 0, 0.9, 0.5) forwards;
+}
+
+@keyframes lg-frame-in {
+	from {
+		opacity: 0;
+		transform: translateY(18px) scale(0.86, 0.7);
+	}
+}
+@keyframes lg-pop {
+	from {
+		opacity: 0;
+		transform: translateY(6px) scale(0.5);
+	}
+}
+@keyframes lg-panel-in {
+	from {
+		opacity: 0;
+		transform: translateY(26px) scale(0.95);
+	}
+}
+@keyframes lg-out {
+	to {
+		opacity: 0;
+		transform: translateY(16px) scale(0.92);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.folio-layer .fo-dock,
+	.folio-layer .fo-dock *,
+	.folio-layer .fo-dock::before,
+	.folio-layer .fo-dock::after,
+	.folio-layer .fo-dock-bar::before,
+	.folio-layer .fo-dock-bar::after {
+		animation: none;
+		transition: none;
+	}
+}
+/* "Reduce transparency": nearly solid. */
+@media (prefers-reduced-transparency: reduce) {
+	.folio-layer .fo-dock::before {
+		background: var(--fo-bg-1);
+	}
+}
