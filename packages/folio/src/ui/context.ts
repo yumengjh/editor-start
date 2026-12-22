@@ -12,6 +12,8 @@ import { idleThrottle } from "../store/schedule";
 import type { EditorState, EditorStore } from "../store/store";
 import { createWatcher, type StateWatcher } from "../store/watch";
 import type { ResolvedVirtual } from "../virtualConfig";
+import type { Anchor } from "./floating";
+import type { Uploads } from "./uploads";
 
 /** Imperative bridge so the focused text block can drive the open slash menu. */
 export interface SlashHandle {
@@ -32,8 +34,18 @@ export interface ViewOptions {
 	blockHandles: boolean;
 	markdownShortcuts: boolean;
 	placeholder?: string | false;
-	uploadImage(file: File): Promise<string>;
+	attachments: boolean;
+	emojis: boolean;
+	/** Dropped Markdown files replace the document instead of being attached. */
+	dropImport: boolean;
 }
+
+/** Where a picked emoji goes. */
+export interface EmojiTarget {
+	blockId: string;
+	offset: number;
+}
+export type OpenEmoji = (anchor: Anchor, target?: EmojiTarget) => void;
 
 /**
  * Everything one editor instance shares with its views. Nothing here is
@@ -52,6 +64,9 @@ export interface Runtime {
 	/** Container for menus and popovers (carries the theme variables). */
 	layer: HTMLElement;
 	slash: { current: SlashHandle | null };
+	uploads: Uploads;
+	/** Opens the emoji panel next to `anchor`. */
+	emoji: { current: OpenEmoji | null };
 	/** Ask the inline toolbar to open its link field for the current selection. */
 	linkListeners: Set<() => void>;
 	requestLink(): void;

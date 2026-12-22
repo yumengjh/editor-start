@@ -14,7 +14,7 @@
 
 ## 完整编辑器的分包
 
-ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 12 个文件，约 359 KB，gzip 后约 108 KB（不含 React）。拆分前是 463 KB，gzip 后 135 KB。以下几部分拆成单独的文件，文件名按内容命名，方便在 Network 面板里辨认：
+ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 12 个文件，约 413 KB，gzip 后约 125 KB（不含 React，2026-12-23 实测）。以下几部分拆成单独的文件，文件名按内容命名，方便在 Network 面板里辨认：
 
 | 部分 | 文件 | 大小（gzip） | 什么时候下载 | 怎样关掉 |
 | --- | --- | --- | --- | --- |
@@ -25,6 +25,7 @@ ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 12 个文件，约
 | 大文档源码编辑器 | `CmSource-*.js`；ESM 构建里 `@codemirror/*` 是外部依赖，由应用的打包工具放进这个按需分包 | 约 6 KB，加上 CodeMirror 约 73 KB（演示站实测） | 超过 1000 块（`virtualSource: "auto"`）的文档进入源码或双栏模式时；鼠标移到源码或双栏按钮上时提前下载 | `virtualSource: false`，或文档不超过 1000 块 |
 | 分段预览 | `VirtualPreview-*.js` | 约 6 KB | 文档超过 300 块（`virtualPreview: "auto"`）时提前下载 | `virtualPreview: false`，或文档不长 |
 | 查找面板 | `FindPanel-*.js` | 约 2 KB | 第一次按 `Ctrl/⌘ + F` 时 | `shortcuts: false` |
+| 表情面板与表情数据 | `EmojiPanel-*.js` | 约 9 KB | 第一次打开表情面板时 | `emojis: false` |
 
 所以按需加载分两类。一类完全自动：历史面板、源码视图、查找面板在用户第一次用到时才下载，虚拟滚动按文档长度决定，使用者不需要任何设置。另一类由配置决定是否存在：关掉对应的选项，那部分代码就不会被下载。没有"全部提前下载"的选项，也没有公开的预加载 API；需要时可以让用户先打开一次对应功能。
 

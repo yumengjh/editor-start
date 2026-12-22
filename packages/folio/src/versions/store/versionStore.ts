@@ -204,6 +204,8 @@ function blockCharacters(block: CanonicalBlock): number {
 		return block.props.code.length;
 	if (block.type === "image" && typeof block.props.alt === "string")
 		return block.props.alt.length;
+	if (block.type === "attachment" && typeof block.props.name === "string")
+		return block.props.name.length;
 	let chars = lengthOf(block.content);
 	const rows = tableRows(block);
 	if (rows)

@@ -1,5 +1,19 @@
 import { encodeHref, escapeLineStarts } from "../markdown/inline";
-import { escapeHtml, safeHref, textOf } from "../model/inline";
+import { escapeHtml, textOf } from "../model/inline";
+import {
+	type AttachmentProps,
+	figureCss,
+	formatBytes,
+	htmlAttributes,
+	type ImageProps,
+	imageAlign,
+	imageCaption,
+	imageWidth,
+	nameFromUrl,
+	readAttributes,
+	safeFileHref,
+	safeImageSrc,
+} from "../model/media";
 import {
 	createBlock,
 	type MarkdownBlockParser,
@@ -359,7 +373,45 @@ registerSchema({
 /* Image                                                               */
 /* ------------------------------------------------------------------ */
 
-registerSchema<{ src: string; alt: string; width?: number }>({
+const MARKDOWN_IMAGE =
+	/^ {0,3}!\[((?:\\.|[^\]\\])*)\]\(\s*(?:<([^<>]*)>|([^\s)<>]*))(?:\s+(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'))?\s*\)[ \t]*$/;
+const ATTRS = `((?:[^"'<>]|"[^"]*"|'[^']*')*)`;
+/** An image with a width or alignment: `<p align="right"><img … width="50%"></p>`. */
+const HTML_IMAGE = new RegExp(
+	`^ {0,3}(?:<p align="(left|center|right)">)?<img(?=\\s)${ATTRS}>(</p>)?[ \\t]*$`,
+	"i",
+);
+
+function parseImageLine(line: string): ImageProps | null {
+	const md = line.match(MARKDOWN_IMAGE);
+	if (md) {
+		const caption = md[4] ?? md[5];
+		return {
+			src: md[2] ?? md[3] ?? "",
+			alt: md[1].replace(/\\(.)/g, "$1"),
+			...(caption === undefined
+				? null
+				: { caption: caption.replace(/\\([!-/:-@[-`{-~])/g, "$1") }),
+		};
+	}
+	const html = line.match(HTML_IMAGE);
+	if (!html || Boolean(html[1]) !== Boolean(html[3])) return null;
+	const attrs = readAttributes(html[2], ["src", "alt", "title", "width"]);
+	if (attrs?.src === undefined) return null;
+	const percent = attrs.width?.match(/^(\d+(?:\.\d+)?)%$/);
+	const width = imageWidth(percent ? Number(percent[1]) : undefined);
+	if (attrs.width !== undefined && width === undefined) return null;
+	const align = imageAlign(html[1]?.toLowerCase());
+	return {
+		src: attrs.src,
+		alt: attrs.alt ?? "",
+		...(attrs.title === undefined ? null : { caption: attrs.title }),
+		...(width === undefined ? null : { width }),
+		...(align ? { align } : null),
+	};
+}
+
+registerSchema<ImageProps>({
 	type: "image",
 	content: false,
 	defaults: () => ({ src: "", alt: "" }),
@@ -368,29 +420,108 @@ registerSchema<{ src: string; alt: string; width?: number }>({
 			priority: 50,
 			interruptsParagraph: true,
 			parse(lines, index, ctx) {
-				const m = lines[index].match(
-					/^ {0,3}!\[((?:\\.|[^\]])*)\]\(\s*<?([^\s)>]+)>?(?:\s+"[^"]*")?\s*\)[ \t]*$/,
-				);
-				if (!m) return null;
-				const alt = m[1].replace(/\\(.)/g, "$1");
-				return {
-					blocks: [ctx.createBlock("image", { src: m[2], alt })],
-					next: index + 1,
-				};
+				const props = parseImageLine(lines[index]);
+				return props
+					? { blocks: [ctx.createBlock("image", props)], next: index + 1 }
+					: null;
 			},
 		},
 	],
-	plainText: (b) => b.props.alt,
+	plainText: (b) => imageCaption(b.props),
 	toMarkdown: (b) => {
+		const { src, caption } = b.props;
+		const width = imageWidth(b.props.width);
+		const align = imageAlign(b.props.align);
+		// Markdown has no image size or alignment: HTML that GitHub renders too.
+		if (width !== undefined || align) {
+			const img = `<img${htmlAttributes({
+				src,
+				alt: b.props.alt,
+				title: caption,
+				width: width === undefined ? undefined : `${width}%`,
+			})}>`;
+			return align ? `<p align="${align}">${img}</p>` : img;
+		}
 		const alt = b.props.alt
 			.replace(/[\r\n]+/g, " ")
 			.replace(/([\\[\]])/g, "\\$1");
-		return `![${alt}](${encodeHref(b.props.src)})`;
+		const title =
+			caption === undefined
+				? ""
+				: ` "${caption.replace(/[\r\n]+/g, " ").replace(/(["\\])/g, "\\$1")}"`;
+		// With a title, an empty address needs its brackets.
+		return `![${alt}](${src || !title ? encodeHref(src) : "<>"}${title})`;
 	},
-	toHtml: (b) =>
-		`<figure><img src="${escapeHtml(safeHref(b.props.src))}" alt="${escapeHtml(
-			b.props.alt,
-		)}">${b.props.alt ? `<figcaption>${escapeHtml(b.props.alt)}</figcaption>` : ""}</figure>`,
+	toHtml: (b) => {
+		const caption = imageCaption(b.props);
+		const css = figureCss(b.props);
+		const wide =
+			imageWidth(b.props.width) === undefined ? "" : ' style="width: 100%"';
+		return `<figure${css ? ` style="${css}"` : ""}><img src="${escapeHtml(
+			safeImageSrc(b.props.src),
+		)}" alt="${escapeHtml(b.props.alt)}"${wide}>${
+			caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ""
+		}</figure>`;
+	},
+});
+
+/* ------------------------------------------------------------------ */
+/* Attachment                                                          */
+/* ------------------------------------------------------------------ */
+
+const HTML_ATTACHMENT = new RegExp(
+	`^ {0,3}<a(?=\\s)${ATTRS}>[^<]*</a>[ \\t]*$`,
+	"i",
+);
+
+const attachmentName = (props: AttachmentProps) =>
+	props.name || nameFromUrl(props.src) || "file";
+
+registerSchema<AttachmentProps>({
+	type: "attachment",
+	content: false,
+	defaults: () => ({ src: "", name: "" }),
+	parsers: [
+		{
+			priority: 50,
+			interruptsParagraph: true,
+			parse(lines, index, ctx) {
+				const m = lines[index].match(HTML_ATTACHMENT);
+				const attrs =
+					m && readAttributes(m[1], ["href", "download", "data-size"]);
+				// `download` is what tells an attachment from a link.
+				if (attrs?.href === undefined || attrs.download === undefined)
+					return null;
+				const size = /^\d+$/.test(attrs["data-size"] ?? "")
+					? Number(attrs["data-size"])
+					: undefined;
+				const block = ctx.createBlock("attachment", {
+					src: attrs.href,
+					name: attrs.download,
+					...(size === undefined ? null : { size }),
+				});
+				return { blocks: [block], next: index + 1 };
+			},
+		},
+	],
+	plainText: (b) => b.props.name,
+	toMarkdown: (b) => {
+		const { src, name, size } = b.props;
+		const label = attachmentName(b.props).replace(/[\r\n]+/g, " ");
+		return `<a${htmlAttributes({
+			href: src,
+			download: name,
+			"data-size":
+				typeof size === "number" ? String(Math.round(size)) : undefined,
+		})}>${escapeHtml(label)}</a>`;
+	},
+	toHtml: (b) => {
+		const name = escapeHtml(attachmentName(b.props));
+		const size = formatBytes(b.props.size);
+		return `<p class="attachment"><a href="${escapeHtml(
+			safeFileHref(b.props.src),
+		)}" download="${name}">${name}</a>${size ? ` <span>${size}</span>` : ""}</p>`;
+	},
 });
 
 /* ------------------------------------------------------------------ */

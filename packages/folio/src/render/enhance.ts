@@ -1,4 +1,5 @@
 import { escapeHtml, safeHref } from "../model/inline";
+import { safeFileHref } from "../model/media";
 import type { LinkOptions } from "./options";
 
 export type Highlighter = (code: string, lang: string) => string;
@@ -26,6 +27,8 @@ export function codeLanguage(className: string): string {
 export function safeLinkHref(href: string): string {
 	// biome-ignore lint/suspicious/noControlCharactersInRegex: Match browser URL preprocessing before checking the scheme.
 	const normalized = href.replace(/^[\u0000-\u0020]+|[\t\n\r]/g, "");
+	// Attachments stored in the document: opaque bytes the browser downloads.
+	if (safeFileHref(normalized) === normalized) return href;
 	return safeHref(normalized) === "#" && normalized.trim() !== "#" ? "#" : href;
 }
 

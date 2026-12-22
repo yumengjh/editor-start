@@ -7,7 +7,7 @@ import { indentOf } from "../model/schema";
 import { useStore, useT } from "../ui/context";
 import { Icons } from "../ui/icons";
 import { CodeBlock } from "./CodeBlock";
-import { DividerBlock, ImageBlock } from "./MediaBlocks";
+import { AttachmentBlock, DividerBlock, ImageBlock } from "./MediaBlocks";
 import { CALLOUT_VARIANTS, type CalloutVariant, calloutVariant } from "./props";
 import {
 	type BlockViewProps,
@@ -134,6 +134,7 @@ registerTextBlock<{ variant: CalloutVariant }>("callout", {
 registerBlockView("code", CodeBlock);
 registerBlockView("divider", DividerBlock);
 registerBlockView("image", ImageBlock);
+registerBlockView("attachment", AttachmentBlock);
 registerBlockView("table", TableBlock);
 
 /* ------------------------------------------------------------------ */
@@ -267,6 +268,31 @@ registerSlashItem({
 	keywords: ["image", "picture", "img", "tupian", "图片"],
 	group: "media",
 	type: "image",
+});
+registerSlashItem({
+	id: "attachment",
+	label: "blocks.attachment",
+	icon: Icons.Paperclip,
+	keywords: [
+		"attachment",
+		"file",
+		"upload",
+		"fujian",
+		"wenjian",
+		"附件",
+		"文件",
+	],
+	group: "media",
+	type: "attachment",
+});
+registerSlashItem({
+	id: "emoji",
+	label: "emoji.title",
+	icon: Icons.Smile,
+	keywords: ["emoji", "smile", "biaoqing", "表情"],
+	group: "media",
+	type: "emoji",
+	action: "emoji",
 });
 registerSlashItem({
 	id: "divider",

@@ -332,6 +332,30 @@
 }
 .fo-preview figure {
 	margin: 1.2em 0;
+	text-align: center;
+}
+.fo-preview .attachment a {
+	display: inline-flex;
+	align-items: center;
+	max-width: 100%;
+	padding: 0.5rem 0.85rem;
+	border: 1px solid var(--fo-border);
+	border-radius: 10px;
+	background: var(--fo-bg-1);
+	color: var(--fo-text);
+	text-decoration: none;
+	overflow-wrap: anywhere;
+}
+.fo-preview .attachment a::before {
+	content: "📎";
+	margin-right: 0.5em;
+}
+.fo-preview .attachment a:hover {
+	border-color: var(--fo-primary);
+}
+.fo-preview .attachment span {
+	color: var(--fo-text-3);
+	font-size: 0.8125rem;
 }
 .fo-preview img {
 	max-width: 100%;

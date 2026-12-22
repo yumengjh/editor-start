@@ -1,5 +1,6 @@
 import { parseMarkdown } from "../markdown";
 import { domToRuns, normalize } from "../model/inline";
+import { imageWidth } from "../model/media";
 import { createBlock } from "../model/schema";
 import type { Block, Run } from "../model/types";
 import { BLOCKS_MIME } from "../store/commands";
@@ -77,6 +78,13 @@ function listBlocks(list: Element, indent: number, out: Block[]) {
 	}
 }
 
+function percentWidth(value: string | null) {
+	const width = imageWidth(
+		value?.endsWith("%") ? Number.parseFloat(value) : undefined,
+	);
+	return width === undefined ? null : { width };
+}
+
 function walk(el: Element, out: Block[]) {
 	let inline: Node[] = [];
 	const flushInline = () => {
@@ -126,7 +134,11 @@ function walk(el: Element, out: Block[]) {
 			const src = child.getAttribute("src");
 			if (src)
 				out.push(
-					createBlock("image", { src, alt: child.getAttribute("alt") ?? "" }),
+					createBlock("image", {
+						src,
+						alt: child.getAttribute("alt") ?? "",
+						...percentWidth(child.getAttribute("width")),
+					}),
 				);
 		} else if (tag === "FIGURE") {
 			const img = child.querySelector("img");
@@ -138,6 +150,7 @@ function walk(el: Element, out: Block[]) {
 							child.querySelector("figcaption")?.textContent ??
 							img.getAttribute("alt") ??
 							"",
+						...percentWidth(child.style.width || img.getAttribute("width")),
 					}),
 				);
 			}
@@ -173,10 +186,13 @@ export function htmlToBlocks(html: string): Block[] {
 	return out;
 }
 
+export const isMarkdownFile = (file: File) =>
+	/\.(md|markdown|txt)$/i.test(file.name);
+
 export type PastePayload =
 	| { kind: "blocks"; blocks: Block[] }
 	| { kind: "text"; text: string }
-	| { kind: "image"; file: File };
+	| { kind: "files"; files: File[] };
 
 /** Decide how clipboard data should land in the editor. */
 export function readClipboard(data: DataTransfer): PastePayload | null {
@@ -188,8 +204,8 @@ export function readClipboard(data: DataTransfer): PastePayload | null {
 			/* fall through */
 		}
 	}
-	const file = Array.from(data.files).find((f) => f.type.startsWith("image/"));
-	if (file) return { kind: "image", file };
+	if (data.files.length)
+		return { kind: "files", files: Array.from(data.files) };
 	const html = data.getData("text/html");
 	const text = data.getData("text/plain");
 	// Code editors put plain text in styled <div>/<span>s: prefer the text then.
@@ -206,19 +222,10 @@ export function readClipboard(data: DataTransfer): PastePayload | null {
 	if (!text) return null;
 	if (
 		/\n/.test(text.trim()) ||
-		/^(#{1,6} |[-*+] |\d+\. |> |```|\|)/.test(text)
+		/^(#{1,6} |[-*+] |\d+\. |> |```|\||!\[|<img\s)/.test(text)
 	) {
 		const blocks = parseMarkdown(text);
 		if (blocks.length) return { kind: "blocks", blocks };
 	}
 	return { kind: "text", text: text.replace(/\r\n?/g, "\n") };
-}
-
-export function readImageFile(file: File): Promise<string> {
-	return new Promise((resolve, reject) => {
-		const reader = new FileReader();
-		reader.onload = () => resolve(String(reader.result));
-		reader.onerror = () => reject(reader.error);
-		reader.readAsDataURL(file);
-	});
 }

@@ -81,6 +81,20 @@ test("CodeMirror source editor: slow and failed downloads, then retry", async ({
 	await expect(page.locator(".fo-load-notice .fo-load-card")).toHaveCount(0);
 });
 
+test("emoji panel: a failed download can be retried, a slow one shows a notice", async ({ page }) => {
+	const heal = await broken(page, "**/EmojiPanel-*.js*");
+	await page.goto("/");
+	await page.locator(".fo-blocks .fo-blk [data-rich]").first().click();
+	await page.getByRole("button", { name: "表情", exact: true }).click();
+	const alert = page.getByRole("alert");
+	await expect(alert).toContainText("表情加载失败");
+	await heal();
+	await slow(page, "**/EmojiPanel-*.js*", 1200);
+	await alert.getByRole("button", { name: "重试" }).click();
+	await expect(page.getByText("正在加载表情…")).toBeVisible();
+	await expect(page.locator(".fo-emoji-panel")).toBeVisible({ timeout: 10_000 });
+});
+
 test("find: a slow download shows a notice, then the panel", async ({ page }) => {
 	await slow(page, "**/FindPanel-*.js*", 1200);
 	await page.goto("/");

@@ -84,7 +84,15 @@ export function readFencedBlock(
 		case "image":
 			if (
 				(props.src !== undefined && typeof props.src !== "string") ||
-				(props.alt !== undefined && typeof props.alt !== "string")
+				(props.alt !== undefined && typeof props.alt !== "string") ||
+				(props.caption !== undefined && typeof props.caption !== "string")
+			)
+				return null;
+			break;
+		case "attachment":
+			if (
+				(props.src !== undefined && typeof props.src !== "string") ||
+				(props.name !== undefined && typeof props.name !== "string")
 			)
 				return null;
 			break;

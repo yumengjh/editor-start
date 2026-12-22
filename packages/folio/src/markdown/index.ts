@@ -99,6 +99,8 @@ export function blockStyleComment(block: Block): string {
 
 /** Inline CSS for a text block's alignment and line height. */
 export function blockStyleCss(block: Block): string {
+	// Images place themselves: a second style attribute would be ignored.
+	if (block.type === "image") return "";
 	const { align } = block.props as BlockStyle;
 	const lineHeight = positiveLineHeight(block.props.lineHeight);
 	const parts: string[] = [];

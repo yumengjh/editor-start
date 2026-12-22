@@ -85,7 +85,7 @@ export function lazyPart<P extends object>(
 	return LazyPart;
 }
 
-export type LazyPartName = "versions" | "source" | "find" | "longDoc";
+export type LazyPartName = "versions" | "source" | "find" | "longDoc" | "emoji";
 /** Where the notice sits: over the editor, filling the view, in the block list, or as a small floating panel. */
 export type NoticeKind = "overlay" | "fill" | "inline" | "floating";
 

@@ -7,7 +7,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { readClipboard } from "../dom/paste";
+import { isMarkdownFile, readClipboard } from "../dom/paste";
 import { caretRect } from "../dom/selection";
 import { createBlock, hasContent, newId } from "../model/schema";
 import {
@@ -52,7 +52,7 @@ interface Props {
 }
 
 export function BlockList(props: Props) {
-	const { store, options } = useRuntime();
+	const { store, options, uploads } = useRuntime();
 	const readOnly = props.readOnly ?? options.readOnly;
 	const blocks = useEditor((s) => s.blocks);
 	const selection = useEditor((s) => s.selection);
@@ -360,7 +360,7 @@ export function BlockList(props: Props) {
 		const mod = e.metaKey || e.ctrlKey;
 		const key = e.key.toLowerCase();
 		const inSourceLike = target.closest(
-			".fo-code-lang, .fo-caption, .fo-image-url",
+			".fo-code-lang, .fo-caption, .fo-image-url, .fo-attachment-name",
 		);
 		if (mod && key === "z" && !inSourceLike) {
 			e.preventDefault();
@@ -503,11 +503,16 @@ export function BlockList(props: Props) {
 			deleteSelectedBlocks(store);
 		};
 		const onPaste = (e: ClipboardEvent) => {
+			// A block that took the paste may have selected what it inserted.
+			if (e.defaultPrevented) return;
 			if (!owns() || !e.clipboardData || readOnly) return;
 			e.preventDefault();
 			const payload = readClipboard(e.clipboardData);
 			const range = store.blockRange();
 			if (!payload || !range) return;
+			const files = uploads.prepare(
+				payload.kind === "files" ? payload.files : [],
+			);
 			const index = range.start;
 			const all = store.state.blocks;
 			const remaining = all
@@ -518,7 +523,7 @@ export function BlockList(props: Props) {
 					? payload.blocks.map((b) => ({ ...b, id: newId() }))
 					: payload.kind === "text"
 						? [createBlock("paragraph", {}, [{ text: payload.text }])]
-						: [];
+						: files.blocks;
 			if (!insert.length) return;
 			const next = [
 				...remaining.slice(0, index),
@@ -529,6 +534,7 @@ export function BlockList(props: Props) {
 				focus: { blockId: insert[insert.length - 1].id, position: "end" },
 			});
 			store.clearSelection();
+			files.start();
 		};
 		document.addEventListener("copy", onCopy);
 		document.addEventListener("cut", onCut);
@@ -538,24 +544,18 @@ export function BlockList(props: Props) {
 			document.removeEventListener("cut", onCut);
 			document.removeEventListener("paste", onPaste);
 		};
-	}, [store, readOnly]);
+	}, [store, uploads, readOnly]);
 
-	const onDrop = async (e: React.DragEvent<HTMLDivElement>) => {
-		const files = Array.from(e.dataTransfer.files).filter((f) =>
-			f.type.startsWith("image/"),
-		);
-		if (!files.length || readOnly) return;
+	const onDrop = (e: React.DragEvent<HTMLDivElement>) => {
+		if (e.defaultPrevented) return;
+		const dropped = Array.from(e.dataTransfer.files);
+		// The editor frame imports Markdown files.
+		if (readOnly || (options.dropImport && dropped.some(isMarkdownFile)))
+			return;
+		const files = uploads.accepted(dropped);
+		if (!files.length) return;
 		e.preventDefault();
-		const after = blockAt(e.clientX, e.clientY);
-		const images = await Promise.all(
-			files.map(async (f) =>
-				createBlock("image", {
-					src: await options.uploadImage(f),
-					alt: f.name.replace(/\.\w+$/, ""),
-				}),
-			),
-		);
-		store.insertAfter(after, images);
+		uploads.insertAfter(blockAt(e.clientX, e.clientY), files);
 	};
 
 	const onClickBelow = (e: React.MouseEvent<HTMLDivElement>) => {

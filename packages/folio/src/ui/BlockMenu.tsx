@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { getSlashItems, type SlashItem } from "../blocks/registry";
+import { offeredSlashItems, type SlashItem } from "../blocks/registry";
 import { serializeMarkdown } from "../markdown";
 import { getSchema } from "../model/schema";
 import {
@@ -40,10 +40,7 @@ export function BlockMenu({ id, rect, onClose }: Props) {
 
 	const ids = store.isSelected(id) ? store.selectedIds() : [id];
 	const canTurn = getSchema(block.type)?.content || block.type === "code";
-	const items = getSlashItems().filter(
-		(i) =>
-			i.turnInto && (!options.slashItems || options.slashItems.includes(i.id)),
-	);
+	const items = offeredSlashItems(options).filter((i) => i.turnInto);
 
 	const run = (fn: () => void) => {
 		fn();
@@ -51,8 +48,8 @@ export function BlockMenu({ id, rect, onClose }: Props) {
 	};
 
 	if (view === "add") {
-		const all = getSlashItems()
-			.filter((i) => !options.slashItems || options.slashItems.includes(i.id))
+		const all = offeredSlashItems(options)
+			.filter((i) => !i.action)
 			.sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group));
 		return createPortal(
 			<div

@@ -14,14 +14,16 @@ import {
 	useState,
 } from "react";
 import { LanguageList } from "./blocks/CodeBlock";
-import { readImageFile } from "./dom/paste";
+import { isMarkdownFile } from "./dom/paste";
 import { createTranslator, type Translate } from "./i18n";
 import { parseMarkdown, serializeHtml, serializeMarkdown } from "./markdown";
+import { formatBytes } from "./model/media";
 import { createBlock, hasContent } from "./model/schema";
 import type { Block, ViewMode } from "./model/types";
 import {
 	ALL_MODES,
 	DEFAULT_HEADER,
+	DEFAULT_IMAGE_TOOLBAR,
 	DEFAULT_TOOLBAR,
 	type FolioAPI,
 	type FolioOptions,
@@ -52,14 +54,18 @@ import {
 	useRuntime,
 	type ViewOptions,
 } from "./ui/context";
+import { EmojiPicker } from "./ui/emoji/EmojiPicker";
 import { FormatToolbar } from "./ui/FormatToolbar";
+import { compressImage, readAttachment, readDataUrl } from "./ui/fileData";
 import { FindShortcut } from "./ui/find/FindShortcut";
+import { ImageToolbar } from "./ui/ImageToolbar";
 import { InlineToolbar } from "./ui/InlineToolbar";
 import { Icons } from "./ui/icons";
 import { LazyBoundary } from "./ui/LazyPart";
 import { richControllers } from "./ui/RichText";
 import { SlashMenu } from "./ui/SlashMenu";
 import { preloadSourceViews, SourceViews } from "./ui/sourceViewLoader";
+import { type UploadKind, UploadNotice, Uploads } from "./ui/uploads";
 import { PreviewView, preloadVirtualPreview, WysiwygView } from "./ui/Views";
 import { HistoryButton, useVersionsHost, VersionsOverlay } from "./ui/versions";
 import {
@@ -100,7 +106,37 @@ function download(name: string, content: string, type: string) {
 	setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-const EXPORT_CSS = `body{max-width:46rem;margin:3rem auto;padding:0 1.25rem;font:16px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;color:#1d1d1f}h1,h2,h3{line-height:1.25;letter-spacing:-.02em}pre{background:#f5f5f7;padding:1rem;border-radius:10px;overflow:auto}code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em}:not(pre)>code{background:#f2f2f4;padding:.1em .35em;border-radius:5px}blockquote{margin:0;padding-left:1rem;border-left:3px solid #d2d2d7;color:#6e6e73}table{border-collapse:collapse}th,td{border:1px solid #e3e3e8;padding:.4rem .7rem}img{max-width:100%;border-radius:8px}figure{margin:1.5rem 0}figcaption{color:#6e6e73;font-size:.875rem;text-align:center}.callout{padding:.75rem 1rem;border-radius:10px;background:#f2f6ff}.callout-tip{background:#effaf3}.callout-warning{background:#fff8e6}.callout-danger{background:#fff0f0}.callout p{margin:0}.task-list{list-style:none;padding-left:1.2rem}hr{border:0;border-top:1px solid #e3e3e8;margin:2rem 0}`;
+const EXPORT_CSS = `body{max-width:46rem;margin:3rem auto;padding:0 1.25rem;font:16px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;color:#1d1d1f}h1,h2,h3{line-height:1.25;letter-spacing:-.02em}pre{background:#f5f5f7;padding:1rem;border-radius:10px;overflow:auto}code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em}:not(pre)>code{background:#f2f2f4;padding:.1em .35em;border-radius:5px}blockquote{margin:0;padding-left:1rem;border-left:3px solid #d2d2d7;color:#6e6e73}table{border-collapse:collapse}th,td{border:1px solid #e3e3e8;padding:.4rem .7rem}img{max-width:100%;border-radius:8px}figure{margin:1.5rem 0;text-align:center}figcaption{color:#6e6e73;font-size:.875rem;text-align:center}.callout{padding:.75rem 1rem;border-radius:10px;background:#f2f6ff}.callout-tip{background:#effaf3}.callout-warning{background:#fff8e6}.callout-danger{background:#fff0f0}.callout p{margin:0}.task-list{list-style:none;padding-left:1.2rem}hr{border:0;border-top:1px solid #e3e3e8;margin:2rem 0}`;
+
+const MAX_EMBEDDED_FILE = 10 * 1024 * 1024;
+
+/** Store a file the way the host asked, or inside the document. */
+async function storeFile(
+	file: File,
+	kind: UploadKind,
+	options: FolioOptions,
+	t: Translate,
+): Promise<string> {
+	if (kind === "image") {
+		const { uploadImage, compressImages = !uploadImage } = options;
+		const image = compressImages
+			? await compressImage(
+					file,
+					compressImages === true ? undefined : compressImages,
+				)
+			: file;
+		return (uploadImage ?? readDataUrl)(image);
+	}
+	const { uploadFile, attachments } = options;
+	const maxSize =
+		(typeof attachments === "object" ? attachments.maxSize : undefined) ??
+		(uploadFile ? Number.POSITIVE_INFINITY : MAX_EMBEDDED_FILE);
+	if (file.size > maxSize)
+		throw new UploadNotice(
+			t("attachment.tooLarge", { max: formatBytes(maxSize) }),
+		);
+	return (uploadFile ?? readAttachment)(file);
+}
 
 function initialBlocks(props: FolioOptions, saved: Block[] | null): Block[] {
 	// A controlled value always wins; otherwise the saved draft, then the defaults.
@@ -330,8 +366,9 @@ function EditorRoot({
 			blockHandles: props.blockHandles !== false,
 			markdownShortcuts: props.markdownShortcuts !== false,
 			placeholder: props.placeholder,
-			uploadImage: (file) =>
-				(propsRef.current.uploadImage ?? readImageFile)(file),
+			attachments: Boolean(props.attachments ?? true),
+			emojis: Boolean(props.emojis ?? true),
+			dropImport: props.dropImport !== false,
 		}),
 		[
 			props.readOnly,
@@ -344,8 +381,21 @@ function EditorRoot({
 			props.blockHandles,
 			props.markdownShortcuts,
 			props.placeholder,
+			Boolean(props.attachments ?? true),
+			Boolean(props.emojis ?? true),
+			props.dropImport,
 		],
 	);
+
+	const [uploads] = useState(
+		() =>
+			new Uploads(
+				store,
+				(file, kind) => storeFile(file, kind, propsRef.current, tRef.current),
+				() => (propsRef.current.attachments ?? true) !== false,
+			),
+	);
+	useEffect(() => () => uploads.dispose(), [uploads]);
 
 	const [help, setHelp] = useState(false);
 	const fileInput = useRef<HTMLInputElement>(null);
@@ -400,6 +450,7 @@ function EditorRoot({
 					? store.load(blocks)
 					: store.commit(blocks, { focus: null, origin: "load" }),
 			getHTML: () => serializeHtml(store.state.blocks),
+			isUploading: () => uploads.pending,
 			getTitle: title,
 			getMode: () => store.state.mode,
 			setMode: (mode) => store.setMode(mode),
@@ -485,6 +536,7 @@ function EditorRoot({
 	}, [syncProvider, syncStorageKey, store, api]);
 
 	const [slash] = useState<Runtime["slash"]>(() => ({ current: null }));
+	const [emoji] = useState<Runtime["emoji"]>(() => ({ current: null }));
 	const [linkListeners] = useState(() => new Set<() => void>());
 	const runtime = useMemo<Runtime>(
 		() => ({
@@ -496,13 +548,26 @@ function EditorRoot({
 			root: rootRef,
 			layer,
 			slash,
+			uploads,
+			emoji,
 			linkListeners,
 			requestLink: () => {
 				for (const l of linkListeners) l();
 			},
 			mac: isMac(),
 		}),
-		[instanceId, store, api, t, viewOptions, layer, slash, linkListeners],
+		[
+			instanceId,
+			store,
+			api,
+			t,
+			viewOptions,
+			layer,
+			slash,
+			uploads,
+			emoji,
+			linkListeners,
+		],
 	);
 
 	/* ---------------------- controlled props → store ---------------------- */
@@ -636,29 +701,34 @@ function EditorRoot({
 				divider={props.toolbarDivider !== false}
 				onKeyDown={onKeyDown}
 				onDragOver={(e) => {
-					if (!dropImport) return;
+					const files = Array.from(e.dataTransfer.items).filter(
+						(i) => i.kind === "file",
+					);
+					if (!files.length || props.readOnly) return;
+					e.preventDefault();
+					// Only the type is known while dragging, and "" for some systems' .md.
 					if (
-						Array.from(e.dataTransfer.items).some(
-							(i) => i.kind === "file" && !i.type.startsWith("image/"),
+						dropImport &&
+						files.some(
+							(i) => !i.type || /^text\/(plain|.*markdown)$/.test(i.type),
 						)
-					) {
-						e.preventDefault();
+					)
 						setDragFile(true);
-					}
 				}}
 				onDragLeave={(e) => {
 					if (e.currentTarget === e.target) setDragFile(false);
 				}}
 				onDrop={(e) => {
 					setDragFile(false);
-					if (!dropImport) return;
-					const file = Array.from(e.dataTransfer.files).find((f) =>
-						/\.(md|markdown|txt)$/i.test(f.name),
-					);
-					if (file) {
-						e.preventDefault();
-						void importFile(file);
-					}
+					const files = Array.from(e.dataTransfer.files);
+					// Already handled by the block under the pointer.
+					if (!files.length || props.readOnly || e.defaultPrevented) return;
+					// Never let the browser leave the page for a file dropped here.
+					e.preventDefault();
+					const file = dropImport && files.find(isMarkdownFile);
+					if (file) void importFile(file);
+					else if (store.state.mode === "wysiwyg")
+						uploads.insertAfter(null, files);
 				}}
 			>
 				{headerItems.length ? (
@@ -679,6 +749,20 @@ function EditorRoot({
 				) : null}
 				<SlashMenu />
 				<InlineToolbar />
+				{props.imageToolbar === false || props.readOnly ? null : (
+					<ImageToolbar
+						items={
+							Array.isArray(props.imageToolbar)
+								? props.imageToolbar
+								: DEFAULT_IMAGE_TOOLBAR
+						}
+					/>
+				)}
+				{props.emojis === false || props.readOnly ? null : (
+					<EmojiPicker
+						groups={Array.isArray(props.emojis) ? props.emojis : undefined}
+					/>
+				)}
 				<LanguageList />
 				{help ? <ShortcutsDialog onClose={() => setHelp(false)} /> : null}
 				<VersionsOverlay

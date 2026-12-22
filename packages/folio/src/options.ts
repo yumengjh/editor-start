@@ -4,8 +4,10 @@ import type { Block, BlockProps, ViewMode } from "./model/types";
 import type { EditorSelection } from "./store/selection";
 import type { EditorChange, EditorStore, Settings } from "./store/store";
 import type { SyncProvider, SyncSession, SyncStatus } from "./sync/http";
+import type { ImageCompression } from "./ui/fileData";
 import type { VirtualSwitch } from "./virtualConfig";
 
+export type { ImageCompression } from "./ui/fileData";
 export type {
 	PreloadTiming,
 	VirtualOptions,
@@ -61,6 +63,8 @@ export type ToolbarItemName =
 	| "codeBlock"
 	| "table"
 	| "image"
+	| "attachment"
+	| "emoji"
 	| "divider"
 	| "undo"
 	| "redo"
@@ -119,6 +123,8 @@ export const DEFAULT_TOOLBAR: ToolbarItem[] = [
 	"|",
 	"table",
 	"image",
+	"attachment",
+	"emoji",
 	"codeBlock",
 ];
 
@@ -138,6 +144,42 @@ export const DEFAULT_HEADER: HeaderItem[] = [
 	"|",
 	"theme",
 ];
+
+/** Built-in items of the toolbar over a selected image; "|" draws a separator. */
+export type ImageToolbarItemName =
+	| "alignLeft"
+	| "alignCenter"
+	| "alignRight"
+	| "alt"
+	| "replace"
+	| "view"
+	| "download"
+	| "|";
+/** A button you add to the image toolbar; `onClick` also gets the image's block. */
+export interface CustomImageItem extends Omit<CustomItem, "onClick"> {
+	onClick(editor: FolioAPI, event: MouseEvent, block: Block): void;
+}
+export type ImageToolbarItem = ImageToolbarItemName | CustomImageItem;
+
+export const DEFAULT_IMAGE_TOOLBAR: ImageToolbarItem[] = [
+	"alignLeft",
+	"alignCenter",
+	"alignRight",
+	"|",
+	"alt",
+	"replace",
+	"|",
+	"view",
+	"download",
+];
+
+/** One tab of the emoji panel. */
+export interface EmojiGroup {
+	/** A message key or literal text. */
+	label: string;
+	/** Text to insert, on its own or with search words (the first is the tooltip). */
+	emojis: (string | { emoji: string; keywords?: string })[];
+}
 
 export const ALL_MODES: ViewMode[] = ["wysiwyg", "split", "source", "preview"];
 
@@ -297,8 +339,31 @@ export interface FolioOptions {
 	 * document with `editor.getMarkdown()` or `editor.getBlocks()`.
 	 */
 	onSave?(editor: FolioAPI): void;
-	/** Turn a pasted / dropped / picked image into a URL. Default: data URL. */
+	/**
+	 * Store a pasted / dropped / picked image and return its address. The
+	 * image shows at once with its progress; a rejected promise offers a
+	 * retry. Default: a data URL inside the document. Users can also give the
+	 * address of an image they host themselves.
+	 */
 	uploadImage?(file: File): Promise<string>;
+	/**
+	 * Shrink large images first. Default: on for data URLs, off with
+	 * `uploadImage`; set it to use it with both (`true`, or the limits) or
+	 * with neither (`false`).
+	 */
+	compressImages?: boolean | ImageCompression;
+	/** Toolbar over a selected image: true (default items), false, or your own list. */
+	imageToolbar?: boolean | ImageToolbarItem[];
+	/**
+	 * Attachments: files other than images, pasted, dropped or picked.
+	 * `maxSize` is in bytes (default 10 MB without `uploadFile`, otherwise no
+	 * limit). Default true.
+	 */
+	attachments?: boolean | { maxSize?: number };
+	/** Store an attached file and return its address. Default: a data URL. */
+	uploadFile?(file: File): Promise<string>;
+	/** Emoji panel (toolbar and "/" menu): true, false, or your own groups. Default true. */
+	emojis?: boolean | EmojiGroup[];
 	/** Confirmation for destructive file actions. Default: window.confirm. */
 	confirm?(message: string): boolean | Promise<boolean>;
 }
@@ -343,6 +408,11 @@ export interface FolioAPI {
 	getBlocks(): Block[];
 	setBlocks(blocks: Block[], options?: { history?: boolean }): void;
 	getHTML(): string;
+	/**
+	 * Whether a pasted or picked file is still being stored. Its block has no
+	 * address until then, so check this before publishing the document.
+	 */
+	isUploading(): boolean;
 	/** Document title (first heading or first line). */
 	getTitle(): string;
 

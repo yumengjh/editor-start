@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { getSlashItems, type SlashItem } from "../blocks/registry";
+import { offeredSlashItems, type SlashItem } from "../blocks/registry";
 import { deleteRange, lengthOf } from "../model/inline";
 import { createBlock, getSchema } from "../model/schema";
 import type { Block } from "../model/types";
@@ -69,8 +69,8 @@ const GROUPS: SlashItem["group"][] = ["basic", "list", "advanced", "media"];
 
 export function SlashMenu() {
 	const runtime = useRuntime();
-	const { store, t, layer } = runtime;
-	const allowed = runtime.options.slashItems;
+	const { store, t, layer, emoji } = runtime;
+	const { options } = runtime;
 	const slashController = runtime.slash;
 	const slash = useEditor((s) => s.slash);
 	const [index, setIndex] = useState(0);
@@ -79,9 +79,7 @@ export function SlashMenu() {
 	useDismiss(ref, close, Boolean(slash));
 
 	const items = useMemo(() => {
-		const all = getSlashItems().filter(
-			(i) => !allowed || allowed.includes(i.id),
-		);
+		const all = offeredSlashItems(options);
 		const q = (slash?.query ?? "").trim().toLowerCase();
 		const ordered = [...all].sort(
 			(a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group),
@@ -93,7 +91,7 @@ export function SlashMenu() {
 				item.id.includes(q) ||
 				item.keywords.some((k) => k.toLowerCase().includes(q)),
 		);
-	}, [slash?.query, t, allowed]);
+	}, [slash?.query, t, options]);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: reset the highlight when the query or block changes
 	useEffect(() => setIndex(0), [slash?.query, slash?.blockId]);
@@ -102,10 +100,24 @@ export function SlashMenu() {
 		(i: number) => {
 			const item = items[i];
 			const current = store.state.slash;
-			if (item && current) applySlashItem(store, current, item);
+			if (item?.action && current) {
+				const runs = store.get(current.blockId)?.content;
+				store.setSlash(null);
+				if (!runs) return;
+				const { blockId, from } = current;
+				store.update(
+					blockId,
+					(b) => ({
+						...b,
+						content: deleteRange(runs, from, from + 1 + current.query.length),
+					}),
+					{ focus: { blockId, position: from } },
+				);
+				emoji.current?.(current.rect, { blockId, offset: from });
+			} else if (item && current) applySlashItem(store, current, item);
 			else store.setSlash(null);
 		},
-		[items, store],
+		[items, store, emoji],
 	);
 
 	useEffect(() => {

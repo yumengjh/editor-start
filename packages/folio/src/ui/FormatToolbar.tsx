@@ -7,7 +7,11 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { getSlashItems, type SlashItem } from "../blocks/registry";
+import {
+	getSlashItems,
+	offeredSlashItems,
+	type SlashItem,
+} from "../blocks/registry";
 import { emptyTable } from "../blocks/schemas";
 import { serializeMarkdown } from "../markdown";
 import { createBlock } from "../model/schema";
@@ -30,6 +34,7 @@ import {
 import { CustomButton } from "./CustomButton";
 import { owns, useEditor, useRuntime } from "./context";
 import { Dropdown, keepFocus, MenuItem } from "./Dropdown";
+import type { Anchor } from "./floating";
 import { type IconComponent, Icons } from "./icons";
 import { richControllers } from "./RichText";
 import {
@@ -106,6 +111,7 @@ const SOURCE_SNIPPETS: Record<string, string> = {
 	callout: "> [!NOTE]\n> ",
 	code: "```\n\n```",
 	image: "![](https://)",
+	attachment: '<a href="https://" download="file">file</a>',
 	divider: "---",
 };
 
@@ -426,6 +432,8 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 				]);
 			} else if (type === "image")
 				insertSnippet(ed, SOURCE_SNIPPETS.image, [4, 12]);
+			else if (type === "attachment")
+				insertSnippet(ed, SOURCE_SNIPPETS.attachment, [9, 17]);
 			else
 				insertSnippet(
 					ed,
@@ -528,8 +536,11 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 				return (
 					<InsertMenu
 						disabled={readOnly}
-						allowed={allowed}
-						onPick={(it) => insert(it.type, it.props, it.id)}
+						onPick={(it, anchor) =>
+							it.action
+								? runtime.emoji.current?.(anchor)
+								: insert(it.type, it.props, it.id)
+						}
 					/>
 				);
 			case "undo":
@@ -707,8 +718,27 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 						)}
 					</Dropdown>
 				);
+			case "emoji":
+				return runtime.options.emojis ? (
+					<button
+						type="button"
+						className="fo-icon-btn"
+						title={t("emoji.title")}
+						aria-label={t("emoji.title")}
+						aria-haspopup="dialog"
+						disabled={readOnly}
+						onMouseDown={keepFocus}
+						onClick={(e) =>
+							runtime.emoji.current?.(e.currentTarget.getBoundingClientRect())
+						}
+					>
+						<Icons.Smile size={20} />
+					</button>
+				) : null;
 			case "image":
+			case "attachment":
 			case "divider":
+				if (item === "attachment" && !runtime.options.attachments) return null;
 				return (
 					<ToolButton
 						label={t(`blocks.${item}`)}
@@ -717,6 +747,8 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 					>
 						{item === "image" ? (
 							<Icons.Image size={20} />
+						) : item === "attachment" ? (
+							<Icons.Paperclip size={20} />
 						) : (
 							<Icons.Divider size={20} />
 						)}
@@ -816,17 +848,16 @@ function SplitButton(props: {
 /** The green "+" button: insert any block type. */
 function InsertMenu({
 	disabled,
-	allowed,
 	onPick,
 }: {
 	disabled: boolean;
-	allowed: string[] | null;
-	onPick(item: SlashItem): void;
+	onPick(item: SlashItem, anchor: Anchor): void;
 }) {
-	const { t } = useRuntime();
-	const items = getSlashItems()
-		.filter((i) => !allowed || allowed.includes(i.id))
-		.sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group));
+	const { t, options } = useRuntime();
+	const anchor = useRef<Anchor>({ left: 0, top: 0, bottom: 0 });
+	const items = offeredSlashItems(options).sort(
+		(a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group),
+	);
 	return (
 		<Dropdown
 			className="fo-insert-menu"
@@ -841,7 +872,10 @@ function InsertMenu({
 					aria-expanded={open}
 					disabled={disabled}
 					onMouseDown={keepFocus}
-					onClick={toggle}
+					onClick={(e) => {
+						anchor.current = e.currentTarget.getBoundingClientRect();
+						toggle();
+					}}
 				>
 					<Icons.Plus size={16} strokeWidth={2.2} />
 				</button>
@@ -863,7 +897,7 @@ function InsertMenu({
 								hint={item.hint ? <kbd>{item.hint}</kbd> : undefined}
 								onClick={() => {
 									close();
-									onPick(item);
+									onPick(item, anchor.current);
 								}}
 							/>
 						</Fragment>

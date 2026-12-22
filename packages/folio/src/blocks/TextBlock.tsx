@@ -74,7 +74,7 @@ const HEADING_KEYS = ["0", "1", "2", "3", "4", "5", "6"];
 function TextBlockImpl(props: BlockViewProps) {
 	const { block, readOnly } = props;
 	const runtime = useRuntime();
-	const { store, t, options } = runtime;
+	const { store, t, options, uploads } = runtime;
 	const slashController = runtime.slash;
 	const handle = useRef<RichTextHandle>(null);
 	const deco = getDecoration(block.type) ?? {};
@@ -373,24 +373,17 @@ function TextBlockImpl(props: BlockViewProps) {
 	const onPaste = useCallback(
 		(payload: PastePayload, api: RichApi) => {
 			const sel = api.offsets() ?? { start: 0, end: 0 };
-			if (payload.kind === "image") {
-				void options.uploadImage(payload.file).then((src) => {
-					const image = createBlock("image", {
-						src,
-						alt: payload.file.name.replace(/\.\w+$/, ""),
-					});
-					const current = store.get(id);
-					if (
-						current &&
-						current.type === "paragraph" &&
-						lengthOf(current.content) === 0
-					) {
-						store.splice(store.indexOf(id), 1, [image]);
-					} else {
-						store.insertAfter(id, [image]);
-					}
-					store.select([image.id]);
-				});
+			if (payload.kind === "files") {
+				const { blocks, start } = uploads.prepare(payload.files);
+				if (!blocks.length) return true;
+				const current = store.get(id);
+				const empty =
+					current?.type === "paragraph" && lengthOf(current.content) === 0;
+				const index = store.indexOf(id);
+				store.splice(empty ? index : index + 1, empty ? 1 : 0, blocks);
+				api.el.blur();
+				store.select([blocks[blocks.length - 1].id]);
+				start();
 				return true;
 			}
 			if (payload.kind === "blocks") {
@@ -402,7 +395,7 @@ function TextBlockImpl(props: BlockViewProps) {
 			}
 			return false;
 		},
-		[store, id, options],
+		[store, id, uploads],
 	);
 
 	const onFocus = useCallback(() => {

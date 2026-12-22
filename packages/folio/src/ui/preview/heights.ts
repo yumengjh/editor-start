@@ -85,6 +85,8 @@ export function estimateBlock(block: Block, layout: PreviewLayout): number {
 				typeof block.props.width === "number" ? block.props.width / 100 : 1;
 			return (9 / 16) * share * width + 2.6 * font;
 		}
+		case "attachment":
+			return line + 2.4 * font;
 		case "divider":
 			return 1.6 * font + 1;
 		default:

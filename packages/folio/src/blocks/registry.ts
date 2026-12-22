@@ -63,6 +63,8 @@ export interface SlashItem {
 	/** Whether text content can be converted into this item in place. */
 	turnInto?: boolean;
 	render?: () => ReactNode;
+	/** Opens this instead of making a block; `type` is unused. */
+	action?: "emoji";
 }
 
 const slashItems: SlashItem[] = [];
@@ -74,3 +76,16 @@ export function registerSlashItem(item: SlashItem) {
 }
 
 export const getSlashItems = () => slashItems;
+
+/** The items one editor offers, given its options. */
+export const offeredSlashItems = (options: {
+	slashItems: string[] | null;
+	attachments: boolean;
+	emojis: boolean;
+}) =>
+	slashItems.filter(
+		(item) =>
+			(!options.slashItems || options.slashItems.includes(item.id)) &&
+			(options.attachments || item.type !== "attachment") &&
+			(options.emojis || item.action !== "emoji"),
+	);

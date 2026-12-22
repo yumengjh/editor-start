@@ -535,6 +535,44 @@ export class EditorStore {
 		);
 	}
 
+	/**
+	 * Fill in props that arrive late, such as the address of an upload. Not an
+	 * undo step: the undo and redo snapshots get them too, so stepping through
+	 * history never brings back the block without them.
+	 */
+	patchProps(id: string, props: Record<string, unknown>) {
+		// Snapshots share unchanged blocks; keep sharing the patched ones.
+		const patched = new Map<Block, Block>();
+		const patch = (blocks: Block[]): Block[] => {
+			const index = blocks.findIndex((b) => b.id === id);
+			if (index < 0) return blocks;
+			const block = blocks[index];
+			let next = patched.get(block);
+			if (!next) {
+				next = { ...block, props: { ...block.props, ...props } };
+				patched.set(block, next);
+			}
+			const out = blocks.slice();
+			out[index] = next;
+			return out;
+		};
+		const rebase = (snap: Snapshot): Snapshot => ({
+			...snap,
+			blocks: patch(snap.blocks),
+		});
+		this.undoStack = this.undoStack.map(rebase);
+		this.redoStack = this.redoStack.map(rebase);
+		if (this.indexOf(id) < 0) return;
+		this.flushSourceDraft();
+		const at = this.indexOf(id);
+		if (at < 0) return;
+		this.apply(
+			patch(this.state.blocks),
+			{ history: false },
+			{ changed: [id], span: { start: at, oldEnd: at + 1, newEnd: at + 1 } },
+		);
+	}
+
 	/** Replace `count` blocks starting at `index` with `inserted` (same indexing as `Array#splice`). */
 	splice(
 		index: number,

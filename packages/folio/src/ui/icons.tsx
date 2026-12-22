@@ -106,6 +106,24 @@ export const Icons = {
 		</>,
 		"Image",
 	),
+	Paperclip: make(
+		<path d="M20 11.5 12 19.4a5 5 0 0 1-7-7l8.3-8.3a3.3 3.3 0 0 1 4.7 4.7l-8.3 8.2a1.7 1.7 0 0 1-2.4-2.4l7.6-7.5" />,
+		"Paperclip",
+	),
+	Smile: make(
+		<>
+			<circle cx="12" cy="12" r="8.5" />
+			<path d="M8.5 14a4.2 4.2 0 0 0 7 0" />
+			<circle cx="9" cy="9.8" r="1" fill="currentColor" stroke="none" />
+			<circle cx="15" cy="9.8" r="1" fill="currentColor" stroke="none" />
+		</>,
+		"Smile",
+	),
+	Swap: make(<path d="M4 9h14l-3.5-3.5M20 15H6l3.5 3.5" />, "Swap"),
+	Expand: make(
+		<path d="M14 4.5h5.5V10M19.5 4.5 13 11M10 19.5H4.5V14M4.5 19.5 11 13" />,
+		"Expand",
+	),
 	Table: make(
 		<>
 			<rect x="3.5" y="4.5" width="17" height="15" rx="2" />

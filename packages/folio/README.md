@@ -68,15 +68,15 @@ editor.destroy();
 
 | JavaScript 文件 | 样式 | JS 体积（gzip） | 适用场景 |
 | --- | --- | --- | --- |
-| `folio.full.iife.js` 或 `folio.full.umd.js` | `style.css` | 各约 266 KB | 需要完整 Markdown 编辑功能的原生页面，内置 React 和 CodeMirror |
-| `folio.render.iife.js` | `render.css` | 约 19 KB | 只显示文档，含代码高亮和长文档分段渲染，无框架依赖 |
+| `folio.full.iife.js` 或 `folio.full.umd.js` | `style.css` | 各约 282 KB | 需要完整 Markdown 编辑功能的原生页面，内置 React 和 CodeMirror |
+| `folio.render.iife.js` | `render.css` | 约 20 KB | 只显示文档，含代码高亮和长文档分段渲染，无框架依赖 |
 | `folio.iife.js` 或 `folio.umd.js` | 可选 `modular.css` | 约 2.5 / 2.6 KB | 只需要原生输入区或自接扩展，含模块化 DOM 底座 |
 
 CDN 版首次就下载所选入口的全部 JavaScript，打开源码模式等功能时无须请求分包。只显示文档时用只读渲染器，省去编辑运行时的下载。
 
 **推荐用 ESM。** 有构建工具（Vite、webpack 等）的项目，请用上面的 `import` 方式，而不是 CDN 版：
 
-- **按需下载**：ESM 版的版本历史、源码视图、CodeMirror 等第一次用到才下载，首次下载约 108 KB（gzip，不含 React）。CDN 完整版不能分包，约 266 KB 一次下完。
+- **按需下载**：ESM 版的版本历史、源码视图、CodeMirror 等第一次用到才下载，首次下载约 125 KB（gzip，不含 React）。CDN 完整版不能分包，约 282 KB 一次下完。
 - **共用 React**：ESM 版用宿主的 React，CDN 完整版自带一份。React 项目里用 CDN 版，页面上会有两份 React。
 - **类型和摇树**：ESM 版有类型声明，打包工具可以去掉没用到的导出。
 
@@ -239,7 +239,7 @@ export const FolioEditor = defineComponent({
 完整编辑器的接口不绑定框架：`createEditor(element, options)` 是普通函数，原生页面、Vue、Svelte 都能直接调用，宿主不用写一行 React。**但它的界面是用 React 写的**，`createEditor` 内部会用 `react-dom/client` 的 `createRoot` 在容器里挂一棵 React 树。所以页面上总会运行一份 React，这一点要提前知道：
 
 - **ESM 要安装 `react` 和 `react-dom`（≥ 18.2）**：它们是 peer 依赖，原生页面和 Vue 页面也一样，漏装时构建会报找不到模块。完整编辑器的 CDN IIFE、UMD 和 `folio.standalone.js` 都已内置 React。
-- **体积**：React 19 的 `react` 加 `react-dom` 约 60 KB（gzip），这部分不算在编辑器 ESM 版的约 108 KB 首次下载里。
+- **体积**：React 19 的 `react` 加 `react-dom` 约 60 KB（gzip），这部分不算在编辑器 ESM 版的约 125 KB 首次下载里。
 - **宿主为 React 时用常规 ESM 入口**：编辑器和宿主共用同一份 React。内置 React 的 CDN IIFE、UMD 及 `folio.standalone.js` 会另外加载一份 React，适合宿主没有 React 的页面。
 - **与宿主框架互不干扰**：在 Vue 等页面里，React 树只挂在你给的容器里，`destroy()` 时卸载，不接触容器以外的 DOM，也不读写宿主的状态。
 - **服务端**：完整编辑器只在浏览器里运行，React 组件 `<FolioEditor />` 在服务端只输出占位。
@@ -287,7 +287,12 @@ export const FolioEditor = defineComponent({
 | `dropImport` | 拖入 `.md` 文件导入 | `true` |
 | `storageKey` | 自动将文档按块保存到 IndexedDB，模式、设置和主题保存在 localStorage。首次加载时会导入同键的旧草稿。保存会在停止输入约 0.5 秒后调度。不传则由你通过 `onChange` 自行保存 | — |
 | `onSave(editor)` | `Ctrl/⌘+S`；用 `editor.getMarkdown()` 读取全文 | 有 `storageKey` 时保存到本地 |
-| `uploadImage(file)` | 粘贴、拖入、选择的图片如何变成 URL | 转为 data URL |
+| `uploadImage(file)` | 存放粘贴、拖入、选择的图片，返回地址（见“图片、附件与表情”） | 转为 data URL |
+| `compressImages` | 存放前缩小大图：`true` / `false` / `{ maxSize, quality, minBytes }` | 没有 `uploadImage` 时开启，有则关闭 |
+| `imageToolbar` | 选中图片时的浮动工具栏：`true` / `false` / 自定义项数组 | `true` |
+| `attachments` | 附件（图片以外的文件）：`true` / `false` / `{ maxSize }`（字节） | `true`；没有 `uploadFile` 时上限 10 MB |
+| `uploadFile(file)` | 存放附件，返回地址 | 转为 data URL |
+| `emojis` | 表情面板：`true` / `false` / 自己的分组 | `true` |
 | `confirm(message)` | 新建、导入前的确认，可返回 Promise | `window.confirm` |
 | `sync` / `onSyncStatus` | 与文档服务核心同步（见“同步到服务端”）；挂载时读取，换一个对象会重新连接 / 同步状态变化回调 | — |
 | `versions` | 版本历史（见下文“版本历史”）：`true` / `false` / `{ auto: false }`（不自动保存，只保留手动保存的版本）。`false` 时不下载版本相关的代码 | `true` |
@@ -334,6 +339,36 @@ const comment = createEditor("#comment", {
 // 发布：comment.getHTML() 或 comment.getMarkdown()，然后 comment.setMarkdown("", { history: false }) 清空
 ```
 
+### 图片、附件与表情
+
+编辑器只负责界面，文件存到哪里由你决定：给一个接收 `File`、返回地址的函数即可。不给时文件转成 data URL 存进文档，适合演示和小文件。
+
+```ts
+const editor = createEditor("#editor", {
+	uploadImage: async (file) => (await myUpload(file)).url,
+	uploadFile: async (file) => (await myUpload(file)).url,
+	attachments: { maxSize: 50 * 1024 * 1024 },
+	// 上传前也先压缩（默认只压缩存进文档的图片）
+	compressImages: { maxSize: 2048, quality: 0.85, minBytes: 300 * 1024 },
+	imageToolbar: [
+		"alignLeft", "alignCenter", "alignRight", "|", "alt", "replace", "|", "view", "download",
+		{ key: "crop", title: "裁剪", icon: "<svg>…</svg>", onClick: (editor, event, block) => openCropper(block) },
+	],
+	emojis: [
+		{ label: "常用", emojis: ["👍", { emoji: "🚀", keywords: "rocket 发布" }, "(^_^)"] },
+	],
+});
+```
+
+- **插入**：粘贴、拖入、工具栏、`/` 菜单都可以，一次可以多个文件。块立即出现并显示“正在上传…”，图片先显示本地预览。
+- **失败**：函数抛错或 Promise 被拒绝时，块上显示“重试”和“移除”，几个文件互不影响。
+- **自己的图床**：空图片块和工具栏的“更换图片”都能填地址，也认图床给出的 Markdown 或 HTML 片段；附件同样可以填文件地址。这时不会调用上传函数。
+- **撤销**：插入一个文件是一步，上传完成不算新的一步。
+- **发布前检查**：上传完成前块里还没有地址，提交前先看 `editor.isUploading()`。
+- **压缩**：输出 WebP（浏览器不支持时用原格式）；动图、SVG 和压缩后反而更大的图片保持原样。
+- **图片工具栏**内置项：`alignLeft` `alignCenter` `alignRight` `alt` `replace` `view` `download`，`"|"` 为分隔线。
+- **表情**以普通文字插入光标处，内置约 470 个，可以用中文或英文搜索。`label` 可以是文案，也可以是消息键。
+
 ### 主题与语言
 
 主题（`light`、`dark`、`auto` 跟随系统）和语言（`zh`、`en` 或用 `registerLocale` 注册的语言）都能在运行中切换，编辑器的界面、菜单、浮层和加载提示一起变，文档内容不变。
@@ -369,6 +404,7 @@ ESM 构建（`@yumg/yueditor`、`@yumg/yueditor/react`）把较重的部分拆�
 | 大文档源码编辑器（CodeMirror） | 默认超过 1,000 块时，进入源码或双栏模式会下载，悬停或聚焦模式按钮可提前下载 | `virtualSource: false`，或始终未达到下载条件 |
 | 分段预览 | 默认超过 300 块空闲时提前下载。悬停或聚焦预览按钮也可提前下载 | `virtualPreview: false`，或始终未达到下载条件 |
 | 查找面板 | 第一次按 `Ctrl/⌘ + F` 时 | `shortcuts: false` |
+| 表情面板与表情数据 | 第一次打开表情面板时 | `emojis: false` |
 
 三个虚拟化选项都接受 `true`（始终启用）、`false`（关闭）、`"auto"`（按默认阈值启用）或配置对象。对象的字段可分别省略。
 
@@ -387,7 +423,7 @@ createEditor(element, {
 });
 ```
 
-首次下载（不含 React）约 359 KB，gzip 后约 108 KB；拆分前是 463 KB 和 135 KB。单文件版 `folio.standalone.js` 不分包，这些部分都在里面。
+首次下载（不含 React）约 413 KB，gzip 后约 125 KB。单文件版 `folio.standalone.js` 不分包，这些部分都在里面。
 
 **网络慢或下载失败时**：
 
@@ -485,7 +521,7 @@ Vue 里写 `<FolioView :markdown="body" scroller="window" @ready="onReady" />`�
 | `scroller` | 谁来滚动：默认 `"self"`，渲染器的根元素自己滚动，需要给父元素一个高度；`"window"` 跟随整页滚动，适合文章页；也可以传一个祖先元素。三种方式都支持分段渲染 |
 | `onReady` | 第一屏内容出现后调用一次，参数是同一组方法 |
 
-用 `defineBlock` 注册的自定义块照常输出它的 `toHtml`。内置块的属性在生成 HTML 前会先校验：标题级别只取 1–6，提示框类型和表格对齐只取内置值，链接和图片地址过滤 `javascript:` 等协议（包括夹带空白和控制字符的写法）。自定义块的 `toHtml` 和自定义按钮的图标由注册方自己负责转义，渲染器不会再处理。
+用 `defineBlock` 注册的自定义块照常输出它的 `toHtml`。内置块的属性在生成 HTML 前会先校验：标题级别只取 1–6，提示框类型和表格对齐只取内置值，链接和图片地址过滤 `javascript:` 等协议（包括夹带空白和控制字符的写法），`data:` 只允许图片，以及浏览器只会下载、不会打开的附件。自定义块的 `toHtml` 和自定义按钮的图标由注册方自己负责转义，渲染器不会再处理。
 
 **服务端渲染**：`<FolioView>` 在服务端输出正文。虚拟化启用时，它先输出若干段，并用估算高度的占位元素代表其余内容。浏览器接管视口内的服务端段。高亮器在浏览器按需下载。若需要在 React 服务端 HTML 中生成高亮，可先 `await loadHighlighter()`（从 `render-react` 导入），否则浏览器会在接管时补上高亮。
 
@@ -529,12 +565,13 @@ const { html } = renderToHtml({ markdown }, { shell: true, scroller: "window" })
 - `theme` 是受控值，传了就要同时传 `onThemeChange`，否则顶栏的主题按钮点了不会变；只要初始值时用 `defaultTheme`。
 - `value` 是受控 Markdown，每次修改都要生成整篇文本。长文档用 `defaultValue`，在 `onChange` 里防抖后调用 `getMarkdown()`。
 - `storageKey` 在同一个域名下要每篇文档唯一，两个编辑器用同一个键会互相覆盖草稿和版本。数据只在当前浏览器里，不能代替服务端保存。
-- 图片默认转成 data URL 存进文档，大图会让文档和版本变得很大。正式使用时提供 `uploadImage`，返回上传后的地址。
+- 图片和附件默认转成 data URL 存进文档，图片虽然会先压缩，多了仍会让文档和版本变得很大。正式使用时提供 `uploadImage` 和 `uploadFile`，返回上传后的地址。
+- 上传完成前，图片和附件的地址是空的。发布前用 `editor.isUploading()` 确认已经传完。
 - `confirm` 默认用 `window.confirm`，在不允许弹窗的环境（如部分嵌入式 WebView）里要换成自己的对话框。
 
 **内容**
 
-- 下划线、颜色、字号在 Markdown 里保存为 `<u>`、`<span style>`。在别处渲染这份 Markdown 时，渲染器要允许内联 HTML，清洗白名单要放行 `u` 和 `span` 的 `style`，否则文字还在，格式会丢。
+- 下划线、颜色、字号在 Markdown 里保存为 `<u>`、`<span style>`。在别处渲染这份 Markdown 时，渲染器要允许内联 HTML，清洗白名单要放行 `u` 和 `span` 的 `style`，否则文字还在，格式会丢。图片的宽度和对齐写成 `<img width>` 和 `<p align>`，附件写成 `<a download>`；`getHTML()` 里图片的宽度和对齐在 `figure`、`img` 的 `style` 上。用 data URL 存图片时，还要放行 `data:image/`。
 - `getHTML()` 会转义文字、把 `javascript:` 这类链接换成 `#`，但它在浏览器里生成，用户可以绕过。存到服务端或展示给其他人之前，仍要在服务端按自己的白名单清洗。
 
 **服务端渲染**
@@ -562,6 +599,7 @@ React 中通过 `ref` 获取，原生用法由 `createEditor` 返回（另有 `u
 | `getMarkdown()` / `setMarkdown(md, { history? })` | 读写 Markdown。`getMarkdown()` 按需拼接全文，复用未改动且列表上下文相同的块文本。生成结果缓存到下次修改。`history: false` 同时清空撤销栈 |
 | `getBlocks()` / `setBlocks(blocks)` | 读写块数组 |
 | `getHTML()` / `getTitle()` | 导出 HTML / 文档标题（第一个标题或第一行） |
+| `isUploading()` | 是否还有图片或附件没存完；发布前检查 |
 | `getMode()` / `setMode()`、`getTheme()` / `setTheme()`、`getSettings()` / `setSettings()` | 视图状态 |
 | `focus("start" \| "end")`、`undo()`、`redo()` | 编辑 |
 | `insertBlock(type, props?)`、`setBlockType(type, props?)`、`toggleMark("bold")` | 和工具栏按钮相同的操作；`toggleMark` 接受 `bold` `italic` `underline` `strike` `code` |
@@ -691,7 +729,7 @@ createEditor(el, {
 
 内置顶栏项：`logo` `title` `mode` `undo` `redo` `toolbar` `outline` `focus` `file` `history` `settings` `help` `theme`。
 
-内置工具栏项：`insert` `undo` `redo` `painter` `clearFormat` `blockType` `fontSize` `bold` `italic` `underline` `strike` `code` `color` `highlight` `align` `bulleted` `numbered` `indent` `outdent` `lineHeight` `todo` `link` `quote` `callout` `codeBlock` `table` `image` `divider`，`"|"` 为分隔线。
+内置工具栏项：`insert` `undo` `redo` `painter` `clearFormat` `blockType` `fontSize` `bold` `italic` `underline` `strike` `code` `color` `highlight` `align` `bulleted` `numbered` `indent` `outdent` `lineHeight` `todo` `link` `quote` `callout` `codeBlock` `table` `image` `attachment` `emoji` `divider`，`"|"` 为分隔线。
 
 ### Markdown 里的样式
 
@@ -699,6 +737,8 @@ Markdown 没有下划线、颜色、字号、对齐的语法，Folio 用在其�
 
 - 下划线：`<u>文字</u>`（快捷键 `Ctrl/⌘ + U`）
 - 文字颜色 / 背景色 / 字号：`<span style="color: #245bdb; background-color: #ffd00059; font-size: 19px">文字</span>`
+- 图片宽度 / 对齐：`<img src="a.png" alt="说明" width="50%">`，靠左或靠右时外面加 `<p align="right">`；没有调整过的图片仍是 `![说明](a.png)`，单独设置的图片说明写在标题里：`![替代文字](a.png "说明")`
+- 附件：`<a href="…" download="报告.pdf" data-size="20480">报告.pdf</a>`
 - 对齐 / 行高 / 正文缩进：写在块末尾的注释里，`正文 <!-- indent: 1; align: center; line-height: 2 -->`，其他渲染器不会显示它。
 
 ### 自定义块

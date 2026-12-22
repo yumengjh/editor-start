@@ -32,6 +32,7 @@ const lazyEditorParts = [
 	{ part: "source and split views", marker: "fo-split-divider" },
 	{ part: "CodeMirror source editor", marker: "fo-ln-active" },
 	{ part: "find panel", marker: "fo-find-count" },
+	{ part: "emoji panel", marker: "fo-emoji-grid" },
 ];
 
 const lazyParts = [
