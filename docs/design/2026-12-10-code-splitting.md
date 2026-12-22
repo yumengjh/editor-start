@@ -33,7 +33,7 @@ ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 12 个文件，约
 
 虚拟滚动的代码在下载期间，不超过 1000 块的文档先完整渲染，下载完再切换到虚拟列表；超过 1000 块时完整渲染太慢，会显示加载提示，下载完再渲染。
 
-`dist/folio.standalone.js` 是可以自托管的单文件 ESM，内置 React（约 302 KB gzip）。普通 `<script>` 可改用 CDN 完整版 `dist/folio.full.iife.js` 或 `dist/folio.full.umd.js`（各约 266 KB gzip）。这三份产物都内联 React、CodeMirror 和异步模块，浏览器首次下载整个脚本。
+`dist/folio.standalone.js` 是可以自托管的单文件 ESM，内置 React（约 321 KB gzip）。普通 `<script>` 可改用 CDN 完整版 `dist/folio.full.iife.js` 或 `dist/folio.full.umd.js`（各约 283 KB gzip）。这三份产物都内联 React、CodeMirror 和异步模块，浏览器首次下载整个脚本。
 
 ### 实现位置
 
@@ -118,7 +118,7 @@ ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 12 个文件，约
 - 浏览器端的三个入口都不能静态依赖高亮器和分段渲染核心，`e2e/chunks.spec.ts` 会检查这一点。
 - 渲染器不包含编辑器、工具栏、版本控制和 CodeMirror。
 
-CDN 版 `dist/folio.render.iife.js` 面向直接用普通 `<script>` 的页面，将分段渲染核心与代码高亮器内联到同一个文件（约 19 KB gzip）。这样长文档和含代码块的文档只需要一个 JS 文件，CSS 仍单独引入。长文档仍仅渲染视口附近的分段。完整编辑器和模块化底座的 IIFE 也采用单文件输出，三个入口通过 `output.extend: true` 共用 `window.Folio`。
+CDN 版 `dist/folio.render.iife.js` 面向直接用普通 `<script>` 的页面，将分段渲染核心与代码高亮器内联到同一个文件（约 20 KB gzip）。这样长文档和含代码块的文档只需要一个 JS 文件，CSS 仍单独引入。长文档仍仅渲染视口附近的分段。完整编辑器和模块化底座的 IIFE 也采用单文件输出，三个入口通过 `output.extend: true` 共用 `window.Folio`。
 
 ## 怎样确认边界没有退化
 

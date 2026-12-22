@@ -9,6 +9,8 @@ Folio 是一个基于**块**的 Markdown 编辑器。每一段、每个列表项
 - 输入 \`/\` 唤出块菜单，插入标题、列表、代码、表格、图片……
 - 选中文字，使用浮动工具栏设置 **粗体**、*斜体*、<u>下划线</u>、~~删除线~~、\`行内代码\` 和 [链接](https://commonmark.org)
 - 直接书写 Markdown：行首输入 \`# \`、\`- \`、\`1. \`、\`[] \`、\`> \` 会自动转换
+- 粘贴或拖入图片和文件即可插入；点选图片可以调整宽度、对齐和说明，附件会显示为可下载的卡片
+- 点工具栏的笑脸，或在 \`/\` 菜单里选“表情”，用中文或英文搜索表情 🎉
 - 拖动左侧的 ⋮⋮ 手柄调整顺序，点击它打开块菜单
 - 按 \`Esc\` 选中当前块，\`Shift + ↑/↓\` 扩选，\`Ctrl/⌘ + C\` 复制为 Markdown
 
@@ -56,6 +58,8 @@ Folio is a **block-based** Markdown editor. Every paragraph, list item and table
 - Type \`/\` to open the block menu and insert headings, lists, code, tables, images…
 - Select text to format it as **bold**, *italic*, <u>underline</u>, ~~strikethrough~~, \`inline code\` or a [link](https://commonmark.org)
 - Just write Markdown: \`# \`, \`- \`, \`1. \`, \`[] \` and \`> \` at the start of a line convert automatically
+- Paste or drop images and files to insert them; click an image to change its width, alignment and caption, attachments become cards you can download
+- Click the smiley in the toolbar, or pick “Emoji” in the \`/\` menu, and search in English or Chinese 🎉
 - Drag the ⋮⋮ handle to reorder blocks, click it for the block menu
 - Press \`Esc\` to select a block, \`Shift + ↑/↓\` to extend, \`Ctrl/⌘ + C\` to copy as Markdown
 

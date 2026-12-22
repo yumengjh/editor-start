@@ -68,7 +68,7 @@ editor.destroy();
 
 | JavaScript 文件 | 样式 | JS 体积（gzip） | 适用场景 |
 | --- | --- | --- | --- |
-| `folio.full.iife.js` 或 `folio.full.umd.js` | `style.css` | 各约 282 KB | 需要完整 Markdown 编辑功能的原生页面，内置 React 和 CodeMirror |
+| `folio.full.iife.js` 或 `folio.full.umd.js` | `style.css` | 各约 283 KB | 需要完整 Markdown 编辑功能的原生页面，内置 React 和 CodeMirror |
 | `folio.render.iife.js` | `render.css` | 约 20 KB | 只显示文档，含代码高亮和长文档分段渲染，无框架依赖 |
 | `folio.iife.js` 或 `folio.umd.js` | 可选 `modular.css` | 约 2.5 / 2.6 KB | 只需要原生输入区或自接扩展，含模块化 DOM 底座 |
 
@@ -76,7 +76,7 @@ CDN 版首次就下载所选入口的全部 JavaScript，打开源码模式等�
 
 **推荐用 ESM。** 有构建工具（Vite、webpack 等）的项目，请用上面的 `import` 方式，而不是 CDN 版：
 
-- **按需下载**：ESM 版的版本历史、源码视图、CodeMirror 等第一次用到才下载，首次下载约 125 KB（gzip，不含 React）。CDN 完整版不能分包，约 282 KB 一次下完。
+- **按需下载**：ESM 版的版本历史、源码视图、CodeMirror 等第一次用到才下载，首次下载约 125 KB（gzip，不含 React）。CDN 完整版不能分包，约 283 KB 一次下完。
 - **共用 React**：ESM 版用宿主的 React，CDN 完整版自带一份。React 项目里用 CDN 版，页面上会有两份 React。
 - **类型和摇树**：ESM 版有类型声明，打包工具可以去掉没用到的导出。
 
@@ -366,7 +366,7 @@ const editor = createEditor("#editor", {
 - **撤销**：插入一个文件是一步，上传完成不算新的一步。
 - **发布前检查**：上传完成前块里还没有地址，提交前先看 `editor.isUploading()`。
 - **压缩**：输出 WebP（浏览器不支持时用原格式）；动图、SVG 和压缩后反而更大的图片保持原样。
-- **图片工具栏**内置项：`alignLeft` `alignCenter` `alignRight` `alt` `replace` `view` `download`，`"|"` 为分隔线。
+- **图片工具栏**内置项：`alignLeft` `alignCenter` `alignRight` `alt` `replace` `view` `download`，`"|"` 为分隔线。只想在默认按钮后面加自己的，用导出的 `DEFAULT_IMAGE_TOOLBAR`：`imageToolbar: [...DEFAULT_IMAGE_TOOLBAR, "|", myItem]`。
 - **表情**以普通文字插入光标处，内置约 470 个，可以用中文或英文搜索。`label` 可以是文案，也可以是消息键。
 
 ### 主题与语言
