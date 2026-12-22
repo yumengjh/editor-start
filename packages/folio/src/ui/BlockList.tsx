@@ -91,6 +91,7 @@ export function BlockList(props: Props) {
 	const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null);
 	const overlay = useRef<HTMLDivElement>(null);
 	const [textSelection] = useState(() => new TextSelectionController(store));
+	const touchPress = useRef(false);
 	const dragSelect = useRef<{
 		pointerId: number;
 		from: string;
@@ -211,6 +212,9 @@ export function BlockList(props: Props) {
 			)
 		)
 			return;
+		// A finger may be starting a scroll: act on the finished tap instead.
+		touchPress.current = e.pointerType === "touch";
+		if (touchPress.current) return;
 		// Presses on text select text; the rest of the surface selects blocks.
 		if (textSelection.pointerDown(e.nativeEvent)) return;
 		const id = blockIdAtNode(e.currentTarget, target);
@@ -558,7 +562,17 @@ export function BlockList(props: Props) {
 		uploads.insertAfter(blockAt(e.clientX, e.clientY), files);
 	};
 
-	const onClickBelow = (e: React.MouseEvent<HTMLDivElement>) => {
+	const onClick = (e: React.MouseEvent<HTMLDivElement>) => {
+		if (touchPress.current && e.target instanceof Element) {
+			touchPress.current = false;
+			const id = blockIdAtNode(e.currentTarget, e.target);
+			if (id && e.target.closest("[data-select-on-click]")) {
+				(document.activeElement as HTMLElement | null)?.blur();
+				store.select([id]);
+				return;
+			}
+			store.clearSelection();
+		}
 		if (readOnly || e.target !== e.currentTarget) return;
 		const blocksEl = root.current?.querySelector(".fo-blocks");
 		const bottom = blocksEl?.getBoundingClientRect().bottom ?? 0;
@@ -611,7 +625,7 @@ export function BlockList(props: Props) {
 				e.dataTransfer.types.includes("Files") && e.preventDefault()
 			}
 			onDrop={onDrop}
-			onClick={onClickBelow}
+			onClick={onClick}
 		>
 			{virtual && runtime ? (
 				<runtime.VirtualList

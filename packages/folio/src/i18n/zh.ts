@@ -171,6 +171,14 @@ export const zh: Messages = {
 		lineHeight: "行高",
 		default: "默认",
 	},
+	keyboard: {
+		label: "键盘工具栏",
+		format: "文字样式",
+		hide: "收起键盘",
+		show: "回到键盘",
+		check: "勾选",
+		heading: "标题",
+	},
 	outline: {
 		title: "大纲",
 		empty: "添加标题后会显示在这里",

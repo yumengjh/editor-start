@@ -173,6 +173,183 @@ export const DEFAULT_IMAGE_TOOLBAR: ImageToolbarItem[] = [
 	"download",
 ];
 
+/** Where the caret is; the keyboard toolbar shows other buttons in each. */
+export type KeyboardToolbarContext =
+	| "text"
+	/** Text is selected. */
+	| "selection"
+	| "list"
+	| "table"
+	| "code"
+	/** Whole blocks are selected, such as an image. */
+	| "block"
+	/** The Markdown source editor. */
+	| "source";
+/** Built-in buttons of the keyboard toolbar; "format" opens the style panel. */
+export type KeyboardToolbarItemName =
+	| "format"
+	/** Steps through heading 1, 2, 3 and back to a paragraph. */
+	| "heading"
+	| "h1"
+	| "h2"
+	| "h3"
+	/** Copies the format; select text and tap again to apply it. */
+	| "painter"
+	| "bold"
+	| "italic"
+	| "underline"
+	| "strike"
+	| "code"
+	| "highlight"
+	| "link"
+	| "clearFormat"
+	| "bulleted"
+	| "numbered"
+	/** Makes a to-do; on a to-do, checks it off. */
+	| "todo"
+	| "quote"
+	| "callout"
+	| "codeBlock"
+	| "indent"
+	| "outdent"
+	| "image"
+	| "attachment"
+	| "divider"
+	| "emoji"
+	| "undo"
+	| "redo"
+	| "addRow"
+	| "addRowAbove"
+	| "addColumn"
+	| "addColumnLeft"
+	| "deleteRow"
+	| "deleteColumn"
+	| "deleteTable"
+	| "moveUp"
+	| "moveDown"
+	| "duplicate"
+	| "copyMarkdown"
+	| "delete";
+export type KeyboardToolbarItem = KeyboardToolbarItemName | CustomItem;
+export type KeyboardToolbarItems = Record<
+	KeyboardToolbarContext,
+	KeyboardToolbarItem[]
+>;
+
+/**
+ * About six buttons fit before scrolling. Style, undo and redo keep their
+ * places (4 to 6) while writing; what deletes comes after the scroll.
+ */
+export const DEFAULT_KEYBOARD_TOOLBAR: KeyboardToolbarItems = {
+	text: [
+		"heading",
+		"todo",
+		"bulleted",
+		"format",
+		"undo",
+		"redo",
+		"image",
+		"numbered",
+		"bold",
+		"quote",
+		"indent",
+		"outdent",
+		"attachment",
+		"moveUp",
+		"moveDown",
+		"duplicate",
+		"delete",
+		"painter",
+		"emoji",
+	],
+	selection: [
+		"bold",
+		"highlight",
+		"underline",
+		"format",
+		"link",
+		"strike",
+		"heading",
+		"code",
+		"italic",
+		"clearFormat",
+		"painter",
+		"undo",
+		"redo",
+	],
+	list: [
+		"outdent",
+		"indent",
+		"todo",
+		"format",
+		"undo",
+		"redo",
+		"bulleted",
+		"numbered",
+		"bold",
+		"heading",
+		"moveUp",
+		"moveDown",
+		"image",
+		"duplicate",
+		"delete",
+		"painter",
+		"emoji",
+	],
+	table: [
+		"addRow",
+		"addColumn",
+		"bold",
+		"format",
+		"undo",
+		"redo",
+		"addRowAbove",
+		"addColumnLeft",
+		"deleteRow",
+		"deleteColumn",
+		"moveUp",
+		"moveDown",
+		"deleteTable",
+		"emoji",
+	],
+	code: [
+		"outdent",
+		"indent",
+		"undo",
+		"redo",
+		"moveUp",
+		"moveDown",
+		"duplicate",
+		"delete",
+	],
+	block: [
+		"moveUp",
+		"moveDown",
+		"duplicate",
+		"delete",
+		"undo",
+		"redo",
+		"copyMarkdown",
+	],
+	source: [
+		"heading",
+		"todo",
+		"bulleted",
+		"format",
+		"undo",
+		"redo",
+		"bold",
+		"link",
+		"image",
+		"numbered",
+		"indent",
+		"outdent",
+		"code",
+		"quote",
+		"emoji",
+	],
+};
+
 /** One tab of the emoji panel. */
 export interface EmojiGroup {
 	/** A message key or literal text. */
@@ -260,6 +437,19 @@ export interface FolioOptions {
 	header?: boolean | HeaderItem[];
 	/** Formatting toolbar: true (default items), false, or your own item list. */
 	toolbar?: boolean | ToolbarItem[];
+	/**
+	 * Toolbar above the phone keyboard. "auto" (default) shows it on devices
+	 * whose main pointer is a finger, where it replaces the floating toolbar
+	 * and, on narrow screens, the formatting toolbar. `true` always shows it,
+	 * `false` never. Pass lists to change the buttons of some contexts.
+	 */
+	keyboardToolbar?: boolean | "auto" | Partial<KeyboardToolbarItems>;
+	/**
+	 * Zooming the page by touch inside the editor. "pinch" (default): only
+	 * with two fingers; tapping buttons quickly or opening a field never
+	 * zooms. `false`: not at all, for apps. `true`: whatever the browser does.
+	 */
+	touchZoom?: boolean | "pinch";
 	/** Word count / status line at the bottom. Default true. */
 	statusbar?: boolean;
 	/** Logo in the header: SVG markup / element, or false. */

@@ -36,6 +36,8 @@ export interface ViewOptions {
 	placeholder?: string | false;
 	attachments: boolean;
 	emojis: boolean;
+	/** The toolbar above the phone keyboard is on. */
+	keyboardToolbar: boolean;
 	/** Dropped Markdown files replace the document instead of being attached. */
 	dropImport: boolean;
 }
@@ -67,6 +69,8 @@ export interface Runtime {
 	uploads: Uploads;
 	/** Opens the emoji panel next to `anchor`. */
 	emoji: { current: OpenEmoji | null };
+	/** `hidden`: a panel stands in for the phone keyboard, so fields ask for none. */
+	keyboard: { hidden: boolean };
 	/** Ask the inline toolbar to open its link field for the current selection. */
 	linkListeners: Set<() => void>;
 	requestLink(): void;

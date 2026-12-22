@@ -1376,6 +1376,247 @@ body.fo-dragging-blocks * {
 	line-height: 1;
 }
 
+/* ----------------------- keyboard toolbar ----------------------- */
+
+/* Room for the dock, so the text scrolls above it. */
+.folio:not([data-layout="compact"]) {
+	box-sizing: border-box;
+	padding-bottom: var(--fo-dock, 0);
+}
+.fo-dock {
+	position: fixed;
+	top: 0;
+	left: 0;
+	width: 100%;
+	border-top: 1px solid var(--fo-border-strong);
+	background: var(--fo-bg-1);
+	color: var(--fo-text);
+	font-size: 16px;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-tap-highlight-color: transparent;
+}
+.fo-dock:not([data-keyboard]) {
+	padding-bottom: env(safe-area-inset-bottom);
+}
+.fo-dock-bar {
+	display: flex;
+	align-items: center;
+	height: 48px;
+}
+.fo-dock-bar .fo-icon-btn {
+	flex: none;
+	min-width: 44px;
+	height: 40px;
+	border-radius: 9px;
+	color: var(--fo-text);
+}
+.fo-dock-bar > .fo-icon-btn {
+	width: 48px;
+	height: 48px;
+	border-radius: 0;
+}
+.fo-dock-bar > .fo-icon-btn:first-child {
+	border-right: 1px solid var(--fo-border);
+}
+.fo-dock-bar > .fo-icon-btn:last-child {
+	border-left: 1px solid var(--fo-border);
+}
+.fo-dock-items {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	overflow-x: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: none;
+}
+.fo-dock-items::-webkit-scrollbar {
+	display: none;
+}
+.fo-dock-items .fo-icon-btn {
+	touch-action: pan-x;
+}
+.fo-dock-panel {
+	position: relative;
+	height: var(--fo-panel, 300px);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	border-top: 1px solid var(--fo-border);
+}
+.fo-dock-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+	gap: 14px 4px;
+	padding: 16px 10px;
+}
+.fo-dock-grid button {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 6px;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: var(--fo-text);
+	font-size: 13px;
+}
+.fo-dock-tile {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 54px;
+	height: 54px;
+	border-radius: 14px;
+	background: var(--fo-elev);
+}
+.fo-dock-format {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding: 14px;
+}
+.fo-dock-types {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 8px;
+}
+.fo-dock-types button {
+	height: 44px;
+	padding: 0 4px;
+	overflow: hidden;
+	border: 0;
+	border-radius: 10px;
+	background: var(--fo-elev);
+	color: var(--fo-text);
+	font-size: 15px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.fo-dock-types button.on {
+	background: var(--fo-primary);
+	color: var(--fo-bg);
+}
+.fo-dock-row {
+	display: flex;
+	flex: none;
+	overflow: hidden;
+	border-radius: 10px;
+	background: var(--fo-elev);
+}
+.fo-dock-row .fo-icon-btn {
+	flex: 1;
+	height: 44px;
+	border-radius: 0;
+	color: var(--fo-text);
+}
+/* A tap leaves "hover" behind on touch screens. */
+.fo-dock .fo-icon-btn:hover:not(:disabled, .on) {
+	background: transparent;
+}
+.fo-dock .fo-icon-btn.on {
+	background: var(--fo-accent-soft);
+	color: var(--fo-primary);
+}
+.fo-dock-label {
+	color: var(--fo-text-2);
+	font-size: 13px;
+}
+/* Rows that swipe, up to the panel's edge. */
+.fo-dock-colors > div,
+.fo-dock-chips > div {
+	display: flex;
+	gap: 8px;
+	margin: 0 -14px;
+	padding: 0 14px;
+	overflow-x: auto;
+	overscroll-behavior-x: contain;
+	scrollbar-width: none;
+}
+.fo-dock-chips > div {
+	margin-top: 6px;
+}
+.fo-dock-chips button {
+	flex: none;
+	min-width: 50px;
+	height: 40px;
+	padding: 0 10px;
+	border: 0;
+	border-radius: 10px;
+	background: var(--fo-elev);
+	color: var(--fo-text);
+	font-size: 15px;
+}
+.fo-dock-chips button.on {
+	background: var(--fo-primary);
+	color: var(--fo-bg);
+}
+.fo-dock-chips button:disabled {
+	opacity: 0.4;
+}
+.fo-dock-colors button {
+	flex: none;
+	display: flex;
+	width: 32px;
+	align-items: center;
+	justify-content: center;
+	height: 40px;
+	padding: 0;
+	border: 0;
+	background: transparent;
+}
+.fo-dock-colors button:disabled {
+	opacity: 0.4;
+}
+.fo-dock-colors i {
+	width: 25px;
+	height: 25px;
+	border-radius: 50%;
+	box-shadow: inset 0 0 0 1px var(--fo-border-strong);
+}
+/* "None": a struck circle. */
+.fo-dock-colors button:first-child i {
+	background: linear-gradient(
+		135deg,
+		transparent 47%,
+		var(--fo-danger) 47% 53%,
+		transparent 53%
+	);
+}
+.fo-dock-colors button.on i {
+	box-shadow:
+		0 0 0 2px var(--fo-bg-1),
+		0 0 0 4px var(--fo-primary);
+}
+
+/* --------------------------- touch zoom --------------------------- */
+
+/* touchZoom: quick taps are not double taps. On every element, because
+   touch-action does not inherit; :where() lets handles and bars narrow it. */
+[data-zoom="pinch"],
+:where([data-zoom="pinch"] *) {
+	touch-action: manipulation;
+}
+[data-zoom="none"],
+:where([data-zoom="none"] *) {
+	touch-action: pan-x pan-y;
+}
+[data-zoom] {
+	-webkit-text-size-adjust: 100%;
+	text-size-adjust: 100%;
+}
+/* iOS zooms in on a field with text under 16px when it gets the focus. */
+@media (pointer: coarse) {
+	[data-zoom] :is(input, textarea, select, .fo-code-area, .cm-editor),
+	[data-zoom] .fo-rich {
+		font-size: max(16px, 1em);
+	}
+	/* Markers and text share a size, also where narrow editors use 15px. */
+	[data-zoom] .fo-workspace {
+		font-size: 16px;
+	}
+}
+
 /* ------------------------- emoji panel ------------------------- */
 
 .fo-emoji-panel {
@@ -1464,6 +1705,25 @@ body.fo-dragging-blocks * {
 .fo-emoji:focus-visible {
 	outline: 2px solid var(--fo-primary);
 	outline-offset: -2px;
+}
+.fo-emoji-panel.docked {
+	width: 100%;
+	max-width: none;
+	height: 100%;
+}
+.fo-emoji-panel.docked .fo-emoji-tab {
+	height: 40px;
+	font-size: 1.25rem;
+}
+.fo-emoji-panel.docked .fo-emoji-list {
+	flex: 1;
+	min-height: 0;
+}
+.fo-emoji-panel.docked .fo-emoji-grid:not([data-text]) {
+	grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+}
+.fo-emoji-panel.docked .fo-emoji {
+	font-size: 1.65rem;
 }
 .fo-emoji-empty {
 	margin: 0;

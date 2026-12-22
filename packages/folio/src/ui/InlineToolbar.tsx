@@ -90,7 +90,9 @@ export function InlineToolbar() {
 	const refresh = useCallback(() => {
 		if (pointerDown.current) return;
 		setState(
+			// Phones show their own menu here; the keyboard toolbar has the format.
 			runtime.options.inlineToolbar &&
+				!runtime.options.keyboardToolbar &&
 				runtime.store.state.settings.inlineToolbar
 				? currentSelection(runtime)
 				: null,

@@ -1,0 +1,521 @@
+import { readFileSync } from "node:fs";
+import { devices, expect, type Page, test } from "@playwright/test";
+
+/*
+ * The editor on a phone: a finger as the pointer, and a keyboard that only
+ * shows as a smaller visual viewport. Chromium has no phone keyboard to open,
+ * so the tests shrink a stand-in viewport and send the input events that
+ * phone keyboards send. Real keyboards need checking by hand.
+ */
+
+const { defaultBrowserType: _, ...phone } = devices["iPhone 13"];
+test.use(phone);
+
+const dist = new URL("../packages/folio/dist/", import.meta.url);
+const SVG =
+	'<svg xmlns="http://www.w3.org/2000/svg" width="300" height="150"><rect width="300" height="150" fill="#59c"/></svg>';
+const KEYBOARD = 300;
+
+async function open(page: Page, value: string, options = "{}") {
+	await page.addInitScript(() => {
+		const vv = new EventTarget() as EventTarget & Record<string, number>;
+		Object.assign(vv, { offsetTop: 0, offsetLeft: 0, scale: 1 });
+		Object.defineProperty(vv, "width", { get: () => window.innerWidth });
+		let covered = 0;
+		Object.defineProperty(vv, "height", {
+			get: () => window.innerHeight - covered,
+		});
+		Object.defineProperty(window, "visualViewport", { value: vv });
+		Object.assign(window, {
+			keyboard: (height: number) => {
+				covered = height;
+				vv.dispatchEvent(new Event("resize"));
+			},
+		});
+	});
+	await page.route("http://folio.test/**", (route) => {
+		const name = new URL(route.request().url()).pathname.slice(1);
+		if (!name)
+			return route.fulfill({
+				contentType: "text/html",
+				body: `<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"></head><body style="margin:0"><div id="a" style="height:100vh"></div><script type="module">
+import { createEditor } from "/folio.standalone.js";
+window.a = createEditor("#a", { locale: "zh", versions: false, defaultValue: ${JSON.stringify(value)}, ...(${options}) });
+</script></body></html>`,
+			});
+		if (name.endsWith(".svg"))
+			return route.fulfill({ contentType: "image/svg+xml", body: SVG });
+		return route.fulfill({
+			contentType: name.endsWith(".css") ? "text/css" : "text/javascript",
+			body: readFileSync(new URL(name, dist)),
+		});
+	});
+	await page.goto("http://folio.test/");
+	await page.locator("[data-rich]").first().waitFor();
+}
+
+// biome-ignore lint/suspicious/noExplicitAny: the page's globals
+const run = <T>(page: Page, fn: (w: any) => T) =>
+	page.evaluate(`(${fn.toString()})(window)`) as Promise<T>;
+const markdown = (page: Page) =>
+	page.evaluate(
+		() =>
+			(
+				window as unknown as { a: { getMarkdown(): string } }
+			).a.getMarkdown() as string,
+	);
+const keyboard = (page: Page, height: number) =>
+	page.evaluate(
+		(h) =>
+			(window as unknown as { keyboard(h: number): void }).keyboard(h),
+		height,
+	);
+const bar = (page: Page) => page.getByRole("toolbar", { name: "键盘工具栏" });
+const button = (page: Page, name: string) =>
+	bar(page).getByRole("button", { name, exact: true });
+const rich = (page: Page, index = 0) =>
+	page.locator(".fo-blocks [data-rich]").nth(index);
+
+/** Put the caret in a block; `at` counts characters. */
+async function caret(page: Page, index: number, at: number, to = at) {
+	await rich(page, index).tap();
+	await rich(page, index).evaluate(
+		(el, [from, to]) => {
+			const node = el.firstChild ?? el;
+			window.getSelection()?.setBaseAndExtent(node, from, node, to);
+		},
+		[at, to],
+	);
+}
+
+/** An event a phone keyboard sends with no usable key event before it. */
+const input = (page: Page, inputType: string, data: string | null = null) =>
+	page.evaluate(
+		([inputType, data]) =>
+			document.activeElement?.dispatchEvent(
+				new InputEvent("beforeinput", {
+					inputType: inputType as string,
+					data,
+					bubbles: true,
+					cancelable: true,
+				}),
+			),
+		[inputType, data],
+	);
+
+test("the toolbar sits on the keyboard and the text stays above it", async ({
+	page,
+}) => {
+	const lines = Array.from({ length: 40 }, (_, i) => `第 ${i} 行`);
+	await open(page, lines.join("\n\n"));
+	await expect(bar(page)).toHaveCount(0);
+	await expect(page.locator(".fo-format-toolbar")).toHaveCount(0);
+
+	await rich(page, 12).tap();
+	await expect(bar(page)).toBeVisible();
+	await keyboard(page, KEYBOARD);
+	const height = page.viewportSize()?.height ?? 0;
+	const box = await page.locator(".fo-dock").boundingBox();
+	expect((box?.y ?? 0) + (box?.height ?? 0)).toBeCloseTo(height - KEYBOARD, 0);
+
+	const text = await rich(page, 12).boundingBox();
+	expect((text?.y ?? 0) + (text?.height ?? 0)).toBeLessThanOrEqual(box?.y ?? 0);
+	const scroller = await page.locator(".fo-editor-scroller").boundingBox();
+	expect((scroller?.y ?? 0) + (scroller?.height ?? 0)).toBeLessThanOrEqual(
+		(box?.y ?? 0) + 1,
+	);
+
+	await button(page, "收起键盘").tap();
+	await keyboard(page, 0);
+	await expect(bar(page)).toHaveCount(0);
+	expect(
+		await run(page, (w) => w.a.root.style.getPropertyValue("--fo-dock")),
+	).toBe("");
+});
+
+test("a panel takes the keyboard's place and keeps the caret", async ({
+	page,
+}) => {
+	await open(page, "开头结尾");
+	await caret(page, 0, 2);
+	await keyboard(page, KEYBOARD);
+	const before = await bar(page).boundingBox();
+
+	await button(page, "插入").tap();
+	// Still sliding away: the toolbar must not jump.
+	expect((await bar(page).boundingBox())?.y).toBeCloseTo(before?.y ?? 0, 0);
+	await keyboard(page, 0);
+	expect((await bar(page).boundingBox())?.y).toBeCloseTo(before?.y ?? 0, 0);
+	await expect(rich(page)).toBeFocused();
+	await expect(rich(page)).toHaveAttribute("inputmode", "none");
+
+	await button(page, "回到键盘").tap();
+	await expect(rich(page)).not.toHaveAttribute("inputmode");
+	await keyboard(page, KEYBOARD);
+	await expect(page.locator(".fo-dock-panel")).toHaveCount(0);
+	await page.keyboard.type("中");
+	expect(await markdown(page)).toBe("开头中结尾\n");
+
+	await button(page, "插入").tap();
+	await page.locator(".fo-dock-panel").getByText("待办", { exact: false }).tap();
+	await page.keyboard.type("买水");
+	expect(await markdown(page)).toBe("开头中结尾\n\n- [ ] 买水\n");
+});
+
+test("buttons follow the caret, and style, undo and redo stay in place", async ({
+	page,
+}) => {
+	await open(
+		page,
+		"正文\n\n- 一\n- 二\n\n| a | b |\n| --- | --- |\n| c | d |\n\n```\nx\n```\n",
+	);
+	const names = () =>
+		bar(page)
+			.locator(".fo-dock-items button")
+			.evaluateAll((all) => all.map((b) => b.getAttribute("aria-label")));
+	const fixed = ["文字样式", "撤销", "重做"];
+	await caret(page, 0, 1);
+	await expect.poll(async () => (await names()).slice(0, 6)).toEqual([
+		"标题",
+		"待办列表",
+		"无序列表",
+		...fixed,
+	]);
+	await caret(page, 0, 0, 2);
+	await expect.poll(async () => (await names()).slice(0, 3)).toEqual(["粗体", "背景颜色", "下划线"]);
+	await button(page, "粗体").tap();
+	await button(page, "背景颜色").tap();
+	expect(await markdown(page)).toContain(
+		'<span style="background-color: #ffd00059">**正文**</span>',
+	);
+
+	await caret(page, 2, 0);
+	await expect.poll(async () => (await names()).slice(0, 6)).toEqual([
+		"减少缩进",
+		"增加缩进",
+		"待办列表",
+		...fixed,
+	]);
+	await button(page, "增加缩进").tap();
+	expect(await markdown(page)).toContain("- 一\n  - 二");
+	await button(page, "待办列表").tap();
+	await button(page, "勾选").tap();
+	expect(await markdown(page)).toContain("- [x] 二");
+
+	await page.locator("[data-cell='1:0'] [data-rich]").tap();
+	await expect.poll(async () => (await names()).slice(3, 6)).toEqual(fixed);
+	await button(page, "在下方插入行").tap();
+	await expect(page.locator("tr")).toHaveCount(3);
+	await expect(page.locator("[data-cell='2:0'] [data-rich]")).toBeFocused();
+	await button(page, "删除行").tap();
+	await expect(page.locator("tr")).toHaveCount(2);
+
+	await page.locator(".fo-code-area-input").tap();
+	await expect
+		.poll(async () => (await names()).slice(0, 4))
+		.toEqual(["减少缩进", "增加缩进", "撤销", "重做"]);
+});
+
+test("style and emoji panels act at the caret", async ({ page }) => {
+	await open(page, "你好");
+	await caret(page, 0, 2);
+	await button(page, "文字样式").tap();
+	const panel = page.locator(".fo-dock-panel");
+	await panel.getByRole("button", { name: "粗体" }).tap();
+	await expect(panel.getByRole("button", { name: "粗体" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	// The choice survives the way back to the keyboard.
+	await button(page, "回到键盘").tap();
+	await page.keyboard.type("x");
+	expect(await markdown(page)).toBe("你好**x**\n");
+
+	await button(page, "文字样式").tap();
+	await panel.getByRole("button", { name: "二级标题" }).tap();
+	expect(await markdown(page)).toBe("## 你好**x**\n");
+	await expect(rich(page)).toHaveAttribute("inputmode", "none");
+
+	await button(page, "表情").tap();
+	await panel.locator("[data-emoji]").first().tap();
+	await panel.locator("[data-emoji]").first().tap();
+	expect((await markdown(page)).match(/\p{Extended_Pictographic}/gu)).toHaveLength(2);
+	await expect(panel).toBeVisible();
+});
+
+test("headings are one tap away, step by step and directly", async ({
+	page,
+}) => {
+	await open(page, "计划\n\n正文");
+	await caret(page, 0, 2);
+	for (const expected of ["# 计划", "## 计划", "### 计划", "计划"]) {
+		await button(page, "标题").tap();
+		expect(await markdown(page)).toBe(`${expected}\n\n正文\n`);
+		await expect(rich(page)).toBeFocused();
+	}
+	await run(page, (w) => w.a.setMode("source"));
+	const source = page.locator(".fo-md-source textarea");
+	await source.tap();
+	await source.evaluate((el: HTMLTextAreaElement) =>
+		el.setSelectionRange(0, 0),
+	);
+	await button(page, "标题").tap();
+	await expect(source).toHaveValue("# 计划\n\n正文\n");
+	await button(page, "标题").tap();
+	await expect(source).toHaveValue("## 计划\n\n正文\n");
+	// Quick changes in the source undo as one step.
+	await button(page, "撤销").tap();
+	await expect(source).toHaveValue("计划\n\n正文\n");
+});
+
+test("everything on the desktop toolbar can be reached", async ({ page }) => {
+	await open(page, "前面\n\n正文内容\n\n| a | b |\n| --- | --- |\n| c | d |\n");
+	const labels = async (scope: string) =>
+		page
+			.locator(`${scope} button`)
+			.evaluateAll((all) =>
+				all.map((b) => b.getAttribute("aria-label") ?? b.textContent ?? ""),
+			);
+	await caret(page, 1, 0, 2);
+	await expect(button(page, "链接")).toBeVisible();
+	const found = new Set(await labels(".fo-dock"));
+	await caret(page, 1, 1);
+	await expect(button(page, "无序列表")).toBeVisible();
+	for (const label of await labels(".fo-dock")) found.add(label);
+	await button(page, "插入").tap();
+	for (const label of await labels(".fo-dock-panel")) found.add(label);
+	await button(page, "文字样式").tap();
+	for (const label of await labels(".fo-dock-panel")) found.add(label);
+	for (const label of [
+		"撤销 重做 格式刷 清除格式 粗体 斜体 下划线 删除线 行内代码 链接".split(" "),
+		"正文 一级标题 二级标题 三级标题 引用 提示框 代码块".split(" "),
+		"无序列表 有序列表 待办列表 增加缩进 减少缩进".split(" "),
+		"左对齐 居中对齐 右对齐 两端对齐 默认颜色 无背景色".split(" "),
+		"表格 图片 附件 表情 分割线 上移 下移 删除".split(" "),
+	].flat())
+		expect(
+			[...found].some((name) => name.startsWith(label)),
+			`${label} in ${[...found].join(" ")}`,
+		).toBe(true);
+	expect(found).toContain("#f14bad");
+
+	const panel = page.locator(".fo-dock-panel");
+	await caret(page, 1, 0, 2);
+	await button(page, "文字样式").tap();
+	await panel.getByRole("button", { name: "字号 24" }).tap();
+	await panel.getByRole("button", { name: "行高 2", exact: true }).tap();
+	await panel.getByRole("button", { name: "两端对齐" }).tap();
+	const styled = await markdown(page);
+	expect(styled).toContain("font-size: 24px");
+	expect(styled).toContain("line-height: 2");
+	expect(styled).toContain("justify");
+
+	await page.locator("[data-cell='1:1'] [data-rich]").tap();
+	await button(page, "文字样式").tap();
+	await panel.getByRole("button", { name: "居中对齐" }).tap();
+	await expect(panel.getByRole("button", { name: "居中对齐" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	expect(await markdown(page)).toMatch(/\| -+ \| :-+: \|/);
+	await button(page, "在左侧插入列").tap();
+	await button(page, "在上方插入行").tap();
+	await expect(page.locator("tr")).toHaveCount(3);
+	await expect(page.locator("tr").first().locator("[data-cell]")).toHaveCount(3);
+});
+
+test("the format painter applies on a second tap", async ({ page }) => {
+	await open(page, "**粗**\n\n普通文字");
+	await rich(page).tap();
+	await rich(page).evaluate((el) =>
+		window.getSelection()?.selectAllChildren(el),
+	);
+	const painter = button(page, "格式刷（复制格式后选中文字即可应用）");
+	await expect(button(page, "粗体")).toHaveAttribute("aria-pressed", "true");
+	await painter.tap();
+	await caret(page, 1, 0, 2);
+	expect(await markdown(page)).toBe("**粗**\n\n普通文字\n");
+	await painter.tap();
+	expect(await markdown(page)).toBe("**粗**\n\n**普通**文字\n");
+	await expect(painter).toHaveAttribute("aria-pressed", "false");
+});
+
+test("text blocks can be moved, duplicated and deleted", async ({ page }) => {
+	await open(page, "一\n\n二\n\n三");
+	await caret(page, 1, 1);
+	await button(page, "上移").tap();
+	expect(await markdown(page)).toBe("二\n\n一\n\n三\n");
+	await button(page, "删除").tap();
+	expect(await markdown(page)).toBe("一\n\n三\n");
+	await expect(page.locator("[data-rich]:focus")).toHaveCount(1);
+	await expect(bar(page)).toBeVisible();
+});
+
+test("a tapped image can be moved and deleted; a scroll over it selects nothing", async ({
+	page,
+}) => {
+	await open(page, "上\n\n![图](/a.svg)\n\n下");
+	const image = page.locator(".fo-image-frame img");
+	const point = await image.boundingBox();
+	const at = { x: (point?.x ?? 0) + 50, y: (point?.y ?? 0) + 50 };
+	const touch = (type: string, y: number) =>
+		image.dispatchEvent(type, {
+			pointerType: "touch",
+			pointerId: 7,
+			button: 0,
+			buttons: 1,
+			clientX: at.x,
+			clientY: y,
+			bubbles: true,
+		});
+	await touch("pointerdown", at.y);
+	await touch("pointermove", at.y - 60);
+	await touch("pointercancel", at.y - 60);
+	expect(await run(page, (w) => w.a.getSelection())).toBeNull();
+
+	await image.tap();
+	await expect(bar(page)).toBeVisible();
+	await button(page, "下移").tap();
+	expect(await markdown(page)).toBe("上\n\n下\n\n![图](/a.svg)\n");
+	await button(page, "删除").tap();
+	expect(await markdown(page)).toBe("上\n\n下\n");
+});
+
+test("Enter and Backspace work without key events", async ({ page }) => {
+	await open(page, "一二\n\n三\n\n| a |\n| --- |\n| b |\n");
+	await caret(page, 0, 1);
+	await input(page, "insertParagraph");
+	expect(await markdown(page)).toContain("一\n\n二\n\n三");
+	await input(page, "deleteContentBackward");
+	expect(await markdown(page)).toContain("一二\n\n三");
+	await caret(page, 0, 2);
+	await input(page, "deleteContentForward");
+	expect(await markdown(page)).toContain("一二三");
+	await input(page, "insertText", "\n");
+	expect(await markdown(page)).toContain("一二\n\n三");
+
+	await page.locator("[data-cell='0:0'] [data-rich]").tap();
+	await input(page, "insertParagraph");
+	await expect(page.locator("[data-cell='1:0'] [data-rich]")).toBeFocused();
+});
+
+test("composed text: Enter keeps the last word, shortcuts and chosen format apply", async ({
+	page,
+}) => {
+	await open(page, "");
+	await rich(page).tap();
+	const cdp = await page.context().newCDPSession(page);
+	const compose = (text: string) =>
+		cdp.send("Input.imeSetComposition", {
+			text,
+			selectionStart: text.length,
+			selectionEnd: text.length,
+		});
+
+	// Enter arrives while "nihao" is still composing.
+	await compose("你好");
+	await input(page, "insertParagraph");
+	expect(await run(page, (w) => w.a.getBlocks().length)).toBe(2);
+	expect((await markdown(page)).trim()).toBe("你好");
+
+	// "# " typed through a composing keyboard makes a heading.
+	await compose("# ");
+	await cdp.send("Input.insertText", { text: "# " });
+	await expect.poll(() => run(page, (w) => w.a.getBlocks()[1].type)).toBe(
+		"heading",
+	);
+
+	await button(page, "粗体").tap();
+	await compose("字");
+	await cdp.send("Input.insertText", { text: "字" });
+	await expect.poll(() => markdown(page)).toBe("你好\n\n# **字**\n");
+});
+
+test("the block menu opens above the keyboard toolbar", async ({ page }) => {
+	await open(page, "");
+	await rich(page).tap();
+	await keyboard(page, KEYBOARD);
+	await page.keyboard.type("/");
+	const menu = await page.locator(".fo-slash-menu").boundingBox();
+	const dock = await page.locator(".fo-dock").boundingBox();
+	expect((menu?.y ?? 0) + (menu?.height ?? 0)).toBeLessThanOrEqual(
+		dock?.y ?? 0,
+	);
+	await page.keyboard.type("表情");
+	await page.locator(".fo-slash-menu [role=option]").first().tap();
+	await expect(page.locator(".fo-dock-panel [data-emoji]").first()).toBeVisible();
+	expect((await markdown(page)).trim()).toBe("");
+});
+
+test("options: own buttons, off, and the source editor", async ({ page }) => {
+	await open(
+		page,
+		"abc",
+		`{ keyboardToolbar: { text: ["bold", { key: "x", title: "自定义", icon: "X", onClick: () => { window.clicked = true; } }] } }`,
+	);
+	await rich(page).tap();
+	await expect(bar(page).locator(".fo-dock-items button")).toHaveCount(2);
+	await button(page, "自定义").tap();
+	expect(await run(page, (w) => w.clicked)).toBe(true);
+	await expect(rich(page)).toBeFocused();
+
+	await run(page, (w) => w.a.setMode("source"));
+	const source = page.locator(".fo-md-source textarea");
+	await source.tap();
+	await source.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 3));
+	await button(page, "粗体").tap();
+	await expect(source).toHaveValue("**abc**\n");
+
+	await open(page, "abc", "{ keyboardToolbar: false }");
+	await rich(page).tap();
+	await expect(page.locator(".fo-format-toolbar")).toBeVisible();
+	await expect(bar(page)).toHaveCount(0);
+});
+
+test("taps never zoom: touch-action, field sizes, and the touchZoom option", async ({
+	page,
+}) => {
+	const value =
+		"正文 `code`\n\n### 标题\n\n| a |\n| --- |\n| b |\n\n```\nx\n```\n\n![图](/a.svg)\n";
+	const check = () =>
+		page.evaluate(() => {
+			const all = Array.from(
+				document.querySelectorAll<HTMLElement>(".folio, .folio *, .folio-layer *"),
+			);
+			const fields = all.filter((el) =>
+				el.matches("input:not([hidden]), textarea, select, [contenteditable=true]"),
+			);
+			return {
+				actions: [...new Set(all.map((el) => getComputedStyle(el).touchAction))],
+				smallest: Math.min(
+					...fields.map((el) => Number.parseFloat(getComputedStyle(el).fontSize)),
+				),
+			};
+		});
+	/** Whether the page let a two-finger gesture and a double tap through. */
+	const gestures = () =>
+		page.evaluate(() => {
+			const el = document.querySelector(".fo-blocks");
+			return ["gesturestart", "dblclick"].map((type) =>
+				el?.dispatchEvent(new Event(type, { bubbles: true, cancelable: true })),
+			);
+		});
+	await open(page, value);
+	await rich(page).tap();
+	await button(page, "文字样式").tap();
+	const pinch = await check();
+	expect(pinch.smallest).toBeGreaterThanOrEqual(16);
+	expect(pinch.actions).not.toContain("auto");
+	expect(pinch.actions).toContain("manipulation");
+	expect(await gestures()).toEqual([true, false]);
+
+	await open(page, value, "{ touchZoom: false }");
+	const none = await check();
+	expect(none.actions).toContain("pan-x pan-y");
+	expect(none.actions).not.toContain("manipulation");
+	expect(await gestures()).toEqual([false, false]);
+
+	await open(page, value, "{ touchZoom: true }");
+	expect((await check()).actions).toContain("auto");
+	expect(await gestures()).toEqual([true, true]);
+});

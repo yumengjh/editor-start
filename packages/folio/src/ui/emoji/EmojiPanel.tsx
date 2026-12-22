@@ -8,6 +8,7 @@ import {
 } from "react";
 import type { EmojiGroup } from "../../options";
 import { useRuntime } from "../context";
+import { keepFocus } from "../Dropdown";
 import { type Anchor, useDismiss, useFloating } from "../floating";
 import { defaultEmojis } from "./data";
 
@@ -54,11 +55,13 @@ export default function EmojiPanel({
 	onPick,
 	onClose,
 }: {
-	anchor: Anchor;
+	/** Without one the panel fills its parent: no search field, no focus. */
+	anchor: Anchor | null;
 	groups?: EmojiGroup[];
 	onPick(emoji: string): void;
 	onClose(): void;
 }) {
+	const docked = !anchor;
 	const { t } = useRuntime();
 	const panel = useRef<HTMLDivElement>(null);
 	const input = useRef<HTMLInputElement>(null);
@@ -66,7 +69,7 @@ export default function EmojiPanel({
 	const [query, setQuery] = useState("");
 	const search = useDeferredValue(query.trim().toLowerCase());
 	const pos = useFloating(panel, anchor);
-	useDismiss(panel, onClose);
+	useDismiss(panel, onClose, !docked);
 	// Hidden until placed, and a hidden field cannot take the focus.
 	const placed = pos !== null;
 	useEffect(() => {
@@ -165,6 +168,7 @@ export default function EmojiPanel({
 					className="fo-emoji"
 					title={keywords.split(" ")[0] || undefined}
 					aria-label={keywords ? `${emoji} ${keywords.split(" ")[0]}` : emoji}
+					onMouseDown={docked ? keepFocus : undefined}
 					onClick={() => pick(emoji)}
 				>
 					{emoji}
@@ -176,21 +180,23 @@ export default function EmojiPanel({
 	return (
 		<div
 			ref={panel}
-			className="fo-floating fo-emoji-panel"
+			className={`fo-emoji-panel ${docked ? "docked" : "fo-floating"}`}
 			role="dialog"
 			aria-label={t("emoji.title")}
-			style={pos ?? { visibility: "hidden" }}
+			style={docked ? undefined : (pos ?? { visibility: "hidden" })}
 			onKeyDown={onKeyDown}
 		>
-			<input
-				ref={input}
-				type="search"
-				className="fo-emoji-search"
-				value={query}
-				placeholder={t("emoji.search")}
-				aria-label={t("emoji.search")}
-				onChange={(e) => setQuery(e.target.value)}
-			/>
+			{docked ? null : (
+				<input
+					ref={input}
+					type="search"
+					className="fo-emoji-search"
+					value={query}
+					placeholder={t("emoji.search")}
+					aria-label={t("emoji.search")}
+					onChange={(e) => setQuery(e.target.value)}
+				/>
+			)}
 			{found || sections.length < 2 ? null : (
 				<div className="fo-emoji-tabs">
 					{sections.map((s) => (
@@ -200,6 +206,7 @@ export default function EmojiPanel({
 							className="fo-emoji-tab"
 							title={s.label}
 							aria-label={s.label}
+							onMouseDown={docked ? keepFocus : undefined}
 							onClick={() => {
 								const list = scroller.current;
 								const target = list?.querySelector<HTMLElement>(

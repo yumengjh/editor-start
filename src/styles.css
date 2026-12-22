@@ -8,6 +8,10 @@ html,
 body {
   height: 100%;
 }
+/* Quick taps on a phone are not double taps that zoom. */
+html {
+  touch-action: manipulation;
+}
 body {
   margin: 0;
   background: var(--c-bg);

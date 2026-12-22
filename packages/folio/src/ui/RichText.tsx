@@ -71,6 +71,8 @@ export interface RichTextHandle {
  */
 export interface RichController {
 	readOnly: boolean;
+	/** Format chosen at the caret for the text typed next. */
+	readonly pending: Marks | null;
 	toggle(key: ToggleMark): void;
 	setLink(href: string | null): void;
 	/**
@@ -116,6 +118,11 @@ interface RichTextProps {
 	onKeyDown?(e: KeyboardEvent<HTMLDivElement>, api: RichApi): void;
 	/** Enter pressed without modifiers (also mobile "insertParagraph"). */
 	onEnter?(api: RichApi): void;
+	/**
+	 * Backspace at the start (-1) or Delete at the end (1), reported by a
+	 * keyboard that sends no usable key event (Android). Return true if handled.
+	 */
+	onDeleteOut?(dir: -1 | 1): boolean;
 	onPaste?(payload: PastePayload, api: RichApi): boolean;
 	onFocus?(): void;
 	onBlur?(): void;
@@ -142,6 +149,9 @@ const INLINE_SHORTCUTS: Array<{
 	{ re: /(?:^|[^*\w])\*([^*\s](?:[^*]*[^*\s])?)\*$/, mark: "italic", delim: 1 },
 	{ re: /(?:^|[^_\w])_([^_\s](?:[^_]*[^_\s])?)_$/, mark: "italic", delim: 1 },
 ];
+
+/** Characters that open the block menu or complete a Markdown shortcut. */
+const TRIGGERS = "/ -*_~`";
 
 /** Marks implied by the DOM ancestors of the caret's text node. */
 function domMarksAt(root: HTMLElement): Marks | null {
@@ -176,9 +186,13 @@ function RichTextImpl(props: RichTextProps) {
 	 */
 	const pendingCommit = useRef(false);
 	/** Block text and selection when the composition started. */
-	const compStart = useRef<{ pre: string; from: number; to: number } | null>(
-		null,
-	);
+	const compStart = useRef<{
+		pre: string;
+		from: number;
+		to: number;
+		/** Format chosen for the text about to be typed. */
+		marks: Marks | null;
+	} | null>(null);
 	const pendingMarks = useRef<Marks | null>(null);
 	const propsRef = useRef(props);
 	propsRef.current = props;
@@ -266,7 +280,37 @@ function RichTextImpl(props: RichTextProps) {
 		const external = propsRef.current.value;
 		const base = lastRuns.current;
 		if (!start || !base || external === base || runsEqual(external, base)) {
-			sync("insertCompositionText");
+			// Phone keyboards compose nearly everything: a trailing "/", space or
+			// Markdown mark triggers what it does when typed.
+			const typed = textOf(domToRuns(el));
+			const at = getOffsets(el)?.end ?? typed.length;
+			const last = typed[at - 1] ?? "";
+			const grew = start && typed.length > start.pre.length;
+			if (start?.marks && at > start.from) {
+				let next = domToRuns(el);
+				// Code last: applying it strips the other marks.
+				for (const key of [
+					...STYLE_MARKS,
+					"bold",
+					"italic",
+					"underline",
+					"strike",
+					"code",
+				] as const)
+					next = setMark(
+						next,
+						start.from,
+						at,
+						key,
+						start.marks[key] || undefined,
+					);
+				render(next);
+				if (document.activeElement === el) setOffsets(el, at);
+				emit(next, { caret: at, inputType: "insertCompositionText" });
+				return;
+			}
+			if (grew && TRIGGERS.includes(last)) sync("insertText", last);
+			else sync("insertCompositionText");
 			return;
 		}
 		// The value changed during the composition: insert the composed text
@@ -493,6 +537,9 @@ function RichTextImpl(props: RichTextProps) {
 			get readOnly() {
 				return Boolean(propsRef.current.readOnly);
 			},
+			get pending() {
+				return pendingMarks.current;
+			},
 			toggle,
 			setLink,
 			applyMarks,
@@ -541,7 +588,10 @@ function RichTextImpl(props: RichTextProps) {
 					"strike",
 					"code",
 				] as const) {
-					marks[key] = rangeHasMark(runs, s, e, key);
+					marks[key] =
+						s === e && pendingMarks.current
+							? Boolean(pendingMarks.current[key])
+							: rangeHasMark(runs, s, e, key);
 				}
 				const at =
 					(e > s ? sliceRuns(runs, s, e)[0]?.marks : marksAt(runs, s)) ?? {};
@@ -556,7 +606,37 @@ function RichTextImpl(props: RichTextProps) {
 
 		const onBeforeInput = (e: InputEvent) => {
 			if (propsRef.current.readOnly) return;
+			// Phone keyboards end a line while the last word is still composing,
+			// or right after: read that word first.
+			const breaks =
+				e.inputType === "insertParagraph" ||
+				e.inputType === "insertLineBreak" ||
+				(e.data === "\n" && e.cancelable);
+			if (breaks && composing.current) {
+				composing.current = false;
+				pendingCommit.current = true;
+			}
+			if (!composing.current) flushComposition();
 			const runs = lastRuns.current ?? [];
+			if (breaks && e.data === "\n" && propsRef.current.onEnter) {
+				e.preventDefault();
+				propsRef.current.onEnter(api());
+				return;
+			}
+			if (/^delete.*(Backward|Forward)$/.test(e.inputType)) {
+				const dir = e.inputType.endsWith("Backward") ? -1 : 1;
+				const sel = getOffsets(el);
+				if (
+					sel &&
+					sel.start === sel.end &&
+					sel.start === (dir < 0 ? 0 : lengthOf(runs)) &&
+					!composing.current &&
+					propsRef.current.onDeleteOut?.(dir)
+				) {
+					e.preventDefault();
+					return;
+				}
+			}
 			switch (e.inputType) {
 				case "historyUndo":
 				case "historyRedo":
@@ -642,6 +722,7 @@ function RichTextImpl(props: RichTextProps) {
 				pre,
 				from: sel?.start ?? pre.length,
 				to: sel?.end ?? pre.length,
+				marks: pendingMarks.current,
 			};
 		};
 		let timer = 0;
@@ -690,6 +771,7 @@ function RichTextImpl(props: RichTextProps) {
 			focus(position) {
 				const el = ref.current;
 				if (!el) return;
+				if (runtime.keyboard.hidden) el.inputMode = "none";
 				const len = lengthOf(lastRuns.current ?? []);
 				if (typeof position === "object" && "edge" in position) {
 					placeCaretAtX(el, position.x, position.edge);
@@ -709,7 +791,7 @@ function RichTextImpl(props: RichTextProps) {
 				scrollCaretIntoView(el);
 			},
 		}),
-		[],
+		[runtime],
 	);
 
 	const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {

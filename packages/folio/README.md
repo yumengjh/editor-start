@@ -68,7 +68,7 @@ editor.destroy();
 
 | JavaScript 文件 | 样式 | JS 体积（gzip） | 适用场景 |
 | --- | --- | --- | --- |
-| `folio.full.iife.js` 或 `folio.full.umd.js` | `style.css` | 各约 283 KB | 需要完整 Markdown 编辑功能的原生页面，内置 React 和 CodeMirror |
+| `folio.full.iife.js` 或 `folio.full.umd.js` | `style.css` | 各约 289 KB | 需要完整 Markdown 编辑功能的原生页面，内置 React 和 CodeMirror |
 | `folio.render.iife.js` | `render.css` | 约 20 KB | 只显示文档，含代码高亮和长文档分段渲染，无框架依赖 |
 | `folio.iife.js` 或 `folio.umd.js` | 可选 `modular.css` | 约 2.5 / 2.6 KB | 只需要原生输入区或自接扩展，含模块化 DOM 底座 |
 
@@ -76,7 +76,7 @@ CDN 版首次就下载所选入口的全部 JavaScript，打开源码模式等�
 
 **推荐用 ESM。** 有构建工具（Vite、webpack 等）的项目，请用上面的 `import` 方式，而不是 CDN 版：
 
-- **按需下载**：ESM 版的版本历史、源码视图、CodeMirror 等第一次用到才下载，首次下载约 125 KB（gzip，不含 React）。CDN 完整版不能分包，约 283 KB 一次下完。
+- **按需下载**：ESM 版的版本历史、源码视图、CodeMirror 等第一次用到才下载，首次下载约 128 KB（gzip，不含 React）。CDN 完整版不能分包，约 289 KB 一次下完。
 - **共用 React**：ESM 版用宿主的 React，CDN 完整版自带一份。React 项目里用 CDN 版，页面上会有两份 React。
 - **类型和摇树**：ESM 版有类型声明，打包工具可以去掉没用到的导出。
 
@@ -239,7 +239,7 @@ export const FolioEditor = defineComponent({
 完整编辑器的接口不绑定框架：`createEditor(element, options)` 是普通函数，原生页面、Vue、Svelte 都能直接调用，宿主不用写一行 React。**但它的界面是用 React 写的**，`createEditor` 内部会用 `react-dom/client` 的 `createRoot` 在容器里挂一棵 React 树。所以页面上总会运行一份 React，这一点要提前知道：
 
 - **ESM 要安装 `react` 和 `react-dom`（≥ 18.2）**：它们是 peer 依赖，原生页面和 Vue 页面也一样，漏装时构建会报找不到模块。完整编辑器的 CDN IIFE、UMD 和 `folio.standalone.js` 都已内置 React。
-- **体积**：React 19 的 `react` 加 `react-dom` 约 60 KB（gzip），这部分不算在编辑器 ESM 版的约 125 KB 首次下载里。
+- **体积**：React 19 的 `react` 加 `react-dom` 约 60 KB（gzip），这部分不算在编辑器 ESM 版的约 128 KB 首次下载里。
 - **宿主为 React 时用常规 ESM 入口**：编辑器和宿主共用同一份 React。内置 React 的 CDN IIFE、UMD 及 `folio.standalone.js` 会另外加载一份 React，适合宿主没有 React 的页面。
 - **与宿主框架互不干扰**：在 Vue 等页面里，React 树只挂在你给的容器里，`destroy()` 时卸载，不接触容器以外的 DOM，也不读写宿主的状态。
 - **服务端**：完整编辑器只在浏览器里运行，React 组件 `<FolioEditor />` 在服务端只输出占位。
@@ -281,6 +281,8 @@ export const FolioEditor = defineComponent({
 | `virtualPreview` | 预览只挂载视口附近的段。对象可设置启用阈值、提前下载和视口外渲染范围。 | `"auto"`，超过 300 块启用；`compact` 布局缺省为 `false` |
 | `slashMenu` | `/` 菜单；传 id 数组只提供这些块，如 `["paragraph","h1","bulleted"]` | `true` |
 | `inlineToolbar` | 是否提供选中文字时的浮动工具栏（用户还可以在“显示设置”里开关，设置会持久化） | `true` |
+| `keyboardToolbar` | 手机键盘上方的工具栏：`"auto"`（触屏设备上显示）/ `true` / `false` / 按场景给按钮列表（见“手机与 app”） | `"auto"` |
+| `touchZoom` | 编辑器里触摸缩放页面：`"pinch"` 只允许双指缩放，点按钮、点输入框都不放大 / `false` 完全禁止 / `true` 按浏览器自己的方式 | `"pinch"` |
 | `blockHandles` | 块左侧的拖动手柄和 `+` | `true` |
 | `markdownShortcuts` | 行首 `# ` `- ` `> ` 等自动转换 | `true` |
 | `shortcuts` | 编辑器级快捷键（`Ctrl+S` `Ctrl+/` `Ctrl+Shift+1–4` `Ctrl+F`），只在编辑器内生效。`false` 时没有查找面板 | `true` |
@@ -369,6 +371,43 @@ const editor = createEditor("#editor", {
 - **图片工具栏**内置项：`alignLeft` `alignCenter` `alignRight` `alt` `replace` `view` `download`，`"|"` 为分隔线。只想在默认按钮后面加自己的，用导出的 `DEFAULT_IMAGE_TOOLBAR`：`imageToolbar: [...DEFAULT_IMAGE_TOOLBAR, "|", myItem]`。
 - **表情**以普通文字插入光标处，内置约 470 个，可以用中文或英文搜索。`label` 可以是文案，也可以是消息键。
 
+### 手机与 app
+
+触屏设备上，光标进入编辑器后，键盘上方会出现一排跟着光标变化的工具栏。屏幕宽度不超过 720px 时它取代顶部的格式工具栏；选中文字的浮动工具栏也不再显示，以免和系统菜单叠在一起。Capacitor 等 WebView 里的 app 同样可用，不用另写原生代码。
+
+| 场景 | 键名 | 默认按钮（前六个不用滑动） |
+| --- | --- | --- |
+| 正文 | `text` | 标题、待办、无序列表、文字样式、撤销、重做，右滑还有图片、缩进、移动、复制、删除等 |
+| 选中文字 | `selection` | 粗体、背景颜色、下划线、文字样式、链接、删除线 |
+| 列表 | `list` | 减少缩进、增加缩进、待办（待办上是勾选）、文字样式、撤销、重做 |
+| 表格 | `table` | 下方插入行、右侧插入列、粗体、文字样式、撤销、重做，右滑有另外两个方向和删除 |
+| 代码块 | `code` | 减少缩进、增加缩进、撤销、重做 |
+| 选中整块（如图片） | `block` | 上移、下移、复制、删除、撤销、重做 |
+| 源码模式 | `source` | 标题、待办、无序列表、文字样式、撤销、重做 |
+
+- 左端固定“＋”（插入），右端固定“收起键盘”。“＋”、文字样式和表情在键盘的位置打开面板，点正文或右端按钮回到键盘。
+- `heading` 每点一次换一级：一级、二级、三级、正文。要固定的级别用 `h1` `h2` `h3`。
+- `painter`（格式刷）先复制格式，选中目标文字后再点一次应用。
+
+```ts
+import { DEFAULT_KEYBOARD_TOOLBAR } from "@yumg/yueditor";
+
+createEditor("#editor", {
+	// 只改正文和选中文字的按钮，没写的场景用默认值；可以放自定义按钮
+	keyboardToolbar: {
+		text: ["h2", "todo", "image", "format", "undo", "redo"],
+		selection: [...DEFAULT_KEYBOARD_TOOLBAR.selection, myItem],
+	},
+	touchZoom: false, // app 里通常不需要缩放页面
+});
+```
+
+放进 app 或整页使用时：
+
+- 页面加 `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">`，容器高度用 `100dvh`。`viewport-fit=cover` 让工具栏避开全面屏底部的横条。
+- `touchZoom` 只管编辑器内部，页面其他按钮由宿主处理，例如 `html { touch-action: manipulation }`；其他输入框的字号不小于 16px，iOS 才不会放大页面。
+- iOS 键盘上方系统自带的那一条（上一个 / 下一个 / 完成）网页去不掉，工具栏显示在它上面。
+
 ### 主题与语言
 
 主题（`light`、`dark`、`auto` 跟随系统）和语言（`zh`、`en` 或用 `registerLocale` 注册的语言）都能在运行中切换，编辑器的界面、菜单、浮层和加载提示一起变，文档内容不变。
@@ -405,6 +444,7 @@ ESM 构建（`@yumg/yueditor`、`@yumg/yueditor/react`）把较重的部分拆�
 | 分段预览 | 默认超过 300 块空闲时提前下载。悬停或聚焦预览按钮也可提前下载 | `virtualPreview: false`，或始终未达到下载条件 |
 | 查找面板 | 第一次按 `Ctrl/⌘ + F` 时 | `shortcuts: false` |
 | 表情面板与表情数据 | 第一次打开表情面板时 | `emojis: false` |
+| 键盘工具栏 | 触屏设备上挂载后开始 | 不是触屏设备，或 `keyboardToolbar: false` |
 
 三个虚拟化选项都接受 `true`（始终启用）、`false`（关闭）、`"auto"`（按默认阈值启用）或配置对象。对象的字段可分别省略。
 
@@ -423,7 +463,7 @@ createEditor(element, {
 });
 ```
 
-首次下载（不含 React）约 413 KB，gzip 后约 125 KB。单文件版 `folio.standalone.js` 不分包，这些部分都在里面。
+首次下载（不含 React）约 422 KB，gzip 后约 128 KB。单文件版 `folio.standalone.js` 不分包，这些部分都在里面。
 
 **网络慢或下载失败时**：
 

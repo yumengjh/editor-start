@@ -12,8 +12,8 @@ import { getSourceEditor } from "../source/registry";
 
 // The panel and its emoji list download when it first opens.
 const importPanel = retryableImport(() => import("./EmojiPanel"));
-const EmojiPanel = lazyPart<{
-	anchor: Anchor;
+export const EmojiPanel = lazyPart<{
+	anchor: Anchor | null;
 	groups?: EmojiGroup[];
 	onPick(emoji: string): void;
 	onClose(): void;

@@ -219,6 +219,19 @@ export const Icons = {
 	),
 	ArrowUp: make(<path d="M12 19V5M6 11l6-6 6 6" />, "ArrowUp"),
 	ArrowDown: make(<path d="M12 5v14M6 13l6 6 6-6" />, "ArrowDown"),
+	Heading: make(<path d="M6.5 5v14M17.5 5v14M6.5 12h11" />, "Heading"),
+	TextStyle: make(
+		<path d="M3 18 8 6l5 12M4.7 14h6.6M20.5 12.2V18M20.5 15.1a2.7 2.7 0 1 1-5.4 0 2.7 2.7 0 0 1 5.4 0z" />,
+		"TextStyle",
+	),
+	Highlight: make(
+		<path d="M14.5 4.5l5 5L12 17H7.5V12.5zM5 20.5h14" />,
+		"Highlight",
+	),
+	HideKeyboard: make(
+		<path d="M4 4.5h16V14H4zM7.5 8h.01M12 8h.01M16.5 8h.01M8.5 11h7M9.5 18l2.5 2.5 2.5-2.5" />,
+		"HideKeyboard",
+	),
 	Undo: make(
 		<>
 			<path d="M8.5 5.5 5 9l3.5 3.5" />

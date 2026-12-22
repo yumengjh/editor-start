@@ -244,6 +244,15 @@ function TextBlockImpl(props: BlockViewProps) {
 		[store, id, options, slashController],
 	);
 
+	const onDeleteOut = useCallback(
+		(dir: -1 | 1) => {
+			if (dir < 0) backspaceAtStart(store, id);
+			else deleteAtEnd(store, id);
+			return true;
+		},
+		[store, id],
+	);
+
 	// biome-ignore lint/correctness/useExhaustiveDependencies: slashController is a ref read at call time
 	const onKeyDown = useCallback(
 		(e: KeyboardEvent<HTMLDivElement>, api: RichApi) => {
@@ -421,6 +430,7 @@ function TextBlockImpl(props: BlockViewProps) {
 				value={block.content ?? []}
 				onChange={onChange}
 				onEnter={onEnter}
+				onDeleteOut={onDeleteOut}
 				onKeyDown={onKeyDown}
 				onPaste={onPaste}
 				onFocus={onFocus}

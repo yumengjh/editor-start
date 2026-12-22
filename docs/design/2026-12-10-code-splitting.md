@@ -14,7 +14,7 @@
 
 ## 完整编辑器的分包
 
-ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 12 个文件，约 413 KB，gzip 后约 125 KB（不含 React，2026-12-23 实测）。以下几部分拆成单独的文件，文件名按内容命名，方便在 Network 面板里辨认：
+ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 21 个文件，约 422 KB，gzip 后约 128 KB（不含 React，2026-12-23 实测）。以下几部分拆成单独的文件，文件名按内容命名，方便在 Network 面板里辨认：
 
 | 部分 | 文件 | 大小（gzip） | 什么时候下载 | 怎样关掉 |
 | --- | --- | --- | --- | --- |
@@ -26,6 +26,7 @@ ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 12 个文件，约
 | 分段预览 | `VirtualPreview-*.js` | 约 6 KB | 文档超过 300 块（`virtualPreview: "auto"`）时提前下载 | `virtualPreview: false`，或文档不长 |
 | 查找面板 | `FindPanel-*.js` | 约 2 KB | 第一次按 `Ctrl/⌘ + F` 时 | `shortcuts: false` |
 | 表情面板与表情数据 | `EmojiPanel-*.js` | 约 9 KB | 第一次打开表情面板时 | `emojis: false` |
+| 键盘工具栏 | `KeyboardToolbar-*.js` | 约 6 KB | 触屏设备上挂载后开始；下载失败时保留原来的工具栏 | `keyboardToolbar: false`；非触屏设备不下载 |
 
 所以按需加载分两类。一类完全自动：历史面板、源码视图、查找面板在用户第一次用到时才下载，虚拟滚动按文档长度决定，使用者不需要任何设置。另一类由配置决定是否存在：关掉对应的选项，那部分代码就不会被下载。没有"全部提前下载"的选项，也没有公开的预加载 API；需要时可以让用户先打开一次对应功能。
 
@@ -33,7 +34,7 @@ ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 12 个文件，约
 
 虚拟滚动的代码在下载期间，不超过 1000 块的文档先完整渲染，下载完再切换到虚拟列表；超过 1000 块时完整渲染太慢，会显示加载提示，下载完再渲染。
 
-`dist/folio.standalone.js` 是可以自托管的单文件 ESM，内置 React（约 321 KB gzip）。普通 `<script>` 可改用 CDN 完整版 `dist/folio.full.iife.js` 或 `dist/folio.full.umd.js`（各约 283 KB gzip）。这三份产物都内联 React、CodeMirror 和异步模块，浏览器首次下载整个脚本。
+`dist/folio.standalone.js` 是可以自托管的单文件 ESM，内置 React（约 329 KB gzip）。普通 `<script>` 可改用 CDN 完整版 `dist/folio.full.iife.js` 或 `dist/folio.full.umd.js`（各约 289 KB gzip）。这三份产物都内联 React、CodeMirror 和异步模块，浏览器首次下载整个脚本。
 
 ### 实现位置
 

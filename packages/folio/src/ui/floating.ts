@@ -7,6 +7,12 @@ export interface Anchor {
 	width?: number;
 }
 
+/** Top of the keyboard toolbar while it shows: menus stay above it. */
+let dockTop: number | null = null;
+export const setDockTop = (top: number | null) => {
+	dockTop = top;
+};
+
 /**
  * Position a floating element next to an anchor rect, flipping above / below
  * and clamping to the viewport.
@@ -28,10 +34,18 @@ export function useFloating(
 			setPos(null);
 			return;
 		}
+		const from = dockTop === null ? 0 : (window.visualViewport?.offsetTop ?? 0);
+		const vh = dockTop ?? window.innerHeight;
+		// Little is left above a phone keyboard: a menu takes the larger side of
+		// the caret and scrolls, so what is being typed stays in view.
+		if (el.classList.contains("fo-menu"))
+			el.style.maxHeight =
+				dockTop === null
+					? ""
+					: `min(22rem, ${Math.max(120, vh - 8 - anchor.bottom - offset, anchor.top - offset - from - 8)}px)`;
 		const w = el.offsetWidth;
 		const h = el.offsetHeight;
 		const vw = window.innerWidth;
-		const vh = window.innerHeight;
 		let left =
 			align === "center"
 				? anchor.left + (anchor.width ?? 0) / 2 - w / 2
@@ -41,9 +55,9 @@ export function useFloating(
 		const below = anchor.bottom + offset;
 		const above = anchor.top - offset - h;
 		if (placement === "below")
-			top = below + h > vh - 8 && above > 8 ? above : below;
+			top = below + h > vh - 8 && above >= from + 8 ? above : below;
 		else top = above < 8 ? below : above;
-		top = Math.max(8, Math.min(top, vh - h - 8));
+		top = Math.max(from + 8, Math.min(top, vh - h - 8));
 		setPos({ left, top });
 	}, [ref, anchor, placement, align, offset]);
 	return pos;

@@ -173,6 +173,14 @@ export const en = {
 		lineHeight: "Line height",
 		default: "default",
 	},
+	keyboard: {
+		label: "Keyboard toolbar",
+		format: "Text style",
+		hide: "Hide keyboard",
+		show: "Back to the keyboard",
+		check: "Check off",
+		heading: "Heading",
+	},
 	outline: {
 		title: "Outline",
 		empty: "Headings will show up here",

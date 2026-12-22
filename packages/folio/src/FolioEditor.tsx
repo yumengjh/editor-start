@@ -61,11 +61,13 @@ import { FindShortcut } from "./ui/find/FindShortcut";
 import { ImageToolbar } from "./ui/ImageToolbar";
 import { InlineToolbar } from "./ui/InlineToolbar";
 import { Icons } from "./ui/icons";
+import { useKeyboardToolbar } from "./ui/keyboard/useKeyboardToolbar";
 import { LazyBoundary } from "./ui/LazyPart";
 import { richControllers } from "./ui/RichText";
 import { SlashMenu } from "./ui/SlashMenu";
 import { preloadSourceViews, SourceViews } from "./ui/sourceViewLoader";
 import { type UploadKind, UploadNotice, Uploads } from "./ui/uploads";
+import { useTouchZoom } from "./ui/useTouchZoom";
 import { PreviewView, preloadVirtualPreview, WysiwygView } from "./ui/Views";
 import { HistoryButton, useVersionsHost, VersionsOverlay } from "./ui/versions";
 import {
@@ -335,6 +337,10 @@ function EditorRoot({
 		return () => layer.remove();
 	}, [layer]);
 
+	const keyboardBar = useKeyboardToolbar(
+		props.keyboardToolbar,
+		Boolean(props.readOnly),
+	);
 	const slashKey = keyOf(props.slashMenu);
 	const virtualizeKey = virtualKey(props.virtualize);
 	const virtualSourceKey = virtualKey(props.virtualSource);
@@ -368,6 +374,7 @@ function EditorRoot({
 			placeholder: props.placeholder,
 			attachments: Boolean(props.attachments ?? true),
 			emojis: Boolean(props.emojis ?? true),
+			keyboardToolbar: keyboardBar.enabled,
 			dropImport: props.dropImport !== false,
 		}),
 		[
@@ -383,6 +390,7 @@ function EditorRoot({
 			props.placeholder,
 			Boolean(props.attachments ?? true),
 			Boolean(props.emojis ?? true),
+			keyboardBar.enabled,
 			props.dropImport,
 		],
 	);
@@ -537,6 +545,7 @@ function EditorRoot({
 
 	const [slash] = useState<Runtime["slash"]>(() => ({ current: null }));
 	const [emoji] = useState<Runtime["emoji"]>(() => ({ current: null }));
+	const [keyboard] = useState<Runtime["keyboard"]>(() => ({ hidden: false }));
 	const [linkListeners] = useState(() => new Set<() => void>());
 	const runtime = useMemo<Runtime>(
 		() => ({
@@ -550,6 +559,7 @@ function EditorRoot({
 			slash,
 			uploads,
 			emoji,
+			keyboard,
 			linkListeners,
 			requestLink: () => {
 				for (const l of linkListeners) l();
@@ -566,6 +576,7 @@ function EditorRoot({
 			slash,
 			uploads,
 			emoji,
+			keyboard,
 			linkListeners,
 		],
 	);
@@ -699,6 +710,7 @@ function EditorRoot({
 				layout={props.layout === "compact" ? "compact" : "page"}
 				handles={viewOptions.blockHandles && !viewOptions.readOnly}
 				divider={props.toolbarDivider !== false}
+				zoom={props.touchZoom}
 				onKeyDown={onKeyDown}
 				onDragOver={(e) => {
 					const files = Array.from(e.dataTransfer.items).filter(
@@ -735,7 +747,7 @@ function EditorRoot({
 					<Header
 						items={headerItems}
 						modes={modes}
-						hasToolbar={toolbarItems.length > 0}
+						hasToolbar={toolbarItems.length > 0 && !keyboardBar.replaces}
 						theme={theme}
 						onTheme={setTheme}
 						logo={props.logo}
@@ -743,7 +755,7 @@ function EditorRoot({
 						onHelp={() => setHelp(true)}
 					/>
 				) : null}
-				<Body toolbarItems={toolbarItems} />
+				<Body toolbarItems={keyboardBar.replaces ? [] : toolbarItems} />
 				{props.statusbar !== false ? (
 					<StatusBar saved={storage ? saved : null} sync={syncStatus} />
 				) : null}
@@ -758,7 +770,15 @@ function EditorRoot({
 						}
 					/>
 				)}
-				{props.emojis === false || props.readOnly ? null : (
+				{keyboardBar.Toolbar ? (
+					<keyboardBar.Toolbar
+						items={props.keyboardToolbar}
+						emojis={Array.isArray(props.emojis) ? props.emojis : undefined}
+					/>
+				) : null}
+				{props.emojis === false ||
+				props.readOnly ||
+				keyboardBar.enabled ? null : (
 					<EmojiPicker
 						groups={Array.isArray(props.emojis) ? props.emojis : undefined}
 					/>
@@ -800,6 +820,7 @@ function Frame({
 	layout,
 	handles,
 	divider,
+	zoom,
 	children,
 	...handlers
 }: {
@@ -810,6 +831,7 @@ function Frame({
 	layout: "page" | "compact";
 	handles: boolean;
 	divider: boolean;
+	zoom: FolioOptions["touchZoom"];
 	children: ReactNode;
 	onKeyDown(e: React.KeyboardEvent): void;
 	onDragOver(e: React.DragEvent): void;
@@ -819,6 +841,7 @@ function Frame({
 	const mode = useEditor((s) => s.mode);
 	const settings = useEditor((s) => s.settings);
 	const { layer } = useRuntime();
+	useTouchZoom(zoom, { root: rootRef, layer });
 	// Menus render into the layer: keep its theme / font in step with the root.
 	useLayoutEffect(() => {
 		layer.dataset.theme = theme;

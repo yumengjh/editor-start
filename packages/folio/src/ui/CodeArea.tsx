@@ -154,35 +154,46 @@ export function insertAtCaret(ta: HTMLTextAreaElement, text: string) {
 	}
 }
 
+/** Indent or outdent the selected lines; at a caret, insert one unit. */
+export function indentCode(
+	ta: HTMLTextAreaElement,
+	delta: 1 | -1,
+	unit = "  ",
+) {
+	const { selectionStart: s, selectionEnd: end, value } = ta;
+	if (delta > 0 && s === end) {
+		insertAtCaret(ta, unit);
+		return;
+	}
+	const lineStart = value.lastIndexOf("\n", s - 1) + 1;
+	const blockEnd = value.indexOf(
+		"\n",
+		end - (end > s && value[end - 1] === "\n" ? 1 : 0),
+	);
+	const stop = blockEnd === -1 ? value.length : blockEnd;
+	const chunk = value.slice(lineStart, stop);
+	const changed =
+		delta < 0
+			? chunk.replace(
+					new RegExp(`^(?:${unit}|\\t| {1,${unit.length}})`, "gm"),
+					"",
+				)
+			: chunk.replace(/^/gm, unit);
+	ta.setSelectionRange(lineStart, stop);
+	insertAtCaret(ta, changed);
+	ta.setSelectionRange(lineStart, lineStart + changed.length);
+}
+
 /** Tab / Shift+Tab indentation and auto-indent on Enter. Returns true if handled. */
 export function handleIndentKeys(
 	e: KeyboardEvent<HTMLTextAreaElement>,
 	unit = "  ",
 ): boolean {
 	const ta = e.currentTarget;
-	const { selectionStart: s, selectionEnd: end, value } = ta;
+	const { selectionStart: s, value } = ta;
 	if (e.key === "Tab" && !e.metaKey && !e.ctrlKey && !e.altKey) {
 		e.preventDefault();
-		const lineStart = value.lastIndexOf("\n", s - 1) + 1;
-		if (!e.shiftKey && s === end) {
-			insertAtCaret(ta, unit);
-			return true;
-		}
-		const blockEnd = value.indexOf(
-			"\n",
-			end - (end > s && value[end - 1] === "\n" ? 1 : 0),
-		);
-		const stop = blockEnd === -1 ? value.length : blockEnd;
-		const chunk = value.slice(lineStart, stop);
-		const changed = e.shiftKey
-			? chunk.replace(
-					new RegExp(`^(?:${unit}|\\t| {1,${unit.length}})`, "gm"),
-					"",
-				)
-			: chunk.replace(/^/gm, unit);
-		ta.setSelectionRange(lineStart, stop);
-		insertAtCaret(ta, changed);
-		ta.setSelectionRange(lineStart, lineStart + changed.length);
+		indentCode(ta, e.shiftKey ? -1 : 1, unit);
 		return true;
 	}
 	if (

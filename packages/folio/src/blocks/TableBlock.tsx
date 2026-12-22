@@ -54,6 +54,21 @@ const cellAt = (el: EventTarget | null): Pos | null => {
 	return [r, c];
 };
 
+/** Table actions on the active cell, for the keyboard toolbar. */
+export interface TableCommands {
+	addRow(above?: boolean): void;
+	addCol(left?: boolean): void;
+	/** Align the active column. */
+	align(value: "left" | "center" | "right"): void;
+	/** The active column's alignment. */
+	current: "left" | "center" | "right" | null;
+	removeRow(): void;
+	removeCol(): void;
+	removeTable(): void;
+}
+/** By the table's element. */
+export const tableCommands = new WeakMap<Element, () => TableCommands>();
+
 interface CellProps {
 	runs: Run[];
 	row: number;
@@ -70,6 +85,7 @@ interface CellProps {
 		e: KeyboardEvent<HTMLDivElement>,
 		api: RichApi,
 	): void;
+	onEnter(row: number, col: number): void;
 	onFocus(row: number, col: number): void;
 }
 
@@ -93,6 +109,7 @@ const Cell = memo(function Cell(p: CellProps) {
 				multiline
 				onChange={(runs, info) => p.onChange(row, col, runs, info)}
 				onKeyDown={(e, api) => p.onKey(row, col, e, api)}
+				onEnter={() => p.onEnter(row, col)}
 				onFocus={() => p.onFocus(row, col)}
 			/>
 		</Tag>
@@ -102,7 +119,7 @@ const Cell = memo(function Cell(p: CellProps) {
 function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 	const store = useStore();
 	const t = useT();
-	const { mac } = useRuntime();
+	const { mac, options } = useRuntime();
 	const mod = mac ? "⌘" : "Ctrl+";
 	const id = block.id;
 	const { rows, align } = block.props;
@@ -333,6 +350,8 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 
 	const onContextMenu = (e: React.MouseEvent) => {
 		if (readOnly) return;
+		// A long press selects a word and brings up the phone's own menu.
+		if ((e.nativeEvent as PointerEvent).pointerType === "touch") return;
 		const pos = cellAt(e.target);
 		if (!pos) return;
 		e.preventDefault();
@@ -448,12 +467,6 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 				focusCell(nr, nc, "end");
 				return;
 			}
-			if (e.key === "Enter" && !e.shiftKey && !(e.metaKey || e.ctrlKey)) {
-				e.preventDefault();
-				if (r + 1 < rowsN) focusCell(r + 1, c, "end");
-				else exitBelow();
-				return;
-			}
 			if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
 				e.preventDefault();
 				exitBelow();
@@ -526,6 +539,16 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 		});
 	}
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: exitBelow only reads the store, which is stable
+	const onEnter = useCallback(
+		(r: number, c: number) => {
+			const { rows } = store.get(id)?.props as TableProps;
+			if (r + 1 < rows.length) focusCell(r + 1, c, "end");
+			else exitBelow();
+		},
+		[store, id, focusCell],
+	);
+
 	const onCellFocus = useCallback(
 		(r: number, c: number) => {
 			setActive([r, c]);
@@ -539,7 +562,26 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 	const nRows = b ? b.r1 - b.r0 + 1 : 1;
 	const nCols = b ? b.c1 - b.c0 + 1 : 1;
 	const colAlign = b ? align[b.c0] : null;
-	const showTools = !readOnly && (active || (range && !single(range)));
+	const showTools =
+		!readOnly &&
+		!options.keyboardToolbar &&
+		(active || (range && !single(range)));
+	useLayoutEffect(() => {
+		const element = wrap.current;
+		if (!element || !b) return;
+		tableCommands.set(element, () => ({
+			addRow: (above) => addRow(above ? b.r0 : b.r1 + 1),
+			addCol: (left) => addCol(left ? b.c0 : b.c1 + 1),
+			align: (value) => setAlign(b.c0, b.c1, value),
+			current: props().align[b.c0] ?? null,
+			removeRow: () => removeRows(b.r0, b.r1),
+			removeCol: () => removeCols(b.c0, b.c1),
+			removeTable,
+		}));
+		return () => {
+			tableCommands.delete(element);
+		};
+	});
 
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: keyboard is handled by the cell editors and onRangeKey
@@ -638,6 +680,7 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 										register={register}
 										onChange={onChange}
 										onKey={onKey}
+										onEnter={onEnter}
 										onFocus={onCellFocus}
 									/>
 								))}
