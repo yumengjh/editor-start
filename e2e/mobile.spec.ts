@@ -381,6 +381,216 @@ test("a tapped image can be moved and deleted; a scroll over it selects nothing"
 	expect(await markdown(page)).toBe("上\n\n下\n");
 });
 
+/** Drag a finger from a block, as the phone does with a selection handle. */
+const dragText = (
+	page: Page,
+	index: number,
+	points: [x: number, y: number][],
+	last: "touchend" | "touchcancel" = "touchend",
+) =>
+	rich(page, index).evaluate(
+		(el, { points, last }) => {
+			const fire = (type: string, [clientX, clientY]: number[]) => {
+				const touch = new Touch({ identifier: 1, target: el, clientX, clientY });
+				el.dispatchEvent(
+					new TouchEvent(type, {
+						touches: type === last ? [] : [touch],
+						changedTouches: [touch],
+						bubbles: true,
+						cancelable: true,
+					}),
+				);
+			};
+			fire("touchstart", points[0]);
+			for (const point of points.slice(1)) fire("touchmove", point);
+			fire(last, points[points.length - 1]);
+		},
+		{ points, last },
+	);
+const selected = (page: Page) => page.locator(".fo-blk.selected");
+const middle = async (page: Page, index: number) => {
+	const box = await rich(page, index).boundingBox();
+	if (!box) throw new Error(`no block ${index}`);
+	return box.y + box.height / 2;
+};
+
+/** Where the caret would be on screen before character `at` of a block. */
+const letter = (page: Page, index: number, at: number) =>
+	rich(page, index).evaluate((el, at) => {
+		const range = document.createRange();
+		range.setStart(el.firstChild ?? el, at);
+		const box = range.getBoundingClientRect();
+		return { x: box.left, y: (box.top + box.bottom) / 2 };
+	}, at);
+const painted = (page: Page) =>
+	page.evaluate(() =>
+		[...(CSS.highlights.get("fo-selection") ?? [])].map(String),
+	);
+async function dragGrip(
+	page: Page,
+	which: "start" | "end",
+	dx: number,
+	dy: number,
+) {
+	const box = await page.locator(`.fo-range-grip.${which}`).boundingBox();
+	if (!box) throw new Error("no grip");
+	const cdp = await page.context().newCDPSession(page);
+	const x = box.x + box.width / 2;
+	const y = box.y + box.height / 2;
+	const touch = (type: "touchStart" | "touchMove", part: number) =>
+		cdp.send("Input.dispatchTouchEvent", {
+			type,
+			touchPoints: [{ x: x + dx * part, y: y + dy * part }],
+		});
+	await touch("touchStart", 0);
+	await touch("touchMove", 0.5);
+	await touch("touchMove", 1);
+	await cdp.send("Input.dispatchTouchEvent", {
+		type: "touchEnd",
+		touchPoints: [],
+	});
+}
+
+test("a selection handle dragged out of its block selects letter by letter", async ({
+	page,
+}) => {
+	await open(page, "一二三四五六\n\n七八九十\n\n甲乙丙丁戊己");
+	await caret(page, 0, 3, 5);
+	const held = await letter(page, 0, 5);
+	const down = await letter(page, 1, 2);
+	const far = await letter(page, 2, 2);
+	// The finger holds the handle below the line it drags.
+	const from: [number, number] = [held.x, held.y + 18];
+	const to = (at: { x: number; y: number }): [number, number] => [
+		at.x + 1,
+		at.y + 18,
+	];
+
+	// A scroll that begins there is taken over by the browser.
+	await dragText(page, 0, [from, to(down)], "touchcancel");
+	expect(await painted(page)).toEqual([]);
+	// Out and back in: still the phone's own selection.
+	await dragText(page, 0, [from, to(down), from]);
+	expect(await painted(page)).toEqual([]);
+	expect(await page.evaluate(() => String(getSelection()))).toBe("四五");
+
+	await dragText(page, 0, [from, to(down)]);
+	await expect.poll(() => painted(page)).toEqual(["四五六", "七八"]);
+	// The keyboard stays, for typing over it, and so do the text buttons.
+	await expect(rich(page, 0)).toBeFocused();
+
+	await dragGrip(page, "end", far.x - down.x, far.y - down.y);
+	await expect.poll(() => painted(page)).toEqual(["四五六", "七八九十", "甲乙"]);
+	const first = await letter(page, 0, 3);
+	const later = await letter(page, 1, 1);
+	await dragGrip(page, "start", later.x - first.x, later.y - first.y);
+	await expect.poll(() => painted(page)).toEqual(["八九十", "甲乙"]);
+	await expect(rich(page, 1)).toBeFocused();
+
+	await button(page, "粗体").tap();
+	expect(await markdown(page)).toBe(
+		"一二三四五六\n\n七**八九十**\n\n**甲乙**丙丁戊己\n",
+	);
+	await button(page, "复制").tap();
+	await expect.poll(() => painted(page)).toEqual(["八九十", "甲乙"]);
+	await button(page, "剪切").tap();
+	expect(await markdown(page)).toBe("一二三四五六\n\n七丙丁戊己\n");
+	await expect(page.locator(".fo-range-grip")).toHaveCount(0);
+});
+
+test("a grip dragged back into one block leaves the phone's own selection", async ({
+	page,
+}) => {
+	await open(page, "一二三四五六\n\n七八九十");
+	await caret(page, 0, 1, 2);
+	const held = await letter(page, 0, 2);
+	const down = await letter(page, 1, 3);
+	await dragText(page, 0, [
+		[held.x, held.y + 18],
+		[down.x + 1, down.y + 18],
+	]);
+	await expect.poll(() => painted(page)).toEqual(["二三四五六", "七八九"]);
+	const back = await letter(page, 0, 4);
+	await dragGrip(page, "end", back.x - down.x, back.y - down.y);
+	await expect(page.locator(".fo-range-grip")).toHaveCount(0);
+	expect(await painted(page)).toEqual([]);
+	expect(await page.evaluate(() => String(getSelection()))).toBe("二三四");
+
+	await page.keyboard.type("零");
+	expect(await markdown(page)).toBe("一零五六\n\n七八九十\n");
+});
+
+test("the grips of selected blocks change the range", async ({ page }) => {
+	await open(page, "一\n\n二\n\n![图](/a.svg)\n\n三\n\n四");
+	await caret(page, 1, 1);
+	await button(page, "选择块").tap();
+	await expect(selected(page)).toHaveCount(1);
+	const drag = async (which: "start" | "end", to: number) => {
+		const box = await page.locator(`.fo-range-grip.${which}`).boundingBox();
+		if (!box) throw new Error("no grip");
+		await dragGrip(page, which, 0, to - box.y - box.height / 2);
+	};
+	await drag("end", await middle(page, 2));
+	await expect(selected(page)).toHaveCount(3);
+	await drag("start", await middle(page, 0));
+	await expect(selected(page)).toHaveCount(4);
+	await drag("end", await middle(page, 1));
+	await expect(selected(page)).toHaveCount(2);
+	await button(page, "转换为").tap();
+	await page
+		.locator(".fo-dock-panel")
+		.getByRole("button", { name: "无序列表" })
+		.tap();
+	expect(await markdown(page)).toMatch(/^- 一\n- 二\n\n!/);
+	await expect(selected(page)).toHaveCount(2);
+	await button(page, "下移").tap();
+	expect(await markdown(page)).toMatch(/svg\)\n\n- 一\n- 二\n/);
+
+	// A tap on text goes back to writing.
+	await rich(page, 3).tap();
+	await expect(selected(page)).toHaveCount(0);
+	await expect(page.locator(".fo-range-grip")).toHaveCount(0);
+	await expect(rich(page, 3)).toBeFocused();
+});
+
+test("selected blocks are turned into another kind together", async ({
+	page,
+}) => {
+	await open(page, "一\n\n![图](/a.svg)\n\n- 二\n\n三");
+	await caret(page, 0, 1);
+	await button(page, "选择块").tap();
+	await run(page, (w) => {
+		const ids = w.a.getBlocks().map((b: { id: string }) => b.id);
+		w.a.setSelection({ kind: "blocks", anchor: ids[0], focus: ids[2] });
+	});
+	await button(page, "转换为").tap();
+	const panel = page.locator(".fo-dock-panel");
+	await panel.getByRole("button", { name: "待办列表" }).tap();
+	expect(await markdown(page)).toBe(
+		"- [ ] 一\n\n![图](/a.svg)\n\n- [ ] 二\n\n三\n",
+	);
+	// The blocks stay selected and the panel open, to try another one.
+	await expect(panel.getByRole("button", { name: "待办列表" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	await panel.getByRole("button", { name: "引用" }).tap();
+	expect(await markdown(page)).toBe("> 一\n\n![图](/a.svg)\n\n> 二\n\n三\n");
+	await button(page, "转换为").tap();
+	await expect(panel).toHaveCount(0);
+
+	// Back in the text, the keyboard is the phone's again.
+	await button(page, "转换为").tap();
+	await rich(page, 2).tap();
+	await expect(rich(page, 2)).toBeFocused();
+	await expect(panel).toHaveCount(0);
+	await expect(rich(page, 2)).not.toHaveAttribute("inputmode", "none");
+
+	// Nothing to turn an image into.
+	await page.locator(".fo-image-frame img").tap();
+	await expect(button(page, "转换为")).toBeDisabled();
+});
+
 test("Enter and Backspace work without key events", async ({ page }) => {
 	await open(page, "一二\n\n三\n\n| a |\n| --- |\n| b |\n");
 	await caret(page, 0, 1);
@@ -397,6 +607,26 @@ test("Enter and Backspace work without key events", async ({ page }) => {
 	await page.locator("[data-cell='0:0'] [data-rich]").tap();
 	await input(page, "insertParagraph");
 	await expect(page.locator("[data-cell='1:0'] [data-rich]")).toBeFocused();
+});
+
+test("--- makes a divider although smart punctuation turns -- into a dash", async ({
+	page,
+}) => {
+	await open(page, "一");
+	await caret(page, 0, 1);
+	await page.keyboard.press("Enter");
+	// What iOS sends: "-", then the second one replaces both with a dash.
+	await page.keyboard.type("-");
+	await page.keyboard.press("Backspace");
+	await page.keyboard.insertText("—");
+	await page.keyboard.type("-");
+	expect(await run(page, (w) => w.a.getBlocks().map((b: { type: string }) => b.type))).toEqual([
+		"paragraph",
+		"divider",
+		"paragraph",
+	]);
+	await page.keyboard.type("二");
+	expect(await markdown(page)).toBe("一\n\n---\n\n二\n");
 });
 
 test("composed text: Enter keeps the last word, shortcuts and chosen format apply", async ({

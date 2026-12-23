@@ -217,6 +217,21 @@ export const Icons = {
 		</>,
 		"Copy",
 	),
+	Duplicate: make(
+		<>
+			<rect x="8.5" y="8.5" width="12" height="12" rx="2.5" />
+			<path d="M15.5 8.5V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5M14.5 12v5M12 14.5h5" />
+		</>,
+		"Duplicate",
+	),
+	Cut: make(
+		<>
+			<circle cx="6.5" cy="17.5" r="2.75" />
+			<circle cx="17.5" cy="17.5" r="2.75" />
+			<path d="M8.2 15.3 16.5 4M15.8 15.3 7.5 4" />
+		</>,
+		"Cut",
+	),
 	ArrowUp: make(<path d="M12 19V5M6 11l6-6 6 6" />, "ArrowUp"),
 	ArrowDown: make(<path d="M12 5v14M6 13l6 6 6-6" />, "ArrowDown"),
 	Heading: make(<path d="M6.5 5v14M17.5 5v14M6.5 12h11" />, "Heading"),
@@ -227,6 +242,14 @@ export const Icons = {
 	Highlight: make(
 		<path d="M14.5 4.5l5 5L12 17H7.5V12.5zM5 20.5h14" />,
 		"Highlight",
+	),
+	TurnInto: make(
+		<path d="M4 8.5h15M15.5 5 19 8.5 15.5 12M20 15.5H5M8.5 12 5 15.5 8.5 19" />,
+		"TurnInto",
+	),
+	SelectBlock: make(
+		<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M8 10h8M8 14h5" />,
+		"SelectBlock",
 	),
 	HideKeyboard: make(
 		<path d="M4 4.5h16V14H4zM7.5 8h.01M12 8h.01M16.5 8h.01M8.5 11h7M9.5 18l2.5 2.5 2.5-2.5" />,

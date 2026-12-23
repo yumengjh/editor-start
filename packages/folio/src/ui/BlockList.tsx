@@ -26,6 +26,7 @@ import { startBlockDrag } from "./blockDrag";
 import { useEditor, useRuntime } from "./context";
 import { LoadNotice } from "./LazyPart";
 import { TextSelectionController } from "./selection/controller";
+import { TouchSelection } from "./TouchSelection";
 import {
 	blockIdAtNode,
 	MOUNTED_BLOCKS,
@@ -203,6 +204,7 @@ export function BlockList(props: Props) {
 	/* ------------------------- mouse range selection ------------------------- */
 
 	const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+		touchPress.current = false;
 		if (readOnly || e.button !== 0) return;
 		const target = e.target as HTMLElement;
 		if (!e.currentTarget.contains(target)) return;
@@ -220,10 +222,7 @@ export function BlockList(props: Props) {
 		const id = blockIdAtNode(e.currentTarget, target);
 		if (target.closest("[data-select-on-click]") && id) {
 			e.preventDefault();
-			const range = store.blockRange();
-			if (e.shiftKey && range)
-				store.selectRange(store.state.blocks[range.start].id, id);
-			else store.select([id]);
+			store.select([id]);
 			return;
 		}
 		if (
@@ -250,6 +249,64 @@ export function BlockList(props: Props) {
 			y: e.clientY,
 		};
 	};
+
+	// The margins beside the text, up to the edge of the editor, select blocks too.
+	useEffect(() => {
+		const element = root.current;
+		const frame = element?.closest<HTMLElement>(".folio");
+		if (!element || !frame || readOnly) return;
+		const onDown = (e: PointerEvent) => {
+			const target = e.target;
+			if (
+				e.button !== 0 ||
+				e.pointerType === "touch" ||
+				!(target instanceof HTMLElement) ||
+				target === element ||
+				!target.contains(element)
+			)
+				return;
+			// A press on the scrollbar is none on the page.
+			const box = target.getBoundingClientRect();
+			if (e.clientX >= box.left + target.clientLeft + target.clientWidth)
+				return;
+			const from = blockAt(e.clientX, e.clientY);
+			if (!from) return;
+			const { selection } = store.state;
+			if (e.shiftKey && selection?.kind === "blocks") {
+				store.selectBlocks(selection.anchor, from);
+				return;
+			}
+			store.clearSelection();
+			dragSelect.current = {
+				pointerId: e.pointerId,
+				from,
+				insideBlock: false,
+				last: null,
+				startX: e.clientX,
+				startY: e.clientY,
+				x: e.clientX,
+				y: e.clientY,
+			};
+		};
+		// Shift + press extends the blocks, not the browser's selection, and
+		// leaves the focus with them.
+		const onMouseDown = (e: MouseEvent) => {
+			if (
+				e.shiftKey &&
+				e.target instanceof HTMLElement &&
+				e.target !== element &&
+				e.target.contains(element) &&
+				store.state.selection?.kind === "blocks"
+			)
+				e.preventDefault();
+		};
+		frame.addEventListener("pointerdown", onDown);
+		frame.addEventListener("mousedown", onMouseDown);
+		return () => {
+			frame.removeEventListener("pointerdown", onDown);
+			frame.removeEventListener("mousedown", onMouseDown);
+		};
+	}, [store, readOnly, blockAt]);
 
 	useEffect(() => {
 		const element = root.current;
@@ -327,6 +384,7 @@ export function BlockList(props: Props) {
 				e.currentTarget as HTMLElement
 			).getBoundingClientRect();
 			cancelDrag.current?.();
+			const { shiftKey } = e;
 			cancelDrag.current = startBlockDrag({
 				store,
 				id,
@@ -339,12 +397,27 @@ export function BlockList(props: Props) {
 					if (!ids.length) cancelDrag.current = undefined;
 				},
 				onClick: () => {
-					if (!store.isSelected(id)) store.select([id]);
+					const { selection, activeId } = store.state;
+					if (shiftKey) {
+						const from =
+							selection?.kind === "blocks"
+								? selection.anchor
+								: (selection?.anchor.blockId ?? activeId ?? id);
+						setMenu(null);
+						store.selectBlocks(from, id);
+						return;
+					}
+					// On selected text, the handle takes every block the text is in.
+					const text = store.textRange();
+					const at = store.indexOf(id);
+					if (text && at >= text.startIndex && at <= text.endIndex)
+						textSelection.toBlockSelection();
+					else if (!store.isSelected(id)) store.select([id]);
 					setMenu({ id, rect: handleRect });
 				},
 			});
 		},
-		[store, virtual],
+		[store, virtual, textSelection],
 	);
 
 	/* -------------------------- selection keyboard -------------------------- */
@@ -661,6 +734,9 @@ export function BlockList(props: Props) {
 				</div>
 			)}
 			<div ref={overlay} className="fo-selection-overlay" aria-hidden="true" />
+			{readOnly ? null : (
+				<TouchSelection root={root} blockAt={blockAt} text={textSelection} />
+			)}
 			{menu ? (
 				<BlockMenu
 					id={menu.id}

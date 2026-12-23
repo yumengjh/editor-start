@@ -58,7 +58,10 @@ export const en = {
 		apply: "Apply",
 		linkPlaceholder: "Paste or type a link",
 	},
-	gutter: { add: "Insert block below", drag: "Drag to move · click for menu" },
+	gutter: {
+		add: "Insert block below",
+		drag: "Click to select and open the menu · drag to move · Shift+click to extend",
+	},
 	menu: {
 		turnInto: "Turn into",
 		duplicate: "Duplicate",
@@ -179,6 +182,9 @@ export const en = {
 		hide: "Hide keyboard",
 		show: "Back to the keyboard",
 		check: "Check off",
+		selectBlock: "Select block",
+		copy: "Copy",
+		cut: "Cut",
 		heading: "Heading",
 	},
 	outline: {
@@ -241,6 +247,8 @@ export const en = {
 		lineBreak: "Line break in block",
 		selectBlock: "Select current block",
 		extend: "Extend selection",
+		extendTo: "Extend text, handles or blocks",
+		click: "Click",
 		selectAll: "Select all (press twice)",
 		move: "Move blocks",
 		undo: "Undo",

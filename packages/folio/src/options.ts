@@ -228,7 +228,13 @@ export type KeyboardToolbarItemName =
 	| "moveUp"
 	| "moveDown"
 	| "duplicate"
+	| "copy"
+	| "cut"
 	| "copyMarkdown"
+	/** Selects the whole block; its grips then take in the ones around it. */
+	| "selectBlock"
+	/** Opens the kinds of block to turn the current or selected blocks into. */
+	| "turnInto"
 	| "delete";
 export type KeyboardToolbarItem = KeyboardToolbarItemName | CustomItem;
 export type KeyboardToolbarItems = Record<
@@ -248,6 +254,7 @@ export const DEFAULT_KEYBOARD_TOOLBAR: KeyboardToolbarItems = {
 		"format",
 		"undo",
 		"redo",
+		"selectBlock",
 		"image",
 		"numbered",
 		"bold",
@@ -267,6 +274,8 @@ export const DEFAULT_KEYBOARD_TOOLBAR: KeyboardToolbarItems = {
 		"highlight",
 		"underline",
 		"format",
+		"copy",
+		"cut",
 		"link",
 		"strike",
 		"heading",
@@ -274,6 +283,7 @@ export const DEFAULT_KEYBOARD_TOOLBAR: KeyboardToolbarItems = {
 		"italic",
 		"clearFormat",
 		"painter",
+		"selectBlock",
 		"undo",
 		"redo",
 	],
@@ -284,6 +294,7 @@ export const DEFAULT_KEYBOARD_TOOLBAR: KeyboardToolbarItems = {
 		"format",
 		"undo",
 		"redo",
+		"selectBlock",
 		"bulleted",
 		"numbered",
 		"bold",
@@ -303,6 +314,7 @@ export const DEFAULT_KEYBOARD_TOOLBAR: KeyboardToolbarItems = {
 		"format",
 		"undo",
 		"redo",
+		"selectBlock",
 		"addRowAbove",
 		"addColumnLeft",
 		"deleteRow",
@@ -317,6 +329,7 @@ export const DEFAULT_KEYBOARD_TOOLBAR: KeyboardToolbarItems = {
 		"indent",
 		"undo",
 		"redo",
+		"selectBlock",
 		"moveUp",
 		"moveDown",
 		"duplicate",
@@ -325,10 +338,13 @@ export const DEFAULT_KEYBOARD_TOOLBAR: KeyboardToolbarItems = {
 	block: [
 		"moveUp",
 		"moveDown",
+		"turnInto",
 		"duplicate",
 		"delete",
 		"undo",
 		"redo",
+		"copy",
+		"cut",
 		"copyMarkdown",
 	],
 	source: [

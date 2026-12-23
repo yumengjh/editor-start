@@ -1444,6 +1444,14 @@ body.fo-dragging-blocks * {
 	overscroll-behavior: contain;
 	border-top: 1px solid var(--fo-border);
 }
+/* With blocks selected there is no keyboard whose place it takes. */
+.fo-dock-panel.fit {
+	height: auto;
+	max-height: min(60vh, 400px);
+}
+.fo-dock-grid button.on {
+	color: var(--fo-primary);
+}
 .fo-dock-grid {
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
@@ -3437,6 +3445,57 @@ body.fo-dragging-blocks * {
 	pointer-events: none;
 }
 /* Fallback drawing without the Highlight API: rectangles over the text. */
+/* Grips of a selection across blocks, for fingers: a small dot in a large
+   target. On text the dot hangs off the line, as the phone's own do. */
+.fo-range-grip {
+	display: none;
+}
+@media (pointer: coarse) {
+	.fo-block-list {
+		position: relative;
+	}
+	.fo-range-grip:not([hidden]) {
+		position: absolute;
+		z-index: 11;
+		display: grid;
+		place-items: center;
+		width: 44px;
+		height: 44px;
+		margin: -22px;
+		touch-action: none;
+		user-select: none;
+		-webkit-user-select: none;
+	}
+	.fo-range-grip::after {
+		content: "";
+		grid-area: 1 / 1;
+		width: 14px;
+		height: 14px;
+		border: 2px solid var(--fo-bg);
+		border-radius: 50%;
+		background: var(--fo-primary);
+		box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+	}
+	.fo-range-grip[data-text]::after {
+		width: 12px;
+		height: 12px;
+		border: 0;
+		box-shadow: none;
+	}
+	.fo-range-grip[data-text]::before {
+		content: "";
+		position: absolute;
+		left: 21px;
+		top: 22px;
+		width: 2px;
+		height: calc(var(--line) + 5px);
+		background: var(--fo-primary);
+	}
+	.fo-range-grip.end[data-text]::before {
+		top: auto;
+		bottom: 22px;
+	}
+}
 .fo-selection-overlay {
 	position: relative;
 	height: 0;

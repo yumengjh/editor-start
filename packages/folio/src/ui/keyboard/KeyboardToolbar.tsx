@@ -19,11 +19,14 @@ import {
 	type KeyboardToolbarItemName,
 } from "../../options";
 import {
+	convertibleIds,
 	deleteBlocks,
 	deleteSelectedBlocks,
 	duplicateBlocks,
 	focusEnd,
+	isBlockOfType,
 	moveBy,
+	setBlocksType,
 	targetBlockIds,
 } from "../../store/commands";
 import { indentCode } from "../CodeArea";
@@ -49,7 +52,7 @@ import type { KeyboardToolbarProps } from "./useKeyboardToolbar";
 import { KeyboardViewport } from "./viewport";
 
 /** What stands in for the keyboard; "keys" waits for it to slide back in. */
-type Panel = "insert" | "format" | "emoji" | "keys";
+type Panel = "insert" | "format" | "emoji" | "turnInto" | "keys";
 
 /** Fields the toolbar works on (not captions, addresses or searches). */
 const FIELD =
@@ -182,6 +185,10 @@ export default function KeyboardToolbar({
 		},
 		[refocus, root, store, options.emojis],
 	);
+	// Selected blocks have no keyboard to come back to.
+	useEffect(() => {
+		if (!blocksSelected && panelRef.current === "turnInto") setPanel(null);
+	}, [blocksSelected]);
 	const showKeys = useCallback(() => {
 		setPanel("keys");
 		refocus(true);
@@ -546,7 +553,7 @@ export default function KeyboardToolbar({
 				return [Icons.ArrowDown, t("menu.moveDown"), () => move(1)];
 			case "duplicate":
 				return [
-					Icons.Copy,
+					Icons.Duplicate,
 					t("menu.duplicate"),
 					() => duplicateBlocks(store, targetBlockIds(store)),
 				];
@@ -558,6 +565,46 @@ export default function KeyboardToolbar({
 						store.blockRange()
 							? deleteSelectedBlocks(store)
 							: deleteBlocks(store, targetBlockIds(store)),
+				];
+			// Through the copy and cut events, as with a keyboard: they know what
+			// is selected, also across blocks, and work on pages without https.
+			case "copy":
+				return [
+					Icons.Copy,
+					t("keyboard.copy"),
+					() => document.execCommand("copy"),
+				];
+			case "cut":
+				return [
+					Icons.Cut,
+					t("keyboard.cut"),
+					() => document.execCommand("cut"),
+				];
+			case "selectBlock":
+				return [
+					Icons.SelectBlock,
+					t("keyboard.selectBlock"),
+					() => {
+						setPanel(null);
+						const ids = targetBlockIds(store);
+						fieldOf(root.current)?.blur();
+						store.select(ids);
+					},
+				];
+			case "turnInto":
+				return [
+					Icons.TurnInto,
+					t("menu.turnInto"),
+					() => {
+						if (panel === "turnInto")
+							blocksSelected ? setPanel(null) : showKeys();
+						else if (blocksSelected) setPanel("turnInto");
+						else openPanel("turnInto");
+					},
+					{
+						on: panel === "turnInto",
+						disabled: !convertibleIds(store, targetBlockIds(store)).length,
+					},
 				];
 			case "copyMarkdown":
 				return [Icons.Markdown, t("menu.copyMarkdown"), copyMarkdown];
@@ -581,7 +628,10 @@ export default function KeyboardToolbar({
 	const inserts = offeredSlashItems(options)
 		.filter((item) => !STYLES.includes(item.id))
 		.sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group));
-	const open = panel !== null && panel !== "keys";
+	const open =
+		panel !== null &&
+		panel !== "keys" &&
+		!(panel === "turnInto" && blocksSelected);
 
 	return createPortal(
 		// biome-ignore lint/a11y/noStaticElementInteractions: a press between the buttons must not take the focus either
@@ -620,7 +670,9 @@ export default function KeyboardToolbar({
 				</BarButton>
 			</div>
 			{panel ? (
-				<div className="fo-dock-panel">
+				<div
+					className={`fo-dock-panel${panel === "turnInto" && blocksSelected ? " fit" : ""}`}
+				>
 					{panel === "insert" ? (
 						<div className="fo-dock-grid">
 							{inserts.map((item) => {
@@ -640,6 +692,8 @@ export default function KeyboardToolbar({
 								);
 							})}
 						</div>
+					) : panel === "turnInto" ? (
+						<TurnIntoPanel />
 					) : panel === "format" ? (
 						<FormatPanel format={format} table={table()} />
 					) : panel === "emoji" ? (
@@ -656,6 +710,41 @@ export default function KeyboardToolbar({
 			) : null}
 		</div>,
 		layer,
+	);
+}
+
+/** The kinds of block the target blocks can become. */
+function TurnIntoPanel() {
+	const { store, t, options } = useRuntime();
+	useEditor((s) => s.blocks);
+	const blocks = convertibleIds(store, targetBlockIds(store))
+		.map((id) => store.get(id))
+		.filter((block) => block !== undefined);
+	return (
+		<div className="fo-dock-grid">
+			{offeredSlashItems(options)
+				.filter((item) => item.turnInto)
+				.map(({ id, type, props, label, icon: Icon }) => {
+					const on =
+						blocks.length > 0 &&
+						blocks.every((block) => isBlockOfType(block, type, props));
+					return (
+						<button
+							key={id}
+							type="button"
+							className={on ? "on" : undefined}
+							aria-pressed={on}
+							onMouseDown={keepFocus}
+							onClick={() => setBlocksType(store, type, props)}
+						>
+							<span className="fo-dock-tile">
+								<Icon size={24} />
+							</span>
+							{t(label)}
+						</button>
+					);
+				})}
+		</div>
 	);
 }
 

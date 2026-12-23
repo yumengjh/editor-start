@@ -461,6 +461,117 @@ test.describe("entering a cross-block selection", () => {
 		expect(await selection(page)).toEqual({ kind: "blocks", anchor: "b1", focus: "b5" });
 	});
 
+	const grip = (page: Page, id: string) =>
+		page.locator(`.fo-blk[data-block-id="${id}"] .fo-grip`);
+	async function clickGrip(page: Page, id: string, shift = false) {
+		await rich(page, id).hover();
+		await grip(page, id).click(shift ? { modifiers: ["Shift"] } : {});
+	}
+	const range = (anchor: string, focus: string) => ({
+		kind: "blocks",
+		anchor,
+		focus,
+	});
+
+	test("clicking a handle on selected text selects every block the text is in", async ({
+		page,
+	}) => {
+		await open(page);
+		// Any of the blocks, whichever way the text was selected.
+		for (const [from, to, id] of [
+			[at("b2", 4), at("b4", 3), "b3"],
+			[at("b4", 3), at("b2", 4), "b2"],
+			[at("b2", 4), at("b4", 3), "b4"],
+		] as const) {
+			await select(page, from, to);
+			await clickGrip(page, id);
+			expect(await selection(page)).toEqual(range("b2", "b4"));
+			expect(await highlights(page)).toEqual([]);
+			await page.keyboard.press("Escape");
+		}
+		// The handle of another block takes that one alone.
+		await select(page, at("b2", 4), at("b4", 3));
+		await clickGrip(page, "b5");
+		expect(await selection(page)).toEqual(range("b5", "b5"));
+		await page.keyboard.press("Escape");
+
+		// So does turning them into something else, once more to turn them back.
+		await select(page, at("b2", 4), at("b4", 3));
+		const types = () =>
+			page.evaluate(() =>
+				window.__folioBench!.editor.getBlocks().map((b) => b.type),
+			);
+		await clickGrip(page, "b3");
+		await page.locator(".fo-turn-grid").getByTitle("待办列表").click();
+		expect(await types()).toEqual(["paragraph", "todo", "todo", "todo", "paragraph"]);
+		expect(await selection(page)).toEqual(range("b2", "b4"));
+		await clickGrip(page, "b3");
+		await page.locator(".fo-turn-grid .on").click();
+		expect(await types()).toEqual(Array(5).fill("paragraph"));
+
+		// The menu acts on all of them.
+		await select(page, at("b2", 4), at("b4", 3));
+		await clickGrip(page, "b3");
+		await page.getByRole("menuitem", { name: "删除" }).click();
+		await expectDoc(page, [B(0), B(4)]);
+	});
+
+	test("Shift+click on a handle, or on text with blocks selected, extends the blocks", async ({
+		page,
+	}) => {
+		await open(page);
+		await clickGrip(page, "b2");
+		await clickGrip(page, "b4", true);
+		expect(await selection(page)).toEqual(range("b2", "b4"));
+		await expect(page.getByRole("menuitem")).toHaveCount(0);
+		await expect(page.locator(".fo-block-list")).toBeFocused();
+		// The first block stays, also when the range turns around.
+		await clickGrip(page, "b1", true);
+		expect(await selection(page)).toEqual(range("b2", "b1"));
+
+		await shiftClick(page, await point(page, "b5", 4));
+		expect(await selection(page)).toEqual(range("b2", "b5"));
+		expect(await page.evaluate(() => String(getSelection()))).toBe("");
+		await expect(page.locator(".fo-block-list")).toBeFocused();
+
+		// From a caret, and from selected text.
+		await rich(page, "b3").click();
+		expect(await selection(page)).toBeNull();
+		await clickGrip(page, "b4", true);
+		expect(await selection(page)).toEqual(range("b3", "b4"));
+		await select(page, at("b2", 4), at("b3", 3));
+		await clickGrip(page, "b5", true);
+		expect(await selection(page)).toEqual(range("b2", "b5"));
+	});
+
+	test("a drag from the margin beside the text selects blocks", async ({
+		page,
+	}) => {
+		await open(page);
+		const top = await point(page, "b2", 0);
+		const bottom = await point(page, "b4", 5);
+		const box = await page.locator(".fo-block-list").boundingBox();
+		if (!box) throw new Error("no list");
+		for (const x of [box.x - 50, box.x + box.width + 50]) {
+			await page.mouse.move(x, top.y);
+			await page.mouse.down();
+			await page.mouse.move(x, top.y + 3);
+			expect(await selection(page)).toBeNull();
+			await page.mouse.move(bottom.x, bottom.y, { steps: 5 });
+			await page.mouse.up();
+			expect(await selection(page)).toEqual(range("b2", "b4"));
+			expect(await page.evaluate(() => String(getSelection()))).toBe("");
+			await expect(page.locator(".fo-block-list")).toBeFocused();
+
+			await shiftClick(page, { x, y: (await point(page, "b5", 0)).y });
+			expect(await selection(page)).toEqual(range("b2", "b5"));
+			await expect(page.locator(".fo-block-list")).toBeFocused();
+			// A plain click there lets go.
+			await page.mouse.click(x, top.y);
+			expect(await selection(page)).toBeNull();
+		}
+	});
+
 	test("without the Highlight API the selection is painted with an overlay", async ({
 		page,
 	}) => {

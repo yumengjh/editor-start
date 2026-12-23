@@ -94,6 +94,14 @@ export function targetBlockIds(store: EditorStore): string[] {
 	return id && store.get(id) ? [id] : [];
 }
 
+/** Those of `ids` that can become another kind of text block. */
+export function convertibleIds(store: EditorStore, ids: string[]) {
+	return ids.filter((id) => {
+		const b = store.get(id);
+		return b && (hasContent(b) || b.type === "code");
+	});
+}
+
 /**
  * Toolbar "block type" action: convert the target blocks. When they all
  * already have that type, toggle back to paragraphs.
@@ -103,10 +111,7 @@ export function setBlocksType(
 	type: string,
 	extra?: BlockProps,
 ) {
-	const ids = targetBlockIds(store).filter((id) => {
-		const b = store.get(id);
-		return b && (hasContent(b) || b.type === "code");
-	});
+	const ids = convertibleIds(store, targetBlockIds(store));
 	if (!ids.length) return;
 	const set = new Set(ids);
 	const all = ids.every((id) => {
