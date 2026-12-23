@@ -182,7 +182,7 @@ test("buttons follow the caret, and style, undo and redo stay in place", async (
 		...fixed,
 	]);
 	await caret(page, 0, 0, 2);
-	await expect.poll(async () => (await names()).slice(0, 3)).toEqual(["粗体", "背景颜色", "下划线"]);
+	await expect.poll(async () => (await names()).slice(0, 3)).toEqual(["粗体", "背景颜色", "文字样式"]);
 	await button(page, "粗体").tap();
 	await button(page, "背景颜色").tap();
 	expect(await markdown(page)).toContain(
@@ -496,6 +496,35 @@ test("a selection handle dragged out of its block selects letter by letter", asy
 	await button(page, "剪切").tap();
 	expect(await markdown(page)).toBe("一二三四五六\n\n七丙丁戊己\n");
 	await expect(page.locator(".fo-range-grip")).toHaveCount(0);
+});
+
+test("selected text is extended to every block it is in", async ({ page }) => {
+	await open(page, "一二三四\n\n五六七八\n\n甲乙丙丁\n\n末尾");
+	await caret(page, 0, 2, 3);
+	const held = await letter(page, 0, 3);
+	const down = await letter(page, 2, 2);
+	await dragText(page, 0, [
+		[held.x, held.y + 18],
+		[down.x + 1, down.y + 18],
+	]);
+	await expect.poll(() => painted(page)).toEqual(["三四", "五六七八", "甲乙"]);
+	// In reach without swiping.
+	await expect(button(page, "选择块")).toBeInViewport({ ratio: 1 });
+	await button(page, "选择块").tap();
+	await expect(selected(page)).toHaveCount(3);
+	expect(await painted(page)).toEqual([]);
+	await expect(page.locator(".fo-range-grip")).toHaveCount(2);
+	await expect(page.locator("[data-rich]:focus")).toHaveCount(0);
+	// Still so once the caret of the text selection would have come back.
+	await page.waitForTimeout(500);
+	await expect(selected(page)).toHaveCount(3);
+
+	await button(page, "转换为").tap();
+	await page
+		.locator(".fo-dock-panel")
+		.getByRole("button", { name: "无序列表" })
+		.tap();
+	expect(await markdown(page)).toBe("- 一二三四\n- 五六七八\n- 甲乙丙丁\n\n末尾\n");
 });
 
 test("a grip dragged back into one block leaves the phone's own selection", async ({
