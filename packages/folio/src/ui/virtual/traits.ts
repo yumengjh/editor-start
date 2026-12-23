@@ -1,3 +1,4 @@
+import { readSticker } from "../../model/sticker";
 import type { Block } from "../../model/types";
 import { type ItemTraits, textUnits } from "./estimator";
 
@@ -36,6 +37,10 @@ export function traitsOf(block: Block): ItemTraits {
 		if (!props.src) return { type: "empty-image" };
 		const width = typeof props.width === "number" ? props.width / 100 : 1;
 		return { type, aspect: (9 / 16) * width };
+	}
+	if (type === "sticker") {
+		const { ratio, width } = readSticker(props);
+		return { type, aspect: width / (ratio ?? 1) };
 	}
 	return { type };
 }

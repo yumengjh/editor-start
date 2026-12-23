@@ -1,5 +1,6 @@
 import type { HtmlSection } from "../../markdown/sections";
 import { getSchema } from "../../model/schema";
+import { floats, readSticker } from "../../model/sticker";
 import type { Block } from "../../model/types";
 import { FenwickHeights } from "../virtual/fenwick";
 
@@ -84,6 +85,11 @@ export function estimateBlock(block: Block, layout: PreviewLayout): number {
 			const share =
 				typeof block.props.width === "number" ? block.props.width / 100 : 1;
 			return (9 / 16) * share * width + 2.6 * font;
+		}
+		case "sticker": {
+			if (floats(block)) return 0;
+			const { ratio, width: share } = readSticker(block.props);
+			return (share / (ratio ?? 1)) * width + font;
 		}
 		case "attachment":
 			return line + 2.4 * font;

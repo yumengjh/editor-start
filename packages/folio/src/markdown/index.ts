@@ -99,8 +99,8 @@ export function blockStyleComment(block: Block): string {
 
 /** Inline CSS for a text block's alignment and line height. */
 export function blockStyleCss(block: Block): string {
-	// Images place themselves: a second style attribute would be ignored.
-	if (block.type === "image") return "";
+	// Pictures place themselves: a second style attribute would be ignored.
+	if (block.type === "image" || block.type === "sticker") return "";
 	const { align } = block.props as BlockStyle;
 	const lineHeight = positiveLineHeight(block.props.lineHeight);
 	const parts: string[] = [];
@@ -611,7 +611,7 @@ export function serializeHtml(blocks: Block[]): string {
 			stack.pop();
 		}
 	};
-	const ordinals = listOrdinals(blocks);
+	const ordinals = listOrdinals(blocks, true);
 	blocks.forEach((block, index) => {
 		const schema = getSchema(block.type);
 		if (schema?.list) {

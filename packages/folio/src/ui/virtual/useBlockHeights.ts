@@ -6,6 +6,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { floats } from "../../model/sticker";
 import type { Block } from "../../model/types";
 import { whenIdle } from "../../store/schedule";
 import type { EditorStore } from "../../store/store";
@@ -127,7 +128,7 @@ export function useBlockHeights(
 			.createElement("canvas")
 			.getContext("2d");
 		const estimate = (block: Block) =>
-			Math.max(1, estimator.estimate(traitsOf(block)));
+			floats(block) ? 0 : Math.max(1, estimator.estimate(traitsOf(block)));
 		const unregister = store.setHeightEstimator(estimate);
 		let layoutKey: string | undefined;
 		let availableWidth = 0;
@@ -151,9 +152,10 @@ export function useBlockHeights(
 			const tree = store.blockTree;
 			for (const block of store.state.blocks) {
 				const metrics = initial ? null : tree.metricsOf(block.id);
-				const height = metrics?.measured
-					? Math.max(1, convert(traitsOf(block), metrics.height))
-					: estimate(block);
+				const height =
+					metrics?.measured && !floats(block)
+						? Math.max(1, convert(traitsOf(block), metrics.height))
+						: estimate(block);
 				tree.setMetrics(block.id, { height, measured: false });
 			}
 			list.current?.remeasure();
@@ -188,14 +190,13 @@ export function useBlockHeights(
 			const estimator = estimatorOf(runtime);
 			const tree = store.blockTree;
 			for (const { key, height } of measurements) {
-				if (typeof key !== "string" || !Number.isFinite(height) || height <= 0)
-					continue;
+				if (typeof key !== "string" || !Number.isFinite(height)) continue;
 				const block = store.get(key);
-				if (!block) continue;
+				if (!block || (height <= 0 && !floats(block))) continue;
 				const previous = tree.metricsOf(key);
 				if (previous.measured && Math.abs(previous.height - height) < 0.5)
 					continue;
-				estimator.learn(traitsOf(block), height);
+				if (!floats(block)) estimator.learn(traitsOf(block), height);
 				tree.setMetrics(key, { height, measured: true });
 			}
 		},

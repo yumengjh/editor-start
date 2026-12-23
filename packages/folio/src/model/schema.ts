@@ -1,3 +1,4 @@
+import { floats } from "./sticker";
 import type { Block, BlockProps, Run } from "./types";
 
 /**
@@ -109,15 +110,16 @@ export function isListBlock(block: Block | undefined): boolean {
 
 /**
  * Ordinal of each list item among its siblings (same indent, same type,
- * uninterrupted). Non-list blocks get 0.
+ * uninterrupted). Non-list blocks get 0. With `through`, a sticker over the
+ * text does not interrupt a list, as readers see it; in Markdown it does.
  */
-export function listOrdinals(blocks: Block[]): number[] {
+export function listOrdinals(blocks: Block[], through = false): number[] {
 	const out: number[] = [];
 	// stack[level] = { type, count }
 	let stack: Array<{ type: string; count: number }> = [];
 	for (const block of blocks) {
 		if (!isListBlock(block)) {
-			stack = [];
+			if (!through || !floats(block)) stack = [];
 			out.push(0);
 			continue;
 		}

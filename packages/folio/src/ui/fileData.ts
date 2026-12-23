@@ -27,14 +27,18 @@ export function readDataUrl(file: File): Promise<string> {
 const COMPRESSIBLE = /^image\/(png|jpeg|webp|bmp|avif)$/;
 
 /** Animated PNG and WebP name their animation chunk near the start. */
-async function animated(file: File): Promise<boolean> {
+export async function animated(file: File): Promise<boolean> {
 	if (!/png|webp/.test(file.type)) return false;
 	const head = new Uint8Array(await file.slice(0, 4096).arrayBuffer());
 	const text = String.fromCharCode(...head);
 	return text.includes("acTL") || text.includes("ANIM");
 }
 
-const encode = (canvas: HTMLCanvasElement, type: string, quality: number) =>
+export const encode = (
+	canvas: HTMLCanvasElement,
+	type: string,
+	quality: number,
+) =>
 	new Promise<Blob | null>((resolve) =>
 		canvas.toBlob(
 			// A browser that cannot write `type` answers with a PNG.

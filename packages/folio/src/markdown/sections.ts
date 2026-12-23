@@ -19,6 +19,7 @@
  * keeps its blocks and its cached HTML.
  */
 import { getSchema, indentOf, isListBlock } from "../model/schema";
+import { floats } from "../model/sticker";
 import type { Block } from "../model/types";
 import { serializeHtml } from "./index";
 
@@ -42,9 +43,13 @@ export function canSplitBefore(
 	index: number,
 ): boolean {
 	if (index <= 0 || index >= blocks.length) return false;
-	const block = blocks[index];
-	if (indentOf(block) > 0) return false;
-	return !(isListBlock(block) && isListBlock(blocks[index - 1]));
+	if (indentOf(blocks[index]) > 0) return false;
+	// A list counts on across the stickers over it.
+	let before = index - 1;
+	let after = index;
+	while (floats(blocks[before])) before--;
+	while (floats(blocks[after])) after++;
+	return !(isListBlock(blocks[before]) && isListBlock(blocks[after]));
 }
 
 /**

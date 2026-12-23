@@ -384,6 +384,27 @@ test("from a panel back to a sliding keyboard, the toolbar does not move", async
 	await expect.poll(() => barTops(page)).toHaveLength(2);
 });
 
+test("the floating emoji panel: its tabs stay, and go to their group", async ({
+	page,
+}) => {
+	await open(page, "一二三", '{ keyboardPanels: "popover" }');
+	await caret(page, 0, 2);
+	await keyboard(page, KEYBOARD);
+	await button(page, "表情").tap();
+	const popover = page.locator('.fo-dock-popover[data-open][data-panel="emoji"]');
+	await expect(popover).toBeVisible();
+	const tabs = popover.locator(".fo-emoji-tab");
+	const heading = popover.locator("section").last().locator("h3");
+	await expect(heading).not.toBeInViewport();
+	const before = await tabs.last().boundingBox();
+	await tabs.last().tap();
+	await expect(heading).toBeInViewport();
+	expect(await tabs.last().boundingBox()).toEqual(before);
+	await popover.locator("section").last().locator("[data-emoji]").first().tap();
+	expect(await markdown(page)).toMatch(/^一二.+三\n$/u);
+	await expect(popover).toBeVisible();
+});
+
 test("popover panels leave the keyboard, the caret and the toolbar alone", async ({
 	page,
 }) => {

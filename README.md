@@ -4,11 +4,12 @@
 
 在线演示：<https://yueditor.yumg.cn/>（英文版在 `/en`；`?bench=100000` 载入一篇 10 万块的生成文档）；画板在 `/board`
 
-仓库分为四部分：
+仓库分为五部分：
 
 - **`packages/folio/`**：编辑器本身，以 [`@yumg/yueditor`](https://www.npmjs.com/package/@yumg/yueditor) 发布到 npm，不依赖 TanStack、i18next 或 Tailwind。它提供原生挂载 API `createEditor()`、React 组件 `<FolioEditor />`、不含 UI 的核心 `@yumg/yueditor/core`，不依赖 React 的模块化入口 `@yumg/yueditor/modular`，以及只读渲染器 `@yumg/yueditor/render`（另有 `render-react`、`render-vue`、`render-server`）。用法、配置项和自定义方式见 [packages/folio/README.md](packages/folio/README.md)。
 - **`packages/server/`**：文档服务核心 `@yumg/yueditor-server`，给编辑器提供增量同步、冲突检测、服务端版本与恢复。它不是一个后端应用，而是一组嵌进宿主后端的函数：Web 标准的 `Request → Response` 处理器，可挂到 Hono、Express 等框架上，存储可用内存、SQLite（`node:sqlite`）或 PostgreSQL，鉴权由宿主决定。接入方式见 [packages/server/README.md](packages/server/README.md)。
 - **`packages/board/`**：无限画布画板 `@yumg/yueboard`（尚未发布到 npm），风格类似 iOS 的无边记：手写、便笺、形状、连线、文本和图片。零依赖，可以单独使用（原生、React、Vue、CDN），也可以作为一个块放进编辑器。用法见 [packages/board/README.md](packages/board/README.md)。
+- **`packages/emoji/`**：可选的安卓 emoji 字体 `@yumg/yueditor-emoji`（尚未发布到 npm），让各种设备上的 emoji 看起来一样，用到哪些才下载哪些。见 [packages/emoji/README.md](packages/emoji/README.md)。
 - **`src/`**：基于 TanStack Start 模板的演示站。它像普通项目一样通过 `@folio/editor/react` 引入编辑器（`src/components/EditorPage.tsx`；`@folio/editor` 是指向 `packages/folio/src` 的别名），并负责路由、SEO、页面主题和语言切换。中文站点在 `/`，英文站点在 `/en`；文档自动保存在浏览器的 IndexedDB。`/board` 是单独使用的画板（`src/routes/board.tsx`），编辑器的 `/` 菜单里也有画板。
 
 编辑器不使用组件库，图标全部为内联 SVG，样式完全隔离（类名带 `fo-` 前缀）。
@@ -69,9 +70,10 @@ pnpm dev                 # http://localhost:3000
 | 源码模式 | 在源码里修改时，没改到的块保留原来的 id，版本对比和撤销不会错位 |
 | 同步（可选） | 接入文档服务核心后按块增量同步：停止输入约 1 秒后推送改动的块，获得焦点、页面可见时和每 30 秒拉取；离线编辑与刷新不丢；按块检测冲突（改同一块、改与删），默认保留两个版本；远程修改不进撤销栈；状态栏显示同步状态；版本历史可存在服务端，几台设备共享 |
 | 图片与附件 | 粘贴、拖入、选择文件或填自己的地址，可一次多个；存放方式由宿主的 `uploadImage` / `uploadFile` 决定，显示上传状态，失败可重试；图片可调宽度、对齐、替代文字，可更换、看大图、下载，工具栏可配置；存进文档的大图先压缩 |
-| 表情 | 工具栏或 `/` 菜单打开，中英文搜索、最近使用，可换成自己的列表 |
+| 表情 | 工具栏或 `/` 菜单打开，中英文搜索、最近使用，可换成自己的列表，也可以统一用安卓的样式（`emojiFont`） |
+| 贴纸（可选） | 接上自己的贴纸包（`stickers`）后，表情面板里多出“贴纸”：独占一行，或自由摆放在文字上面、下面，可缩放、旋转、翻转；添加时可以裁剪、抠图、压缩，GIF 保留动画 |
 | 剪贴板 | 选中块复制为 Markdown + HTML；从网页、AI 对话（ChatGPT、Claude 等）、Word、Excel、VS Code 和手机 app 粘贴，标题、列表、代码块（含语言）、表格、引用、图片和行内格式都保留；手机上只有纯文本时也按行分段，识别 `•` 列表；表格粘进单元格会往右往下填；粘贴图片和其他文件；粘贴链接到选区即生成链接。细节见 [packages/folio/README.md](packages/folio/README.md) 的“粘贴”一节 |
-| 按需加载 | 版本历史、虚拟滚动、源码与双栏视图、查找面板、表情面板第一次用到时才下载，键盘工具栏只在触屏设备上下载，首次下载约 128 KB（gzip，不含 React）；下载慢时显示提示，失败可以重试；服务端渲染时只输出占位 |
+| 按需加载 | 版本历史、虚拟滚动、源码与双栏视图、查找面板、表情面板、制作贴纸的页面第一次用到时才下载，键盘工具栏只在触屏设备上下载，首次下载约 128 KB（gzip，不含 React）；下载慢时显示提示，失败可以重试；服务端渲染时只输出占位 |
 | 其他 | 自动保存（IndexedDB，每个块一条记录，只写改动的块）、撤销 / 重做（连续输入合并为一步）、大纲、字数 / 字符 / 阅读时间统计、专注模式、打字机滚动、宽屏、衬线字体、导入 `.md`（支持拖入）、导出 Markdown / HTML |
 
 完整快捷键：编辑器内按 `Ctrl/⌘ + /`。
@@ -202,6 +204,7 @@ defineBlock(boardBlock());
 - [文档服务核心（Server Core）](docs/design/2026-12-10-server-core.md)：定位与边界、`blocks/v1` 模型、增量同步与冲突表、服务端版本与恢复、策略与鉴权、存储接口、客户端、以后怎么接 CRDT
 - [分包、按需加载与加载失败的处理](docs/design/2026-12-10-code-splitting.md)：拆成哪些文件、什么时候下载、哪些能配置、网络慢和下载失败时的界面、编辑器本身的加载与服务端渲染、模块化入口、检查方法
 - [移动端键盘工具栏与原生 app 接入](docs/design/2026-12-23-mobile-keyboard-toolbar.md)：网页版的布局、按钮顺序与键盘处理（已实现），原生工具栏的接口与消息协议（设计）
+- [表情的样式、贴纸与图片裁剪](docs/design/2026-12-23-emoji-and-stickers.md)：表情字体的格式、按需下载的分组和各系统的差别；贴纸的数据、操作和面板接口；裁剪、抠图、压缩的做法。
 - [画板（Yueboard）](docs/design/2026-12-23-board.md)：为什么是独立的包、绘制与笔迹的存法、在文档里全屏编辑、有意没做的部分
 - [浮岛毛玻璃（Float Glass）UI 设计规范](docs/design/float-glass-ui.md)：画板的界面风格，给其他项目和 agent 复用：令牌、组件、弹层、动效、图标、检查清单，以及画板全部功能与细节
 - [超大文档编辑设计](docs/design/2026-12-08-large-doc-collab-design.md)：块模型、虚拟滚动、版本与块级 diff、跨块选区与输入法；协作部分只是预留

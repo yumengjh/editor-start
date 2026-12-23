@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { getOffsets, type Offsets, setOffsets } from "../../dom/selection";
-import type { EmojiGroup } from "../../options";
+import type { EmojiGroup, StickerItem, StickerOptions } from "../../options";
 import { focusEnd } from "../../store/commands";
 import { type EmojiTarget, type OpenEmoji, useRuntime } from "../context";
 import type { Anchor } from "../floating";
@@ -9,24 +9,35 @@ import { LazyBoundary, lazyPart } from "../LazyPart";
 import { retryableImport } from "../lazyImport";
 import { richControllers } from "../RichText";
 import { getSourceEditor } from "../source/registry";
+import { insertSticker } from "../stickers";
 
 // The panel and its emoji list download when it first opens.
 const importPanel = retryableImport(() => import("./EmojiPanel"));
 export const EmojiPanel = lazyPart<{
 	anchor: Anchor | null;
 	groups?: EmojiGroup[];
+	stickers?: StickerOptions;
 	onPick(emoji: string): void;
+	onSticker(sticker: StickerItem): void;
 	onClose(): void;
 }>(() => importPanel().then((module) => module.default));
 
 interface Opened {
 	anchor: Anchor;
 	insert(emoji: string): void;
+	/** The panel is for the Markdown source, which has no stickers. */
+	source?: boolean;
 	restore(): void;
 }
 
 /** Remembers where the caret was, so the panel's search field can take the focus. */
-export function EmojiPicker({ groups }: { groups?: EmojiGroup[] }) {
+export function EmojiPicker({
+	groups,
+	stickers,
+}: {
+	groups?: EmojiGroup[];
+	stickers?: StickerOptions;
+}) {
 	const runtime = useRuntime();
 	const { store, root, layer, emoji: opener } = runtime;
 	const [opened, setOpened] = useState<Opened | null>(null);
@@ -42,6 +53,7 @@ export function EmojiPicker({ groups }: { groups?: EmojiGroup[] }) {
 				const { start, end } = source.selection();
 				setOpened({
 					anchor,
+					source: true,
 					insert: (emoji) => {
 						source.replace(start, end, emoji);
 						source.select(start + emoji.length, start + emoji.length);
@@ -133,6 +145,11 @@ export function EmojiPicker({ groups }: { groups?: EmojiGroup[] }) {
 				<EmojiPanel
 					anchor={opened.anchor}
 					groups={list}
+					stickers={opened.source ? undefined : stickers}
+					onSticker={(sticker) => {
+						setOpened(null);
+						void insertSticker(runtime, sticker);
+					}}
 					onPick={(emoji) => {
 						setOpened(null);
 						opened.insert(emoji);

@@ -8,6 +8,7 @@ import {
 	useState,
 } from "react";
 import { createBlock, indentOf, isListBlock } from "../../model/schema";
+import { floats } from "../../model/sticker";
 import type { Block } from "../../model/types";
 import { EditorStore } from "../../store/store";
 import type { BlockChange } from "../../versions/diff";
@@ -133,6 +134,7 @@ function estimateBlock(block: Block | undefined): number {
 		height =
 			16 + 38 * (Array.isArray(block.props.rows) ? block.props.rows.length : 1);
 	else if (block?.type === "image") height = 260;
+	else if (block?.type === "sticker") height = floats(block) ? 0 : 160;
 	return height;
 }
 
@@ -149,6 +151,7 @@ function ordinalOf(
 	let count = 1;
 	for (let i = index - 1, steps = 0; i >= 0 && steps < 500; i--, steps++) {
 		const previous = content.block(side, i);
+		if (floats(previous)) continue;
 		if (!previous || !isListBlock(previous)) break;
 		const depth = indentOf(previous);
 		if (depth > level) continue;

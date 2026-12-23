@@ -29,7 +29,7 @@ import {
 import type { BlockViewProps } from "./registry";
 
 /** Non-text blocks take focus by becoming block-selected. */
-function useSelectOnFocus(id: string) {
+export function useSelectOnFocus(id: string) {
 	const store = useStore();
 	useLayoutEffect(() => store.registerFocus(id, () => false), [store, id]);
 }
@@ -52,7 +52,7 @@ export const DividerBlock = memo(DividerImpl);
 /* Files: where a block's address comes from, and upload progress      */
 /* ------------------------------------------------------------------ */
 
-function useUpload(id: string): Upload | undefined {
+export function useUpload(id: string): Upload | undefined {
 	const { uploads } = useRuntime();
 	const read = () => uploads.get(id);
 	return useSyncExternalStore(
@@ -140,7 +140,7 @@ function EmptyMedia({
 }
 
 /** "Uploading…", or what went wrong with a retry. */
-function UploadStatus({ id, upload }: { id: string; upload: Upload }) {
+export function UploadStatus({ id, upload }: { id: string; upload: Upload }) {
 	const { t, uploads } = useRuntime();
 	if (upload.status === "done") return null;
 	if (upload.status === "uploading")

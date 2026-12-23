@@ -1,0 +1,26 @@
+{
+  "name": "@yumg/yueditor-emoji",
+  "version": "0.1.0",
+  "description": "Android's emoji (Noto Color Emoji) as web fonts that Safari, Chrome and iOS all draw. Only the files in use are downloaded.",
+  "license": "OFL-1.1",
+  "files": [
+    "files",
+    "style.css",
+    "LICENSE",
+    "README.md"
+  ],
+  "exports": {
+    "./style.css": "./style.css",
+    "./files/*": "./files/*",
+    "./package.json": "./package.json"
+  },
+  "sideEffects": [
+    "*.css"
+  ],
+  "keywords": [
+    "emoji",
+    "font",
+    "noto-color-emoji",
+    "sbix"
+  ]
+}

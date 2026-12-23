@@ -19,6 +19,13 @@ import {
 	type MarkdownBlockParser,
 	registerSchema,
 } from "../model/schema";
+import {
+	parseSticker,
+	STICKER_WIDTH,
+	type StickerProps,
+	stickerHtml,
+	stickerMarkdown,
+} from "../model/sticker";
 import type { Block, Run } from "../model/types";
 import {
 	type Align,
@@ -463,6 +470,33 @@ registerSchema<ImageProps>({
 			caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ""
 		}</figure>`;
 	},
+});
+
+/* ------------------------------------------------------------------ */
+/* Sticker                                                             */
+/* ------------------------------------------------------------------ */
+
+registerSchema<StickerProps>({
+	type: "sticker",
+	content: false,
+	defaults: () => ({ src: "", name: "", width: STICKER_WIDTH, place: "line" }),
+	parsers: [
+		{
+			// Before the picture it otherwise is.
+			priority: 51,
+			interruptsParagraph: true,
+			parse(lines, index, ctx) {
+				const props = parseSticker(lines[index]);
+				return props
+					? { blocks: [ctx.createBlock("sticker", props)], next: index + 1 }
+					: null;
+			},
+		},
+	],
+	// Decoration: its name is not part of the text.
+	plainText: () => "",
+	toMarkdown: (b) => stickerMarkdown(b.props),
+	toHtml: (b) => stickerHtml(b.props),
 });
 
 /* ------------------------------------------------------------------ */

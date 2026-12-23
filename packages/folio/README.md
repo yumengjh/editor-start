@@ -286,6 +286,7 @@ export const FolioEditor = defineComponent({
 | `keyboardPullDown` | 用手指往下拖键盘工具栏时收起键盘；`false` 关闭 | `true` |
 | `touchZoom` | 编辑器里触摸缩放页面：`"pinch"` 只允许双指缩放，点按钮、点输入框都不放大 / `false` 完全禁止 / `true` 按浏览器自己的方式 | `"pinch"` |
 | `typography` | 中英文混排（见“中英文混排”）：`true` / `false` / `{ autospace, punctuation }` | `true` |
+| `emojiFont` | 正文和界面里 emoji 用的字体名（见“emoji 的样式”），例如 `"Folio Emoji"` | 设备自带的 |
 | `blockHandles` | 块左侧的拖动手柄和 `+` | `true` |
 | `markdownShortcuts` | 行首 `# ` `- ` `> ` 等自动转换 | `true` |
 | `shortcuts` | 编辑器级快捷键（`Ctrl+S` `Ctrl+/` `Ctrl+Shift+1–4` `Ctrl+F`），只在编辑器内生效。`false` 时查找面板只能用 `openFind()` 打开 | `true` |
@@ -298,6 +299,7 @@ export const FolioEditor = defineComponent({
 | `attachments` | 附件（图片以外的文件）：`true` / `false` / `{ maxSize }`（字节） | `true`；没有 `uploadFile` 时上限 10 MB |
 | `uploadFile(file)` | 存放附件，返回地址 | 转为 data URL |
 | `emojis` | 表情面板：`true` / `false` / 自己的分组 | `true` |
+| `stickers` | 表情面板里的贴纸，由你提供（见“贴纸”） | 没有 |
 | `confirm(message)` | 新建、导入前的确认，可返回 Promise | `window.confirm` |
 | `sync` / `onSyncStatus` | 与文档服务核心同步（见“同步到服务端”）；挂载时读取，换一个对象会重新连接 / 同步状态变化回调 | — |
 | `versions` | 版本历史（见下文“版本历史”）：`true` / `false` / `{ auto: false }`（不自动保存，只保留手动保存的版本）。`false` 时不下载版本相关的代码 | `true` |
@@ -372,7 +374,48 @@ const editor = createEditor("#editor", {
 - **发布前检查**：上传完成前块里还没有地址，提交前先看 `editor.isUploading()`。
 - **压缩**：输出 WebP（浏览器不支持时用原格式）；动图、SVG 和压缩后反而更大的图片保持原样。
 - **图片工具栏**内置项：`alignLeft` `alignCenter` `alignRight` `alt` `replace` `view` `download`，`"|"` 为分隔线。只想在默认按钮后面加自己的，用导出的 `DEFAULT_IMAGE_TOOLBAR`：`imageToolbar: [...DEFAULT_IMAGE_TOOLBAR, "|", myItem]`。
-- **表情**以普通文字插入光标处，内置约 470 个，可以用中文或英文搜索。`label` 可以是文案，也可以是消息键。
+- **表情**以普通文字插入光标处，内置约 470 个，可以用中文或英文搜索。`label` 可以是文案，也可以是消息键。 面板上方是分组，点一下跳到那一组，滚动时不动；最近用过的 18 个排在最前。
+
+### 贴纸
+
+用户自己的图片或 GIF，从表情面板插入。贴纸存在哪里、怎么分组由你决定，编辑器负责显示、制作和摆放：
+
+```ts
+createEditor(el, {
+	stickers: {
+		// 每次打开面板时读取，添加和管理之后也会重新读
+		packs: async () => [
+			{ id: "cats", label: "猫", stickers: [{ id: "1", src: "/cats/1.webp", name: "橘猫" }] },
+		],
+		add: async (files, packId) => save(files, packId), // 有它才显示“添加”
+		manage: () => openMyStickerPage(), // 有它才显示“管理”
+	},
+});
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `packs()` | 贴纸包，可以是 Promise |
+| `add(files, packId)` | 保存新的贴纸。文件名去掉扩展名，就是用户起的名字 |
+| `edit` | `add` 之前先进入制作页，默认 `true` |
+| `cutout(image)` | 识别主体：收到 PNG，返回同样大小、其余部分透明的 PNG。有它才显示“自动抠图”；网页和安卓没有现成的，不给就只有手动抠图 |
+| `onOpen(close)` / `onClose()` | 制作页打开和关闭。app 用来接返回键；`close()` 返回是否真的关了，用户可能选择留下来保住改动 |
+| `manage()` | 打开你自己的管理界面 |
+
+- **摆放**：插入后独占一行，可以靠左、居中、靠右；切换成自由摆放后，盖在文字上面或下面，可以拖动、缩放、旋转、翻转。手指要先点一下选中，再用单指移动、双指缩放和旋转；鼠标直接拖。大小和位置按正文宽度的比例保存。
+- **制作页**：裁剪（自由、方形、圆形）、抠图（点背景、橡皮、恢复）、大小（128px、240px、原图）。GIF 裁剪和缩小后仍会动，不能抠图；动态 WebP 和 APNG 只能原样保存。照片总是重新保存，不会带上拍摄地点。
+- **图片存在文档里**：插入时，`data:` 和 `blob:` 地址的图片会交给 `uploadImage`，没有就转成 data URL，所以删除贴纸包不影响用过它的文档。`https:` 地址原样引用。
+- 在编辑器以外制作贴纸，用同一个页面：
+
+```ts
+import { prepareStickers } from "@yumg/yueditor";
+
+const made = await prepareStickers(files, { locale: "zh", theme: "auto" }); // 用户返回时是 null
+```
+
+它还接受 `cutout`、`onOpen`、`onClose`、`confirm`、`messages`。页面要引入编辑器的样式 `style.css`。
+
+为什么这样做、已知的限制，见[设计记录](../../docs/design/2026-12-23-emoji-and-stickers.md)。
 
 ### 粘贴
 
@@ -570,6 +613,7 @@ ESM 构建（`@yumg/yueditor`、`@yumg/yueditor/react`）把较重的部分拆�
 | 分段预览 | 默认超过 300 块空闲时提前下载。悬停或聚焦预览按钮也可提前下载 | `virtualPreview: false`，或始终未达到下载条件 |
 | 查找面板 | 第一次按 `Ctrl/⌘ + F` 或调用 `openFind()` 时 | 不打开就不下载 |
 | 表情面板与表情数据 | 第一次打开表情面板时 | `emojis: false` |
+| 制作贴纸的页面 | 第一次往贴纸里添加图片，或调用 `prepareStickers()` 时 | 没有 `stickers`，或 `edit: false` |
 | 键盘工具栏 | 触屏设备上挂载后开始 | 不是触屏设备，或 `keyboardToolbar: false` |
 
 三个虚拟化选项都接受 `true`（始终启用）、`false`（关闭）、`"auto"`（按默认阈值启用）或配置对象。对象的字段可分别省略。
@@ -685,6 +729,7 @@ Vue 里写 `<FolioView :markdown="body" scroller="window" @ready="onReady" />`�
 | `virtualize` | 分段渲染，取值与编辑器的 `virtualPreview` 相同，默认超过 300 块时开启，只把视口附近的段放进 DOM。分段渲染的代码按需下载，短文档不下载。`preload: "idle"` 在空闲时提前下载；渲染器没有模式按钮，`"hover"` 等同 `false`。`overscan` 以屏为单位 |
 | `links` | 链接属性，默认 `{ target: "_blank", rel: "noreferrer noopener" }`；`false` 保留原样 |
 | `typography` | 中英文混排，取值与编辑器相同，默认 `true` |
+| `emojiFont` | emoji 用的字体名，与编辑器相同，默认用设备自带的 |
 | `scroller` | 谁来滚动：默认 `"self"`，渲染器的根元素自己滚动，需要给父元素一个高度；`"window"` 跟随整页滚动，适合文章页；也可以传一个祖先元素。三种方式都支持分段渲染 |
 | `onReady` | 第一屏内容出现后调用一次，参数是同一组方法 |
 
@@ -898,6 +943,24 @@ createEditor(el, {
 - 只想改某一处时直接写 CSS，例如 `.fo-blocks h1 { text-autospace: no-autospace; }`。选项对应根元素上的 `data-autospace="off"` 和 `data-punctuation="trim"` / `"full"`。
 - 避头尾（句号、逗号不出现在行首）浏览器默认就会处理，不需要选项。模块化入口不带这个选项，由宿主页面的 CSS 决定。
 
+### emoji 的样式
+
+默认用设备自带的 emoji：苹果设备上是苹果的，安卓上是谷歌的。想让各种设备看起来一样，引入 `@yumg/yueditor-emoji`（安卓的 Noto Color Emoji，约 9 MB，分成 18 份），再告诉编辑器用它：
+
+```ts
+import "@yumg/yueditor-emoji/style.css";
+
+createEditor(el, { emojiFont: "Folio Emoji" });
+```
+
+- 正文、标题、代码、菜单、表情面板和只读渲染器都会跟着变，运行中可以切换。只影响显示，存下来的仍是普通字符。
+- 用到哪些才下载哪些：没有 emoji 就一份不下，常用的下载一份（约 0.3–1 MB），带性别的人物、职业和家庭要多几份。表情面板里没滚到的分组不下载。
+- `emojiFont` 接受任何 CSS 字体名，也可以换成自己的 emoji 字体。
+- 安卓设备本来就是这套，可以不加载。旧的安卓 WebView（实测 95 版）还会把它画得偏高。
+- 为什么这样做、试过什么不行，见 [设计记录](../../docs/design/2026-12-23-emoji-and-stickers.md)。
+- 设了它以后，正文字体由编辑器排好：emoji 字体在最前面，后面是原来的字体。自己覆盖 `--fo-font-sans` 时，把 `var(--fo-emoji-font)` 写在最前面；iOS 上还要用 `"Folio System"` 代替 `-apple-system`，否则 ❤️、☀️ 这类仍是苹果的样式。
+- 数字键帽（1️⃣）和 ©、™、✔ 等更常当文字用的符号保持设备自带的样式。系统键盘上的 emoji、导出的 HTML、画板里的文字也不变。
+
 ### 顶栏与工具栏
 
 两者都接受数组：内置项用字符串，`"|"` 是分隔线，顶栏里的 `"spacer"` 把后面的项推到右侧。自定义按钮的 `icon` 用 SVG 字符串（React 中也可以传元素）：
@@ -934,6 +997,7 @@ Markdown 没有下划线、颜色、字号、对齐的语法，Folio 用在其�
 - 下划线：`<u>文字</u>`（快捷键 `Ctrl/⌘ + U`）
 - 文字颜色 / 背景色 / 字号：`<span style="color: #245bdb; background-color: #ffd00059; font-size: 19px">文字</span>`
 - 图片宽度 / 对齐：`<img src="a.png" alt="说明" width="50%">`，靠左或靠右时外面加 `<p align="right">`；没有调整过的图片仍是 `![说明](a.png)`，单独设置的图片说明写在标题里：`![替代文字](a.png "说明")`
+- 贴纸：`<img src="…" alt="名字" width="40%" data-sticker="free x=0.5 y=0.2 rotate=12">`，其他渲染器当普通图片显示，位置和角度能读回来
 - 附件：`<a href="…" download="报告.pdf" data-size="20480">报告.pdf</a>`
 - 对齐 / 行高 / 正文缩进：写在块末尾的注释里，`正文 <!-- indent: 1; align: center; line-height: 2 -->`，其他渲染器不会显示它。
 

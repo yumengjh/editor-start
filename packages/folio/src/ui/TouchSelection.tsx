@@ -74,6 +74,13 @@ function selectedText(rich: HTMLElement) {
 export function TouchSelection({ root, blockAt, text }: Props) {
 	const { store } = useRuntime();
 	const kind = useEditor((s) => s.selection?.kind);
+	/** A sticker's own handles are where the grips would be. */
+	const sticker = useEditor(
+		({ selection, blocks }) =>
+			selection?.kind === "blocks" &&
+			selection.anchor === selection.focus &&
+			blocks[store.indexOf(selection.anchor)]?.type === "sticker",
+	);
 	/** Grips in use stay, also while the selection fits in one block. */
 	const [gripping, setGripping] = useState(false);
 	const start = useRef<HTMLDivElement>(null);
@@ -273,7 +280,7 @@ export function TouchSelection({ root, blockAt, text }: Props) {
 		}
 	}, [root, store, text]);
 
-	const shown = kind !== undefined || gripping;
+	const shown = (kind !== undefined && !sticker) || gripping;
 	// After every render of the block list: what is selected may have moved.
 	useLayoutEffect(place);
 	useEffect(() => {

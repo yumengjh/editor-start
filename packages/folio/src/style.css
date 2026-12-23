@@ -1237,6 +1237,156 @@ body.fo-dragging-blocks * {
 	text-align: center;
 	outline: none;
 }
+/* ---------------------------- stickers ---------------------------- */
+
+/* A sticker under the text goes behind the blocks, not behind the page. */
+.fo-blocks {
+	isolation: isolate;
+}
+.fo-sticker {
+	position: relative;
+	display: flex;
+	padding: 0.25rem 0;
+}
+.fo-sticker[data-align="center"] {
+	justify-content: center;
+}
+.fo-sticker[data-align="right"] {
+	justify-content: flex-end;
+}
+.fo-sticker-box {
+	position: relative;
+	flex: none;
+	cursor: pointer;
+}
+.fo-sticker-picture {
+	overflow: hidden;
+}
+.fo-sticker-picture > :is(img, canvas) {
+	display: block;
+	width: 100%;
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-touch-callout: none;
+}
+.fo-sticker-picture[data-empty] {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 3rem;
+	border-radius: 8px;
+	background: var(--fo-bg-1);
+	color: var(--fo-text-3);
+}
+/* Over the text: the block has no height, and the caret and lists pass it by. */
+.fo-blk[data-floats] {
+	margin: 0;
+}
+.fo-sticker[data-place="free"] {
+	height: 0;
+	padding: 0;
+}
+.fo-sticker[data-place="free"] .fo-sticker-box {
+	position: absolute;
+	top: 0;
+	z-index: 1;
+}
+.fo-sticker[data-behind] .fo-sticker-box {
+	z-index: -1;
+}
+.fo-sticker[data-selected] .fo-sticker-box {
+	z-index: 3;
+	outline: 1.5px solid var(--fo-primary);
+	outline-offset: 2px;
+	touch-action: pan-y;
+}
+.fo-sticker[data-selected][data-place="free"] .fo-sticker-box {
+	cursor: move;
+	touch-action: none;
+}
+.fo-sticker[data-selected][data-place="free"] .fo-sticker-box * {
+	touch-action: none;
+}
+/* The frame shows the selection; the tint would cover the text beside it. */
+.fo-blk-sticker.selected:has(.fo-sticker[data-selected])::after {
+	content: none;
+}
+.fo-sticker-corner,
+.fo-sticker-turn {
+	position: absolute;
+	width: 11px;
+	height: 11px;
+	margin: -6px;
+	border: 1.5px solid var(--fo-primary);
+	border-radius: 50%;
+	background: var(--fo-bg);
+	touch-action: none;
+}
+/* Easier to hit than to see. */
+.fo-sticker-corner::before,
+.fo-sticker-turn::before {
+	content: "";
+	position: absolute;
+	inset: -7px;
+}
+.fo-sticker-corner[data-corner="nw"] {
+	top: -2px;
+	left: -2px;
+	cursor: nwse-resize;
+}
+.fo-sticker-corner[data-corner="ne"] {
+	top: -2px;
+	right: -2px;
+	cursor: nesw-resize;
+}
+.fo-sticker-corner[data-corner="sw"] {
+	bottom: -2px;
+	left: -2px;
+	cursor: nesw-resize;
+}
+.fo-sticker-corner[data-corner="se"] {
+	right: -2px;
+	bottom: -2px;
+	cursor: nwse-resize;
+}
+.fo-sticker-turn {
+	bottom: -26px;
+	left: 50%;
+	border-color: var(--fo-bg);
+	background: var(--fo-primary);
+	box-shadow: 0 0 0 1px var(--fo-primary);
+	cursor: grab;
+}
+.fo-sticker-middle {
+	position: absolute;
+	top: -100vh;
+	left: 50%;
+	z-index: 2;
+	width: 1px;
+	height: 200vh;
+	background: var(--fo-primary);
+	opacity: 0.6;
+	pointer-events: none;
+}
+@media (pointer: coarse) {
+	.fo-sticker-corner,
+	.fo-sticker-turn {
+		width: 14px;
+		height: 14px;
+		margin: -8px;
+	}
+	.fo-sticker-corner::before,
+	.fo-sticker-turn::before {
+		inset: -12px;
+	}
+	.fo-sticker-turn {
+		bottom: -32px;
+	}
+}
+.fo-sticker[data-fixed][data-place="free"] {
+	pointer-events: none;
+}
+
 .fo-image-empty {
 	display: flex;
 	flex-wrap: wrap;
@@ -1822,9 +1972,34 @@ body.fo-dragging-blocks * {
 	height: 40px;
 	font-size: 1.25rem;
 }
+[data-emoji-font]
+	:is(
+		.fo-emoji-tab,
+		[data-seen] .fo-emoji,
+		.fo-emoji-list > .fo-emoji-grid > *
+	) {
+	font-family: var(--fo-font-sans);
+}
 .fo-emoji-panel.docked .fo-emoji-list {
 	flex: 1;
 	min-height: 0;
+}
+/* In a floating panel the list scrolls, not the panel: the groups' tabs stay. */
+.fo-dock-popover[data-panel="emoji"] {
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+.fo-dock-popover .fo-emoji-panel.docked {
+	flex: 0 1 auto;
+	height: auto;
+	min-height: 0;
+	padding-bottom: 0;
+}
+.fo-dock-popover .fo-emoji-panel.docked .fo-emoji-list {
+	flex: 0 1 auto;
+	height: auto;
+	padding-bottom: 0.55rem;
 }
 .fo-emoji-panel.docked .fo-emoji-grid:not([data-text]) {
 	grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
@@ -1838,6 +2013,504 @@ body.fo-dragging-blocks * {
 	color: var(--fo-text-3);
 	font-size: 0.8125rem;
 	text-align: center;
+}
+
+/* ------------------------ making stickers ------------------------ */
+
+/* A full screen of its own, after docs/design/float-glass-ui.md. */
+.fo-st {
+	--st-spring: cubic-bezier(0.34, 1.36, 0.5, 1);
+	/* The chosen part of a control: lighter than its ground, also in the dark. */
+	--st-on: #fff;
+	position: fixed;
+	inset: 0;
+	width: 100%;
+	max-width: none;
+	height: 100%;
+	max-height: none;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	overflow: hidden;
+	background: var(--fo-bg);
+	color: var(--fo-text);
+	font-family: var(--fo-font-sans);
+	animation: fo-st-in 0.32s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+.folio-layer[data-theme="dark"] .fo-st {
+	--st-on: #48484c;
+}
+@media (prefers-color-scheme: dark) {
+	.folio-layer[data-theme="auto"] .fo-st {
+		--st-on: #48484c;
+	}
+}
+.fo-st[data-leaving] {
+	opacity: 0;
+	transform: scale(0.96);
+	transition:
+		opacity 0.16s,
+		transform 0.18s cubic-bezier(0.4, 0, 0.7, 0.2);
+}
+@keyframes fo-st-in {
+	from {
+		opacity: 0;
+		transform: scale(0.94);
+	}
+}
+.fo-st-screen {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-tap-highlight-color: transparent;
+}
+.fo-st button {
+	border: 0;
+	font: inherit;
+	color: inherit;
+}
+.fo-st button:disabled {
+	opacity: 0.35;
+	cursor: default;
+}
+.fo-st-top {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 6px;
+}
+.fo-st-round {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: 44px;
+	height: 44px;
+	padding: 0;
+	border-radius: 50%;
+	background: var(--fo-hover);
+	transition: scale 0.4s var(--st-spring);
+}
+.fo-st-round.glass {
+	background: var(--fo-elev);
+	box-shadow: var(--fo-shadow);
+}
+.fo-st-round:active,
+.fo-st-done:active {
+	scale: 0.94;
+}
+.fo-st-name {
+	flex: 1;
+	min-width: 0;
+	max-width: 18rem;
+	height: 40px;
+	padding: 0 14px;
+	border: 0;
+	border-radius: 20px;
+	background: var(--fo-hover);
+	color: inherit;
+	font: inherit;
+	font-size: 16px;
+	font-weight: 600;
+	text-align: center;
+	outline: none;
+	-webkit-user-select: text;
+	user-select: text;
+}
+.fo-st-name:focus {
+	box-shadow: inset 0 0 0 1.5px var(--fo-primary);
+}
+.fo-st .fo-st-done {
+	flex: none;
+	height: 44px;
+	padding: 0 19px;
+	border-radius: 22px;
+	background: var(--fo-primary);
+	box-shadow: var(--fo-shadow);
+	color: var(--fo-primary-text);
+	font-size: 16px;
+	font-weight: 600;
+	transition: scale 0.4s var(--st-spring);
+}
+.fo-st-stage {
+	position: relative;
+	display: flex;
+	flex: 1;
+	align-items: center;
+	justify-content: center;
+	min-height: 0;
+	overflow: hidden;
+	touch-action: none;
+}
+.fo-st-stage[data-tool="area"] {
+	cursor: crosshair;
+}
+.fo-st-stage:is([data-tool="erase"], [data-tool="restore"]) {
+	cursor: none;
+}
+/* Squares show what is transparent; the backdrop button makes them dark. */
+.fo-st-paper {
+	--st-a: #fff;
+	--st-b: #e4e4e8;
+	position: absolute;
+	top: 0;
+	left: 0;
+	background:
+		conic-gradient(
+			var(--st-b) 25%,
+			var(--st-a) 0 50%,
+			var(--st-b) 0 75%,
+			var(--st-a) 0
+		)
+		0 0 / 18px 18px;
+}
+.fo-st-screen[data-dark] .fo-st-paper {
+	--st-a: #2b2b2f;
+	--st-b: #1f1f22;
+}
+.fo-st-paper canvas {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+.fo-st-frame {
+	position: absolute;
+	top: 0;
+	left: 0;
+	box-shadow:
+		0 0 0 2px #fff,
+		0 0 0 3px rgb(0 0 0 / 0.3);
+	cursor: move;
+	touch-action: none;
+}
+.fo-st-dim {
+	position: absolute;
+	top: 0;
+	left: 0;
+	overflow: hidden;
+	pointer-events: none;
+}
+.fo-st-dim span {
+	display: block;
+	box-shadow: 0 0 0 200vmax rgb(0 0 0 / 0.5);
+}
+.fo-st-frame[data-shape="circle"],
+.fo-st-dim [data-shape="circle"] {
+	border-radius: 50%;
+}
+.fo-st-frame span {
+	position: absolute;
+	width: 44px;
+	height: 44px;
+	margin: -22px;
+	touch-action: none;
+}
+.fo-st-frame span::before {
+	content: "";
+	position: absolute;
+	inset: 14px;
+	border-radius: 50%;
+	background: #fff;
+	box-shadow: 0 1px 5px rgb(0 0 0 / 0.4);
+}
+.fo-st-frame [data-corner="nw"] {
+	top: 0;
+	left: 0;
+	cursor: nwse-resize;
+}
+.fo-st-frame [data-corner="ne"] {
+	top: 0;
+	right: 0;
+	cursor: nesw-resize;
+}
+.fo-st-frame [data-corner="sw"] {
+	bottom: 0;
+	left: 0;
+	cursor: nesw-resize;
+}
+.fo-st-frame [data-corner="se"] {
+	right: 0;
+	bottom: 0;
+	cursor: nwse-resize;
+}
+.fo-st-ring {
+	position: absolute;
+	top: 0;
+	left: 0;
+	border: 1.5px solid #fff;
+	border-radius: 50%;
+	box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5);
+	pointer-events: none;
+}
+.fo-st-bottom {
+	position: relative;
+	z-index: 1;
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	align-items: center;
+	gap: 10px;
+	padding: 8px 12px calc(14px + env(safe-area-inset-bottom, 0px));
+	background: var(--fo-bg);
+}
+.fo-st-status,
+.fo-st-note {
+	margin: 0;
+	color: var(--fo-text-2);
+	font-size: 14px;
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+}
+.fo-st-status:empty {
+	display: none;
+}
+.fo-st-note strong {
+	display: block;
+	color: var(--fo-danger);
+	font-weight: 500;
+}
+.fo-st-strip {
+	display: flex;
+	gap: 8px;
+	max-width: 100%;
+	padding: 3px;
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+.fo-st-thumb {
+	flex: none;
+	width: 52px;
+	height: 52px;
+	padding: 4px;
+	border-radius: 12px;
+	background: var(--fo-hover);
+}
+.fo-st-thumb[aria-pressed="true"] {
+	box-shadow: 0 0 0 2.5px var(--fo-primary);
+}
+.fo-st-thumb canvas {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+.fo-st-thumb [data-shape="circle"] {
+	border-radius: 50%;
+}
+/* As high in every tab, or the picture would jump. */
+.fo-st-options {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 12px;
+	width: 100%;
+	max-width: 26rem;
+	min-height: 92px;
+}
+.fo-st-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+}
+.fo-st-choice {
+	display: flex;
+	flex: 1;
+	min-width: 0;
+	padding: 3px;
+	border-radius: 22px;
+	background: var(--fo-hover);
+}
+.fo-st-choice button {
+	flex: 1;
+	min-width: 0;
+	height: 38px;
+	padding: 0 4px;
+	border-radius: 19px;
+	background: transparent;
+	font-size: 15px;
+	white-space: nowrap;
+}
+.fo-st-choice button[aria-pressed="true"] {
+	background: var(--st-on);
+	box-shadow: 0 1px 4px rgb(0 0 0 / 0.14);
+	font-weight: 600;
+}
+.fo-st-slider {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	width: 100%;
+	padding: 0 6px;
+	color: var(--fo-text-2);
+	font-size: 14px;
+}
+.fo-st-slider input {
+	flex: 1;
+	min-width: 0;
+	height: 32px;
+	margin: 0;
+	accent-color: var(--fo-primary);
+	touch-action: none;
+}
+.fo-st-foot {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+.fo-st-foot .fo-st-round {
+	width: 60px;
+	height: 60px;
+}
+.fo-st-foot .fo-st-round[aria-pressed="true"] {
+	color: var(--fo-primary);
+}
+.fo-st-tabs {
+	display: flex;
+	padding: 4px;
+	border-radius: 30px;
+	background: var(--fo-elev);
+	box-shadow: var(--fo-shadow);
+}
+.fo-st-tabs button {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 2px;
+	width: 74px;
+	height: 52px;
+	padding: 0;
+	border-radius: 26px;
+	background: transparent;
+	font-size: 11px;
+}
+.fo-st-tabs button[aria-pressed="true"] {
+	background: var(--fo-accent-soft);
+	color: var(--fo-primary);
+}
+/* A phone on its side: the controls beside the picture. */
+@media (max-height: 480px) and (min-width: 600px) {
+	.fo-st-screen {
+		display: grid;
+		grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 23rem;
+		padding: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
+	}
+	.fo-st-top {
+		grid-column: 1 / -1;
+	}
+	.fo-st-bottom {
+		justify-content: center;
+		overflow-y: auto;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.fo-st {
+		animation: none;
+	}
+}
+
+/* Emoji and stickers as the two parts of one panel. */
+.fo-emoji-parts {
+	display: flex;
+	flex: none;
+	gap: 2px;
+	padding: 2px;
+	border-radius: 9px;
+	background: var(--fo-bg-2);
+}
+.fo-emoji-parts button {
+	flex: 1;
+	height: 1.7rem;
+	padding: 0;
+	border: 0;
+	border-radius: 7px;
+	background: transparent;
+	color: var(--fo-text-2);
+	font-size: 0.8125rem;
+}
+.fo-emoji-parts button[aria-pressed="true"] {
+	background: var(--fo-elev);
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+	color: var(--fo-text);
+	font-weight: 500;
+}
+.fo-emoji-panel.docked .fo-emoji-parts button {
+	height: 2.1rem;
+	font-size: 0.875rem;
+}
+.fo-emoji-list[hidden] {
+	display: none;
+}
+.fo-sticker-tabs {
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+.fo-sticker-tabs .fo-emoji-tab {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: 2.4rem;
+	color: var(--fo-text-2);
+	font-family: inherit;
+}
+.fo-emoji-panel.docked .fo-sticker-tabs .fo-emoji-tab {
+	width: 48px;
+}
+.fo-sticker-tabs .fo-emoji-tab > :is(img, canvas) {
+	width: 1.5rem;
+	height: 1.5rem;
+	object-fit: contain;
+}
+.fo-sticker-tabs .fo-sticker-manage {
+	position: sticky;
+	right: 0;
+	margin-left: auto;
+	background: inherit;
+}
+.fo-sticker-grid {
+	display: grid;
+	grid-template-columns: repeat(4, 1fr);
+	gap: 6px;
+	padding: 2px;
+}
+.fo-emoji-panel.docked .fo-sticker-grid {
+	grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+}
+.fo-sticker-choice,
+.fo-sticker-add {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	aspect-ratio: 1;
+	min-width: 0;
+	padding: 5px;
+	border: 0;
+	border-radius: 10px;
+	background: transparent;
+	color: var(--fo-text-3);
+}
+.fo-sticker-choice > :is(img, canvas) {
+	width: 100%;
+	height: 100%;
+	object-fit: contain;
+}
+.fo-sticker-add {
+	border: 1.5px dashed var(--fo-border-strong);
+}
+.fo-sticker-choice:hover,
+.fo-sticker-choice:focus-visible,
+.fo-sticker-add:hover {
+	background: var(--fo-hover);
+}
+.fo-sticker-choice:focus-visible {
+	outline: 2px solid var(--fo-primary);
+	outline-offset: -2px;
 }
 
 /* ---------------------------- table ---------------------------- */

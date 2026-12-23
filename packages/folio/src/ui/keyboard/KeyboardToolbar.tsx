@@ -48,6 +48,7 @@ import {
 	TEXT_COLORS,
 } from "../StyleControls";
 import { getSourceEditor } from "../source/registry";
+import { insertSticker } from "../stickers";
 import { DEFAULT_LINE_HEIGHT, type InlineMark, useFormat } from "../useFormat";
 import type { KeyboardToolbarProps } from "./useKeyboardToolbar";
 import { keyboardViewport as viewport } from "./viewport";
@@ -100,6 +101,7 @@ const fieldOf = (root: HTMLElement | null) => {
 export default function KeyboardToolbar({
 	items,
 	emojis,
+	stickers,
 	popover,
 	pullDown,
 }: KeyboardToolbarProps) {
@@ -148,6 +150,8 @@ export default function KeyboardToolbar({
 		if (!element) return;
 		let timer = 0;
 		const update = () => {
+			// It is coming back.
+			if (keyboard.held) return;
 			const on = Boolean(fieldOf(element));
 			setFocused(on);
 			if (!on) setPanel(null);
@@ -169,7 +173,7 @@ export default function KeyboardToolbar({
 			document.removeEventListener("focusin", now);
 			document.removeEventListener("focusout", later);
 		};
-	}, [root]);
+	}, [root, keyboard]);
 
 	// A tap beside the text would take the focus and give it back a moment
 	// later: the keyboard and the toolbar would leave and come again.
@@ -865,6 +869,10 @@ export default function KeyboardToolbar({
 				<EmojiPanel
 					anchor={null}
 					groups={emojis}
+					stickers={format.target === "source" ? undefined : stickers}
+					onSticker={(sticker) =>
+						void insertSticker(runtime, sticker).then(() => setPanel(null))
+					}
 					onPick={pickEmoji}
 					onClose={showKeys}
 				/>

@@ -7,7 +7,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import type { Translate } from "../i18n";
-import type { FolioAPI } from "../options";
+import type { FolioAPI, StickerOptions } from "../options";
 import { idleThrottle } from "../store/schedule";
 import type { EditorState, EditorStore } from "../store/store";
 import { createWatcher, type StateWatcher } from "../store/watch";
@@ -69,10 +69,19 @@ export interface Runtime {
 	uploads: Uploads;
 	/** Opens the emoji panel next to `anchor`. */
 	emoji: { current: OpenEmoji | null };
-	/** `hidden`: a panel stands in for the phone keyboard, so fields ask for none. */
-	keyboard: { hidden: boolean };
+	/**
+	 * `hidden`: a panel stands in for the phone keyboard, so fields ask for none.
+	 * `held`: a file picker or screen has the focus for a moment; the toolbar and
+	 * its panel stay for when it is back.
+	 */
+	keyboard: { hidden: boolean; held?: boolean };
 	/** Ask the inline toolbar to open its link field for the current selection. */
 	linkListeners: Set<() => void>;
+	/** The screen that makes stickers, in this editor's language and theme. */
+	prepareStickers(
+		files: File[],
+		source: StickerOptions,
+	): Promise<File[] | null>;
 	requestLink(): void;
 	mac: boolean;
 }

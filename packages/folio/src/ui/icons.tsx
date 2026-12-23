@@ -124,6 +124,70 @@ export const Icons = {
 		</>,
 		"Smile",
 	),
+	Sticker: make(
+		<path d="M12.5 3.8H7.8a4 4 0 0 0-4 4v8.4a4 4 0 0 0 4 4h8.4a4 4 0 0 0 4-4v-4.7M20.2 11.5l-7.7-7.7v3.7a4 4 0 0 0 4 4Z" />,
+		"Sticker",
+	),
+	StickerLine: make(
+		<>
+			<path d="M4 4.5h16M4 19.5h16" />
+			<rect x="7" y="8" width="10" height="8" rx="2" />
+		</>,
+		"StickerLine",
+	),
+	StickerFree: make(
+		<>
+			<path d="M4 5h16M4 10h4M4 15h4M4 20h16" />
+			<rect x="11" y="8.5" width="9.5" height="8" rx="2" />
+		</>,
+		"StickerFree",
+	),
+	StickerBehind: make(
+		<>
+			<rect
+				x="4"
+				y="4"
+				width="12"
+				height="12"
+				rx="2.5"
+				strokeDasharray="2.6 2.6"
+			/>
+			<path d="M10 11.5h10M10 16h10M10 20.5h7" />
+		</>,
+		"StickerBehind",
+	),
+	Reset: make(<path d="M5 12a7 7 0 1 0 2.3-5.2M7.5 3v4.2h4.2" />, "Reset"),
+	Crop: make(
+		<path d="M7 3v11a3 3 0 0 0 3 3h11M3 7h11a3 3 0 0 1 3 3v11" />,
+		"Crop",
+	),
+	Scissors: make(
+		<>
+			<circle cx="6.5" cy="7" r="2.7" />
+			<circle cx="6.5" cy="17" r="2.7" />
+			<path d="M8.8 8.5 20 16.5M8.8 15.5 20 7.5" />
+		</>,
+		"Scissors",
+	),
+	Shrink: make(
+		<path d="M10 4.5V10H4.5M4 4l6 6M14 19.5V14h5.5M20 20l-6-6" />,
+		"Shrink",
+	),
+	Shade: make(
+		<>
+			<circle cx="12" cy="12" r="8" />
+			<path d="M12 4a8 8 0 0 1 0 16Z" fill="currentColor" stroke="none" />
+		</>,
+		"Shade",
+	),
+	Wand: make(
+		<path d="m4.5 19.5 10-10M12.5 7.5l4 4M17 3.5v3M15.5 5h3M19.5 9.5v2.6M18.2 10.8h2.6M8.5 4v2.6M7.2 5.3h2.6" />,
+		"Wand",
+	),
+	Flip: make(
+		<path d="M12 3.5v17M9 7.5 3.5 17H9ZM15 7.5l5.5 9.5H15Z" />,
+		"Flip",
+	),
 	Swap: make(<path d="M4 9h14l-3.5-3.5M20 15H6l3.5 3.5" />, "Swap"),
 	Expand: make(
 		<path d="M14 4.5h5.5V10M19.5 4.5 13 11M10 19.5H4.5V14M4.5 19.5 11 13" />,

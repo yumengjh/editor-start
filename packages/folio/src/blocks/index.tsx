@@ -15,6 +15,7 @@ import {
 	registerSlashItem,
 	registerTextBlock,
 } from "./registry";
+import { StickerBlock } from "./StickerBlock";
 import { emptyTable } from "./schemas";
 import { TableBlock } from "./TableBlock";
 
@@ -134,6 +135,7 @@ registerTextBlock<{ variant: CalloutVariant }>("callout", {
 registerBuiltInView("code", CodeBlock);
 registerBuiltInView("divider", DividerBlock);
 registerBuiltInView("image", ImageBlock);
+registerBuiltInView("sticker", StickerBlock);
 registerBuiltInView("attachment", AttachmentBlock);
 registerBuiltInView("table", TableBlock);
 

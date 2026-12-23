@@ -1,20 +1,23 @@
 import {
 	type KeyboardEvent,
+	useCallback,
 	useDeferredValue,
 	useEffect,
 	useMemo,
 	useRef,
 	useState,
 } from "react";
-import type { EmojiGroup } from "../../options";
+import type { EmojiGroup, StickerItem, StickerOptions } from "../../options";
 import { useRuntime } from "../context";
 import { keepFocus } from "../Dropdown";
 import { type Anchor, useDismiss, useFloating } from "../floating";
 import { defaultEmojis } from "./data";
+import { StickerPanel } from "./StickerPanel";
 
 const RECENT_KEY = "folio:emoji-recent";
 const RECENT_MAX = 18;
 const COLUMNS = 9;
+const STICKER_COLUMNS = 4;
 /** A drawn emoji, flags and keycaps included. */
 const PICTURE = /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u;
 
@@ -38,6 +41,9 @@ function saveRecent(emoji: string) {
 	}
 }
 
+/** The part used last, for the next time the panel opens. */
+let lastPart: "emoji" | "stickers" = "emoji";
+
 interface Entry {
 	emoji: string;
 	/** Keywords, lower case; the first is the tooltip. */
@@ -52,24 +58,36 @@ interface Section {
 export default function EmojiPanel({
 	anchor,
 	groups,
+	stickers,
 	onPick,
+	onSticker,
 	onClose,
 }: {
 	/** Without one the panel fills its parent: no search field, no focus. */
 	anchor: Anchor | null;
+	/** Empty: no emoji, only stickers. */
 	groups?: EmojiGroup[];
+	stickers?: StickerOptions;
 	onPick(emoji: string): void;
+	onSticker(sticker: StickerItem): void;
 	onClose(): void;
 }) {
 	const docked = !anchor;
-	const { t } = useRuntime();
+	const { t, keyboard } = useRuntime();
 	const panel = useRef<HTMLDivElement>(null);
 	const input = useRef<HTMLInputElement>(null);
 	const scroller = useRef<HTMLDivElement>(null);
 	const [query, setQuery] = useState("");
+	const onlyStickers = groups?.length === 0;
+	const [chosen, setChosen] = useState(lastPart);
+	const part = onlyStickers || chosen === "stickers" ? stickers : undefined;
 	const search = useDeferredValue(query.trim().toLowerCase());
 	const pos = useFloating(panel, anchor);
-	useDismiss(panel, onClose, !docked);
+	// A press on the screen that makes stickers is not one beside the panel.
+	const dismiss = useCallback(() => {
+		if (!keyboard.held) onClose();
+	}, [keyboard, onClose]);
+	useDismiss(panel, dismiss, !docked);
 	// Hidden until placed, and a hidden field cannot take the focus.
 	const placed = pos !== null;
 	useEffect(() => {
@@ -112,6 +130,27 @@ export default function EmojiPanel({
 			);
 	}, [sections, search]);
 
+	// With `emojiFont` a group takes that font once it is seen: a font comes in
+	// many files, and only those of the emoji on screen are worth a download.
+	const grouped = found === null;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: new groups are new elements
+	useEffect(() => {
+		const list = scroller.current;
+		if (!list || !grouped || part) return;
+		const seen = new IntersectionObserver(
+			(entries) => {
+				for (const { isIntersecting, target } of entries)
+					if (isIntersecting) {
+						target.setAttribute("data-seen", "");
+						seen.unobserve(target);
+					}
+			},
+			{ root: list },
+		);
+		for (const group of list.querySelectorAll("section")) seen.observe(group);
+		return () => seen.disconnect();
+	}, [grouped, sections, part]);
+
 	const pick = (emoji: string) => {
 		saveRecent(emoji);
 		onPick(emoji);
@@ -119,8 +158,7 @@ export default function EmojiPanel({
 
 	const buttons = () =>
 		Array.from(
-			scroller.current?.querySelectorAll<HTMLButtonElement>("[data-emoji]") ??
-				[],
+			panel.current?.querySelectorAll<HTMLButtonElement>("[data-emoji]") ?? [],
 		);
 
 	const onKeyDown = (e: KeyboardEvent) => {
@@ -133,20 +171,22 @@ export default function EmojiPanel({
 		const list = buttons();
 		const at = list.indexOf(document.activeElement as HTMLButtonElement);
 		if (at < 0) {
-			if (e.key === "Enter" && found?.length) {
+			if (e.key === "Enter" && search && (part ? list[0] : found?.length)) {
 				e.preventDefault();
-				pick(found[0].emoji);
+				if (part) list[0].click();
+				else if (found) pick(found[0].emoji);
 			} else if (e.key === "ArrowDown") {
 				e.preventDefault();
 				list[0]?.focus();
 			}
 			return;
 		}
+		const columns = part ? STICKER_COLUMNS : COLUMNS;
 		const step = {
 			ArrowLeft: -1,
 			ArrowRight: 1,
-			ArrowUp: -COLUMNS,
-			ArrowDown: COLUMNS,
+			ArrowUp: -columns,
+			ArrowDown: columns,
 		}[e.key];
 		if (step === undefined) return;
 		e.preventDefault();
@@ -186,18 +226,44 @@ export default function EmojiPanel({
 			style={docked ? undefined : (pos ?? { visibility: "hidden" })}
 			onKeyDown={onKeyDown}
 		>
+			{stickers && !onlyStickers ? (
+				<div className="fo-emoji-parts">
+					{(["emoji", "stickers"] as const).map((name) => (
+						<button
+							key={name}
+							type="button"
+							aria-pressed={(name === "stickers") === Boolean(part)}
+							onMouseDown={docked ? keepFocus : undefined}
+							onClick={() => {
+								lastPart = name;
+								setChosen(name);
+							}}
+						>
+							{t(name === "emoji" ? "emoji.title" : "sticker.title")}
+						</button>
+					))}
+				</div>
+			) : null}
 			{docked ? null : (
 				<input
 					ref={input}
 					type="search"
 					className="fo-emoji-search"
 					value={query}
-					placeholder={t("emoji.search")}
-					aria-label={t("emoji.search")}
+					placeholder={t(part ? "sticker.search" : "emoji.search")}
+					aria-label={t(part ? "sticker.search" : "emoji.search")}
 					onChange={(e) => setQuery(e.target.value)}
 				/>
 			)}
-			{found || sections.length < 2 ? null : (
+			{part ? (
+				<StickerPanel
+					source={part}
+					search={search}
+					docked={docked}
+					onPick={onSticker}
+				/>
+			) : null}
+			{part || found || sections.length < 2 ? null : (
 				<div className="fo-emoji-tabs">
 					{sections.map((s) => (
 						<button
@@ -220,8 +286,8 @@ export default function EmojiPanel({
 					))}
 				</div>
 			)}
-			<div ref={scroller} className="fo-emoji-list">
-				{found ? (
+			<div ref={scroller} className="fo-emoji-list" hidden={Boolean(part)}>
+				{part ? null : found ? (
 					found.length ? (
 						grid(found)
 					) : (

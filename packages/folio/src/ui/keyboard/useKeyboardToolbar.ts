@@ -5,7 +5,7 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
-import type { EmojiGroup, FolioOptions } from "../../options";
+import type { EmojiGroup, FolioOptions, StickerOptions } from "../../options";
 import { retryableImport } from "../lazyImport";
 import { keyboardViewport } from "./viewport";
 
@@ -16,6 +16,7 @@ export interface KeyboardToolbarProps {
 	/** Pulled down, the toolbar puts the keyboard away. */
 	pullDown: boolean;
 	emojis?: EmojiGroup[];
+	stickers?: StickerOptions;
 }
 
 // Phones download it; other devices never do.

@@ -1,6 +1,7 @@
 import { calloutVariant, headingLevel, tableAlignment } from "../blocks/props";
 import { MARK_ORDER } from "../model/inline";
 import { createBlock, getSchema } from "../model/schema";
+import { stickerProps } from "../model/sticker";
 import type { Block, BlockProps, MarkKey, Run } from "../model/types";
 
 function isRun(value: unknown): value is Run {
@@ -88,6 +89,9 @@ export function readFencedBlock(
 				(props.caption !== undefined && typeof props.caption !== "string")
 			)
 				return null;
+			break;
+		case "sticker":
+			Object.assign(props, stickerProps(props));
 			break;
 		case "attachment":
 			if (

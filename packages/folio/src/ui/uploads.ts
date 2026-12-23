@@ -40,7 +40,7 @@ export class Uploads {
 	private listeners = new Map<string, Set<() => void>>();
 
 	constructor(
-		private store: EditorStore,
+		private editor: EditorStore,
 		private send: SendFile,
 		private attachments: () => boolean,
 	) {}
@@ -62,7 +62,7 @@ export class Uploads {
 	/** Whether a block of the document still waits for its file. */
 	get pending(): boolean {
 		for (const [id, entry] of this.entries)
-			if (entry.status === "uploading" && this.store.indexOf(id) >= 0)
+			if (entry.status === "uploading" && this.editor.indexOf(id) >= 0)
 				return true;
 		return false;
 	}
@@ -94,13 +94,18 @@ export class Uploads {
 	insertAfter(after: string | null, files: Iterable<File>) {
 		const { blocks, start } = this.prepare(files);
 		if (!blocks.length) return;
-		this.store.insertAfter(after, blocks);
+		this.editor.insertAfter(after, blocks);
 		start();
+	}
+
+	/** Store the picture of a block that was just inserted for it. */
+	store(id: string, picture: File) {
+		this.run(id, picture, "image", true);
 	}
 
 	/** Store a file into an existing block; more files go into blocks after it. */
 	fill(id: string, files: Iterable<File>) {
-		const kind = this.store.get(id)?.type;
+		const kind = this.editor.get(id)?.type;
 		if (kind !== "image" && kind !== "attachment") return;
 		const all = this.accepted(files);
 		const first = all.find((f) => kind === "attachment" || isImage(f));
@@ -122,7 +127,8 @@ export class Uploads {
 		const entry = this.entries.get(id);
 		if (!entry) return;
 		this.set(id, undefined);
-		if (entry.inserted && this.store.indexOf(id) >= 0) this.store.remove([id]);
+		if (entry.inserted && this.editor.indexOf(id) >= 0)
+			this.editor.remove([id]);
 	}
 
 	/** Release previews when the editor goes away. */
@@ -176,11 +182,11 @@ export class Uploads {
 	}
 
 	private finish(id: string, entry: Upload, src: string) {
-		const block = this.store.get(id);
+		const block = this.editor.get(id);
 		// A block made for the file gets its address without an undo step.
-		if (entry.inserted || !block) this.store.patchProps(id, { src });
+		if (entry.inserted || !block) this.editor.patchProps(id, { src });
 		else
-			this.store.updateProps(id, {
+			this.editor.updateProps(id, {
 				...propsFor(entry.file, entry.kind),
 				...(block.props.alt ? { alt: block.props.alt } : null),
 				src,

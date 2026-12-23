@@ -41,6 +41,7 @@ export interface ShellOptions extends FragmentOptions {
 	className?: string;
 	scroller?: "self" | "window" | "element";
 	typography?: Typography;
+	emojiFont?: string;
 }
 
 export interface RenderHtmlResult {

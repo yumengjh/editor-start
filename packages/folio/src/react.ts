@@ -21,6 +21,7 @@ export {
 } from "./define";
 export { FolioEditor, type FolioEditorProps } from "./FolioEditor";
 export * from "./options";
+export { type PrepareStickersOptions, prepareStickers } from "./stickers";
 export {
 	type Runtime,
 	useEditor,

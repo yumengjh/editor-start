@@ -58,6 +58,7 @@ export const FolioView = defineComponent({
 			type: [Boolean, Object] as PropType<Typography>,
 			default: undefined,
 		},
+		emojiFont: String,
 		// `null`: any value (an element is not a plain Object to Vue).
 		scroller: {
 			type: null as unknown as PropType<HTMLElement | "self" | "window">,
@@ -77,6 +78,7 @@ export const FolioView = defineComponent({
 			virtualize: props.virtualize,
 			links: props.links,
 			typography: props.typography,
+			emojiFont: props.emojiFont,
 			scroller: props.scroller,
 			...(props.markdown !== undefined
 				? { markdown: props.markdown }

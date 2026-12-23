@@ -8,6 +8,7 @@ import {
 import { type BlockTap, getBlockTap, getBlockView } from "../blocks/registry";
 import { TextBlock } from "../blocks/TextBlock";
 import { hasContent, indentOf } from "../model/schema";
+import { floats } from "../model/sticker";
 import type { Block } from "../model/types";
 import { useIsActive, useIsSelected, useRuntime, useStore } from "./context";
 import { Icons } from "./icons";
@@ -126,6 +127,7 @@ function BlockViewImpl({
 			className={`fo-blk fo-blk-${block.type}${selected ? " selected" : ""}${active ? " active" : ""}${sourceCursor ? " fo-source-cursor" : ""}`}
 			data-block-id={block.id}
 			data-lh={lineHeight ? "" : undefined}
+			data-floats={floats(block) ? "" : undefined}
 			style={style}
 		>
 			{!readOnly && options.blockHandles && (

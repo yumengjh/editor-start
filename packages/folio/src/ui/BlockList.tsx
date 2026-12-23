@@ -26,6 +26,7 @@ import { startBlockDrag } from "./blockDrag";
 import { useEditor, useRuntime } from "./context";
 import { LoadNotice } from "./LazyPart";
 import { TextSelectionController } from "./selection/controller";
+import { stickerBehind } from "./stickers";
 import { TouchSelection } from "./TouchSelection";
 import {
 	blockIdAtNode,
@@ -93,6 +94,8 @@ export function BlockList(props: Props) {
 	const overlay = useRef<HTMLDivElement>(null);
 	const [textSelection] = useState(() => new TextSelectionController(store));
 	const touchPress = useRef(false);
+	/** The sticker under the text that the press is for. */
+	const behind = useRef<string | null>(null);
 	const dragSelect = useRef<{
 		pointerId: number;
 		from: string;
@@ -202,6 +205,20 @@ export function BlockList(props: Props) {
 	}, [textSelection, blockAt, readOnly]);
 
 	/* ------------------------- mouse range selection ------------------------- */
+
+	/**
+	 * A press on text with a sticker under it writes there, as ever. Pressing
+	 * again, beside the letters, takes the sticker.
+	 */
+	const onMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+		behind.current = null;
+		const { target } = e;
+		if (readOnly || e.button !== 0 || !(target instanceof Element)) return;
+		const rich = target.closest("[data-rich]");
+		if (!rich || rich !== document.activeElement) return;
+		behind.current = stickerBehind(e.currentTarget, e.clientX, e.clientY);
+		if (behind.current) e.preventDefault();
+	};
 
 	const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
 		touchPress.current = false;
@@ -641,6 +658,12 @@ export function BlockList(props: Props) {
 	};
 
 	const onClick = (e: React.MouseEvent<HTMLDivElement>) => {
+		if (behind.current) {
+			touchPress.current = false;
+			store.select([behind.current]);
+			behind.current = null;
+			return;
+		}
 		if (touchPress.current && e.target instanceof Element) {
 			touchPress.current = false;
 			const id = blockIdAtNode(e.currentTarget, e.target);
@@ -709,6 +732,7 @@ export function BlockList(props: Props) {
 			tabIndex={-1}
 			onKeyDown={onKeyDown}
 			onPointerDown={onPointerDown}
+			onMouseDown={onMouseDown}
 			onDragOver={(e) =>
 				e.dataTransfer.types.includes("Files") && e.preventDefault()
 			}

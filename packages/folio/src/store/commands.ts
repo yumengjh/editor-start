@@ -14,6 +14,7 @@ import {
 	indentOf,
 	newId,
 } from "../model/schema";
+import { floats } from "../model/sticker";
 import type { Block, BlockProps, FocusPosition, Run } from "../model/types";
 import type { EditorStore } from "./store";
 
@@ -139,7 +140,7 @@ export function setBlocksType(
 	});
 }
 
-/** Toolbar insert action: put a new block after the block being edited. */
+/** Toolbar insert action: put a new block after the block being edited. Returns its id. */
 export function insertBlock(
 	store: EditorStore,
 	type: string,
@@ -163,6 +164,7 @@ export function insertBlock(
 	store.splice(replace ? index : index + 1, replace ? 1 : 0, inserted, {
 		focus: { blockId: focusId, position: "start" },
 	});
+	return created.id;
 }
 
 /** Enter: split a text block at the selection. */
@@ -210,10 +212,17 @@ export function splitBlock(
 	});
 }
 
+/** The next block up or down that is part of the text's order. */
+function neighbour(store: EditorStore, id: string, dir: -1 | 1) {
+	const { blocks } = store.state;
+	let index = store.indexOf(id) + dir;
+	while (floats(blocks[index])) index += dir;
+	return blocks[index] as Block | undefined;
+}
+
 /** Backspace at offset 0. */
 export function backspaceAtStart(store: EditorStore, id: string) {
-	const index = store.indexOf(id);
-	const block = store.state.blocks[index];
+	const block = store.get(id);
 	if (!block) return;
 	if (getSchema(block.type)?.indentable && indentOf(block) > 0) {
 		return indent(store, id, -1, "start");
@@ -221,7 +230,7 @@ export function backspaceAtStart(store: EditorStore, id: string) {
 	if (block.type !== "paragraph") {
 		return turnInto(store, id, "paragraph", {}, "start");
 	}
-	const prev = store.state.blocks[index - 1];
+	const prev = neighbour(store, id, -1);
 	if (!prev) return;
 	if (!isText(prev)) {
 		// Previous block is a divider / image / …: delete an empty line,
@@ -238,8 +247,7 @@ export function backspaceAtStart(store: EditorStore, id: string) {
 
 /** Delete at the end of a block: pull the next block in. */
 export function deleteAtEnd(store: EditorStore, id: string) {
-	const index = store.indexOf(id);
-	const next = store.state.blocks[index + 1];
+	const next = neighbour(store, id, 1);
 	if (!next) return;
 	if (!isText(next)) {
 		store.select([next.id]);
@@ -300,8 +308,7 @@ export function focusSibling(
 	dir: -1 | 1,
 	position?: FocusPosition,
 ) {
-	const index = store.indexOf(id);
-	const target = store.state.blocks[index + dir];
+	const target = neighbour(store, id, dir);
 	if (!target) return false;
 	store.focus(target.id, position ?? (dir < 0 ? "end" : "start"));
 	return true;

@@ -13,4 +13,5 @@ export {
 	defineBlock,
 } from "./define";
 export * from "./options";
+export { type PrepareStickersOptions, prepareStickers } from "./stickers";
 export { createEditor, type FolioInstance } from "./vanilla";

@@ -15,6 +15,7 @@ import {
 } from "react";
 import { LanguageList } from "./blocks/CodeBlock";
 import { isMarkdownFile } from "./dom/paste";
+import { applyEmojiFont } from "./emojiFont";
 import { createTranslator, type Translate } from "./i18n";
 import { parseMarkdown, serializeHtml, serializeMarkdown } from "./markdown";
 import { formatBytes } from "./model/media";
@@ -31,6 +32,7 @@ import {
 	type Theme,
 	type ToolbarItem,
 } from "./options";
+import { prepareStickers } from "./stickers";
 import { focusEnd, insertBlock, setBlocksType } from "./store/commands";
 import { connectHost, type HostConnection, type SaveState } from "./store/host";
 import { createStorage, type Storage } from "./store/persist";
@@ -66,6 +68,7 @@ import { useKeyboardToolbar } from "./ui/keyboard/useKeyboardToolbar";
 import { LazyBoundary } from "./ui/LazyPart";
 import { richControllers } from "./ui/RichText";
 import { SlashMenu } from "./ui/SlashMenu";
+import { StickerToolbar } from "./ui/StickerToolbar";
 import { preloadSourceViews, SourceViews } from "./ui/sourceViewLoader";
 import { type UploadKind, UploadNotice, Uploads } from "./ui/uploads";
 import { useTouchZoom } from "./ui/useTouchZoom";
@@ -387,7 +390,7 @@ function EditorRoot({
 			markdownShortcuts: props.markdownShortcuts !== false,
 			placeholder: props.placeholder,
 			attachments: Boolean(props.attachments ?? true),
-			emojis: Boolean(props.emojis ?? true),
+			emojis: Boolean(props.emojis ?? true) || Boolean(props.stickers),
 			keyboardToolbar: keyboardBar.enabled,
 			dropImport: props.dropImport !== false,
 		}),
@@ -403,10 +406,21 @@ function EditorRoot({
 			props.markdownShortcuts,
 			props.placeholder,
 			Boolean(props.attachments ?? true),
-			Boolean(props.emojis ?? true),
+			Boolean(props.emojis ?? true) || Boolean(props.stickers),
 			keyboardBar.enabled,
 			props.dropImport,
 		],
+	);
+
+	/** No list: the built-in emoji; an empty one: none. */
+	const emojiGroups = useMemo(
+		() =>
+			props.emojis === false
+				? []
+				: Array.isArray(props.emojis)
+					? props.emojis
+					: undefined,
+		[props.emojis],
 	);
 
 	const [uploads] = useState(
@@ -590,6 +604,19 @@ function EditorRoot({
 			emoji,
 			keyboard,
 			linkListeners,
+			prepareStickers: (files, { cutout, onOpen, onClose }) => {
+				const { locale, messages, translate } = propsRef.current;
+				return prepareStickers(files, {
+					locale,
+					messages,
+					translate,
+					theme: themeRef.current,
+					cutout,
+					onOpen,
+					onClose,
+					confirm: confirmAction,
+				});
+			},
 			requestLink: () => {
 				for (const l of linkListeners) l();
 			},
@@ -607,6 +634,7 @@ function EditorRoot({
 			emoji,
 			keyboard,
 			linkListeners,
+			confirmAction,
 		],
 	);
 
@@ -741,6 +769,7 @@ function EditorRoot({
 				divider={props.toolbarDivider !== false}
 				zoom={props.touchZoom}
 				typography={props.typography}
+				emojiFont={props.emojiFont}
 				onKeyDown={onKeyDown}
 				onDragOver={(e) => {
 					const files = Array.from(e.dataTransfer.items).filter(
@@ -800,20 +829,18 @@ function EditorRoot({
 						}
 					/>
 				)}
+				{props.readOnly ? null : <StickerToolbar />}
 				{keyboardBar.Toolbar ? (
 					<keyboardBar.Toolbar
 						items={props.keyboardToolbar}
 						popover={props.keyboardPanels === "popover"}
 						pullDown={props.keyboardPullDown !== false}
-						emojis={Array.isArray(props.emojis) ? props.emojis : undefined}
+						emojis={emojiGroups}
+						stickers={props.stickers}
 					/>
 				) : null}
-				{props.emojis === false ||
-				props.readOnly ||
-				keyboardBar.enabled ? null : (
-					<EmojiPicker
-						groups={Array.isArray(props.emojis) ? props.emojis : undefined}
-					/>
+				{!viewOptions.emojis || props.readOnly || keyboardBar.enabled ? null : (
+					<EmojiPicker groups={emojiGroups} stickers={props.stickers} />
 				)}
 				<LanguageList />
 				{help ? <ShortcutsDialog onClose={() => setHelp(false)} /> : null}
@@ -854,6 +881,7 @@ function Frame({
 	divider,
 	zoom,
 	typography,
+	emojiFont,
 	children,
 	...handlers
 }: {
@@ -866,6 +894,7 @@ function Frame({
 	divider: boolean;
 	zoom: FolioOptions["touchZoom"];
 	typography: FolioOptions["typography"];
+	emojiFont?: string;
 	children: ReactNode;
 	onKeyDown(e: React.KeyboardEvent): void;
 	onDragOver(e: React.DragEvent): void;
@@ -882,6 +911,10 @@ function Frame({
 		layer.dataset.font = settings.font;
 		applyTypography(layer, typography);
 	}, [layer, theme, settings.font, typography]);
+	useLayoutEffect(() => {
+		applyEmojiFont(layer, emojiFont);
+		if (rootRef.current) applyEmojiFont(rootRef.current, emojiFont);
+	}, [layer, rootRef, emojiFont]);
 	return (
 		<div
 			ref={rootRef}

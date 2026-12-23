@@ -34,6 +34,7 @@ const lazyEditorParts = [
 	{ part: "find panel", marker: "fo-find-count" },
 	{ part: "emoji panel", marker: "fo-emoji-grid" },
 	{ part: "keyboard toolbar", marker: "fo-dock-grid" },
+	{ part: "sticker screen", marker: "fo-st-paper" },
 ];
 
 const lazyParts = [

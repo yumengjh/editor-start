@@ -169,3 +169,22 @@ describe("typography on the server", () => {
 		expect(shell({ typography: { punctuation: "auto" } })).toBe(shell());
 	});
 });
+
+describe("emoji font on the server", () => {
+	const shell = (emojiFont?: string) =>
+		renderToHtml({ markdown: "鱼🐟" }, { shell: true, emojiFont }).html;
+
+	it("is set on the root, and only when asked for", () => {
+		expect(shell()).not.toContain("emoji-font");
+		expect(shell(" ")).toBe(shell());
+		expect(shell("Folio Emoji")).toContain(
+			'data-emoji-font="" data-folio-ssr="" style="height:100%;overflow:auto;--fo-emoji-font:Folio Emoji"',
+		);
+	});
+
+	it("takes nothing but a list of names", () => {
+		const html = shell('"A";color:red}<b>');
+		expect(html).toContain("--fo-emoji-font:&quot;A&quot;color:redb");
+		expect(html).not.toContain("<b>");
+	});
+});

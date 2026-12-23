@@ -2,6 +2,8 @@
  * Helpers for enhancing rendered DOM and building the renderer's root markup.
  * The highlighter is a separate chunk loaded on demand.
  */
+
+import { emojiFontStyle } from "../emojiFont";
 import { escapeHtml } from "../model/inline";
 import { type Typography, typographyAttributes } from "../typography";
 import {
@@ -105,15 +107,17 @@ export function shellMarkup(
 		className?: string;
 		scroller?: "self" | "window" | "element";
 		typography?: Typography;
+		emojiFont?: string;
 		virtual: boolean;
 	},
 ): string {
 	const scroller = options.scroller ?? "self";
-	const style = rootStyle(scroller);
+	const emoji = emojiFontStyle(options.emojiFont);
+	const style = [rootStyle(scroller), emoji].filter(Boolean).join(";");
 	const typography = Object.entries(typographyAttributes(options.typography))
 		.map(([name, value]) => (value ? ` ${name}="${value}"` : ""))
 		.join("");
-	return `<div class="${escapeHtml(rootClassName(options.className))}" data-theme="${escapeHtml(options.theme ?? "auto")}" data-scroller="${escapeHtml(scroller)}"${typography} data-folio-ssr=""${
-		style ? ` style="${style}"` : ""
+	return `<div class="${escapeHtml(rootClassName(options.className))}" data-theme="${escapeHtml(options.theme ?? "auto")}" data-scroller="${escapeHtml(scroller)}"${typography}${emoji ? ' data-emoji-font=""' : ""} data-folio-ssr=""${
+		style ? ` style="${escapeHtml(style)}"` : ""
 	}><article class="fo-preview${options.virtual ? " fo-preview-virtual" : ""}">${inner}</article></div>`;
 }

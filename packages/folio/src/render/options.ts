@@ -38,6 +38,8 @@ export interface RenderSettings {
 	 * a small gap where they meet. `false`: as the browser does it.
 	 */
 	typography?: Typography;
+	/** A font for emoji, by its CSS name, as the editor's `emojiFont`. Default: the device's own. */
+	emojiFont?: string;
 	/**
 	 * What scrolls. Default "self": the renderer's root is the scroll
 	 * container (give its parent a height). "window": the page scrolls (an

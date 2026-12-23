@@ -1,3 +1,4 @@
+import { applyEmojiFont } from "../emojiFont";
 import { serializeHtml } from "../markdown";
 import type { Block } from "../model/types";
 import { applyTypography } from "../typography";
@@ -214,6 +215,7 @@ class DocumentView implements RenderHandle {
 		if (root.dataset.theme !== theme) root.dataset.theme = theme;
 		if (root.dataset.scroller !== kind) root.dataset.scroller = kind;
 		applyTypography(root, this.settings.typography);
+		applyEmojiFont(root, this.settings.emojiFont);
 		const style = rootStyle(kind);
 		if (style) {
 			root.style.height = "100%";

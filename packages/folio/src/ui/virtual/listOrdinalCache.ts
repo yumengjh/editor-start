@@ -1,6 +1,10 @@
 import { indentOf, isListBlock, listOrdinals } from "../../model/schema";
+import { floats } from "../../model/sticker";
 import type { Block } from "../../model/types";
 import type { EditorStore } from "../../store/store";
+
+/** What a list runs through: its items, and stickers over them. */
+const inList = (block: Block) => isListBlock(block) || floats(block);
 
 interface Entry {
 	ordinal: number;
@@ -30,6 +34,7 @@ export class ListOrdinalCache {
 					const after = next[index];
 					if (
 						before.type === after.type &&
+						floats(before) === floats(after) &&
 						indentOf(before) === indentOf(after) &&
 						Object.is(before.props.start, after.props.start)
 					) {
@@ -70,10 +75,10 @@ export class ListOrdinalCache {
 
 		let from = index;
 		let to = index + 1;
-		while (from > 0 && isListBlock(blocks[from - 1])) from--;
-		while (to < blocks.length && isListBlock(blocks[to])) to++;
+		while (from > 0 && inList(blocks[from - 1])) from--;
+		while (to < blocks.length && inList(blocks[to])) to++;
 		const items = blocks.slice(from, to);
-		const ordinals = listOrdinals(items);
+		const ordinals = listOrdinals(items, true);
 		const run = { valid: true };
 		for (let i = 0; i < items.length; i++) {
 			this.entries.set(items[i], { ordinal: ordinals[i], run });

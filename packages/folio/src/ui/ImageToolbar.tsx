@@ -1,12 +1,4 @@
-import {
-	Fragment,
-	type ReactNode,
-	useCallback,
-	useEffect,
-	useLayoutEffect,
-	useRef,
-	useState,
-} from "react";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
 	type ImageProps,
@@ -22,7 +14,7 @@ import { useEditor, useRuntime } from "./context";
 import { type IconComponent, Icons } from "./icons";
 import { openLightbox } from "./lightbox";
 import { pickFiles } from "./uploads";
-import { SCROLLER_SELECTOR, scrollport } from "./virtual/blockGeometry";
+import { useBlockToolbar } from "./useBlockToolbar";
 
 const ALIGN = {
 	alignLeft: { value: "left", Icon: Icons.AlignLeft, label: "align_left" },
@@ -64,56 +56,8 @@ function Toolbar({
 	const { id } = block;
 	const { src, alt } = block.props;
 	const align = imageAlign(block.props.align);
-	const ref = useRef<HTMLDivElement>(null);
-	const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+	const [ref, pos] = useBlockToolbar(id, ".fo-image-frame");
 	const [panel, setPanel] = useState<"alt" | "replace" | null>(null);
-
-	/** Above the image, kept inside the visible part of the editor. */
-	const place = useCallback(() => {
-		const bar = ref.current;
-		const frame = root.current?.querySelector<HTMLElement>(
-			`.fo-blk[data-block-id="${CSS.escape(id)}"] .fo-image-frame`,
-		);
-		if (!bar || !frame) return setPos(null);
-		const scroller = frame.closest<HTMLElement>(SCROLLER_SELECTOR);
-		const port = scroller
-			? scrollport(scroller)
-			: { top: 0, bottom: window.innerHeight };
-		const min = Math.max(0, port.top) + 8;
-		const max = Math.min(window.innerHeight, port.bottom) - 8;
-		const rect = frame.getBoundingClientRect();
-		const height = bar.offsetHeight;
-		const top = Math.max(rect.top - height - 8, min);
-		if (top + height > Math.min(rect.bottom, max)) return setPos(null);
-		const left = rect.left + rect.width / 2 - bar.offsetWidth / 2;
-		const next = {
-			top,
-			left: Math.max(
-				8,
-				Math.min(left, window.innerWidth - bar.offsetWidth - 8),
-			),
-		};
-		setPos((old) =>
-			old?.left === next.left && old.top === next.top ? old : next,
-		);
-	}, [id, root]);
-
-	// Also after every render: the block or the panel may have changed size.
-	useLayoutEffect(place);
-	useEffect(() => {
-		const observer = new ResizeObserver(place);
-		const element = root.current?.querySelector(
-			`.fo-blk[data-block-id="${CSS.escape(id)}"]`,
-		);
-		if (element) observer.observe(element);
-		document.addEventListener("scroll", place, true);
-		window.addEventListener("resize", place);
-		return () => {
-			observer.disconnect();
-			document.removeEventListener("scroll", place, true);
-			window.removeEventListener("resize", place);
-		};
-	}, [id, root, place]);
 
 	const closePanel = () => {
 		setPanel(null);

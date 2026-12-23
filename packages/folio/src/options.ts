@@ -392,6 +392,49 @@ export interface EmojiGroup {
 	emojis: (string | { emoji: string; keywords?: string })[];
 }
 
+/** One sticker of a pack: a picture or GIF of the user's. */
+export interface StickerItem {
+	id: string;
+	/** An address, also `data:` or `blob:`; the document gets its own copy of these two. */
+	src: string;
+	name: string;
+}
+export interface StickerPack {
+	id: string;
+	label: string;
+	stickers: StickerItem[];
+}
+/** Where stickers come from: keeping and arranging the packs is the host's part. */
+export interface StickerOptions {
+	/** Asked for each time the panel shows them. */
+	packs(): Promise<StickerPack[]> | StickerPack[];
+	/**
+	 * Keep new pictures; without it there is no "add" button. A file's name
+	 * without its ending is the name the user gave the sticker.
+	 */
+	add?(files: File[], packId?: string): Promise<void> | void;
+	/** Crop, cut out and shrink pictures before `add` gets them. Default true. */
+	edit?: boolean;
+	/**
+	 * Find the subject of a picture: get a PNG, return one of the same size with
+	 * the rest transparent. Without it there is no button for that.
+	 */
+	cutout?(image: Blob): Promise<Blob>;
+	/**
+	 * That screen is open. `close` goes back as its own button does: for an app
+	 * whose back button does not reach the page. It says whether the screen
+	 * closed: the user may stay, to keep changes.
+	 */
+	onOpen?(close: () => Promise<boolean>): void;
+	/** It closed, however that happened. */
+	onClose?(): void;
+	/**
+	 * Open your own screen to arrange them; without it there is no button.
+	 * The panel asks for the packs again when the promise resolves.
+	 */
+	manage?(): Promise<void> | void;
+}
+
 export const ALL_MODES: ViewMode[] = ["wysiwyg", "split", "source", "preview"];
 
 export interface FolioOptions {
@@ -504,6 +547,12 @@ export interface FolioOptions {
 	 * browser. Browsers that know no such spacing show the text as before.
 	 */
 	typography?: Typography;
+	/**
+	 * A font for emoji, by its CSS name, so that they look the same on every
+	 * device: Android's come with `@yumg/yueditor-emoji` as "Folio Emoji".
+	 * Default: the device's own emoji. The text's fonts stay as they are.
+	 */
+	emojiFont?: string;
 	/** Word count / status line at the bottom. Default true. */
 	statusbar?: boolean;
 	/** Logo in the header: SVG markup / element, or false. */
@@ -608,6 +657,8 @@ export interface FolioOptions {
 	uploadFile?(file: File): Promise<string>;
 	/** Emoji panel (toolbar and "/" menu): true, false, or your own groups. Default true. */
 	emojis?: boolean | EmojiGroup[];
+	/** The user's stickers, a second part of the emoji panel. Default: none. */
+	stickers?: StickerOptions;
 	/** Confirmation for destructive file actions. Default: window.confirm. */
 	confirm?(message: string): boolean | Promise<boolean>;
 }
