@@ -154,6 +154,7 @@ export const zh: Messages = {
 		subject: "自动抠图",
 		finding: "正在识别…",
 		noSubject: "没有找到主体，可以点背景来去掉它",
+		subjectFailed: "自动抠图没有成功，请再试一次",
 		sizeSmall: "小",
 		sizeNormal: "标准",
 		sizeFull: "原图",
@@ -254,6 +255,10 @@ export const zh: Messages = {
 		syncScroll: "双栏同步滚动",
 		toolbar: "显示工具栏",
 		inlineToolbar: "选中文字时显示浮动工具栏",
+		emoji: "表情样式",
+		emoji_font: "安卓",
+		emoji_system: "系统",
+		spacing: "中英文间距",
 	},
 	file: {
 		title: "文件",

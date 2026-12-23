@@ -156,6 +156,7 @@ export const en = {
 		subject: "Find the subject",
 		finding: "Looking…",
 		noSubject: "No subject found. Tap the background to remove it",
+		subjectFailed: "Finding the subject did not work, please try again",
 		sizeSmall: "Small",
 		sizeNormal: "Standard",
 		sizeFull: "Original",
@@ -256,6 +257,10 @@ export const en = {
 		syncScroll: "Sync scrolling in split view",
 		toolbar: "Show toolbar",
 		inlineToolbar: "Floating toolbar on selection",
+		emoji: "Emoji style",
+		emoji_font: "Android",
+		emoji_system: "System",
+		spacing: "Space between Chinese and Latin",
 	},
 	file: {
 		title: "File",

@@ -2,6 +2,15 @@ export const en = {
 	app: {
 		brand: "Folio",
 		board: "Board",
+		stickers: {
+			label: "Samples",
+			fish: "Fish",
+			sleepy: "Sleepy",
+			heart: "Heart",
+			star: "Star",
+			coffee: "Coffee",
+			sun: "Sun",
+		},
 		switchLocale: "中文",
 		theme: {
 			auto: "System",

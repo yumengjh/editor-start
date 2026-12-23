@@ -13,6 +13,7 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { parseBenchParams } from "../../packages/folio/bench/params";
 import "../../packages/board/src/style.css";
+import "../../packages/emoji/style.css";
 import {
 	type BoardBlockProps,
 	boardBlock,
@@ -20,6 +21,7 @@ import {
 import type { BenchParams } from "../../packages/folio/bench/types";
 import { localizePath } from "../i18n/routing";
 import { getResolvedTheme } from "../lib/theme";
+import { demoStickers } from "./demoStickers";
 import { useLocale } from "./LocaleProvider";
 import { sampleMarkdown } from "./sample";
 
@@ -135,6 +137,17 @@ function readEditorParams() {
 	};
 }
 
+/**
+ * Android's emoji on every device but Android's own: there it is what the
+ * phone draws already. The display settings offer the device's emoji too.
+ */
+function readEmojiFont(): string | undefined {
+	return typeof navigator !== "undefined" &&
+		/Android/i.test(navigator.userAgent)
+		? undefined
+		: "Folio Emoji";
+}
+
 const SKIN = `${import.meta.env.BASE_URL}skins/liquid-glass/liquid-glass`;
 
 /**
@@ -146,6 +159,8 @@ export function EditorPage() {
 	const { t } = useTranslation();
 	const [theme, setTheme] = useState<Theme>(readTheme);
 	const [bench] = useState(readBenchParams);
+	const [emojiFont] = useState(readEmojiFont);
+	const [stickers] = useState(() => demoStickers(t));
 	const [{ virtualize, virtualSource, virtualPreview, readOnly }] =
 		useState(readEditorParams);
 
@@ -179,6 +194,8 @@ export function EditorPage() {
 				virtualSource={virtualSource}
 				virtualPreview={virtualPreview}
 				readOnly={readOnly}
+				emojiFont={bench ? undefined : emojiFont}
+				stickers={stickers}
 				storageKey={bench ? undefined : "folio"}
 				header={header}
 				theme={theme}

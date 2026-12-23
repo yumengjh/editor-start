@@ -3,9 +3,17 @@
  * `--fo-emoji-font`; render.css puts it before the text fonts.
  */
 
+/** The font of `@yumg/yueditor-emoji`. */
+export const ANDROID_EMOJI = "Folio Emoji";
+
 /** Only a list of font names: nothing that ends the declaration or the attribute. */
 function fontList(font: string | undefined): string {
 	return (font ?? "").replace(/[;{}<>\\]/g, "").trim();
+}
+
+/** The first font of the list, for people to read. */
+export function emojiFontName(font: string | undefined): string {
+	return fontList(font).split(",")[0].replace(/["']/g, "").trim();
 }
 
 /** The root's inline style for it, as text. */

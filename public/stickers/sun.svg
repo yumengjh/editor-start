@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+<defs><g id="s"><polygon points="120.0,20.0 141.0,55.3 178.8,39.1 175.0,80.0 215.1,89.1 188.0,120.0 215.1,150.9 175.0,160.0 178.8,200.9 141.0,184.7 120.0,220.0 99.0,184.7 61.2,200.9 65.0,160.0 24.9,150.9 52.0,120.0 24.9,89.1 65.0,80.0 61.2,39.1 99.0,55.3"/></g></defs>
+<use href="#s" y="3" fill="#0f172a" stroke="#0f172a" stroke-width="22" stroke-linejoin="round" stroke-linecap="round" opacity=".12"/>
+<use href="#s" fill="#fff" stroke="#fff" stroke-width="20" stroke-linejoin="round" stroke-linecap="round"/>
+<g fill="#ffb020" stroke="#ffb020" stroke-width="8" stroke-linejoin="round"><polygon points="120.0,20.0 141.0,55.3 178.8,39.1 175.0,80.0 215.1,89.1 188.0,120.0 215.1,150.9 175.0,160.0 178.8,200.9 141.0,184.7 120.0,220.0 99.0,184.7 61.2,200.9 65.0,160.0 24.9,150.9 52.0,120.0 24.9,89.1 65.0,80.0 61.2,39.1 99.0,55.3"/></g><circle cx="120" cy="120" r="58" fill="#ffd65a"/><g fill="none" stroke="#7a4a00" stroke-width="5.5" stroke-linecap="round"><path d="M92 114q9-10 18 0"/><path d="M130 114q9-10 18 0"/><path d="M104 134q16 16 32 0"/></g>
+</svg>

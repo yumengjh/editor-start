@@ -266,7 +266,7 @@ export const FolioEditor = defineComponent({
 | `mode` / `defaultMode` / `onModeChange` | 视图模式：`wysiwyg` `split` `source` `preview` | `wysiwyg` |
 | `modes` | 模式切换中提供哪些模式 | 全部四种 |
 | `theme` / `defaultTheme` / `onThemeChange` | `light` `dark` `auto`。`theme` 是受控值，要同时传 `onThemeChange`，否则顶栏的主题按钮点了不变；只给初始值用 `defaultTheme`（见“主题与语言”） | `auto` |
-| `settings` | 初始显示设置：`width` `font` `outline` `focusMode` `typewriter` `syncScroll` `toolbar` `inlineToolbar` | — |
+| `settings` | 初始显示设置：`width` `font` `outline` `focusMode` `typewriter` `syncScroll` `toolbar` `inlineToolbar` `emoji`（`font` / `system`）`spacing` | — |
 | `locale` | `zh`、`en` 或用 `registerLocale` 注册的语言 | `en` |
 | `messages` | 覆盖任意文案（部分对象即可） | — |
 | `translate(key, vars)` | 接入外部 i18n，返回 `undefined` 表示使用内置文案 | — |
@@ -398,7 +398,7 @@ createEditor(el, {
 | `packs()` | 贴纸包，可以是 Promise |
 | `add(files, packId)` | 保存新的贴纸。文件名去掉扩展名，就是用户起的名字 |
 | `edit` | `add` 之前先进入制作页，默认 `true` |
-| `cutout(image)` | 识别主体：收到 PNG，返回同样大小、其余部分透明的 PNG。有它才显示“自动抠图”；网页和安卓没有现成的，不给就只有手动抠图 |
+| `cutout(image, { signal })` | 识别主体，由你接入，见下面的“接入自动抠图”。有它才显示魔法棒按钮，不给就只有手动抠图 |
 | `onOpen(close)` / `onClose()` | 制作页打开和关闭。app 用来接返回键；`close()` 返回是否真的关了，用户可能选择留下来保住改动 |
 | `manage()` | 打开你自己的管理界面 |
 
@@ -414,6 +414,53 @@ const made = await prepareStickers(files, { locale: "zh", theme: "auto" }); // �
 ```
 
 它还接受 `cutout`、`onOpen`、`onClose`、`confirm`、`messages`。页面要引入编辑器的样式 `style.css`。
+
+#### 接入自动抠图
+
+编辑器不带识别主体的能力，也不替你选服务。给出 `cutout`，制作页的“抠图”里就会出现魔法棒按钮；结果可以接着用橡皮和恢复修边，也能撤销。
+
+```ts
+type StickerCutout = (image: Blob, context: { signal: AbortSignal }) => Promise<Blob | null>;
+```
+
+| | |
+| --- | --- |
+| 收到 | PNG，最长边不超过 1600px，已经按拍摄方向摆正 |
+| 返回图片 | 主体以外透明的图片（PNG 或 WebP）。可以更小，但**比例要和原图一样，不要裁掉空白**，否则不知道主体该放回哪里，会当作失败 |
+| 返回 `null` | 没有找到主体，提示用户改用手动 |
+| 抛出错误 | 没有成功（断网、额度用完），提示再试一次 |
+| `signal` | 用户点返回时停下，传给 `fetch` 就能取消请求 |
+
+**接一个抠图服务。** 密钥放在自己的服务器上，不要写进网页：
+
+```ts
+const cutout: StickerCutout = async (image, { signal }) => {
+	const answer = await fetch("/api/cutout", { method: "POST", body: image, signal });
+	if (answer.status === 422) return null; // 由你的接口约定：没有主体
+	if (!answer.ok) throw new Error(`cutout: ${answer.status}`);
+	return answer.blob();
+};
+createEditor(el, { stickers: { packs, add, cutout } });
+```
+
+很多服务默认会裁掉空白，要选“保持原尺寸”。图片会离开用户的设备，应当先说明。
+
+**接 iPhone 自带的能力。** iOS 17 起，系统的 Vision 可以识别主体（和相册里长按抠图一样），不联网，但网页调用不到，要在应用里写一小段原生代码：
+
+```swift
+let handler = VNImageRequestHandler(ciImage: image)
+let request = VNGenerateForegroundInstanceMaskRequest()
+try handler.perform([request])
+guard let found = request.results?.first else { return nil } // 没有主体
+// croppedToInstancesExtent: false 才会保持原图的大小
+let cut = try found.generateMaskedImage(ofInstances: found.allInstances, from: handler, croppedToInstancesExtent: false)
+```
+
+用 Capacitor 的完整例子见鱼忘的 [CutoutPlugin.swift](https://github.com/yumengjh/yuwang/blob/main/ios/App/App/CutoutPlugin.swift) 和 [platform/index.ts](https://github.com/yumengjh/yuwang/blob/main/src/platform/index.ts)。模拟器上识别不了，要用真机试。
+
+**在浏览器里跑模型**也是同一个接口：在 `cutout` 里第一次用到时再加载模型，返回结果。
+
+只在部分设备上有这个能力时，没有的设备就不要传 `cutout`，按钮会隐藏。整个制作页都想自己做，用 `edit: false`，`add` 会直接收到原文件。
 
 为什么这样做、已知的限制，见[设计记录](../../docs/design/2026-12-23-emoji-and-stickers.md)。
 
@@ -941,6 +988,7 @@ createEditor(el, {
 - 编辑、预览、双栏的预览一侧、版本历史、导出的 HTML 和只读渲染器都一致。行内代码、代码块和 Markdown 源码不加空隙，列才能对齐。
 - 用的是浏览器自带的排版（CSS `text-autospace` 和 `text-spacing-trim`），不逐字处理，长文档没有额外开销。空隙需要 Chrome 140、Safari 18.4 或 2025 年底之后的 Firefox；`punctuation` 目前只有 Chromium 内核的浏览器支持，iOS 上没有效果。不支持的浏览器照原样显示。
 - 只想改某一处时直接写 CSS，例如 `.fo-blocks h1 { text-autospace: no-autospace; }`。选项对应根元素上的 `data-autospace="off"` 和 `data-punctuation="trim"` / `"full"`。
+- 浏览器支持、宿主也没有关掉时，“显示设置”里有“中英文间距”开关，读者可以自己关。
 - 避头尾（句号、逗号不出现在行首）浏览器默认就会处理，不需要选项。模块化入口不带这个选项，由宿主页面的 CSS 决定。
 
 ### emoji 的样式
@@ -955,6 +1003,7 @@ createEditor(el, { emojiFont: "Folio Emoji" });
 
 - 正文、标题、代码、菜单、表情面板和只读渲染器都会跟着变，运行中可以切换。只影响显示，存下来的仍是普通字符。
 - 用到哪些才下载哪些：没有 emoji 就一份不下，常用的下载一份（约 0.3–1 MB），带性别的人物、职业和家庭要多几份。表情面板里没滚到的分组不下载。
+- 设了 `emojiFont`，“显示设置”里就多一行“表情样式”，读者可以换回系统自带的，选择和其他显示设置一起保存。用别的字体时，按钮上显示字体名，可以用 `messages.settings.emoji_font` 改。顶栏不显示时，用 `editor.setSettings({ emoji: "system" })`。
 - `emojiFont` 接受任何 CSS 字体名，也可以换成自己的 emoji 字体。
 - 安卓设备本来就是这套，可以不加载。旧的安卓 WebView（实测 95 版）还会把它画得偏高。
 - 为什么这样做、试过什么不行，见 [设计记录](../../docs/design/2026-12-23-emoji-and-stickers.md)。

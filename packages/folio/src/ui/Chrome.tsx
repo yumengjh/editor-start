@@ -7,11 +7,13 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { blockIndexAtOffset } from "../dom/blockGeometry";
+import { ANDROID_EMOJI, emojiFontName } from "../emojiFont";
 import { getSchema } from "../model/schema";
 import type { ViewMode } from "../model/types";
 import type { Theme } from "../options";
 import type { EditorStore, Settings } from "../store/store";
 import type { SyncStatus } from "../sync/http";
+import { type Typography, typographyAttributes } from "../typography";
 import { preloadsOnHover } from "../virtualConfig";
 import { useEditor, useIdleValue, useRuntime, useStore, useT } from "./context";
 import { type Anchor, useDismiss, useFloating } from "./floating";
@@ -179,22 +181,41 @@ export function ModeSwitch({ modes }: { modes: ViewMode[] }) {
 /* Settings                                                            */
 /* ------------------------------------------------------------------ */
 
-export function SettingsPanel({ toolbar = true }: { toolbar?: boolean }) {
+/** Whether the browser can put a gap between Chinese and Latin text. */
+const canSpace = () =>
+	typeof CSS !== "undefined" && CSS.supports("text-autospace", "normal");
+
+export function SettingsPanel({
+	toolbar = true,
+	emojiFont,
+	typography = true,
+}: {
+	toolbar?: boolean;
+	emojiFont?: string;
+	typography?: Typography;
+}) {
 	const store = useStore();
 	const { options } = useRuntime();
 	const settings = useEditor((s) => s.settings);
 	const t = useT();
 	const set = (patch: Partial<Settings>) => store.setSettings(patch);
-	const choice = <K extends "width" | "font">(k: K, options: Settings[K][]) => (
+	const font = emojiFontName(emojiFont);
+	const choice = <K extends "width" | "font" | "emoji">(
+		k: K,
+		options: Settings[K][],
+	) => (
 		<div className="fo-choice">
 			{options.map((o) => (
 				<button
 					key={String(o)}
 					type="button"
 					className={settings[k] === o ? "on" : ""}
+					aria-pressed={settings[k] === o}
 					onClick={() => set({ [k]: o } as Partial<Settings>)}
 				>
-					{t(`settings.${k}_${o}`)}
+					{o === "font" && font !== ANDROID_EMOJI
+						? font
+						: t(`settings.${k}_${o}`)}
 				</button>
 			))}
 		</div>
@@ -206,7 +227,8 @@ export function SettingsPanel({ toolbar = true }: { toolbar?: boolean }) {
 			| "outline"
 			| "syncScroll"
 			| "toolbar"
-			| "inlineToolbar",
+			| "inlineToolbar"
+			| "spacing",
 	) => (
 		<label className="fo-toggle-row">
 			<span>{t(`settings.${k}`)}</span>
@@ -229,6 +251,15 @@ export function SettingsPanel({ toolbar = true }: { toolbar?: boolean }) {
 				<span>{t("settings.font")}</span>
 				{choice("font", ["sans", "serif"])}
 			</div>
+			{font ? (
+				<div className="fo-setting">
+					<span>{t("settings.emoji")}</span>
+					{choice("emoji", ["font", "system"])}
+				</div>
+			) : null}
+			{typographyAttributes(typography)["data-autospace"] || !canSpace()
+				? null
+				: toggle("spacing")}
 			{toolbar ? toggle("toolbar") : null}
 			{options.inlineToolbar ? toggle("inlineToolbar") : null}
 			{toggle("outline")}

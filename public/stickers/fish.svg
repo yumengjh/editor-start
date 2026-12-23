@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+<defs><g id="s"><ellipse cx="104" cy="122" rx="74" ry="56"/><path d="M166 122q34-46 48-38 8 20-6 38 14 18 6 38-14 8-48-38Z"/><path d="M88 70q22-30 52-12-4 16-10 20Z"/></g></defs>
+<use href="#s" y="3" fill="#0f172a" stroke="#0f172a" stroke-width="22" stroke-linejoin="round" stroke-linecap="round" opacity=".12"/>
+<use href="#s" fill="#fff" stroke="#fff" stroke-width="20" stroke-linejoin="round" stroke-linecap="round"/>
+<g fill="#f27a1a"><path d="M166 122q34-46 48-38 8 20-6 38 14 18 6 38-14 8-48-38Z"/><path d="M88 70q22-30 52-12-4 16-10 20Z"/></g><ellipse cx="104" cy="122" rx="74" ry="56" fill="#ffa62b"/><path d="M112 128q24-8 30 12-14 16-32 4Z" fill="#f27a1a"/><ellipse cx="86" cy="152" rx="40" ry="16" fill="#fff" opacity=".28"/><g fill="#2b2b33"><circle cx="58" cy="114" r="8"/><circle cx="88" cy="114" r="8"/></g><g fill="#fff"><circle cx="61" cy="111" r="2.6"/><circle cx="91" cy="111" r="2.6"/></g><path d="M64 130q9 11 18 0" fill="none" stroke="#2b2b33" stroke-width="5" stroke-linecap="round"/><g fill="#ff7a8a" opacity=".55"><ellipse cx="50" cy="136" rx="9" ry="6"/><ellipse cx="94" cy="136" rx="9" ry="6"/></g>
+</svg>

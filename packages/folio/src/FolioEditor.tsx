@@ -38,7 +38,11 @@ import { connectHost, type HostConnection, type SaveState } from "./store/host";
 import { createStorage, type Storage } from "./store/persist";
 import { whenIdle } from "./store/schedule";
 import { defaultSettings, EditorStore } from "./store/store";
-import { applyTypography, typographyAttributes } from "./typography";
+import {
+	applyTypography,
+	typographyAttributes,
+	withSpacing,
+} from "./typography";
 import {
 	MODES,
 	ModeSwitch,
@@ -534,7 +538,7 @@ function EditorRoot({
 				const name = title().replace(/</g, "&lt;");
 				const lang =
 					rootRef.current?.closest("[lang]")?.getAttribute("lang") ?? "en";
-				const html = `<!DOCTYPE html>\n<html lang="${lang}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${name}</title>\n<style>${EXPORT_CSS}${exportTypography(props.typography)}</style>\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
+				const html = `<!DOCTYPE html>\n<html lang="${lang}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${name}</title>\n<style>${EXPORT_CSS}${exportTypography(withSpacing(props.typography, store.state.settings.spacing))}</style>\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
 				download(fileName("html"), html, "text/html;charset=utf-8");
 			},
 			openImport: () => fileInput.current?.click(),
@@ -807,6 +811,8 @@ function EditorRoot({
 						items={headerItems}
 						modes={modes}
 						hasToolbar={toolbarItems.length > 0 && !keyboardBar.replaces}
+						emojiFont={props.emojiFont}
+						typography={props.typography}
 						theme={theme}
 						onTheme={setTheme}
 						logo={props.logo}
@@ -880,8 +886,8 @@ function Frame({
 	handles,
 	divider,
 	zoom,
-	typography,
-	emojiFont,
+	typography: hostTypography,
+	emojiFont: hostEmojiFont,
 	children,
 	...handlers
 }: {
@@ -904,6 +910,11 @@ function Frame({
 	const mode = useEditor((s) => s.mode);
 	const settings = useEditor((s) => s.settings);
 	const { layer } = useRuntime();
+	const typography = useMemo(
+		() => withSpacing(hostTypography, settings.spacing),
+		[hostTypography, settings.spacing],
+	);
+	const emojiFont = settings.emoji === "system" ? undefined : hostEmojiFont;
 	useTouchZoom(zoom, { root: rootRef, layer });
 	// Menus render into the layer: keep its theme / font in step with the root.
 	useLayoutEffect(() => {
@@ -991,6 +1002,8 @@ function Header(props: {
 	items: HeaderItem[];
 	modes: ViewMode[];
 	hasToolbar: boolean;
+	emojiFont?: string;
+	typography?: FolioOptions["typography"];
 	theme: Theme;
 	onTheme(theme: Theme): void;
 	logo?: FolioOptions["logo"];
@@ -1094,7 +1107,13 @@ function Header(props: {
 						button={<Icons.Sliders size={17} />}
 						title={t("settings.title")}
 					>
-						{() => <SettingsPanel toolbar={props.hasToolbar} />}
+						{() => (
+							<SettingsPanel
+								toolbar={props.hasToolbar}
+								emojiFont={props.emojiFont}
+								typography={props.typography}
+							/>
+						)}
 					</Popover>
 				);
 			case "help":

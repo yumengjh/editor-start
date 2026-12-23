@@ -2,6 +2,15 @@ export const zh = {
 	app: {
 		brand: "Folio",
 		board: "画板",
+		stickers: {
+			label: "示例",
+			fish: "小鱼",
+			sleepy: "困了",
+			heart: "爱心",
+			star: "星星",
+			coffee: "咖啡",
+			sun: "太阳",
+		},
 		switchLocale: "EN",
 		theme: {
 			auto: "跟随系统",

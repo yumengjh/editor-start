@@ -8,6 +8,8 @@ import "@yumg/yueditor-emoji/style.css";
 createEditor(el, { emojiFont: "Folio Emoji" });
 ```
 
+编辑器的“显示设置”里会出现“表情样式：安卓 / 系统”，读者可以自己换。
+
 不用编辑器时，把它放在字体列表的最前面：
 
 ```css

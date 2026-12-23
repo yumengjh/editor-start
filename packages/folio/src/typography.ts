@@ -33,6 +33,15 @@ export function typographyAttributes(option: Typography = true): {
 	};
 }
 
+/** The host's choice, with the gap taken away when the reader does not want it. */
+export function withSpacing(
+	option: Typography | undefined,
+	spacing: boolean,
+): Typography | undefined {
+	if (spacing) return option;
+	return typeof option === "object" ? { ...option, autospace: false } : false;
+}
+
 /** Set those on an element, and take away what no longer holds. */
 export function applyTypography(element: Element, option?: Typography) {
 	for (const [name, value] of Object.entries(typographyAttributes(option)))

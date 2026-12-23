@@ -59,6 +59,10 @@ export interface Settings {
 	toolbar: boolean;
 	/** Floating format toolbar over selected text. */
 	inlineToolbar: boolean;
+	/** Emoji in the host's `emojiFont`, or as the device draws them. */
+	emoji: "font" | "system";
+	/** The gap between Chinese and Latin text; only where the host leaves it on. */
+	spacing: boolean;
 }
 
 export const defaultSettings: Settings = {
@@ -70,6 +74,8 @@ export const defaultSettings: Settings = {
 	syncScroll: true,
 	toolbar: true,
 	inlineToolbar: true,
+	emoji: "font",
+	spacing: true,
 };
 
 /**

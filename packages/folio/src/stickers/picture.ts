@@ -163,14 +163,27 @@ export function repaint(draft: Draft, area: Area | null) {
 	);
 }
 
-/** Give a subject cut out by the host to the cut-out, to go on by hand. */
+/**
+ * Give a subject cut out by the host to the cut-out, to go on by hand. It may
+ * come back smaller, but not trimmed: then nobody knows where it belongs.
+ * Says whether there is anything in it.
+ */
 export async function applySubject(draft: Draft, subject: Blob) {
 	const image = await load(subject);
 	const { width, height } = draft;
+	const across = image.width / width;
+	const down = image.height / height;
+	// A picture made smaller is rounded to whole pixels.
+	if (Math.abs(across - down) * Math.min(width, height) > 2)
+		throw new Error(
+			`the subject is ${image.width}×${image.height}, not in the proportions of ${width}×${height}`,
+		);
 	const { context } = sized(width, height);
 	context.drawImage(image, 0, 0, width, height);
 	const { data } = context.getImageData(0, 0, width, height);
+	if (!visibleArea({ width, height, rgba: data })) return false;
 	repaint(draft, cutoutOf(draft).apply(data));
+	return true;
 }
 
 /** The picture without its cut-out, for whoever finds the subject. */

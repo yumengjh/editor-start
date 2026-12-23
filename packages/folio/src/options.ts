@@ -404,6 +404,17 @@ export interface StickerPack {
 	label: string;
 	stickers: StickerItem[];
 }
+/**
+ * Gets a PNG, its longest side at most 1600px, and returns the picture in the
+ * same proportions with everything but the subject transparent. `null`: there
+ * is no subject. Throw when it did not work; the user can try again.
+ * `signal` stops when the user goes back meanwhile.
+ */
+export type StickerCutout = (
+	image: Blob,
+	context: { signal: AbortSignal },
+) => Promise<Blob | null>;
+
 /** Where stickers come from: keeping and arranging the packs is the host's part. */
 export interface StickerOptions {
 	/** Asked for each time the panel shows them. */
@@ -416,10 +427,10 @@ export interface StickerOptions {
 	/** Crop, cut out and shrink pictures before `add` gets them. Default true. */
 	edit?: boolean;
 	/**
-	 * Find the subject of a picture: get a PNG, return one of the same size with
-	 * the rest transparent. Without it there is no button for that.
+	 * Find the subject of a picture, by whatever you have: the system, a model,
+	 * a service. Without it there is no button for that. See `StickerCutout`.
 	 */
-	cutout?(image: Blob): Promise<Blob>;
+	cutout?: StickerCutout;
 	/**
 	 * That screen is open. `close` goes back as its own button does: for an app
 	 * whose back button does not reach the page. It says whether the screen

@@ -673,7 +673,7 @@ const MAKING = `{ stickers: {
 		window.added = files;
 		window.packs = [{ id: "p1", label: "我的", stickers: [...window.packs[0].stickers, ...files.map((f) => ({ id: f.name, src: URL.createObjectURL(f), name: f.name.split(".")[0] }))] }];
 	},
-	cutout: async (blob) => { window.asked = blob.type; return new Promise((done) => { const c = new OffscreenCanvas(400, 200); const g = c.getContext("2d"); g.fillRect(80, 50, 240, 100); done(c.convertToBlob()); }); },
+	cutout: async (blob, context) => { if (window.cutting) return window.cutting(blob, context); window.asked = blob.type; return new Promise((done) => { const c = new OffscreenCanvas(400, 200); const g = c.getContext("2d"); g.fillRect(80, 50, 240, 100); done(c.convertToBlob()); }); },
 	onOpen: (close) => { window.goBack = close; window.covered = true; },
 	onClose: () => { window.covered = false; },
 } }`;
@@ -857,6 +857,58 @@ test.describe("making stickers", () => {
 		expect(
 			await page.evaluate(() => (window as unknown as { asked: string }).asked),
 		).toBe("image/png");
+	});
+
+	test("a service that finds nothing, fails, trims or takes long", async ({ page }) => {
+		await open(page, [text("a", "一")], MAKING);
+		await make(page, [picture("a.png", await png(page, 400, 200))]);
+		await press(page, "抠图");
+		const answer = (body: string) =>
+			page.evaluate((body) => {
+				(window as unknown as { cutting: unknown }).cutting = new Function(
+					"blob",
+					"context",
+					`const draw = (w, h, ...box) => { const c = new OffscreenCanvas(w, h); c.getContext("2d").fillRect(...box); return c.convertToBlob(); }; return (async () => { ${body} })();`,
+				);
+			}, body);
+		const undo = sheet(page).getByRole("button", { name: "撤销" });
+		const says = (words: string) => sheet(page).locator(".fo-st-status").filter({ hasText: words });
+
+		await answer("return null;");
+		await press(page, "自动抠图");
+		await expect(says("没有找到主体")).toBeVisible();
+		await answer("return draw(400, 200, 0, 0, 0, 0);");
+		await press(page, "自动抠图");
+		await expect(says("没有找到主体")).toBeVisible();
+		await answer('throw new Error("402");');
+		await press(page, "自动抠图");
+		await expect(says("没有成功")).toBeVisible();
+		await answer("return draw(100, 100, 0, 0, 100, 100);");
+		await press(page, "自动抠图");
+		await expect(says("没有成功")).toBeVisible();
+		await expect(undo).toBeDisabled();
+
+		// Going back stops it, and nothing else.
+		await answer('window.signal = context.signal; return new Promise(() => {});');
+		await press(page, "自动抠图");
+		await expect(says("正在识别")).toBeVisible();
+		await press(page, "返回");
+		await expect(says("正在识别")).toHaveCount(0);
+		await expect(sheet(page)).toBeVisible();
+		expect(
+			await page.evaluate(() => (window as unknown as { signal: AbortSignal }).signal.aborted),
+		).toBe(true);
+
+		// Half the size is fine.
+		await answer("return draw(200, 100, 40, 25, 120, 50);");
+		await press(page, "自动抠图");
+		await expect(undo).toBeEnabled();
+		await press(page, "完成");
+		await expect(sheet(page)).toHaveCount(0);
+		const [file] = await added(page);
+		expect(file.width).toBe(240);
+		// Made larger, its edge may reach one dot further.
+		expect(Math.abs(file.height - 100)).toBeLessThanOrEqual(1);
 	});
 
 	test("a GIF keeps moving when it is cropped", async ({ page }) => {

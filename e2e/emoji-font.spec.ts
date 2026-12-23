@@ -109,3 +109,59 @@ test("it can be set and taken away while the editor is open, in the renderer too
 	await expect(root).not.toHaveAttribute("data-emoji-font");
 	expect(await font(page, ".fo-preview")).toMatch(/^-apple-system/);
 });
+
+test("the reader chooses the emoji and the spacing in the display settings", async ({ page }) => {
+	await open(page, '{ defaultValue: "买菜🛒", emojiFont: "Folio Emoji", storageKey: "choice" }');
+	const text = ".fo-blocks [data-rich]";
+	const settings = page.locator(".fo-settings");
+	const show = () => page.getByRole("button", { name: "显示设置" }).click();
+	await show();
+	await expect(settings.getByRole("button", { name: "安卓" })).toHaveAttribute("aria-pressed", "true");
+	await settings.getByRole("button", { name: "系统" }).click();
+	expect(await font(page, text)).toMatch(/^-apple-system/);
+	expect(await font(page, ".folio-layer")).toMatch(/^-apple-system/);
+	await settings.getByText("中英文间距").click();
+	await expect(page.locator(".folio")).toHaveAttribute("data-autospace", "off");
+	await expect(page.locator(".folio-layer")).toHaveAttribute("data-autospace", "off");
+
+	// Kept for the next visit.
+	await page.waitForTimeout(400);
+	await page.reload();
+	await page.getByText("买菜").first().waitFor();
+	expect(await font(page, text)).toMatch(/^-apple-system/);
+	await show();
+	await settings.getByRole("button", { name: "安卓" }).click();
+	expect(await font(page, text)).toMatch(/^"?Folio Emoji/);
+});
+
+test("no choice where the host offers none, and another font under its own name", async ({ page }) => {
+	await open(page, '{ defaultValue: "买菜", typography: false }');
+	await page.getByRole("button", { name: "显示设置" }).click();
+	const settings = page.locator(".fo-settings");
+	await expect(settings.getByText("页面宽度")).toBeVisible();
+	await expect(settings.getByText("表情样式")).toHaveCount(0);
+	await expect(settings.getByText("中英文间距")).toHaveCount(0);
+	await open(page, "{ defaultValue: '买菜', emojiFont: '\"My Emoji\", serif' }");
+	await page.getByRole("button", { name: "显示设置" }).click();
+	await expect(settings.getByRole("button", { name: "My Emoji" })).toBeVisible();
+});
+
+test("the demo site uses them, and has stickers", async ({ page }) => {
+	const errors: string[] = [];
+	page.on("pageerror", (error) => errors.push(error.message));
+	await page.goto("/");
+	const text = page.locator(".fo-blocks [data-rich]");
+	await text.first().waitFor();
+	expect(await font(page, ".fo-blocks [data-rich]")).toMatch(/^"?Folio Emoji/);
+	await expect
+		.poll(() => page.evaluate(() => [...document.fonts].some((f) => f.family.includes("Folio Emoji") && f.status === "loaded")))
+		.toBe(true);
+	await text.nth(1).click();
+	await page.getByRole("button", { name: "表情", exact: true }).click();
+	await page.getByRole("button", { name: "贴纸", exact: true }).click();
+	await page.getByRole("button", { name: "小鱼" }).click();
+	const picture = page.locator(".fo-sticker img");
+	await expect(picture).toBeVisible();
+	expect(await picture.evaluate((e: HTMLImageElement) => e.naturalWidth)).toBe(240);
+	expect(errors).toEqual([]);
+});

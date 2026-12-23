@@ -8,6 +8,7 @@ import {
 } from "react";
 import type { Translate } from "../i18n";
 import { formatBytes } from "../model/media";
+import type { StickerCutout } from "../options";
 import { Icons } from "../ui/icons";
 import type { Area } from "./gif";
 import {
@@ -75,7 +76,7 @@ export function StickerSheet({
 }: {
 	files: readonly File[];
 	t: Translate;
-	cutout?(image: Blob): Promise<Blob>;
+	cutout?: StickerCutout;
 	confirm(message: string): boolean | Promise<boolean>;
 	handle: LeaveHandle;
 	onDone(files: File[] | null): void;
@@ -119,7 +120,7 @@ export function StickerSheet({
 	}, [files, t]);
 
 	const leave = async () => {
-		// While it saves, going back means: not after all.
+		// While it saves or looks for the subject, going back means: not after all.
 		if (working.current) {
 			working.current.abort();
 			return;
@@ -201,17 +202,32 @@ export function StickerSheet({
 		lastArea.current = at;
 	};
 	const findSubject = async () => {
-		if (!draft || !cutout || busy) return;
+		if (!draft || !cutout || working.current) return;
+		// Going back stops it, as it stops saving: a service may take long.
+		const stop = new AbortController();
+		working.current = stop;
 		setBusy(t("sticker.finding"));
 		setNotice("");
 		try {
-			await applySubject(draft, await cutout(await originalOf(draft)));
-			lastArea.current = null;
-			edit({});
+			const picture = await originalOf(draft);
+			if (stop.signal.aborted) return;
+			const stopped = new Promise<never>((_, reject) =>
+				stop.signal.addEventListener("abort", reject),
+			);
+			const subject = await Promise.race([
+				cutout(picture, { signal: stop.signal }),
+				stopped,
+			]);
+			if (subject && (await applySubject(draft, subject))) {
+				lastArea.current = null;
+				edit({});
+			} else setNotice(t("sticker.noSubject"));
 		} catch (error) {
-			console.error("Folio: no subject was found", error);
-			setNotice(t("sticker.noSubject"));
+			if (stop.signal.aborted) return;
+			console.error("Folio: finding the subject failed", error);
+			setNotice(t("sticker.subjectFailed"));
 		} finally {
+			working.current = null;
 			setBusy("");
 		}
 	};

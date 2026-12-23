@@ -37,6 +37,12 @@ function emitStyles(): Plugin {
 	};
 }
 
+/**
+ * No comments that say which file each part is from: with dependencies outside
+ * the package they hold the full path on the computer that built it.
+ */
+const experimental = { attachDebugInfo: "none" } as const;
+
 const bundledReact = { "process.env.NODE_ENV": JSON.stringify("production") };
 
 const globalBuilds = new Map([
@@ -82,7 +88,10 @@ export default defineConfig(({ mode }) => {
 					formats: mode === "cdn-render" ? ["iife"] : ["iife", "umd"],
 					fileName: (format) => `${globalBuild.basename}.${format}.js`,
 				},
-				rolldownOptions: { output: { codeSplitting: false, extend: true } },
+				rolldownOptions: {
+					experimental,
+					output: { codeSplitting: false, extend: true },
+				},
 			},
 		};
 	}
@@ -133,8 +142,9 @@ export default defineConfig(({ mode }) => {
 			// CodeMirror (a dependency, imported only by the large-document
 			// source editor's chunk) to the app's bundler.
 			rollupOptions: standalone
-				? { output: { inlineDynamicImports: true } }
+				? { experimental, output: { inlineDynamicImports: true } }
 				: {
+						experimental,
 						external: [
 							/^react($|\/)/,
 							/^react-dom($|\/)/,
