@@ -143,8 +143,17 @@ export class PreviewWindow {
 	 */
 	private readonly onScroll = (): void => {
 		const model = this.host.read();
-		const { top, listTop, portTop, height } = this.viewport();
-		this.readUserScroll(top, listTop, height, this.scrollModel(model));
+		const scrollModel = this.scrollModel(model);
+		const { top: userTop, listTop, portTop, height } = this.viewport();
+		// Something above may have grown since the last frame (a picture has
+		// loaded). Its ResizeObserver runs after this event, when the element
+		// on screen would be remembered where it was pushed to.
+		let top = userTop;
+		if (!this.jump) {
+			this.measureMounted(model, true);
+			top = this.keepOnScreen(userTop, userTop, listTop, portTop, scrollModel);
+		}
+		this.readUserScroll(top, listTop, height, scrollModel);
 		this.recordPin(model, top, portTop, height);
 		this.lastScrollTop = top;
 		this.schedule();
@@ -264,16 +273,19 @@ export class PreviewWindow {
 		if (changed) this.sync();
 	}
 
-	/** Measure mounted sections the heights do not know yet (new or changed). */
-	private measureMounted(model: WindowModel): void {
+	/**
+	 * Measure mounted sections the heights do not know yet (new or changed), or
+	 * all of them.
+	 */
+	private measureMounted(model: WindowModel, all = false): void {
 		for (const [key, element] of this.elements) {
 			const index = model.keyIndex.get(key);
 			if (index === undefined) continue;
 			const section = model.sections[index];
-			if (this.heights.isMeasured(section)) continue;
+			if (!all && this.heights.isMeasured(section)) continue;
 			const height = element.getBoundingClientRect().height;
-			this.heights.measure(section, height);
-			model.heights.set(index, height);
+			if (this.heights.measure(section, height))
+				model.heights.set(index, height);
 		}
 	}
 

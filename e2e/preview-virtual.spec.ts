@@ -297,3 +297,69 @@ test("a long document downloads the sectioned preview ahead, so the first switch
 	// A lazy component that suspends is committed about 300 ms after its fallback.
 	expect(await enterPreview(page)).toBeLessThan(150);
 });
+
+test("a picture that loads above the viewport does not move the text, while scrolling too", async ({
+	page,
+}) => {
+	let answer = () => {};
+	const asked = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	await page.route("**/slow.svg", async (route) => {
+		await asked;
+		await route.fulfill({
+			contentType: "image/svg+xml",
+			body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"/>',
+		});
+	});
+	await page.goto("/?bench=40&virtualPreview=1");
+	await page.waitForFunction(() => window.__folioBench?.status === "ready");
+	await page.evaluate(() => {
+		const lines = Array.from({ length: 400 }, (_, i) =>
+			i % 12 === 0 ? "![](/slow.svg)" : `Line ${i} of the document.`,
+		);
+		window.__folioBench!.editor.setMarkdown(lines.join("\n\n"));
+		window.__folioBench!.editor.setMode("preview");
+	});
+	await expect(page.locator(SECTION).first()).toBeVisible();
+	await settle(page);
+
+	const measure = page.evaluate(async (selector) => {
+		const scroller = document.querySelector(selector)!;
+		const port = scroller.getBoundingClientRect();
+		const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+		// A picture in the middle, and a line well after it in the same section.
+		scroller.scrollTop = scroller.scrollHeight / 2;
+		for (let i = 0; i < 10; i++) await frame();
+		const pairs = [...scroller.querySelectorAll(".fo-preview-section")].flatMap((section) =>
+			[...section.children].map((el, i) => ({
+				img: el.querySelector("img"),
+				line: section.children[i + 7],
+			})),
+		);
+		const { img, line } = pairs.find((pair) => pair.img && pair.line) ?? {};
+		if (!img || !line) throw new Error("no section with a picture and lines after it");
+		scroller.scrollTop += line.getBoundingClientRect().top - port.top - 30;
+		for (let i = 0; i < 10; i++) await frame();
+		const small = img.getBoundingClientRect().height;
+		const { top } = line.getBoundingClientRect();
+		for (let step = 0; step < 90; step++) {
+			scroller.scrollBy({ top: -1, behavior: "instant" });
+			await frame();
+			await frame();
+		}
+		for (let i = 0; i < 5; i++) await frame();
+		return {
+			// Not at every step: within a frame, the text is read before it is put right.
+			moved: line.getBoundingClientRect().top - top - 90,
+			grown: img.getBoundingClientRect().height - small,
+			connected: line.isConnected,
+		};
+	}, SCROLLER);
+	await sleep(1000);
+	answer();
+	const { moved, grown, connected } = await measure;
+	expect(connected).toBe(true);
+	expect(grown).toBeGreaterThan(200);
+	expect(Math.abs(moved)).toBeLessThan(2);
+});
