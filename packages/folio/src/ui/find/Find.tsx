@@ -1,22 +1,35 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+	type RefObject,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { useEditor, useRuntime } from "../context";
 import { LazyBoundary, lazyPart } from "../LazyPart";
 import { retryableImport } from "../lazyImport";
 
-// Only load the panel after a find shortcut opens it.
+// Only load the panel once it is opened.
 const importPanel = retryableImport(() => import("./FindPanel"));
 const FindPanel = lazyPart(() =>
 	importPanel().then((module) => module.default),
 );
 
-export function FindShortcut() {
+interface FindProps {
+	/** Gets what opens the panel, for `openFind()`. */
+	opener: RefObject<(() => void) | null>;
+	/** Ctrl/⌘F opens it too. */
+	shortcut: boolean;
+}
+
+export function Find(props: FindProps) {
 	const mode = useEditor((state) => state.mode);
 	return mode === "wysiwyg" || mode === "split" ? (
-		<BlockFind key={mode} />
+		<BlockFind key={mode} {...props} />
 	) : null;
 }
 
-function BlockFind() {
+function BlockFind({ opener: openRef, shortcut }: FindProps) {
 	const { layer, root } = useRuntime();
 	const [open, setOpen] = useState(false);
 	const panel = useRef<HTMLElement>(null);
@@ -37,6 +50,23 @@ function BlockFind() {
 		setOpen(false);
 	}, [layer, root]);
 
+	const show = useCallback(() => {
+		if (input.current) {
+			input.current.focus({ preventScroll: true });
+			input.current.select();
+		} else if (!opener.current) {
+			opener.current = layer.ownerDocument.activeElement as HTMLElement | null;
+			setOpen(true);
+		}
+	}, [layer]);
+
+	useEffect(() => {
+		openRef.current = show;
+		return () => {
+			openRef.current = null;
+		};
+	}, [openRef, show]);
+
 	useEffect(() => {
 		const doc = layer.ownerDocument;
 		const onKeyDown = (event: KeyboardEvent) => {
@@ -50,28 +80,23 @@ function BlockFind() {
 				event.stopPropagation();
 				close();
 			} else if (
+				shortcut &&
 				(event.metaKey || event.ctrlKey) &&
 				!event.altKey &&
 				!event.shiftKey &&
 				event.key.toLowerCase() === "f"
 			) {
 				event.preventDefault();
-				if (input.current) {
-					input.current.focus({ preventScroll: true });
-					input.current.select();
-				} else if (!opener.current) {
-					opener.current = active;
-					setOpen(true);
-				}
+				show();
 			}
 		};
 		doc.addEventListener("keydown", onKeyDown, true);
 		return () => doc.removeEventListener("keydown", onKeyDown, true);
-	}, [close, layer, root]);
+	}, [close, layer, root, shortcut, show]);
 
 	return open ? (
 		<LazyBoundary part="find" kind="floating" onClose={close}>
-			<FindPanel close={close} panel={panel} input={input} />
+			<FindPanel close={close} panel={panel} input={input} opener={opener} />
 		</LazyBoundary>
 	) : null;
 }

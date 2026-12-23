@@ -679,6 +679,11 @@ export interface FolioAPI {
 	/** Open the file picker to import Markdown. */
 	openImport(): void;
 	openHelp(): void;
+	/**
+	 * Open the find panel, as Ctrl/⌘F does: for a button of your own, on phones
+	 * above all. Shown in the "wysiwyg" and "split" modes.
+	 */
+	openFind(): void;
 
 	/**
 	 * Save the document as a version, named or not. Rejects when version

@@ -8,20 +8,26 @@ export default function FindPanel({
 	close,
 	panel,
 	input,
+	opener,
 }: {
 	close(): void;
 	panel: RefObject<HTMLElement | null>;
 	input: RefObject<HTMLInputElement | null>;
+	/** What had the focus when the panel was asked for. */
+	opener: RefObject<HTMLElement | null>;
 }) {
 	const { layer, root, store, t } = useRuntime();
 	useLayoutEffect(() => {
-		const owner = layer.ownerDocument.activeElement?.closest(
-			".folio, .folio-layer",
-		);
-		if (owner && (owner === root.current || owner === layer)) {
+		const active = layer.ownerDocument.activeElement;
+		const owner = active?.closest(".folio, .folio-layer");
+		// Loading takes a moment. Whoever went elsewhere meanwhile stays there.
+		if (
+			active === opener.current ||
+			(owner && (owner === root.current || owner === layer))
+		) {
 			input.current?.focus({ preventScroll: true });
 		}
-	}, [input, layer, root]);
+	}, [input, layer, opener, root]);
 	const blocks = useEditor((state) => state.blocks);
 	const [query, setQuery] = useState("");
 	const [selected, setSelected] = useState<{
@@ -103,6 +109,7 @@ export default function FindPanel({
 				placeholder={t("find.query")}
 				value={query}
 				autoComplete="off"
+				autoCapitalize="none"
 				spellCheck={false}
 				onChange={(event) => {
 					setQuery(event.target.value);

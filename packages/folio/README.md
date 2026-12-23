@@ -288,7 +288,7 @@ export const FolioEditor = defineComponent({
 | `typography` | 中英文混排（见“中英文混排”）：`true` / `false` / `{ autospace, punctuation }` | `true` |
 | `blockHandles` | 块左侧的拖动手柄和 `+` | `true` |
 | `markdownShortcuts` | 行首 `# ` `- ` `> ` 等自动转换 | `true` |
-| `shortcuts` | 编辑器级快捷键（`Ctrl+S` `Ctrl+/` `Ctrl+Shift+1–4` `Ctrl+F`），只在编辑器内生效。`false` 时没有查找面板 | `true` |
+| `shortcuts` | 编辑器级快捷键（`Ctrl+S` `Ctrl+/` `Ctrl+Shift+1–4` `Ctrl+F`），只在编辑器内生效。`false` 时查找面板只能用 `openFind()` 打开 | `true` |
 | `dropImport` | 拖入 `.md` 文件导入 | `true` |
 | `storageKey` | 自动将文档按块保存到 IndexedDB，模式、设置和主题保存在 localStorage。首次加载时会导入同键的旧草稿。保存会在停止输入约 0.5 秒后调度。不传则由你通过 `onChange` 自行保存 | — |
 | `onSave(editor)` | `Ctrl/⌘+S`；用 `editor.getMarkdown()` 读取全文 | 有 `storageKey` 时保存到本地 |
@@ -566,7 +566,7 @@ ESM 构建（`@yumg/yueditor`、`@yumg/yueditor/react`）把较重的部分拆�
 | 源码与双栏视图 | 首次进入时下载。默认在模式按钮悬停或聚焦时提前下载，也可配置为空闲提前下载 | 始终未进入源码和双栏模式，且未触发提前下载 |
 | 大文档源码编辑器（CodeMirror） | 默认超过 1,000 块时，进入源码或双栏模式会下载，悬停或聚焦模式按钮可提前下载 | `virtualSource: false`，或始终未达到下载条件 |
 | 分段预览 | 默认超过 300 块空闲时提前下载。悬停或聚焦预览按钮也可提前下载 | `virtualPreview: false`，或始终未达到下载条件 |
-| 查找面板 | 第一次按 `Ctrl/⌘ + F` 时 | `shortcuts: false` |
+| 查找面板 | 第一次按 `Ctrl/⌘ + F` 或调用 `openFind()` 时 | 不打开就不下载 |
 | 表情面板与表情数据 | 第一次打开表情面板时 | `emojis: false` |
 | 键盘工具栏 | 触屏设备上挂载后开始 | 不是触屏设备，或 `keyboardToolbar: false` |
 
@@ -770,6 +770,7 @@ React 中通过 `ref` 获取，原生用法由 `createEditor` 返回（另有 `u
 | `focus("start" \| "end")`、`undo()`、`redo()` | 编辑 |
 | `insertBlock(type, props?)`、`setBlockType(type, props?)`、`toggleMark("bold")` | 和工具栏按钮相同的操作；`toggleMark` 接受 `bold` `italic` `underline` `strike` `code` |
 | `download("md" \| "html")`、`openImport()`、`openHelp()` | 文件与帮助 |
+| `openFind()` | 打开查找面板，和 Ctrl/⌘F 相同，焦点进入输入框。手机没有快捷键，宿主可以放一个自己的按钮。只在所见即所得和分栏模式下有效；`shortcuts: false` 时也能用 |
 | `saveVersion(name?)`、`listVersions()`、`openHistory()`、`restoreVersion(id)` | 版本历史：保存版本（可命名）、列出版本（新的在前）、打开历史面板、恢复版本（算一个撤销步骤；文档已经和这个版本相同时返回 `false`）。关闭了版本历史时，异步方法都会 reject |
 | `updateVersion(id, { name?, note?, pinned? })`、`deleteVersion(id)`、`exportVersion(id)` | 管理版本：命名、备注、保留（空字符串清除名称或备注；返回更新后的版本，不存在时为 `undefined`），删除任意版本，把版本导出为 Markdown 文本 |
 | `subscribe(listener)` | 监听文档变化，`listener(change)` 的参数与 `onChange` 相同；返回取消函数 |

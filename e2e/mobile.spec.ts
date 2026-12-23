@@ -1235,3 +1235,28 @@ test("taps never zoom: touch-action, field sizes, and the touchZoom option", asy
 	expect((await check()).actions).toContain("auto");
 	expect(await gestures()).toEqual([true, true]);
 });
+
+test("a host's own button opens find, without shortcuts", async ({ page }) => {
+	await open(page, "第一段\n\n有鱼\n\n还有鱼", "{ shortcuts: false }");
+	await rich(page).tap();
+	await run(page, (w) => w.a.openFind());
+	const find = page.locator(".fo-find");
+	const input = find.getByRole("searchbox");
+	await expect(input).toBeFocused();
+	expect(
+		await input.evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize)),
+	).toBeGreaterThanOrEqual(16);
+	await input.fill("鱼");
+	await expect(find.getByRole("status")).toHaveText("1 / 2");
+	const next = find.getByRole("button", { name: "下一个匹配项" });
+	expect((await next.boundingBox())?.height).toBeGreaterThanOrEqual(40);
+	await next.tap();
+	await expect(find.getByRole("status")).toHaveText("2 / 2");
+	await find.getByRole("button", { name: "关闭查找" }).tap();
+	await expect(find).toHaveCount(0);
+
+	// From a button outside, with nothing being edited: it still gets the caret.
+	await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+	await run(page, (w) => w.a.openFind());
+	await expect(input).toBeFocused();
+});

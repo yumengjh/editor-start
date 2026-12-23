@@ -58,7 +58,7 @@ import {
 import { EmojiPicker } from "./ui/emoji/EmojiPicker";
 import { FormatToolbar } from "./ui/FormatToolbar";
 import { compressImage, readAttachment, readDataUrl } from "./ui/fileData";
-import { FindShortcut } from "./ui/find/FindShortcut";
+import { Find } from "./ui/find/Find";
 import { ImageToolbar } from "./ui/ImageToolbar";
 import { InlineToolbar } from "./ui/InlineToolbar";
 import { Icons } from "./ui/icons";
@@ -420,6 +420,7 @@ function EditorRoot({
 	useEffect(() => () => uploads.dispose(), [uploads]);
 
 	const [help, setHelp] = useState(false);
+	const openFind = useRef<(() => void) | null>(null);
 	const fileInput = useRef<HTMLInputElement>(null);
 	const tRef = useRef(t);
 	tRef.current = t;
@@ -524,6 +525,7 @@ function EditorRoot({
 			},
 			openImport: () => fileInput.current?.click(),
 			openHelp: () => setHelp(true),
+			openFind: () => openFind.current?.(),
 			saveVersion: (name) => versions.saveVersion(name),
 			listVersions: () => versions.listVersions(),
 			openHistory: () => versions.openHistory(),
@@ -819,7 +821,7 @@ function EditorRoot({
 						e.target.value = "";
 					}}
 				/>
-				{props.shortcuts !== false ? <FindShortcut /> : null}
+				<Find opener={openFind} shortcut={props.shortcuts !== false} />
 			</Frame>
 		</RuntimeContext.Provider>
 	);

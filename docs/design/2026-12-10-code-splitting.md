@@ -46,7 +46,7 @@ ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 21 个文件，约
 | 历史面板 | `ui/versions/entry.tsx`（`HistoryButton`、`VersionsOverlay`） | `ui/versions/VersionsOverlay.tsx` |
 | 虚拟滚动 | `ui/virtual/useBlockHeights.ts`（`useVirtualRuntime`）、`ui/BlockList.tsx` | `ui/virtual/virtualRuntime.ts` |
 | 源码与双栏 | `ui/sourceViewLoader.ts`、`FolioEditor.tsx` 的 `Body` | `ui/SourceViews.tsx` |
-| 查找 | `ui/find/FindShortcut.tsx` | `ui/find/FindPanel.tsx` |
+| 查找 | `ui/find/Find.tsx` | `ui/find/FindPanel.tsx` |
 
 主包里的代码不能静态导入这些模块，连只为了一个常量也不行，否则打包工具会把整个模块并回主包。只需要类型时用 `import type`。
 
