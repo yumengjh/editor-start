@@ -3,6 +3,8 @@
  * characters outside the range; blocks without text (images, tables, code
  * blocks, dividers…) that the range touches count as selected whole.
  */
+
+import { clone } from "../../model/clone";
 import {
 	concatRuns,
 	lengthOf,
@@ -131,13 +133,13 @@ export function sliceTextRange(
 	for (let i = range.startIndex; i <= range.endIndex; i++) {
 		const block = blocks[i];
 		if (!isTextBlock(block)) {
-			out.push(structuredClone(block));
+			out.push(clone(block));
 			continue;
 		}
 		const [from, to] = coveredPart(block, i, range);
 		const whole = from === 0 && to === lengthOf(block.content);
 		out.push(
-			structuredClone(
+			clone(
 				whole
 					? block
 					: { ...block, content: sliceRuns(block.content ?? [], from, to) },

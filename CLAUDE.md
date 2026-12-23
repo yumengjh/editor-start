@@ -34,11 +34,13 @@
 - 新界面先读 `docs/design/float-glass-ui.md`；和前面冲突时以第 16 节为准。改了规范，要同步到用它的项目，几份内容保持相同。
 - 弹簧用 `cubic-bezier()`，不用 `linear()`：后者在 iOS 上不由系统播放，掉到 60 帧。只动 `transform` 和 `opacity`。
 - 动画要录下来逐帧看，截图看不出弹跳和掉帧。
+- 块或面板盖住全屏时，要给宿主留出接返回键的办法（参考画板的 `onOpen(close)`）；下载、分享这类系统能力也要能由宿主接管。
+- 手机上的旧 WebView（实测到 Chrome 95）缺 `structuredClone`、`ctx.roundRect` 等接口，一用就整个操作失效：复制块数据用 `model/clone.ts`，新的浏览器接口先查支持版本。
 - 新的 CSS 特性要能退化：旧 WebView 遇到不认识的选择器（如 `:has()`）会丢掉整条规则。
 
 ## 检查
 
-- `test:e2e` 测的是构建产物：改了源码要先构建演示站和 `packages/folio`，再跑 Playwright，否则测的是旧代码。
+- `test:e2e` 测的是构建产物：改了源码要先构建演示站、`packages/folio` 和 `packages/board`，再跑 Playwright，否则测的是旧代码。
 - 提交前：`biome check`、`tsc --noEmit`、`vitest run`、完整 Playwright、`git diff --check`。
 - 机器很忙时，和时间有关的测试会误报；不要和原生构建同时跑。先单独重跑，再判断是不是真问题。
 - Chromium 没有真正的手机键盘。涉及键盘、触摸、选区的改动，还要在 iOS 和 Android 上实际点一遍。

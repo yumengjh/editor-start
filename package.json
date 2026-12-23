@@ -21,7 +21,7 @@
     "start": "node .output/server/index.mjs",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:e2e": "pnpm build && pnpm --dir packages/folio build && playwright test",
+    "test:e2e": "pnpm build && pnpm --dir packages/folio build && pnpm --dir packages/board build && playwright test",
     "bench": "pnpm build && playwright test -c playwright.perf.config.ts",
     "typecheck": "tsc --noEmit",
     "format": "biome format",

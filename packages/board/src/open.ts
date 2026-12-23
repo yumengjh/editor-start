@@ -5,6 +5,11 @@ import { BoardView } from "./view/view";
 export interface OpenBoardOptions extends BoardOptions {
 	/** The board grows out of this element, such as its preview. */
 	from?: Element;
+	/**
+	 * It is open. `close` does the same as “Done”: for an app whose back button
+	 * does not reach the page.
+	 */
+	onOpen?(close: () => void): void;
 	/** After it closed, however that happened. */
 	onClose?(): void;
 }
@@ -16,7 +21,7 @@ const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
  * it; `destroy()` closes it at once.
  */
 export function openBoard(options: OpenBoardOptions = {}): Board {
-	const { from, onClose, ...boardOptions } = options;
+	const { from, onOpen, onClose, ...boardOptions } = options;
 	// A modal dialog lies above everything and keeps the focus inside.
 	const dialog = document.createElement("dialog");
 	dialog.className = "yb-dialog";
@@ -100,5 +105,6 @@ export function openBoard(options: OpenBoardOptions = {}): Board {
 		(animation) => animation.cancel(),
 		() => {},
 	);
+	onOpen?.(finish);
 	return board;
 }

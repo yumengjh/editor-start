@@ -16,7 +16,8 @@
 import { type BoardData, isTextual, readBoard } from "./core/model";
 import { boardToSvg, escapeXml } from "./core/svg";
 import { messagesFor } from "./locale";
-import type { BoardOptions, BoardTheme } from "./options";
+import type { OpenBoardOptions } from "./open";
+import type { BoardTheme } from "./options";
 import { icons } from "./ui/icons";
 
 /**
@@ -35,8 +36,16 @@ export interface BoardBlockContext {
 
 export interface BoardBlockOptions
 	extends Pick<
-		BoardOptions,
-		"locale" | "messages" | "tools" | "background" | "uploadImage" | "onError"
+		OpenBoardOptions,
+		| "locale"
+		| "messages"
+		| "tools"
+		| "background"
+		| "uploadImage"
+		| "saveFile"
+		| "onOpen"
+		| "onClose"
+		| "onError"
 	> {
 	/** Type name in the document, after "block:". Default `"board"`. */
 	type?: string;
@@ -139,6 +148,7 @@ export function boardBlock(options: BoardBlockOptions = {}) {
 					onClose: () => {
 						open = false;
 						document.removeEventListener("visibilitychange", hidden);
+						options.onClose?.();
 					},
 				});
 				document.addEventListener("visibilitychange", hidden);

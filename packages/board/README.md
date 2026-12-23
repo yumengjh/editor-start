@@ -126,7 +126,15 @@ defineBlock(boardBlock());
 | --- | --- | --- |
 | `type` | 块的类型名，也是 Markdown 里 `block:` 后面的名字 | `"board"` |
 | `label` | `/` 菜单里的名字：文字，或编辑器文案的键名 | 按 `locale` 取“画板”或“Board” |
-| `locale` `messages` `tools` `background` `uploadImage` `onError` | 与画板的同名配置项相同。编辑器不会把自己的语言和上传函数传过来，需要在这里给 | 语言跟随页面的 `<html lang>` |
+| `locale` `messages` `tools` `background` `uploadImage` `saveFile` `onError` | 与画板的同名配置项相同。编辑器不会把自己的语言和上传函数传过来，需要在这里给 | 语言跟随页面的 `<html lang>` |
+
+### 放进手机 app（Capacitor 等）
+
+- **返回键**：画板盖住全屏，但 app 的返回键不经过它。用 `boardBlock({ onOpen, onClose })`（或 `openBoard` 的同名选项）：`onOpen(close)` 时在自己的返回栈里加一层，返回时调用 `close`；`onClose` 时去掉这一层。
+- **导出**：传 `saveFile(file)`，自己打开系统的分享面板。
+- **外观**：在 `.yb-dialog .yb.yb` 上覆盖 `--yb-paper`（底色）、`--yb-glass` 和 `--yb-blur`（毛玻璃，`none` 关闭）、`--yb-safe-top` `--yb-safe-right` `--yb-safe-bottom` `--yb-safe-left`（安全区，默认取 `env(safe-area-inset-*)`）。
+- **保存**：切到后台时画板会马上把内容写进文档，宿主要当场保存，不要再等防抖。
+- 在 Chrome 95 的 WebView 上可用；104 以下按钮按下不缩小，其他照常。
 
 块是全局注册的，`label` 默认在注册时就定下来。页面能切换语言时，传一个键名，再由编辑器的 `translate`（或 `messages`）给出文字；状态栏显示当前块类型时也用 `blocks.board` 这个键，不提供就会显示键名：
 
@@ -165,6 +173,7 @@ registerSchema(boardBlock().schema);
 | --- | --- |
 | `from` | 从这个元素的位置展开，例如缩略图 |
 | `onDone(board)` | 按“完成”、`Esc` 或手机返回手势时调用，随后关闭 |
+| `onOpen(close)` | 打开后调用。`close()` 和按“完成”一样，用来接 app 自己的返回键 |
 | `onClose()` | 关闭后调用，不论怎样关闭 |
 
 ```ts
@@ -194,6 +203,7 @@ openBoard({
 | `background` | 画板没有自己选过背景时用哪种：`dots` `grid` `lines` `none` | `"dots"` |
 | `storageKey` | 自动存到浏览器的 IndexedDB，见“保存” | — |
 | `uploadImage(file)` | 存放图片，返回地址，见“图片” | 压缩后存进画板 |
+| `saveFile(file)` | 接管导出的图片，例如交给系统分享；app 的网页视图里没有下载，需要它 | 浏览器下载 |
 | `onChange(change, board)` | 每次改完后调用。`change` 是 `{ revision, origin }`，`origin` 为 `edit` `undo` `redo` `set` | — |
 | `onDone(board)` | 传了就在右上角显示“完成”按钮，点击时调用 | — |
 | `onReady(board)` | 可以使用了；有 `storageKey` 时在读完保存的内容之后 | — |

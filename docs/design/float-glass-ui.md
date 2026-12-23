@@ -41,8 +41,6 @@
 
 必须通过变量取色，禁止在组件里另写颜色。换品牌色只改 `--ui-accent`（深浅两套）。
 
-做 app 或给手机用时，`--ui-spring` 用 16.2 的贝塞尔写法，不用下面的 `linear()`（原因见 16.9）。
-
 ```css
 .ui {
 	--ui-paper: #fbfbfd; /* 内容底色 */
@@ -59,18 +57,11 @@
 	--ui-line: rgb(60 60 67 / 0.16); /* 分隔线 */
 	--ui-mark: rgb(60 60 67 / 0.17); /* 背景点阵 */
 	--ui-shadow: 0 8px 30px rgb(20 25 45 / 0.13), 0 1px 4px rgb(20 25 45 / 0.07);
-	--ui-spring: cubic-bezier(0.3, 1.45, 0.5, 1);
+	--ui-blur: blur(22px) saturate(1.8); /* 关闭毛玻璃时换成 none，见 A7 */
+	--ui-spring: cubic-bezier(0.34, 1.36, 0.5, 1); /* 不用 linear()，原因见 16.9 */
 	--ui-font:
 		-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
 		"Helvetica Neue", "Segoe UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
-}
-@supports (transition-timing-function: linear(0, 1)) {
-	.ui {
-		--ui-spring: linear(
-			0, 0.21 9%, 0.62 20%, 0.9 30%, 1.02 40%,
-			1.045 48%, 1.03 60%, 1.005 76%, 1
-		);
-	}
 }
 .ui[data-theme="dark"] {
 	--ui-paper: #1c1c1e;
@@ -895,7 +886,7 @@ export const icons = {
 
 ## 16. 补充：键盘、动画、颜色和图标的细节（2026-12-23）
 
-做笔记 app“鱼忘录”时，照前面的规范做出来仍然有弹跳、动画发闷、图标不统一的问题。这一节是补上的规定。**与前面不一致的地方，以这一节为准。**
+做笔记 app“鱼忘”时，照前面的规范做出来仍然有弹跳、动画发闷、图标不统一的问题。这一节是补上的规定。**与前面不一致的地方，以这一节为准。**
 
 ### 16.1 键盘上方的浮岛
 
@@ -1026,7 +1017,7 @@ const hideKeyboard = '<rect x="3" y="3.5" width="18" height="11.5" rx="3"/><g fi
 | 用普通贝塞尔曲线，并在 `Info.plist` 放开 120Hz | 81–106 |
 | 再加上触摸时申请最高刷新率 | 113–120 |
 
-- **弹簧不用 `linear()`。** Safari 和 iOS 的网页视图不会把它交给系统播放，而是在网页自己的线程上算，页面一忙就掉帧。用 `cubic-bezier()`，第二个数大于 1 就有回弹。本节的两条曲线优先于第 2 节里的 `linear()` 写法。
+- **弹簧不用 `linear()`。** Safari 和 iOS 的网页视图不会把它交给系统播放，而是在网页自己的线程上算，页面一忙就掉帧。用 `cubic-bezier()`，第二个数大于 1 就有回弹。画板和 app 都用这两条曲线。
 - 只对 `transform`、`scale`、`opacity` 做动画。宽高、位置、模糊程度的变化每一帧都要重新排版或重画。
 - iOS app 要在 `Info.plist` 写 `CADisableMinimumFrameDurationOnPhone` = `true`，否则 iPhone 上第三方 app 不能超过 60 帧。
 - iOS app 在手指按下到松开后 1 秒内，用 `CADisplayLink` 申请 80–120 帧；其余时间暂停，不多耗电。
@@ -1341,6 +1332,15 @@ const hideKeyboard = '<rect x="3" y="3.5" width="18" height="11.5" rx="3"/><g fi
 - 从 `from` 指定的元素处展开，320 ms；关闭时原路收回，200 ms。
 - “完成”、`Esc`、手机返回手势都是同一件事：结束文字编辑 → `onDone` → 收起 → `onClose` → 焦点回到原处。
 - `destroy()` 立即关闭，不触发 `onDone`。
+
+**放进 app 时**
+- 画板盖住全屏，但 app 不知道它开着，系统的返回键会直接退出下面的页面。打开时用 `onOpen(close)` 往返回栈里压一层，返回就调用 `close`；自己关闭时（`onClose`）把这一层取走。
+- 返回键只离开画板，等同“完成”，内容已保存，不弹确认。
+- 毛玻璃开关、底色和安全区由 app 给：覆盖 `--yb-glass`、`--yb-blur`、`--yb-paper`、`--yb-safe-top/right/bottom/left`。
+- 应用里的网页视图没有下载。导出的图片交给 `saveFile(file)`，由 app 打开系统的分享面板。
+- 切到后台时画板先把内容交给文档，app 必须**当场**写盘，不能再等防抖。
+- 键盘弹出和收起会改变画布大小，而改大小会清空画布：必须在同一帧整张重画，否则内容会消失到下一次操作。
+- Chrome 104 以下没有 `translate` 属性，99 以下没有 `ctx.roundRect()`：定位要有 `transform` 的退路，圆角要自己画，否则工具条错位、画图出错。
 
 **编辑器里的块**（`boardBlock`）
 - `/` 菜单里搜“画板 白板 手绘 涂鸦 流程图 无边记”或 board、whiteboard、canvas、draw、sketch、freeform、diagram 都能找到。

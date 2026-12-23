@@ -1,3 +1,4 @@
+import { clone } from "../model/clone";
 import {
 	concatRuns,
 	deleteRange,
@@ -304,7 +305,7 @@ function planBlock(before: Block, after: Block, plan: RestoreOp[]): void {
 		plan.push({
 			kind: "setProps",
 			id,
-			patch: structuredClone(Object.fromEntries(entries)),
+			patch: clone(Object.fromEntries(entries)),
 			remove,
 		});
 	}
@@ -351,7 +352,7 @@ export function createRestorePlan(
 			plan.push({
 				kind: "insertBlocks",
 				after,
-				blocks: [structuredClone(block)],
+				blocks: [clone(block)],
 			});
 		} else if (change && node) {
 			const move =
@@ -460,5 +461,5 @@ export function applyRestorePlan(
 			}
 		}
 	}
-	return structuredClone(order.blocks());
+	return clone(order.blocks());
 }

@@ -50,6 +50,11 @@ export interface BoardOptions {
 	storageKey?: string;
 	/** Store a picture and return its address. Default: inside the board, made smaller. */
 	uploadImage?(file: File): Promise<string>;
+	/**
+	 * Take an exported picture, for example to share it. Default: the browser's
+	 * download, which the web view of an app does not have.
+	 */
+	saveFile?(file: File): void | Promise<void>;
 	/** After every finished edit. Read the board with `board.getData()`. */
 	onChange?(change: BoardChange, board: Board): void;
 	/** Shows a “Done” button and is called when it is pressed. */

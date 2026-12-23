@@ -331,7 +331,12 @@ export class Chrome {
 			above >= 60 ? above : below + height < view.height - 84 ? below : 60;
 		const x = anchor.x + anchor.w / 2 - w / 2;
 		const left = Math.min(Math.max(8, x), Math.max(8, view.width - w - 8));
-		this.bar.style.translate = `${Math.round(left)}px ${Math.round(y)}px`;
+		const place = `${Math.round(left)}px ${Math.round(y)}px`;
+		// Chrome has it since 104; phones may carry an older WebView.
+		if ("translate" in this.bar.style) this.bar.style.translate = place;
+		else
+			(this.bar as HTMLElement).style.transform =
+				`translate(${place.replace(" ", ", ")})`;
 	}
 
 	/* --------------------------- selection bar ---------------------------- */
@@ -831,7 +836,11 @@ export class Chrome {
 		const empty = view.isEmpty();
 		const file = (type: string, make: () => Promise<Blob>) => async () => {
 			try {
-				saveFile(await make(), `${m.board}.${type}`);
+				const blob = await make();
+				const name = `${m.board}.${type}`;
+				const own = view.settings.saveFile;
+				if (own) await own(new File([blob], name, { type: blob.type }));
+				else saveFile(blob, name);
 			} catch (error) {
 				view.fail(m.exportFailed, error);
 			}

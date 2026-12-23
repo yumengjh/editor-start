@@ -9,6 +9,28 @@ import {
 } from "../core/paint";
 import { fontOf } from "../core/text";
 
+/** `ctx.roundRect()`, which Chrome has since 99. */
+export function roundedRect(
+	ctx: CanvasRenderingContext2D,
+	x: number,
+	y: number,
+	w: number,
+	h: number,
+	radius: number,
+) {
+	if (typeof ctx.roundRect === "function") {
+		ctx.roundRect(x, y, w, h, radius);
+		return;
+	}
+	const r = Math.min(radius, w / 2, h / 2);
+	ctx.moveTo(x + r, y);
+	ctx.arcTo(x + w, y, x + w, y + h, r);
+	ctx.arcTo(x + w, y + h, x, y + h, r);
+	ctx.arcTo(x, y + h, x, y, r);
+	ctx.arcTo(x, y, x + w, y, r);
+	ctx.closePath();
+}
+
 /* ------------------------------ images -------------------------------- */
 
 interface LoadedImage {
@@ -163,7 +185,7 @@ export function drawPrimitive(d: DrawContext, p: Primitive) {
 	const { image, state, readable } = d.images.get(p.src);
 	ctx.save();
 	ctx.beginPath();
-	ctx.roundRect(0, 0, p.w, p.h, p.radius);
+	roundedRect(ctx, 0, 0, p.w, p.h, p.radius);
 	if (state === "ready" && (readable || !d.forExport)) {
 		ctx.clip();
 		ctx.imageSmoothingQuality = "high";

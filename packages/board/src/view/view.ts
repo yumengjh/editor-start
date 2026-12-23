@@ -62,6 +62,7 @@ import {
 	drawPrimitive,
 	ImageCache,
 	resolveColor,
+	roundedRect,
 } from "./canvas";
 import { loadSaved, save, storeImage } from "./files";
 import { Input } from "./input";
@@ -728,6 +729,7 @@ export class BoardView implements Board {
 		}
 		this.place();
 		// Resizing clears a canvas; draw before the browser shows it empty.
+		this.sceneDirty = true;
 		this.draw();
 	}
 
@@ -1147,7 +1149,7 @@ export class BoardView implements Board {
 			ctx.strokeStyle = "rgb(0 122 255 / 0.6)";
 			ctx.lineWidth = 1;
 			ctx.beginPath();
-			ctx.roundRect(a.x, a.y, w, h, Math.min(4, w / 2, h / 2));
+			roundedRect(ctx, a.x, a.y, w, h, Math.min(4, w / 2, h / 2));
 			ctx.fill();
 			ctx.stroke();
 		}
@@ -1255,7 +1257,7 @@ export class BoardView implements Board {
 				ctx.translate(grip.at.x, grip.at.y);
 				ctx.rotate(turn + (grip.handle.y ? Math.PI / 2 : 0));
 				ctx.beginPath();
-				ctx.roundRect(-2.5, -8, 5, 16, 2.5);
+				roundedRect(ctx, -2.5, -8, 5, 16, 2.5);
 				ctx.fillStyle = "#ffffff";
 				ctx.shadowColor = "rgb(0 0 0 / 0.28)";
 				ctx.shadowBlur = 3 * this.ratio;

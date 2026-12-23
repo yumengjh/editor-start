@@ -1,4 +1,5 @@
 import { serializeHtml, serializeMarkdown } from "../markdown";
+import { clone } from "../model/clone";
 import {
 	concatRuns,
 	deleteRange,
@@ -147,7 +148,7 @@ export function insertBlock(
 	const ids = targetBlockIds(store);
 	const anchorId = ids[ids.length - 1] ?? store.state.blocks.at(-1)?.id ?? null;
 	const anchor = anchorId ? store.get(anchorId) : undefined;
-	const created = createBlock(type, structuredClone(props ?? {}));
+	const created = createBlock(type, clone(props ?? {}));
 	const replace =
 		anchor?.type === "paragraph" && lengthOf(anchor.content) === 0;
 	const index = anchor ? store.indexOf(anchor.id) : store.state.blocks.length;
@@ -353,7 +354,7 @@ export function duplicateBlocks(store: EditorStore, ids: string[]) {
 	for (let i = 0; i < source.length; i++) {
 		const b = source[i];
 		blocks.push(b);
-		if (set.has(b.id)) copies.push({ ...structuredClone(b), id: newId() });
+		if (set.has(b.id)) copies.push({ ...clone(b), id: newId() });
 		if (i === last) for (const copy of copies) blocks.push(copy);
 	}
 	store.commit(blocks);
@@ -583,7 +584,7 @@ export function insertBelow(
 	if (index < 0) return;
 	const end = subtreeEnd(blocks, index);
 	const block = blocks[index];
-	const created = createBlock(type, structuredClone(props ?? {}));
+	const created = createBlock(type, clone(props ?? {}));
 	// A sibling list item keeps the level of the block it was added under.
 	if (getSchema(type)?.indentable && getSchema(block.type)?.indentable)
 		created.props.indent = indentOf(block);

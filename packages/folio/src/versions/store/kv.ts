@@ -1,3 +1,5 @@
+import { clone } from "../../model/clone";
+
 export const VERSION_STORES = [
 	"catalog",
 	"versions",
@@ -91,10 +93,10 @@ export class MemoryKV implements KVStore {
 								? changed
 								: committed.get(key);
 						if (value === undefined || value === DELETED) return undefined;
-						return structuredClone(value) as T;
+						return clone(value) as T;
 					},
 					async put<T>(store: string, key: string, value: T) {
-						writes(store).set(key, structuredClone(value));
+						writes(store).set(key, clone(value));
 					},
 					async delete(store, key) {
 						writes(store).set(key, DELETED);

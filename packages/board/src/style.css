@@ -19,25 +19,18 @@
 	--yb-raised: #fff;
 	--yb-line: rgb(60 60 67 / 0.16);
 	--yb-shadow: 0 8px 30px rgb(20 25 45 / 0.13), 0 1px 4px rgb(20 25 45 / 0.07);
-	--yb-spring: cubic-bezier(0.3, 1.45, 0.5, 1);
+	--yb-blur: blur(22px) saturate(1.8);
+	/* Not linear(): WebKit plays that on the page's own thread, at 60 frames at
+	   most. A bezier is handed to the system, which can do 120. */
+	--yb-spring: cubic-bezier(0.34, 1.36, 0.5, 1);
+	/* What the system covers at the edges. An app may know better than env(). */
+	--yb-safe-top: env(safe-area-inset-top, 0px);
+	--yb-safe-right: env(safe-area-inset-right, 0px);
+	--yb-safe-bottom: env(safe-area-inset-bottom, 0px);
+	--yb-safe-left: env(safe-area-inset-left, 0px);
 	--yb-font:
 		-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
 		"Helvetica Neue", "Segoe UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
-}
-@supports (transition-timing-function: linear(0, 1)) {
-	.yb {
-		--yb-spring: linear(
-			0,
-			0.21 9%,
-			0.62 20%,
-			0.9 30%,
-			1.02 40%,
-			1.045 48%,
-			1.03 60%,
-			1.005 76%,
-			1
-		);
-	}
 }
 .yb[data-theme="dark"] {
 	--yb-paper: #1c1c1e;
@@ -179,8 +172,8 @@
 		inset 0 0.5px 0 0.5px var(--yb-rim),
 		0 0 0 0.5px var(--yb-edge),
 		var(--yb-shadow);
-	-webkit-backdrop-filter: blur(22px) saturate(1.8);
-	backdrop-filter: blur(22px) saturate(1.8);
+	-webkit-backdrop-filter: var(--yb-blur);
+	backdrop-filter: var(--yb-blur);
 }
 .yb button {
 	margin: 0;
@@ -233,12 +226,12 @@
 	align-items: center;
 }
 .yb-top-left {
-	top: calc(12px + env(safe-area-inset-top));
-	left: calc(12px + env(safe-area-inset-left));
+	top: calc(12px + var(--yb-safe-top));
+	left: calc(12px + var(--yb-safe-left));
 }
 .yb-top-right {
-	top: calc(12px + env(safe-area-inset-top));
-	right: calc(12px + env(safe-area-inset-right));
+	top: calc(12px + var(--yb-safe-top));
+	right: calc(12px + var(--yb-safe-right));
 	gap: 10px;
 }
 .yb .yb-done {
@@ -259,8 +252,8 @@
 	scale: 0.95;
 }
 .yb-zoom {
-	bottom: calc(18px + env(safe-area-inset-bottom));
-	left: calc(12px + env(safe-area-inset-left));
+	bottom: calc(18px + var(--yb-safe-bottom));
+	left: calc(12px + var(--yb-safe-left));
 }
 .yb-zoom .yb-btn {
 	width: 38px;
@@ -285,7 +278,7 @@
 .yb-dock,
 .yb-tray {
 	position: absolute;
-	bottom: calc(14px + env(safe-area-inset-bottom));
+	bottom: calc(14px + var(--yb-safe-bottom));
 	left: 50%;
 	display: flex;
 	translate: -50% 0;
@@ -781,7 +774,7 @@
 
 .yb-layer > .yb-toast {
 	position: absolute;
-	top: calc(70px + env(safe-area-inset-top));
+	top: calc(70px + var(--yb-safe-top));
 	left: 50%;
 	max-width: calc(100% - 32px);
 	padding: 10px 18px;
@@ -864,6 +857,36 @@
 @media (hover: hover) {
 	.yb-embed.yb-embed:hover:enabled {
 		border-color: #007aff;
+	}
+}
+
+/* ---------------------------- older browsers --------------------------- */
+
+/* Below Chrome 104, as in the WebView of older Android phones: what stands in
+   its place by `translate` does by `transform`. */
+@supports not (translate: 0) {
+	.yb-dock,
+	.yb-tray,
+	.yb-layer > .yb-toast {
+		transform: translateX(-50%);
+	}
+	.yb-pen svg {
+		transform: translateY(38px);
+	}
+	.yb-pen[aria-pressed="true"] svg {
+		transform: translateY(12px);
+	}
+}
+@supports not (container-type: size) {
+	@media (max-width: 720px) {
+		.yb-zoom {
+			display: none;
+		}
+	}
+}
+@supports not (height: 100dvh) {
+	.yb-dialog {
+		height: 100%;
 	}
 }
 

@@ -1,4 +1,5 @@
 /** The board (packages/board): alone at /board, and as a block of the editor. */
+import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import type {
 	BoardElement,
@@ -219,6 +220,24 @@ test("moves, resizes, copies and deletes", async ({ page }) => {
 	expect(await selection(page)).toHaveLength(2);
 	await page.keyboard.press("Backspace");
 	expect(await elements(page)).toHaveLength(0);
+});
+
+test("stays drawn when its size changes, as when a keyboard opens", async ({ page }) => {
+	await open(page);
+	await put(page, [box("a", -60, -40)]);
+	const inked = () =>
+		page.evaluate(() => {
+			const canvas = document.querySelector(".yb-surface canvas") as HTMLCanvasElement;
+			const { data } = (canvas.getContext("2d") as CanvasRenderingContext2D).getImageData(0, 0, canvas.width, canvas.height);
+			return data.some((value) => value > 0);
+		});
+	await expect.poll(inked).toBe(true);
+	// Past the way a new element drops in, which draws every frame.
+	await page.waitForTimeout(600);
+	await page.setViewportSize({ width: SIZE.width, height: 500 });
+	await expect.poll(() => page.evaluate(() => (document.querySelector(".yb-surface canvas") as HTMLCanvasElement).height)).toBe(500);
+	await page.waitForTimeout(200);
+	expect(await inked()).toBe(true);
 });
 
 test("a line pulled from one shape to another follows both", async ({ page }) => {
@@ -505,4 +524,51 @@ test.describe("as a block on a phone", () => {
 			.tap();
 		await expect(board).toHaveCount(0);
 	});
+});
+
+test("a host closes it with its own back button, and takes the exported file", async ({ page }) => {
+	const dist = new URL("../packages/board/dist/", import.meta.url);
+	await page.route("http://board.test/**", (route) => {
+		const name = new URL(route.request().url()).pathname.slice(1);
+		if (!name)
+			return route.fulfill({
+				contentType: "text/html",
+				body: '<!doctype html><link rel="stylesheet" href="/style.css">',
+			});
+		return route.fulfill({
+			contentType: name.endsWith(".css") ? "text/css" : "text/javascript",
+			body: readFileSync(new URL(name, dist)),
+		});
+	});
+	await page.setViewportSize(SIZE);
+	await page.goto("http://board.test/");
+	const calls = await page.evaluate(async () => {
+		const calls: string[] = [];
+		const path = "/index.js";
+		const { openBoard } = await import(path);
+		await new Promise<void>((resolve) => {
+			openBoard({
+				locale: "zh",
+				saveFile: (file: File) => void calls.push(`${file.name} ${file.type}`),
+				onOpen: (close: () => void) => {
+					calls.push("open");
+					Object.assign(window, { closeBoard: close });
+					resolve();
+				},
+				onDone: () => calls.push("done"),
+				onClose: () => calls.push("close"),
+			}).insert([{ type: "shape", id: "a", kind: "rect", x: 0, y: 0, w: 90, h: 60 }]);
+		});
+		Object.assign(window, { calls });
+		return calls;
+	});
+	expect(calls).toEqual(["open"]);
+	const dialog = page.getByRole("dialog", { name: "画板" });
+	await dialog.getByRole("button", { name: "更多", exact: true }).click();
+	await dialog.getByText("导出为 PNG").click();
+	const seen = () => page.evaluate(() => (window as never as { calls: string[] }).calls);
+	await expect.poll(seen).toContain("画板.png image/png");
+	await page.evaluate(() => (window as never as { closeBoard(): void }).closeBoard());
+	await expect(dialog).toHaveCount(0);
+	expect((await seen()).slice(-2)).toEqual(["done", "close"]);
 });

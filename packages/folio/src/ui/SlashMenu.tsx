@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { offeredSlashItems, type SlashItem } from "../blocks/registry";
+import { clone } from "../model/clone";
 import { deleteRange, lengthOf } from "../model/inline";
 import { createBlock, getSchema } from "../model/schema";
 import type { Block } from "../model/types";
@@ -24,7 +25,7 @@ export function applySlashItem(
 	const empty = lengthOf(runs) === 0;
 	const schema = getSchema(item.type);
 	if (!schema) return;
-	const props = structuredClone(item.props ?? {});
+	const props = clone(item.props ?? {});
 
 	if (schema.content) {
 		store.update(
