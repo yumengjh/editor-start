@@ -39,7 +39,7 @@ async function open(page: Page, value: string, options = "{}") {
 			return route.fulfill({
 				contentType: "text/html",
 				body: `<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"></head><body style="margin:0"><div id="a" style="height:100vh"></div><script type="module">
-import { createEditor } from "/folio.standalone.js";
+import { createEditor, defineBlock } from "/folio.standalone.js";
 window.a = createEditor("#a", { locale: "zh", versions: false, defaultValue: ${JSON.stringify(value)}, ...(${options}) });
 </script></body></html>`,
 			});
@@ -131,6 +131,95 @@ test("the toolbar sits on the keyboard and the text stays above it", async ({
 	expect(
 		await run(page, (w) => w.a.root.style.getPropertyValue("--fo-dock")),
 	).toBe("");
+});
+
+/** One finger along the points, as a phone's screen reports it. */
+async function drag(page: Page, points: [number, number][]) {
+	const cdp = await page.context().newCDPSession(page);
+	const send = (type: string, at?: [number, number]) =>
+		cdp.send("Input.dispatchTouchEvent", {
+			type: type as "touchMove",
+			touchPoints: at ? [{ x: at[0], y: at[1] }] : [],
+		});
+	await send("touchStart", points[0]);
+	for (const at of points.slice(1)) await send("touchMove", at);
+	return () => send("touchEnd");
+}
+
+test("one strip of buttons: pulled down it puts the keyboard away, sideways it slides", async ({
+	page,
+}) => {
+	await open(page, "一");
+	await rich(page).tap();
+	await keyboard(page, KEYBOARD);
+	await expect(bar(page)).toBeVisible();
+	const row = page.locator(".fo-dock-items");
+	const names = await row
+		.getByRole("button")
+		.evaluateAll((all) => all.map((b) => b.getAttribute("aria-label")));
+	expect(names[0]).toBe("插入");
+	expect(names.at(-1)).toBe("收起键盘");
+	await expect(row).toHaveAttribute("data-after");
+	await expect(row).not.toHaveAttribute("data-before");
+	const box = await bar(page).boundingBox();
+	const y = (box?.y ?? 0) + 24;
+	const line = (from: number, to: number) =>
+		Array.from({ length: 9 }, (_, i) => from + ((to - from) * i) / 8);
+
+	// Sideways, also with a finger that strays down.
+	const slid = await drag(
+		page,
+		line(300, 60).map((x, i) => [x, y + i * 5]),
+	);
+	await slid();
+	await expect(row).toHaveAttribute("data-before");
+	await expect(rich(page)).toBeFocused();
+
+	// Not far enough: it gives a little and comes back.
+	const short = await drag(
+		page,
+		line(y, y + 22).map((to) => [200, to]),
+	);
+	const pull = () =>
+		bar(page).evaluate((el) => el.style.getPropertyValue("--fo-pull"));
+	await expect.poll(pull).not.toBe("");
+	await short();
+	await expect.poll(pull).toBe("");
+	await expect(rich(page)).toBeFocused();
+	expect(await markdown(page)).toBe("一\n");
+
+	// Far enough, before the finger lifts; from a button that is off, too.
+	await row.evaluate((el) => {
+		el.scrollLeft = 0;
+	});
+	await expect(button(page, "撤销")).toBeDisabled();
+	const undo = await button(page, "撤销").boundingBox();
+	const lift = await drag(
+		page,
+		line(y, y + 60).map((to) => [(undo?.x ?? 0) + 20, to]),
+	);
+	await expect(rich(page)).not.toBeFocused();
+	await expect(page.locator(".fo-dock")).toHaveCount(0);
+	await lift();
+	await expect(rich(page)).not.toBeFocused();
+});
+
+test("pulling the toolbar down can be switched off", async ({ page }) => {
+	await open(page, "一", "{ keyboardPullDown: false }");
+	await rich(page).tap();
+	await keyboard(page, KEYBOARD);
+	const box = await bar(page).boundingBox();
+	const y = (box?.y ?? 0) + 24;
+	const lift = await drag(
+		page,
+		[0, 15, 30, 45, 60].map((by) => [200, y + by]),
+	);
+	await lift();
+	await page.waitForTimeout(400);
+	await expect(rich(page)).toBeFocused();
+	await expect(bar(page)).toBeVisible();
+	await button(page, "收起键盘").tap();
+	await expect(rich(page)).not.toBeFocused();
 });
 
 /** Counts how often the toolbar was added, and shown. */
@@ -413,7 +502,9 @@ test("buttons follow the caret, and style, undo and redo stay in place", async (
 	const names = () =>
 		bar(page)
 			.locator(".fo-dock-items button")
-			.evaluateAll((all) => all.map((b) => b.getAttribute("aria-label")));
+			.evaluateAll((all) =>
+				all.slice(1, -1).map((b) => b.getAttribute("aria-label")),
+			);
 	const fixed = ["文字样式", "撤销", "重做"];
 	await caret(page, 0, 1);
 	await expect.poll(async () => (await names()).slice(0, 6)).toEqual([
@@ -620,6 +711,130 @@ test("a tapped image can be moved and deleted; a scroll over it selects nothing"
 	expect(await markdown(page)).toBe("上\n\n下\n\n![图](/a.svg)\n");
 	await button(page, "删除").tap();
 	expect(await markdown(page)).toBe("上\n\n下\n");
+});
+
+test("a tap selects blocks without text; the next one renames an attachment", async ({
+	page,
+}) => {
+	const file =
+		'<a href="/files/1.pdf" download="报告.pdf" data-size="2048">报告.pdf</a>';
+	await open(page, `上\n\n${file}\n\n---\n\n下`);
+	const kind = () =>
+		selected(page).evaluateAll((all) =>
+			all.map((el) => /fo-blk-(\w+)/.exec(el.className)?.[1]),
+		);
+	const card = page.locator(".fo-attachment");
+	const name = page.locator(".fo-attachment-name");
+	const tapName = async () => {
+		const box = await name.boundingBox();
+		await page.touchscreen.tap((box?.x ?? 0) + 40, (box?.y ?? 0) + 8);
+	};
+	await tapName();
+	await expect.poll(kind).toEqual(["attachment"]);
+	await expect(name).not.toBeFocused();
+	await expect(button(page, "删除")).toBeVisible();
+
+	await tapName();
+	await expect(name).toBeFocused();
+	// Another tap in it only moves the caret.
+	await tapName();
+	await expect(name).toBeFocused();
+	await name.fill("年报.pdf");
+	expect(await markdown(page)).toContain('download="年报.pdf"');
+
+	const line = await page.locator(".fo-divider-block").boundingBox();
+	expect(line?.height).toBeGreaterThan(30);
+	await page.locator(".fo-divider-block").tap();
+	await expect.poll(kind).toEqual(["divider"]);
+
+	await card.tap({ position: { x: 20, y: 20 } });
+	await expect.poll(kind).toEqual(["attachment"]);
+	await button(page, "删除").tap();
+	expect(await markdown(page)).toBe("上\n\n---\n\n下\n");
+});
+
+/** A block that a single control fills, as a player or a drawing does. */
+const filled = (tap: string) => `(defineBlock({ type: "card", tap: ${tap},
+	render(el) {
+		el.innerHTML = '<button style="display:block;width:100%;height:80px">打开</button><input aria-label="备注" style="width:100%"><p style="margin:0">空白</p>';
+		el.querySelector("button").onclick = () => { window.opened = (window.opened ?? 0) + 1; };
+	} }), {})`;
+const CARD = "上\n\n```block:card\n{\"props\":{}}\n```\n\n下";
+const opened = (page: Page) => run<number>(page, (w) => w.opened ?? 0);
+
+test("a block of the host: the first tap selects it, the next reach its content", async ({
+	page,
+}) => {
+	await open(page, CARD, filled("undefined"));
+	const card = page.locator(".fo-blk-card");
+	const tap = async (name: string) => {
+		const box = await card.getByText(name).boundingBox();
+		await page.touchscreen.tap((box?.x ?? 0) + 60, (box?.y ?? 0) + 8);
+	};
+	await tap("打开");
+	await expect(card).toHaveClass(/selected/);
+	expect(await opened(page)).toBe(0);
+	await expect(button(page, "删除")).toBeVisible();
+	await tap("打开");
+	expect(await opened(page)).toBe(1);
+	await expect(card).toHaveClass(/selected/);
+
+	// Writing in one of its fields is no longer about the whole block.
+	const note = card.getByLabel("备注");
+	await note.tap();
+	await expect(note).toBeFocused();
+	await expect(card).not.toHaveClass(/selected/);
+	await note.fill("记");
+	await note.tap();
+	await expect(note).toBeFocused();
+
+	// Left and tapped again, it starts over.
+	await rich(page).tap();
+	await tap("打开");
+	await expect(card).toHaveClass(/selected/);
+	expect(await opened(page)).toBe(1);
+	await button(page, "删除").tap();
+	expect(await markdown(page)).toBe("上\n\n下\n");
+});
+
+test("a block of the host with tap: content is used at once, and selected beside its controls", async ({
+	page,
+}) => {
+	await open(page, CARD, filled('"content"'));
+	const card = page.locator(".fo-blk-card");
+	await card.getByRole("button", { name: "打开" }).tap();
+	expect(await opened(page)).toBe(1);
+	await expect(card).not.toHaveClass(/selected/);
+	await card.getByText("空白").tap();
+	await expect(card).toHaveClass(/selected/);
+});
+
+test("read-only, a block of the host is used at once", async ({ page }) => {
+	await open(
+		page,
+		CARD,
+		filled("undefined").replace(/\{\}\)$/, "{ readOnly: true })"),
+	);
+	await page.getByRole("button", { name: "打开" }).tap();
+	expect(await opened(page)).toBe(1);
+});
+
+test("an image or attachment that is still empty can be selected and deleted", async ({
+	page,
+}) => {
+	await open(page, "上");
+	for (const kind of ["图片", "附件"]) {
+		await rich(page).tap();
+		await button(page, "插入").tap();
+		await page.locator(".fo-dock-grid").getByText(kind, { exact: true }).tap();
+		const empty = page.locator(".fo-image-empty");
+		await expect(empty).toBeVisible();
+		await empty.locator("svg").first().tap();
+		await expect(selected(page)).toHaveCount(1);
+		await button(page, "删除").tap();
+		await expect(empty).toHaveCount(0);
+	}
+	expect((await markdown(page)).trim()).toBe("上");
 });
 
 /** Drag a finger from a block, as the phone does with a selection handle. */
@@ -954,7 +1169,8 @@ test("options: own buttons, off, and the source editor", async ({ page }) => {
 		`{ keyboardToolbar: { text: ["bold", { key: "x", title: "自定义", icon: "X", onClick: () => { window.clicked = true; } }] } }`,
 	);
 	await rich(page).tap();
-	await expect(bar(page).locator(".fo-dock-items button")).toHaveCount(2);
+	// Between "insert" and "hide the keyboard".
+	await expect(bar(page).locator(".fo-dock-items button")).toHaveCount(4);
 	await button(page, "自定义").tap();
 	expect(await run(page, (w) => w.clicked)).toBe(true);
 	await expect(rich(page)).toBeFocused();

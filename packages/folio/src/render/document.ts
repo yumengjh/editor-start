@@ -1,5 +1,6 @@
 import { serializeHtml } from "../markdown";
 import type { Block } from "../model/types";
+import { applyTypography } from "../typography";
 import {
 	elementPort,
 	type ScrollPort,
@@ -212,6 +213,7 @@ class DocumentView implements RenderHandle {
 		if (root.className !== name) root.className = name;
 		if (root.dataset.theme !== theme) root.dataset.theme = theme;
 		if (root.dataset.scroller !== kind) root.dataset.scroller = kind;
+		applyTypography(root, this.settings.typography);
 		const style = rootStyle(kind);
 		if (style) {
 			root.style.height = "100%";

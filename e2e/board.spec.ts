@@ -464,3 +464,45 @@ test("as a block: drawn full screen, shown and kept in the document", async ({ p
 	await page.getByRole("tab", { name: /所见即所得/ }).click();
 	await expect(preview.locator("svg")).toContainText("note");
 });
+
+test.describe("as a block on a phone", () => {
+	test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 664 } });
+
+	test("the first tap selects the board, the second opens it", async ({ page }) => {
+		await page.goto("/");
+		await page.evaluate(() =>
+			(window as never as { localStorage: Storage }).localStorage.clear(),
+		);
+		await page.reload();
+		await page.locator(".fo-blocks [data-rich]").nth(1).tap();
+		await page.keyboard.press("End");
+		await page.keyboard.press("Enter");
+		await page.keyboard.type("/画板");
+		await page.locator(".fo-slash-menu [role=option]").first().tap();
+		const board = page.locator(".fo-blk-board");
+		// A new block is selected as well; start from one that is not.
+		await expect(board).toHaveClass(/selected/);
+		await page.locator(".fo-blocks [data-rich]").nth(1).tap();
+		await expect(board).not.toHaveClass(/selected/);
+
+		const dialog = page.getByRole("dialog", { name: "画板" });
+		const middle = async () => {
+			const box = await page.locator(".yb-embed").boundingBox();
+			if (!box) throw new Error("no board");
+			await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+		};
+		await middle();
+		await expect(board).toHaveClass(/selected/);
+		await expect(dialog).toHaveCount(0);
+		await middle();
+		await expect(dialog.locator(".yb-dock")).toBeVisible();
+		await page.waitForTimeout(400);
+		await dialog.getByRole("button", { name: "完成", exact: true }).tap();
+		await expect(dialog).toHaveCount(0);
+		await page
+			.getByRole("toolbar", { name: "键盘工具栏" })
+			.getByRole("button", { name: "删除", exact: true })
+			.tap();
+		await expect(board).toHaveCount(0);
+	});
+});

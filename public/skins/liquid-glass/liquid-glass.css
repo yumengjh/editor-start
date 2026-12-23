@@ -156,6 +156,8 @@
 .folio-layer .fo-dock-bar {
 	height: var(--lg-bar);
 	padding: 0 4px;
+	/* A transform here would take the rim away from the frame. */
+	transform: none;
 }
 .folio-layer .fo-dock-bar .fo-icon-btn {
 	height: 44px;
@@ -165,9 +167,6 @@
 		transform 0.45s var(--lg-spring),
 		background-color 0.25s,
 		color 0.25s;
-}
-.folio-layer .fo-dock-bar > .fo-icon-btn {
-	width: 46px;
 }
 .folio-layer .fo-dock .fo-dock-bar .fo-icon-btn:active:not(:disabled) {
 	transform: scale(1.16);

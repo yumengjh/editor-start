@@ -1,4 +1,5 @@
 import type { Block } from "../model/types";
+import type { Typography } from "../typography";
 import type { VirtualSwitch } from "../virtualConfig";
 
 export type RenderTheme = "light" | "dark" | "auto";
@@ -32,6 +33,11 @@ export interface RenderSettings {
 	virtualize?: VirtualSwitch;
 	/** Default `{ target: "_blank", rel: "noreferrer noopener" }`, as the editor's preview. */
 	links?: LinkOptions;
+	/**
+	 * Mixed Chinese and Latin text, as the editor's `typography`. Default true:
+	 * a small gap where they meet. `false`: as the browser does it.
+	 */
+	typography?: Typography;
 	/**
 	 * What scrolls. Default "self": the renderer's root is the scroll
 	 * container (give its parent a height). "window": the page scrolls (an

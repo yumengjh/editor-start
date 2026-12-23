@@ -1,10 +1,61 @@
-import { memo, type PointerEvent as ReactPointerEvent } from "react";
-import { getBlockView } from "../blocks/registry";
+import {
+	memo,
+	type ReactNode,
+	type PointerEvent as ReactPointerEvent,
+	useLayoutEffect,
+	useState,
+} from "react";
+import { type BlockTap, getBlockTap, getBlockView } from "../blocks/registry";
 import { TextBlock } from "../blocks/TextBlock";
 import { hasContent, indentOf } from "../model/schema";
 import type { Block } from "../model/types";
-import { useIsActive, useIsSelected, useRuntime } from "./context";
+import { useIsActive, useIsSelected, useRuntime, useStore } from "./context";
 import { Icons } from "./icons";
+
+/** Fields one types in, as opposed to checkboxes and sliders. */
+const TYPING =
+	"input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=submit], [type=color], [type=file]), textarea, select, [contenteditable]:not([contenteditable=false])";
+
+/**
+ * The body of a block added by the host. Whatever is drawn in it, the block
+ * can be selected with a finger (`data-tap`, see style.css and BlockList) and
+ * by moving the caret to it, without the block having to know.
+ */
+function CustomBody({
+	id,
+	tap,
+	selected,
+	children,
+}: {
+	id: string;
+	tap: BlockTap;
+	selected: boolean;
+	children: ReactNode;
+}) {
+	const store = useStore();
+	const [typing, setTyping] = useState(false);
+	// Effects of the block's own view ran before: its handler comes first.
+	useLayoutEffect(
+		() => store.registerFocus(id, () => false, true),
+		[store, id],
+	);
+	const first = tap === "select" && !selected && !typing;
+	return (
+		// biome-ignore lint/a11y/noStaticElementInteractions: only notes the focus of the controls inside
+		<div
+			className="fo-blk-body"
+			data-tap={first ? "first" : "through"}
+			onFocus={(e) => {
+				if (!e.target.matches(TYPING)) return;
+				setTyping(true);
+				store.clearSelection();
+			}}
+			onBlur={() => setTyping(false)}
+		>
+			{children}
+		</div>
+	);
+}
 
 interface BlockViewProps {
 	block: Block;
@@ -40,6 +91,8 @@ function BlockViewImpl({
 					...(align ? { textAlign: align } : {}),
 				} as React.CSSProperties)
 			: undefined;
+
+	const tap = text || readOnly || !Custom ? undefined : getBlockTap(block.type);
 
 	let body: React.ReactNode;
 	if (text) {
@@ -88,7 +141,13 @@ function BlockViewImpl({
 					</button>
 				</div>
 			)}
-			<div className="fo-blk-body">{body}</div>
+			{tap ? (
+				<CustomBody id={block.id} tap={tap} selected={selected}>
+					{body}
+				</CustomBody>
+			) : (
+				<div className="fo-blk-body">{body}</div>
+			)}
 		</div>
 	);
 }

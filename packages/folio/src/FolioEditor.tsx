@@ -36,6 +36,7 @@ import { connectHost, type HostConnection, type SaveState } from "./store/host";
 import { createStorage, type Storage } from "./store/persist";
 import { whenIdle } from "./store/schedule";
 import { defaultSettings, EditorStore } from "./store/store";
+import { applyTypography, typographyAttributes } from "./typography";
 import {
 	MODES,
 	ModeSwitch,
@@ -106,6 +107,19 @@ function download(name: string, content: string, type: string) {
 	a.click();
 	a.remove();
 	setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** An exported page looks as it did in the editor. */
+function exportTypography(option: FolioOptions["typography"]) {
+	const set = typographyAttributes(option);
+	const trim = { trim: "trim-start", full: "space-all" };
+	const punctuation = set["data-punctuation"];
+	const body = [
+		set["data-autospace"] ? "" : "text-autospace:normal",
+		punctuation ? `text-spacing-trim:${trim[punctuation]}` : "",
+	].filter(Boolean);
+	if (!body.length) return "";
+	return `body{${body.join(";")}}pre,code{text-autospace:no-autospace;text-spacing-trim:space-all}`;
 }
 
 const EXPORT_CSS = `body{max-width:46rem;margin:3rem auto;padding:0 1.25rem;font:16px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;color:#1d1d1f}h1,h2,h3{line-height:1.25;letter-spacing:-.02em}pre{background:#f5f5f7;padding:1rem;border-radius:10px;overflow:auto}code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em}:not(pre)>code{background:#f2f2f4;padding:.1em .35em;border-radius:5px}blockquote{margin:0;padding-left:1rem;border-left:3px solid #d2d2d7;color:#6e6e73}table{border-collapse:collapse}th,td{border:1px solid #e3e3e8;padding:.4rem .7rem}img{max-width:100%;border-radius:8px}figure{margin:1.5rem 0;text-align:center}figcaption{color:#6e6e73;font-size:.875rem;text-align:center}.callout{padding:.75rem 1rem;border-radius:10px;background:#f2f6ff}.callout-tip{background:#effaf3}.callout-warning{background:#fff8e6}.callout-danger{background:#fff0f0}.callout p{margin:0}.task-list{list-style:none;padding-left:1.2rem}hr{border:0;border-top:1px solid #e3e3e8;margin:2rem 0}`;
@@ -505,7 +519,7 @@ function EditorRoot({
 				const name = title().replace(/</g, "&lt;");
 				const lang =
 					rootRef.current?.closest("[lang]")?.getAttribute("lang") ?? "en";
-				const html = `<!DOCTYPE html>\n<html lang="${lang}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${name}</title>\n<style>${EXPORT_CSS}</style>\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
+				const html = `<!DOCTYPE html>\n<html lang="${lang}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${name}</title>\n<style>${EXPORT_CSS}${exportTypography(props.typography)}</style>\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
 				download(fileName("html"), html, "text/html;charset=utf-8");
 			},
 			openImport: () => fileInput.current?.click(),
@@ -711,6 +725,7 @@ function EditorRoot({
 				handles={viewOptions.blockHandles && !viewOptions.readOnly}
 				divider={props.toolbarDivider !== false}
 				zoom={props.touchZoom}
+				typography={props.typography}
 				onKeyDown={onKeyDown}
 				onDragOver={(e) => {
 					const files = Array.from(e.dataTransfer.items).filter(
@@ -774,6 +789,7 @@ function EditorRoot({
 					<keyboardBar.Toolbar
 						items={props.keyboardToolbar}
 						popover={props.keyboardPanels === "popover"}
+						pullDown={props.keyboardPullDown !== false}
 						emojis={Array.isArray(props.emojis) ? props.emojis : undefined}
 					/>
 				) : null}
@@ -822,6 +838,7 @@ function Frame({
 	handles,
 	divider,
 	zoom,
+	typography,
 	children,
 	...handlers
 }: {
@@ -833,6 +850,7 @@ function Frame({
 	handles: boolean;
 	divider: boolean;
 	zoom: FolioOptions["touchZoom"];
+	typography: FolioOptions["typography"];
 	children: ReactNode;
 	onKeyDown(e: React.KeyboardEvent): void;
 	onDragOver(e: React.DragEvent): void;
@@ -847,7 +865,8 @@ function Frame({
 	useLayoutEffect(() => {
 		layer.dataset.theme = theme;
 		layer.dataset.font = settings.font;
-	}, [layer, theme, settings.font]);
+		applyTypography(layer, typography);
+	}, [layer, theme, settings.font, typography]);
 	return (
 		<div
 			ref={rootRef}
@@ -861,6 +880,7 @@ function Frame({
 			data-width={settings.width}
 			data-font={settings.font}
 			data-focus={settings.focusMode ? "" : undefined}
+			{...typographyAttributes(typography)}
 			{...handlers}
 		>
 			{children}

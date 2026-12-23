@@ -4,6 +4,7 @@
  */
 
 export {
+	type BlockTap,
 	type BlockViewProps,
 	registerBlockView,
 	registerSlashItem,

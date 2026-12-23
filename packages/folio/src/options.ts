@@ -4,8 +4,11 @@ import type { Block, BlockProps, ViewMode } from "./model/types";
 import type { EditorSelection } from "./store/selection";
 import type { EditorChange, EditorStore, Settings } from "./store/store";
 import type { SyncProvider, SyncSession, SyncStatus } from "./sync/http";
+import type { Typography } from "./typography";
 import type { ImageCompression } from "./ui/fileData";
 import type { VirtualSwitch } from "./virtualConfig";
+
+export type { Typography, TypographyOptions } from "./typography";
 
 export type { ImageCompression } from "./ui/fileData";
 export type {
@@ -469,11 +472,23 @@ export interface FolioOptions {
 	 */
 	keyboardPanels?: "keyboard" | "popover";
 	/**
+	 * Pulling that toolbar down with a finger puts the keyboard away, like its
+	 * last button. Default true.
+	 */
+	keyboardPullDown?: boolean;
+	/**
 	 * Zooming the page by touch inside the editor. "pinch" (default): only
 	 * with two fingers; tapping buttons quickly or opening a field never
 	 * zooms. `false`: not at all, for apps. `true`: whatever the browser does.
 	 */
 	touchZoom?: boolean | "pinch";
+	/**
+	 * Mixed Chinese and Latin text. Default true: a small gap where Chinese
+	 * meets Latin letters or digits. It changes how text looks, never the text.
+	 * Pass `{ autospace, punctuation }` to choose; `false` leaves it all to the
+	 * browser. Browsers that know no such spacing show the text as before.
+	 */
+	typography?: Typography;
 	/** Word count / status line at the bottom. Default true. */
 	statusbar?: boolean;
 	/** Logo in the header: SVG markup / element, or false. */

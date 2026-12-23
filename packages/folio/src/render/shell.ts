@@ -7,6 +7,7 @@ import { serializeHtml } from "../markdown";
 import { HtmlSections } from "../markdown/sections";
 import { escapeHtml } from "../model/inline";
 import type { Block } from "../model/types";
+import type { Typography } from "../typography";
 import { type PreviewLayout, SectionHeights } from "../ui/preview/heights";
 import {
 	isVirtual,
@@ -39,6 +40,7 @@ export interface ShellOptions extends FragmentOptions {
 	theme?: RenderTheme;
 	className?: string;
 	scroller?: "self" | "window" | "element";
+	typography?: Typography;
 }
 
 export interface RenderHtmlResult {

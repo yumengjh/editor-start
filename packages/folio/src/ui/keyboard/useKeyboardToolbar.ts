@@ -13,6 +13,8 @@ export interface KeyboardToolbarProps {
 	items: FolioOptions["keyboardToolbar"];
 	/** Panels open above the toolbar instead of in the keyboard's place. */
 	popover: boolean;
+	/** Pulled down, the toolbar puts the keyboard away. */
+	pullDown: boolean;
 	emojis?: EmojiGroup[];
 }
 

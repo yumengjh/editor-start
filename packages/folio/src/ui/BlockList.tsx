@@ -220,7 +220,12 @@ export function BlockList(props: Props) {
 		// Presses on text select text; the rest of the surface selects blocks.
 		if (textSelection.pointerDown(e.nativeEvent)) return;
 		const id = blockIdAtNode(e.currentTarget, target);
-		if (target.closest("[data-select-on-click]") && id) {
+		// Also a mouse beside a touch screen, where taps are held back.
+		if (
+			id &&
+			(target.closest("[data-select-on-click]") ||
+				target.matches('[data-tap="first"]'))
+		) {
 			e.preventDefault();
 			store.select([id]);
 			return;
@@ -639,7 +644,17 @@ export function BlockList(props: Props) {
 		if (touchPress.current && e.target instanceof Element) {
 			touchPress.current = false;
 			const id = blockIdAtNode(e.currentTarget, e.target);
-			if (id && e.target.closest("[data-select-on-click]")) {
+			const custom = e.target.closest("[data-tap]");
+			// The block is selected already, or the tap is for a part of it.
+			if (
+				custom &&
+				((store.selectedIds().length === 1 && store.selectedIds()[0] === id) ||
+					e.target.closest(
+						"a, label, summary, [contenteditable]:not([contenteditable=false])",
+					))
+			)
+				return;
+			if (id && (custom || e.target.closest("[data-select-on-click]"))) {
 				(document.activeElement as HTMLElement | null)?.blur();
 				store.select([id]);
 				return;

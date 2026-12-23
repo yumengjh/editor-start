@@ -1037,7 +1037,9 @@ export class EditorStore {
 		return this.blockScroller?.(id, align, afterAlign) ?? false;
 	}
 
-	registerFocus(id: string, handler: FocusHandler) {
+	/** With `fallback`, a handler that is already there stays. */
+	registerFocus(id: string, handler: FocusHandler, fallback = false) {
+		if (fallback && this.focusHandlers.has(id)) return () => {};
 		this.focusHandlers.set(id, handler);
 		if (this.pendingFocus?.blockId === id) this.flushFocus();
 		return () => {

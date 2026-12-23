@@ -4,6 +4,7 @@
  * Full entry: `createEditor(element, options)` mounts the React-backed UI
  * into any page. For an editor without React use `@yumg/yueditor/modular`.
  */
+export type { BlockTap } from "./blocks/registry";
 export * from "./core";
 export {
 	type BlockDefinition,

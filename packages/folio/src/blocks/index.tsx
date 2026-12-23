@@ -11,7 +11,7 @@ import { AttachmentBlock, DividerBlock, ImageBlock } from "./MediaBlocks";
 import { CALLOUT_VARIANTS, type CalloutVariant, calloutVariant } from "./props";
 import {
 	type BlockViewProps,
-	registerBlockView,
+	registerBuiltInView,
 	registerSlashItem,
 	registerTextBlock,
 } from "./registry";
@@ -131,11 +131,11 @@ registerTextBlock<{ variant: CalloutVariant }>("callout", {
 /* Custom views                                                        */
 /* ------------------------------------------------------------------ */
 
-registerBlockView("code", CodeBlock);
-registerBlockView("divider", DividerBlock);
-registerBlockView("image", ImageBlock);
-registerBlockView("attachment", AttachmentBlock);
-registerBlockView("table", TableBlock);
+registerBuiltInView("code", CodeBlock);
+registerBuiltInView("divider", DividerBlock);
+registerBuiltInView("image", ImageBlock);
+registerBuiltInView("attachment", AttachmentBlock);
+registerBuiltInView("table", TableBlock);
 
 /* ------------------------------------------------------------------ */
 /* Slash menu                                                          */

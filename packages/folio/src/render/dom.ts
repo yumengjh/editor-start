@@ -3,6 +3,7 @@
  * The highlighter is a separate chunk loaded on demand.
  */
 import { escapeHtml } from "../model/inline";
+import { type Typography, typographyAttributes } from "../typography";
 import {
 	codeLanguage,
 	type Highlighter,
@@ -103,12 +104,16 @@ export function shellMarkup(
 		theme?: RenderTheme;
 		className?: string;
 		scroller?: "self" | "window" | "element";
+		typography?: Typography;
 		virtual: boolean;
 	},
 ): string {
 	const scroller = options.scroller ?? "self";
 	const style = rootStyle(scroller);
-	return `<div class="${escapeHtml(rootClassName(options.className))}" data-theme="${escapeHtml(options.theme ?? "auto")}" data-scroller="${escapeHtml(scroller)}" data-folio-ssr=""${
+	const typography = Object.entries(typographyAttributes(options.typography))
+		.map(([name, value]) => (value ? ` ${name}="${value}"` : ""))
+		.join("");
+	return `<div class="${escapeHtml(rootClassName(options.className))}" data-theme="${escapeHtml(options.theme ?? "auto")}" data-scroller="${escapeHtml(scroller)}"${typography} data-folio-ssr=""${
 		style ? ` style="${style}"` : ""
 	}><article class="fo-preview${options.virtual ? " fo-preview-virtual" : ""}">${inner}</article></div>`;
 }

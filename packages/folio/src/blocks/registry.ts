@@ -22,15 +22,36 @@ export interface TextBlockDecoration<P extends BlockProps = BlockProps> {
 	multiline?: boolean;
 }
 
+/**
+ * What a finger's tap does in a block without text. Fingers have no handle to
+ * select a block by, so by default the first tap selects the block, and only
+ * the next ones reach what is in it. With "content" every tap does; then the
+ * block needs some room beside its controls to be selected by.
+ */
+export type BlockTap = "select" | "content";
+
 const views = new Map<string, ComponentType<BlockViewProps>>();
+/** Without an entry the block sees to taps itself. */
+const taps = new Map<string, BlockTap>();
 const decorations = new Map<string, TextBlockDecoration>();
 
 /** Custom (non-text) block: fully rendered by `View`. */
 export function registerBlockView<P extends BlockProps>(
 	type: string,
 	View: ComponentType<BlockViewProps<P>>,
+	{ tap = "select" }: { tap?: BlockTap } = {},
 ) {
 	views.set(type, View as unknown as ComponentType<BlockViewProps>);
+	taps.set(type, tap);
+}
+
+/** The editor's own blocks, which handle taps, focus and selection themselves. */
+export function registerBuiltInView<P extends BlockProps>(
+	type: string,
+	View: ComponentType<BlockViewProps<P>>,
+) {
+	views.set(type, View as unknown as ComponentType<BlockViewProps>);
+	taps.delete(type);
 }
 
 /** Text block: rendered by the shared rich-text editor plus a decoration. */
@@ -42,6 +63,7 @@ export function registerTextBlock<P extends BlockProps>(
 }
 
 export const getBlockView = (type: string) => views.get(type);
+export const getBlockTap = (type: string) => taps.get(type);
 export const getDecoration = (type: string) => decorations.get(type);
 
 /* ------------------------------------------------------------------ */

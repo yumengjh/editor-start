@@ -1,5 +1,6 @@
 import { type ComponentType, memo, useLayoutEffect, useRef } from "react";
 import {
+	type BlockTap,
 	type BlockViewProps,
 	registerBlockView,
 	registerSlashItem,
@@ -49,6 +50,13 @@ export interface BlockDefinition<P extends BlockProps = BlockProps> {
 		el: HTMLElement,
 		ctx: DomBlockContext<P>,
 	): DomBlockInstance<P> | undefined;
+	/**
+	 * What a finger's tap does. `"select"` (default): the first tap selects the
+	 * block, so that it can be moved and deleted on a phone; the next ones reach
+	 * its content. `"content"`: every tap does. Leave room beside the controls
+	 * then, or call `ctx.select()`; the block cannot be selected otherwise.
+	 */
+	tap?: BlockTap;
 	/** Entry in the "/" menu; false to hide it. */
 	slash?:
 		| false
@@ -92,8 +100,10 @@ export function defineBlock<P extends BlockProps = BlockProps>(
 	};
 	registerSchema(schema);
 
-	if (def.component) registerBlockView(def.type, def.component);
-	else if (def.render) registerBlockView(def.type, domBlockView(def.render));
+	const { tap } = def;
+	if (def.component) registerBlockView(def.type, def.component, { tap });
+	else if (def.render)
+		registerBlockView(def.type, domBlockView(def.render), { tap });
 
 	if (def.slash !== false) {
 		const slash = def.slash ?? { label: def.type };
@@ -153,12 +163,6 @@ function domBlockView<P extends BlockProps>(
 		});
 		const latest = useRef(ctx);
 		latest.current = ctx;
-
-		// Non-text blocks take focus by becoming block-selected.
-		useLayoutEffect(
-			() => store.registerFocus(block.id, () => false),
-			[store, block.id],
-		);
 
 		useLayoutEffect(() => {
 			const host = el.current;

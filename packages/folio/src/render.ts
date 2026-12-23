@@ -25,6 +25,7 @@ export type {
 	RenderTheme,
 	RenderUpdate,
 } from "./render/options";
+export type { Typography, TypographyOptions } from "./typography";
 export type {
 	PreloadTiming,
 	VirtualOptions,

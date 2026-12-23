@@ -21,6 +21,7 @@ import type {
 	RenderTheme,
 	RenderUpdate,
 } from "./render/options";
+import type { Typography } from "./typography";
 import type { VirtualSwitch } from "./virtualConfig";
 
 export type {
@@ -53,6 +54,10 @@ export const FolioView = defineComponent({
 			type: [Object, Boolean] as PropType<LinkOptions>,
 			default: undefined,
 		},
+		typography: {
+			type: [Boolean, Object] as PropType<Typography>,
+			default: undefined,
+		},
 		// `null`: any value (an element is not a plain Object to Vue).
 		scroller: {
 			type: null as unknown as PropType<HTMLElement | "self" | "window">,
@@ -71,6 +76,7 @@ export const FolioView = defineComponent({
 			highlight: props.highlight,
 			virtualize: props.virtualize,
 			links: props.links,
+			typography: props.typography,
 			scroller: props.scroller,
 			...(props.markdown !== undefined
 				? { markdown: props.markdown }

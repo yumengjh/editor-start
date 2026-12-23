@@ -85,6 +85,7 @@ function EmptyMedia({
 		// biome-ignore lint/a11y/noStaticElementInteractions: drop target; the controls inside are buttons and inputs
 		<div
 			className={`fo-image-empty${dragOver ? " drag" : ""}`}
+			data-select-on-click=""
 			onDragOver={(e) => {
 				if (readOnly) return;
 				e.preventDefault();

@@ -118,6 +118,8 @@
 	font-family: var(--fo-font-sans);
 	line-height: 1.5;
 	text-align: left;
+	/* A gap between Chinese and Latin letters: see `typography`. */
+	text-autospace: normal;
 	-webkit-font-smoothing: antialiased;
 	-moz-osx-font-smoothing: grayscale;
 }
@@ -180,6 +182,22 @@
 .folio-view :where(code, kbd, samp, pre) {
 	font-family: var(--fo-font-mono);
 	font-size: 1em;
+}
+/* typography: { autospace, punctuation } */
+[data-autospace="off"]:is(.folio, .folio-layer, .folio-view) {
+	text-autospace: no-autospace;
+}
+[data-punctuation="trim"]:is(.folio, .folio-layer, .folio-view) {
+	text-spacing-trim: trim-start;
+}
+[data-punctuation="full"]:is(.folio, .folio-layer, .folio-view) {
+	text-spacing-trim: space-all;
+}
+/* Code keeps its columns, and a field the text it was given. */
+:is(.folio, .folio-layer, .folio-view)
+	:is(code, kbd, samp, pre, textarea, .fo-code-area, .fo-md-source) {
+	text-autospace: no-autospace;
+	text-spacing-trim: space-all;
 }
 .folio :where(table),
 .folio-view :where(table) {

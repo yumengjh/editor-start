@@ -1,6 +1,7 @@
 import {
 	Fragment,
 	type ReactNode,
+	type PointerEvent as ReactPointerEvent,
 	useCallback,
 	useEffect,
 	useLayoutEffect,
@@ -81,9 +82,11 @@ const POPOVER_LEAVE_MS = 260;
 const POPOVER_ROOM = 240;
 /** A sliding keyboard reports its height again within this time. */
 const KEYBOARD_STILL_MS = 120;
+/** A finger pulls the toolbar down this far, and the keyboard goes. */
+const PULL = 28;
 /** What a press puts the focus in, or does something of its own with. */
 const TAKES_FOCUS =
-	"[data-rich], input, textarea, select, button, a, summary, video, audio, [contenteditable='true'], [data-select-on-click]";
+	"[data-rich], input, textarea, select, button, a, summary, video, audio, [contenteditable='true'], [data-select-on-click], [data-tap]";
 
 const fieldOf = (root: HTMLElement | null) => {
 	const active = document.activeElement;
@@ -98,6 +101,7 @@ export default function KeyboardToolbar({
 	items,
 	emojis,
 	popover,
+	pullDown,
 }: KeyboardToolbarProps) {
 	const runtime = useRuntime();
 	const { store, t, root, layer, keyboard, options } = runtime;
@@ -857,10 +861,10 @@ export default function KeyboardToolbar({
 					onMouseDown={keepFocus}
 				/>
 			) : null}
-			<div
-				className="fo-dock-bar"
-				role="toolbar"
-				aria-label={t("keyboard.label")}
+			<Bar
+				label={t("keyboard.label")}
+				context={context}
+				onPull={pullDown ? hide : undefined}
 			>
 				<BarButton
 					label={t("toolbar.insert")}
@@ -871,14 +875,11 @@ export default function KeyboardToolbar({
 				>
 					<Icons.Plus size={24} />
 				</BarButton>
-				{/* A new context starts at its first button. */}
-				<div className="fo-dock-items" key={context}>
-					{list.map((item) => (
-						<Fragment key={typeof item === "object" ? item.key : item}>
-							{renderItem(item)}
-						</Fragment>
-					))}
-				</div>
+				{list.map((item) => (
+					<Fragment key={typeof item === "object" ? item.key : item}>
+						{renderItem(item)}
+					</Fragment>
+				))}
 				<BarButton
 					label={t(panelOpen ? "keyboard.show" : "keyboard.hide")}
 					onClick={panelOpen ? showKeys : hide}
@@ -889,7 +890,7 @@ export default function KeyboardToolbar({
 						<Icons.HideKeyboard size={22} />
 					)}
 				</BarButton>
-			</div>
+			</Bar>
 			{popovers.map((name) => (
 				<Popover key={name} name={name} open={floats && name === panel}>
 					{panelContent(name)}
@@ -903,6 +904,86 @@ export default function KeyboardToolbar({
 				</div>
 			) : null}
 		</>,
+	);
+}
+
+/**
+ * One strip with every button, which slides sideways. Pulled down, it puts the
+ * keyboard away.
+ */
+function Bar({
+	label,
+	context,
+	onPull,
+	children,
+}: {
+	label: string;
+	context: KeyboardToolbarContext;
+	/** Left out, pulling does nothing. */
+	onPull?(): void;
+	children: ReactNode;
+}) {
+	const row = useRef<HTMLDivElement>(null);
+	const from = useRef<{ x: number; y: number } | null>(null);
+
+	// Styles let the buttons fade out where there are more.
+	const edges = useCallback(() => {
+		const el = row.current;
+		if (!el) return;
+		const left = el.scrollWidth - el.clientWidth - el.scrollLeft;
+		el.toggleAttribute("data-before", el.scrollLeft > 1);
+		el.toggleAttribute("data-after", left > 1);
+	}, []);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a new context starts at its first button
+	useLayoutEffect(() => {
+		if (row.current) row.current.scrollLeft = 0;
+	}, [context]);
+	useLayoutEffect(edges);
+	useEffect(() => {
+		window.addEventListener("resize", edges);
+		return () => window.removeEventListener("resize", edges);
+	}, [edges]);
+
+	const letGo = (e: ReactPointerEvent<HTMLElement>) => {
+		if (!from.current) return;
+		from.current = null;
+		e.currentTarget.style.removeProperty("--fo-pull");
+	};
+	return (
+		<div
+			className="fo-dock-bar"
+			role="toolbar"
+			aria-label={label}
+			onPointerDown={(e) => {
+				if (onPull && e.pointerType !== "mouse" && e.isPrimary)
+					from.current = { x: e.clientX, y: e.clientY };
+			}}
+			// Sideways the browser scrolls, and sends pointercancel.
+			onPointerMove={(e) => {
+				if (!from.current || !e.isPrimary) return;
+				const bar = e.currentTarget;
+				const down = e.clientY - from.current.y;
+				if (down < PULL || down < Math.abs(e.clientX - from.current.x)) {
+					const give = Math.max(0, Math.min(8, down * 0.3));
+					bar.style.setProperty("--fo-pull", `${give}px`);
+					return;
+				}
+				// Without waiting for the finger to lift: it goes on down as it leaves.
+				from.current = null;
+				bar.style.setProperty("--fo-pull", "20px");
+				window.setTimeout(
+					() => bar.style.removeProperty("--fo-pull"),
+					LEAVE_MS,
+				);
+				onPull?.();
+			}}
+			onPointerUp={letGo}
+			onPointerCancel={letGo}
+		>
+			<div ref={row} className="fo-dock-items" onScroll={edges}>
+				{children}
+			</div>
+		</div>
 	);
 }
 

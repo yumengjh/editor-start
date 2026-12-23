@@ -1345,6 +1345,28 @@ body.fo-dragging-blocks * {
 	line-height: 1.4;
 }
 
+/* With a finger there is no handle to select a block by, and the name takes up
+   most of the card. The first tap selects; the next one, on the name, edits. */
+@media (pointer: coarse) {
+	.fo-blk:not(.selected) .fo-attachment-name:not(:focus) {
+		pointer-events: none;
+	}
+	.fo-blk.selected .fo-attachment-name {
+		text-decoration: underline dotted;
+		text-underline-offset: 3px;
+	}
+	.fo-divider-block {
+		padding: 1.05rem 0;
+	}
+	/* The same for blocks added by the host, whatever fills them. */
+	[data-tap="first"] {
+		cursor: pointer;
+	}
+	[data-tap="first"] * {
+		pointer-events: none;
+	}
+}
+
 /* --------------------------- lightbox --------------------------- */
 
 .fo-lightbox {
@@ -1417,6 +1439,10 @@ body.fo-dragging-blocks * {
 	display: flex;
 	align-items: center;
 	height: 48px;
+	/* Set while a finger pulls it down, which puts the keyboard away. */
+	transform: translateY(var(--fo-pull));
+	transition: transform 0.2s;
+	touch-action: pan-x;
 }
 .fo-dock-bar .fo-icon-btn {
 	flex: none;
@@ -1424,17 +1450,11 @@ body.fo-dragging-blocks * {
 	height: 40px;
 	border-radius: 9px;
 	color: var(--fo-text);
+	touch-action: pan-x;
 }
-.fo-dock-bar > .fo-icon-btn {
-	width: 48px;
-	height: 48px;
-	border-radius: 0;
-}
-.fo-dock-bar > .fo-icon-btn:first-child {
-	border-right: 1px solid var(--fo-border);
-}
-.fo-dock-bar > .fo-icon-btn:last-child {
-	border-left: 1px solid var(--fo-border);
+/* The strip gets the touch: it can be pulled and slid from here too. */
+.fo-dock-bar .fo-icon-btn:disabled {
+	pointer-events: none;
 }
 .fo-dock-items {
 	flex: 1;
@@ -1444,12 +1464,28 @@ body.fo-dragging-blocks * {
 	overflow-x: auto;
 	overscroll-behavior: contain;
 	scrollbar-width: none;
+	touch-action: pan-x;
+	--fade: linear-gradient(
+		90deg,
+		transparent,
+		#000 var(--before, 0px) calc(100% - var(--after, 0px)),
+		transparent
+	);
+	-webkit-mask-image: var(--fade);
+	mask-image: var(--fade);
+}
+.fo-dock-items[data-before] {
+	--before: 28px;
+}
+.fo-dock-items[data-after] {
+	--after: 28px;
 }
 .fo-dock-items::-webkit-scrollbar {
 	display: none;
 }
-.fo-dock-items .fo-icon-btn {
-	touch-action: pan-x;
+/* Putting the keyboard away is last: at the end when there is room. */
+.fo-dock-items > :last-child {
+	margin-left: auto;
 }
 .fo-dock-panel {
 	position: relative;

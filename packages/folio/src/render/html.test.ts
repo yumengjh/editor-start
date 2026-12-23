@@ -152,3 +152,20 @@ describe("renderToHtml", () => {
 		).toEqual(sections.slice(0, 2).map((section) => section.key));
 	});
 });
+
+describe("typography on the server", () => {
+	const shell = (typography?: Parameters<typeof renderToHtml>[1]) =>
+		renderToHtml({ markdown: "用React写" }, { shell: true, ...typography })
+			.html;
+
+	it("says only what differs from the default, and leaves the text", () => {
+		expect(shell()).not.toMatch(/data-(autospace|punctuation)/);
+		expect(shell()).toContain("用React写");
+		expect(shell({ typography: false })).toContain('data-autospace="off"');
+		const chosen = shell({
+			typography: { autospace: false, punctuation: "trim" },
+		});
+		expect(chosen).toContain('data-autospace="off" data-punctuation="trim"');
+		expect(shell({ typography: { punctuation: "auto" } })).toBe(shell());
+	});
+});
