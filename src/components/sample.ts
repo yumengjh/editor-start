@@ -11,6 +11,7 @@ Folio 是一个基于**块**的 Markdown 编辑器。每一段、每个列表项
 - 直接书写 Markdown：行首输入 \`# \`、\`- \`、\`1. \`、\`[] \`、\`> \` 会自动转换
 - 粘贴或拖入图片和文件即可插入；点选图片可以调整宽度、对齐和说明，附件会显示为可下载的卡片
 - 点工具栏的笑脸，或在 \`/\` 菜单里选“表情”，用中文或英文搜索表情 🎉
+- 在 \`/\` 菜单里选“画板”，点开后可以手写、贴便笺、画流程图；单独的画板在 [/board](/board)
 - 拖动左侧的 ⋮⋮ 手柄调整顺序，点击它打开块菜单
 - 按 \`Esc\` 选中当前块，\`Shift + ↑/↓\` 扩选，\`Ctrl/⌘ + C\` 复制为 Markdown
 
@@ -60,6 +61,7 @@ Folio is a **block-based** Markdown editor. Every paragraph, list item and table
 - Just write Markdown: \`# \`, \`- \`, \`1. \`, \`[] \` and \`> \` at the start of a line convert automatically
 - Paste or drop images and files to insert them; click an image to change its width, alignment and caption, attachments become cards you can download
 - Click the smiley in the toolbar, or pick “Emoji” in the \`/\` menu, and search in English or Chinese 🎉
+- Pick “Board” in the \`/\` menu to sketch, stick notes and draw diagrams; the board also works [on its own](/board?lang=en)
 - Drag the ⋮⋮ handle to reorder blocks, click it for the block menu
 - Press \`Esc\` to select a block, \`Shift + ↑/↓\` to extend, \`Ctrl/⌘ + C\` to copy as Markdown
 

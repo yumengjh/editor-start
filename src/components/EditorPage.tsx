@@ -1,6 +1,7 @@
 import {
 	type CustomItem,
 	DEFAULT_HEADER,
+	defineBlock,
 	type FolioAPI,
 	FolioEditor,
 	type Theme,
@@ -11,11 +12,19 @@ import "@folio/editor/style.css";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { parseBenchParams } from "../../packages/folio/bench/params";
+import "../../packages/board/src/style.css";
+import {
+	type BoardBlockProps,
+	boardBlock,
+} from "../../packages/board/src/block";
 import type { BenchParams } from "../../packages/folio/bench/types";
 import { localizePath } from "../i18n/routing";
 import { getResolvedTheme } from "../lib/theme";
 import { useLocale } from "./LocaleProvider";
 import { sampleMarkdown } from "./sample";
+
+// "/" → board: a separate package, added the way any host adds a block.
+defineBlock<BoardBlockProps>(boardBlock({ label: "blocks.board" }));
 
 const GLOBE = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>`;
 
@@ -162,6 +171,9 @@ export function EditorPage() {
 			<FolioEditor
 				className="app-editor"
 				locale={locale}
+				translate={(key) =>
+					key === "blocks.board" ? t("app.board") : undefined
+				}
 				defaultValue={bench ? "" : sampleMarkdown(locale)}
 				virtualize={virtualize}
 				virtualSource={virtualSource}

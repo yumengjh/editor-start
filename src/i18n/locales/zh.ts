@@ -1,6 +1,7 @@
 export const zh = {
 	app: {
 		brand: "Folio",
+		board: "画板",
 		switchLocale: "EN",
 		theme: {
 			auto: "跟随系统",

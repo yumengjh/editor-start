@@ -1,6 +1,7 @@
 export const en = {
 	app: {
 		brand: "Folio",
+		board: "Board",
 		switchLocale: "中文",
 		theme: {
 			auto: "System",

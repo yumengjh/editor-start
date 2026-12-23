@@ -1,0 +1,77 @@
+{
+  "name": "@yumg/yueboard",
+  "version": "0.1.0",
+  "description": "An infinite canvas for handwriting, sticky notes, shapes, connectors and pictures. No dependencies; works on its own or as a block of @yumg/yueditor.",
+  "license": "MIT",
+  "type": "module",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "unpkg": "./dist/yueboard.iife.js",
+  "jsdelivr": "./dist/yueboard.iife.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./block": {
+      "types": "./dist/types/block.d.ts",
+      "import": "./dist/block.js"
+    },
+    "./react": {
+      "types": "./dist/types/react.d.ts",
+      "import": "./dist/react.js"
+    },
+    "./vue": {
+      "types": "./dist/types/vue.d.ts",
+      "import": "./dist/vue.js"
+    },
+    "./render": {
+      "types": "./dist/types/render.d.ts",
+      "import": "./dist/render.js"
+    },
+    "./style.css": "./dist/style.css",
+    "./iife": "./dist/yueboard.iife.js",
+    "./package.json": "./package.json"
+  },
+  "sideEffects": [
+    "*.css"
+  ],
+  "scripts": {
+    "build": "vite build && vite build --mode iife && tsc -p tsconfig.build.json"
+  },
+  "peerDependencies": {
+    "react": ">=18.2",
+    "vue": ">=3.4 <4"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "vue": {
+      "optional": true
+    }
+  },
+  "keywords": [
+    "whiteboard",
+    "canvas",
+    "drawing",
+    "handwriting",
+    "sticky notes",
+    "diagram"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yumengjh/editor-start.git",
+    "directory": "packages/board"
+  },
+  "homepage": "https://yueditor.yumg.cn/board",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}

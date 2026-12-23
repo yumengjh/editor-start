@@ -2,13 +2,14 @@
 
 基于块的 Markdown 富文本编辑器，面向超大文档：10 万块（约 500 万字）的文档 0.6 秒打开，输入和滚动都不卡。带版本历史与双栏对比，支持跨块选区。数据默认保存在浏览器里，也可以接入可嵌入任意后端的文档服务核心，在多台设备间增量同步、共享版本历史。
 
-在线演示：<https://yueditor.yumg.cn/>（英文版在 `/en`；`?bench=100000` 载入一篇 10 万块的生成文档）
+在线演示：<https://yueditor.yumg.cn/>（英文版在 `/en`；`?bench=100000` 载入一篇 10 万块的生成文档）；画板在 `/board`
 
-仓库分为三部分：
+仓库分为四部分：
 
 - **`packages/folio/`**：编辑器本身，以 [`@yumg/yueditor`](https://www.npmjs.com/package/@yumg/yueditor) 发布到 npm，不依赖 TanStack、i18next 或 Tailwind。它提供原生挂载 API `createEditor()`、React 组件 `<FolioEditor />`、不含 UI 的核心 `@yumg/yueditor/core`，不依赖 React 的模块化入口 `@yumg/yueditor/modular`，以及只读渲染器 `@yumg/yueditor/render`（另有 `render-react`、`render-vue`、`render-server`）。用法、配置项和自定义方式见 [packages/folio/README.md](packages/folio/README.md)。
 - **`packages/server/`**：文档服务核心 `@yumg/yueditor-server`，给编辑器提供增量同步、冲突检测、服务端版本与恢复。它不是一个后端应用，而是一组嵌进宿主后端的函数：Web 标准的 `Request → Response` 处理器，可挂到 Hono、Express 等框架上，存储可用内存、SQLite（`node:sqlite`）或 PostgreSQL，鉴权由宿主决定。接入方式见 [packages/server/README.md](packages/server/README.md)。
-- **`src/`**：基于 TanStack Start 模板的演示站。它像普通项目一样通过 `@folio/editor/react` 引入编辑器（`src/components/EditorPage.tsx`；`@folio/editor` 是指向 `packages/folio/src` 的别名），并负责路由、SEO、页面主题和语言切换。中文站点在 `/`，英文站点在 `/en`；文档自动保存在浏览器的 IndexedDB。
+- **`packages/board/`**：无限画布画板 `@yumg/yueboard`（尚未发布到 npm），风格类似 iOS 的无边记：手写、便笺、形状、连线、文本和图片。零依赖，可以单独使用（原生、React、Vue、CDN），也可以作为一个块放进编辑器。用法见 [packages/board/README.md](packages/board/README.md)。
+- **`src/`**：基于 TanStack Start 模板的演示站。它像普通项目一样通过 `@folio/editor/react` 引入编辑器（`src/components/EditorPage.tsx`；`@folio/editor` 是指向 `packages/folio/src` 的别名），并负责路由、SEO、页面主题和语言切换。中文站点在 `/`，英文站点在 `/en`；文档自动保存在浏览器的 IndexedDB。`/board` 是单独使用的画板（`src/routes/board.tsx`），编辑器的 `/` 菜单里也有画板。
 
 编辑器不使用组件库，图标全部为内联 SVG，样式完全隔离（类名带 `fo-` 前缀）。
 
@@ -113,6 +114,16 @@ packages/server/src/
 ├── versions.ts     服务端版本：复用编辑器的版本存储，存储接口是 KVStore
 ├── order.ts cursor.ts validate.ts  排序键、游标、请求校验
 └── storage/        存储：内存、SQL（SQLite / PostgreSQL）、node:sqlite 执行器、一致性测试套件
+
+packages/board/src/
+├── index.ts        入口：createBoard、openBoard、数据与导出
+├── block.ts        入口：编辑器的画板块（点开时才下载画板）
+├── react.tsx vue.ts render.ts  入口：组件封装；只生成 SVG，不含编辑代码
+├── open.ts         openBoard：全屏打开
+├── core/           纯逻辑：数据模型与检查、笔迹、几何、文字换行、绘制图元、SVG、编辑、撤销栈
+├── view/           画布绘制、指针与键盘输入、命中判断、图片与本地保存
+├── ui/             工具条、面板、菜单、图标、颜色
+└── style.css       全部样式（`yb-` 前缀）
 ```
 
 要点：
@@ -143,6 +154,15 @@ defineBlock<{ src: string }>({
 });
 ```
 
+画板就是这样接进来的，它在单独的包里，编辑器不依赖它：
+
+```ts
+import { boardBlock } from "@yumg/yueboard/block";
+import "@yumg/yueboard/style.css";
+
+defineBlock(boardBlock());
+```
+
 视图也可以是 React 组件；不提供 `toMarkdown` 时，块以 ```` ```block:<type> ```` 加 JSON 的形式无损保存在 Markdown 中。详见包文档。
 
 ## 命令
@@ -156,6 +176,7 @@ defineBlock<{ src: string }>({
 | `pnpm test` | Vitest：Markdown 往返、行内运算、编辑命令、撤销与源码同步、BlockTree、虚拟列表、版本 diff 与存储、文案、自定义块 |
 | `cd packages/folio && pnpm build` | 构建编辑器包（按需分包 ESM、单文件 ESM、CDN IIFE/UMD、样式和类型声明） |
 | `cd packages/server && pnpm build` | 构建服务核心包（ESM 与类型声明；先构建编辑器包，类型声明要用它的） |
+| `cd packages/board && pnpm build` | 构建画板包（ESM、CDN IIFE、样式和类型声明） |
 | `pnpm typecheck` | TypeScript 检查 |
 | `pnpm check` | Biome 检查（格式化可用 `pnpm biome check --write`） |
 | `pnpm test:e2e` | Playwright（需先 `pnpm exec playwright install chromium`），含 ESM 分包、CDN 单文件和慢网下载失败检查 |
@@ -181,6 +202,8 @@ defineBlock<{ src: string }>({
 - [文档服务核心（Server Core）](docs/design/2026-12-10-server-core.md)：定位与边界、`blocks/v1` 模型、增量同步与冲突表、服务端版本与恢复、策略与鉴权、存储接口、客户端、以后怎么接 CRDT
 - [分包、按需加载与加载失败的处理](docs/design/2026-12-10-code-splitting.md)：拆成哪些文件、什么时候下载、哪些能配置、网络慢和下载失败时的界面、编辑器本身的加载与服务端渲染、模块化入口、检查方法
 - [移动端键盘工具栏与原生 app 接入](docs/design/2026-12-23-mobile-keyboard-toolbar.md)：网页版的布局、按钮顺序与键盘处理（已实现），原生工具栏的接口与消息协议（设计）
+- [画板（Yueboard）](docs/design/2026-12-23-board.md)：为什么是独立的包、绘制与笔迹的存法、在文档里全屏编辑、有意没做的部分
+- [浮岛毛玻璃（Float Glass）UI 设计规范](docs/design/float-glass-ui.md)：画板的界面风格，给其他项目和 agent 复用：令牌、组件、弹层、动效、图标、检查清单，以及画板全部功能与细节
 - [超大文档编辑设计](docs/design/2026-12-08-large-doc-collab-design.md)：块模型、虚拟滚动、版本与块级 diff、跨块选区与输入法；协作部分只是预留
 - [输入法与跨块选区原型](docs/design/ime-spike.md)：原型结论与手测清单（`prototypes/ime-selection/index.html`）
 - [性能基线](docs/design/perf-baseline.md)

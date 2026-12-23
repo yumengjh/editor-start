@@ -807,6 +807,8 @@ defineBlock<{ src: string }>({
 
 Markdown 转换：不写 `schema.toMarkdown` 时，块会以 ```` ```block:video ```` 加 JSON 的形式无损保存；需要自定义语法时，提供 `schema.toMarkdown`、`schema.toHtml` 和 `schema.parsers`。含行内文本的块设 `schema.content: true`，再用 `registerTextBlock` 复用富文本编辑器。
 
+现成的例子：画板 [`@yumg/yueboard`](../board/README.md)（尚未发布到 npm）用 `defineBlock(boardBlock())` 就能加进来，文档里显示静态图，点开后全屏手写、贴便笺、画流程图。
+
 ### 只用核心
 
 ```ts

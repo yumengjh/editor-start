@@ -1,0 +1,876 @@
+/*
+ * Yueboard. Class names start with "yb-" and variables with "--yb-"; nothing
+ * outside the board is touched. Override the variables on .yb to restyle it.
+ */
+
+.yb,
+.yb-dialog {
+	--yb-paper: #fbfbfd;
+	--yb-ink: #1c1c1e;
+	--yb-soft: #6c6c70;
+	--yb-accent: #007aff;
+	--yb-danger: #ff3b30;
+	--yb-mark: rgb(60 60 67 / 0.17);
+	--yb-glass: rgb(255 255 255 / 0.76);
+	--yb-rim: rgb(255 255 255 / 0.9);
+	--yb-edge: rgb(0 0 0 / 0.07);
+	--yb-fill: rgb(118 118 128 / 0.13);
+	--yb-press: rgb(118 118 128 / 0.2);
+	--yb-raised: #fff;
+	--yb-line: rgb(60 60 67 / 0.16);
+	--yb-shadow: 0 8px 30px rgb(20 25 45 / 0.13), 0 1px 4px rgb(20 25 45 / 0.07);
+	--yb-spring: cubic-bezier(0.3, 1.45, 0.5, 1);
+	--yb-font:
+		-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+		"Helvetica Neue", "Segoe UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+}
+@supports (transition-timing-function: linear(0, 1)) {
+	.yb {
+		--yb-spring: linear(
+			0,
+			0.21 9%,
+			0.62 20%,
+			0.9 30%,
+			1.02 40%,
+			1.045 48%,
+			1.03 60%,
+			1.005 76%,
+			1
+		);
+	}
+}
+.yb[data-theme="dark"] {
+	--yb-paper: #1c1c1e;
+	--yb-ink: #fff;
+	--yb-soft: #a1a1a8;
+	--yb-accent: #0a84ff;
+	--yb-danger: #ff453a;
+	--yb-mark: rgb(235 235 245 / 0.15);
+	--yb-glass: rgb(50 50 54 / 0.76);
+	--yb-rim: rgb(255 255 255 / 0.13);
+	--yb-edge: rgb(0 0 0 / 0.4);
+	--yb-fill: rgb(118 118 128 / 0.28);
+	--yb-press: rgb(118 118 128 / 0.42);
+	--yb-raised: #6a6a70;
+	--yb-line: rgb(235 235 245 / 0.16);
+	--yb-shadow: 0 8px 30px rgb(0 0 0 / 0.42), 0 1px 4px rgb(0 0 0 / 0.3);
+}
+@media (prefers-color-scheme: dark) {
+	.yb[data-theme="auto"] {
+		--yb-paper: #1c1c1e;
+		--yb-ink: #fff;
+		--yb-soft: #a1a1a8;
+		--yb-accent: #0a84ff;
+		--yb-danger: #ff453a;
+		--yb-mark: rgb(235 235 245 / 0.15);
+		--yb-glass: rgb(50 50 54 / 0.76);
+		--yb-rim: rgb(255 255 255 / 0.13);
+		--yb-edge: rgb(0 0 0 / 0.4);
+		--yb-fill: rgb(118 118 128 / 0.28);
+		--yb-press: rgb(118 118 128 / 0.42);
+		--yb-raised: #6a6a70;
+		--yb-line: rgb(235 235 245 / 0.16);
+		--yb-shadow: 0 8px 30px rgb(0 0 0 / 0.42), 0 1px 4px rgb(0 0 0 / 0.3);
+	}
+}
+
+.yb {
+	position: relative;
+	container: yb / size;
+	width: 100%;
+	height: 100%;
+	min-height: 16rem;
+	overflow: hidden;
+	overscroll-behavior: contain;
+	outline: none;
+	color: var(--yb-ink);
+	font: 400 15px / 1.35 var(--yb-font);
+	-webkit-font-smoothing: antialiased;
+	-webkit-tap-highlight-color: transparent;
+	-webkit-touch-callout: none;
+	-webkit-user-select: none;
+	user-select: none;
+}
+.yb *,
+.yb-embed * {
+	box-sizing: border-box;
+}
+.yb-dock[hidden] {
+	display: none;
+}
+
+/* ------------------------------- surface ------------------------------- */
+
+.yb-surface {
+	position: absolute;
+	inset: 0;
+	/* Keeps the marker's blending inside the board. */
+	isolation: isolate;
+	overflow: hidden;
+	background-color: var(--yb-paper);
+	background-size: var(--yb-step) var(--yb-step);
+	touch-action: none;
+}
+.yb-surface[data-background="dots"] {
+	background-image: radial-gradient(
+		circle at center,
+		var(--yb-mark) 1.1px,
+		transparent 1.6px
+	);
+}
+.yb-surface[data-background="grid"] {
+	background-image:
+		linear-gradient(to right, var(--yb-mark) 1px, transparent 1px),
+		linear-gradient(to bottom, var(--yb-mark) 1px, transparent 1px);
+}
+.yb-surface[data-background="lines"] {
+	background-image: linear-gradient(
+		to bottom,
+		var(--yb-mark) 1px,
+		transparent 1px
+	);
+}
+.yb-scene,
+.yb-live {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	transform-origin: 0 0;
+	pointer-events: none;
+}
+.yb-field {
+	position: absolute;
+	top: 0;
+	left: 0;
+	margin: 0;
+	padding: 0;
+	overflow: hidden;
+	border: 0;
+	border-radius: 0;
+	outline: none;
+	background: none;
+	box-shadow: none;
+	letter-spacing: normal;
+	overflow-wrap: anywhere;
+	resize: none;
+	transform-origin: 0 0;
+	caret-color: var(--yb-accent);
+	cursor: text;
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+/* -------------------------------- glass -------------------------------- */
+
+.yb-layer {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	pointer-events: none;
+}
+.yb-layer > * {
+	pointer-events: auto;
+}
+.yb-glass {
+	border-radius: 26px;
+	background: var(--yb-glass);
+	box-shadow:
+		inset 0 0.5px 0 0.5px var(--yb-rim),
+		0 0 0 0.5px var(--yb-edge),
+		var(--yb-shadow);
+	-webkit-backdrop-filter: blur(22px) saturate(1.8);
+	backdrop-filter: blur(22px) saturate(1.8);
+}
+.yb button {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+	touch-action: manipulation;
+}
+.yb button:disabled {
+	opacity: 0.3;
+	cursor: default;
+}
+.yb :is(button, input):focus-visible,
+.yb-embed:focus-visible {
+	outline: 2.5px solid var(--yb-accent, #007aff);
+	outline-offset: 1px;
+}
+.yb-btn {
+	display: grid;
+	place-items: center;
+	width: 44px;
+	height: 44px;
+	border-radius: 22px;
+	transition:
+		background 0.18s,
+		scale 0.4s var(--yb-spring);
+}
+.yb-btn:active:not(:disabled) {
+	background: var(--yb-press);
+	scale: 0.9;
+}
+.yb-btn[aria-expanded] {
+	background: var(--yb-fill);
+	color: var(--yb-accent);
+}
+@media (hover: hover) {
+	.yb-btn:hover:not(:disabled) {
+		background: var(--yb-fill);
+	}
+}
+
+.yb-top-left,
+.yb-top-right,
+.yb-zoom {
+	position: absolute;
+	display: flex;
+	align-items: center;
+}
+.yb-top-left {
+	top: calc(12px + env(safe-area-inset-top));
+	left: calc(12px + env(safe-area-inset-left));
+}
+.yb-top-right {
+	top: calc(12px + env(safe-area-inset-top));
+	right: calc(12px + env(safe-area-inset-right));
+	gap: 10px;
+}
+.yb .yb-done {
+	height: 44px;
+	padding: 0 19px;
+	border-radius: 22px;
+	background: var(--yb-accent);
+	box-shadow: var(--yb-shadow);
+	color: #fff;
+	font-weight: 600;
+	font-size: 16px;
+	transition:
+		filter 0.18s,
+		scale 0.4s var(--yb-spring);
+}
+.yb-done:active {
+	filter: brightness(0.9);
+	scale: 0.95;
+}
+.yb-zoom {
+	bottom: calc(18px + env(safe-area-inset-bottom));
+	left: calc(12px + env(safe-area-inset-left));
+}
+.yb-zoom .yb-btn {
+	width: 38px;
+	height: 38px;
+}
+.yb .yb-zoom-value {
+	min-width: 50px;
+	height: 38px;
+	font-size: 13px;
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+}
+/* Fingers pinch; the row belongs to the tools on a narrow board. */
+@container yb (max-width: 720px) {
+	.yb-zoom {
+		display: none;
+	}
+}
+
+/* ------------------------------ tool bars ------------------------------ */
+
+.yb-dock,
+.yb-tray {
+	position: absolute;
+	bottom: calc(14px + env(safe-area-inset-bottom));
+	left: 50%;
+	display: flex;
+	translate: -50% 0;
+	transition:
+		translate 0.5s var(--yb-spring),
+		scale 0.5s var(--yb-spring),
+		opacity 0.2s,
+		visibility 0.2s;
+}
+.yb-dock {
+	gap: 4px;
+	padding: 5px;
+	border-radius: 30px;
+}
+.yb-dock .yb-btn {
+	width: 50px;
+	height: 48px;
+	border-radius: 25px;
+}
+.yb-tray {
+	align-items: flex-end;
+	gap: 12px;
+	height: 78px;
+	padding: 0 12px;
+	border-radius: 28px;
+}
+.yb:not([data-mode="draw"]) .yb-tray {
+	translate: -50% 60%;
+	scale: 0.86;
+	opacity: 0;
+	visibility: hidden;
+}
+.yb[data-mode="draw"] .yb-dock {
+	translate: -50% 30%;
+	scale: 0.86;
+	opacity: 0;
+	visibility: hidden;
+}
+
+/* The pens stand in the tray and rise above its edge when picked. */
+.yb-pens {
+	--yb-tip: var(--yb-ink);
+	display: flex;
+	align-self: flex-end;
+	height: 100px;
+	overflow: hidden;
+	/* Follows the bottom corners of the tray. */
+	border-radius: 0 0 14px 20px;
+	margin-left: -4px;
+	pointer-events: none;
+}
+.yb .yb-pen {
+	width: 40px;
+	height: 100px;
+	padding-top: 4px;
+	pointer-events: auto;
+	clip-path: inset(22px 0 0);
+	outline-offset: -4px;
+}
+.yb-pen svg {
+	display: block;
+	margin: 0 auto;
+	translate: 0 38px;
+	filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.28));
+	transition: translate 0.45s var(--yb-spring);
+}
+.yb .yb-pen[aria-pressed="true"] {
+	clip-path: none;
+}
+.yb-pen[aria-pressed="true"] svg {
+	translate: 0 12px;
+}
+@media (hover: hover) {
+	.yb-pen:not([aria-pressed="true"]):hover svg {
+		translate: 0 31px;
+	}
+}
+.yb-tray-colors {
+	display: grid;
+	grid-template-columns: repeat(3, 26px);
+	gap: 8px;
+	align-self: center;
+	transition: opacity 0.2s;
+}
+.yb-tray-colors[inert] {
+	opacity: 0.3;
+}
+.yb .yb-finish {
+	align-self: center;
+	width: 38px;
+	height: 38px;
+	background: var(--yb-accent);
+	color: #fff;
+}
+@media (hover: hover) {
+	.yb .yb-finish:hover:not(:disabled) {
+		background: var(--yb-accent);
+		filter: brightness(1.08);
+	}
+}
+@container yb (max-width: 380px) {
+	.yb-tray {
+		gap: 8px;
+		padding: 0 9px;
+	}
+	.yb .yb-pen {
+		width: 36px;
+	}
+	.yb-tray-colors {
+		grid-template-columns: repeat(3, 24px);
+		gap: 6px;
+	}
+}
+
+.yb-bar {
+	position: absolute;
+	top: 0;
+	left: 0;
+	display: flex;
+	align-items: center;
+	gap: 1px;
+	padding: 3px;
+	border-radius: 23px;
+	transform-origin: 50% 100%;
+	transition:
+		opacity 0.16s,
+		scale 0.36s var(--yb-spring),
+		visibility 0.16s;
+}
+.yb-bar[data-open="false"] {
+	opacity: 0;
+	scale: 0.9;
+	visibility: hidden;
+}
+.yb-bar .yb-btn {
+	width: 40px;
+	height: 38px;
+	border-radius: 19px;
+}
+.yb-bar svg {
+	width: 21px;
+	height: 21px;
+}
+.yb-sep {
+	width: 1px;
+	height: 20px;
+	margin: 0 4px;
+	background: var(--yb-line);
+}
+.yb-dot {
+	width: 23px;
+	height: 23px;
+	border-radius: 50%;
+	background: var(--yb-color, var(--yb-ink));
+	box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 0.2);
+}
+.yb-dot.yb-ring {
+	border: 5px solid var(--yb-color, var(--yb-ink));
+	background: none;
+	box-shadow: none;
+}
+
+/* ------------------------------- popover ------------------------------- */
+
+.yb-popover {
+	position: absolute;
+	max-width: calc(100% - 16px);
+	max-height: calc(100% - 16px);
+	overflow: auto;
+	overscroll-behavior: contain;
+	border-radius: 22px;
+	scrollbar-width: none;
+	transition:
+		opacity 0.18s,
+		scale 0.38s var(--yb-spring);
+}
+@starting-style {
+	.yb-popover {
+		opacity: 0;
+		scale: 0.8;
+	}
+}
+.yb-popover[data-closing] {
+	opacity: 0;
+	scale: 0.92;
+	transition-timing-function: ease;
+	transition-duration: 0.16s;
+}
+.yb-menu {
+	width: 238px;
+	padding: 6px 0;
+}
+.yb-menu hr {
+	height: 1px;
+	margin: 6px 18px;
+	border: 0;
+	background: var(--yb-line);
+}
+.yb .yb-item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	width: calc(100% - 12px);
+	min-height: 40px;
+	margin: 0 6px;
+	padding: 0 12px;
+	border-radius: 13px;
+	text-align: start;
+}
+.yb-item-icon {
+	display: grid;
+}
+.yb-item:active:not(:disabled),
+.yb-item:focus-visible {
+	background: var(--yb-press);
+}
+@media (hover: hover) {
+	.yb-item:hover:not(:disabled) {
+		background: var(--yb-fill);
+	}
+}
+.yb .yb-danger {
+	color: var(--yb-danger);
+}
+.yb-menu-extra {
+	padding: 6px 12px 2px;
+}
+
+.yb-panel {
+	display: grid;
+	gap: 12px;
+	padding: 14px;
+}
+.yb-popover > .yb-colors {
+	padding: 14px;
+}
+.yb-swatches {
+	display: grid;
+	grid-template-columns: repeat(7, 28px);
+	gap: 10px;
+	justify-content: center;
+}
+.yb .yb-swatch {
+	position: relative;
+	width: 100%;
+	aspect-ratio: 1;
+	border-radius: 50%;
+	background: var(--yb-color);
+	box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 0.22);
+	transition: scale 0.35s var(--yb-spring);
+}
+.yb-swatch:active {
+	scale: 0.86;
+}
+.yb-swatch[aria-pressed="true"]::after {
+	position: absolute;
+	inset: -3.5px;
+	border: 2px solid var(--yb-accent);
+	border-radius: 50%;
+	content: "";
+}
+.yb .yb-auto {
+	background: linear-gradient(135deg, #1c1c1e 50%, #fff 50.5%);
+	box-shadow: 0 0 0 0.5px rgb(120 120 128 / 0.7);
+}
+.yb-tray .yb-auto {
+	background: var(--yb-ink);
+}
+.yb .yb-none {
+	background: linear-gradient(
+			to bottom right,
+			transparent 47%,
+			#ff3b30 47.5% 52.5%,
+			transparent 53%
+		)
+		#fff;
+}
+.yb .yb-wheel {
+	background:
+		radial-gradient(circle, #fff 0 12%, transparent 62%),
+		conic-gradient(
+			#ff3b30,
+			#ff9500,
+			#ffcc00,
+			#34c759,
+			#00c7be,
+			#007aff,
+			#af52de,
+			#ff2d55,
+			#ff3b30
+		);
+}
+.yb-grid {
+	display: grid;
+	grid-template-columns: repeat(12, 1fr);
+	margin-top: 14px;
+	overflow: hidden;
+	border-radius: 10px;
+	box-shadow: 0 0 0 0.5px var(--yb-line);
+}
+.yb .yb-cell {
+	aspect-ratio: 1;
+	background: var(--yb-color);
+}
+.yb-cell[aria-pressed="true"] {
+	z-index: 1;
+	border-radius: 3px;
+	box-shadow:
+		0 0 0 2.5px #fff,
+		0 0 3px 3px rgb(0 0 0 / 0.3);
+}
+.yb-custom,
+.yb-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 14px;
+	color: var(--yb-soft);
+	font-size: 14px;
+}
+.yb-custom {
+	margin-top: 12px;
+	color: var(--yb-accent);
+	cursor: pointer;
+}
+.yb-custom input {
+	width: 40px;
+	height: 28px;
+	padding: 0;
+	border: 0;
+	background: none;
+}
+
+.yb-slider {
+	flex: 1;
+	min-width: 120px;
+	max-width: 190px;
+	height: 28px;
+	margin: 0;
+	appearance: none;
+	background:
+		linear-gradient(
+			to right,
+			var(--yb-accent) var(--yb-share, 0%),
+			var(--yb-press) var(--yb-share, 0%)
+		)
+		center / 100% 4px no-repeat;
+	cursor: pointer;
+	touch-action: none;
+}
+.yb-slider::-webkit-slider-thumb {
+	width: 26px;
+	height: 26px;
+	appearance: none;
+	border-radius: 50%;
+	background: #fff;
+	box-shadow:
+		0 0 0 0.5px rgb(0 0 0 / 0.1),
+		0 3px 9px rgb(0 0 0 / 0.2);
+}
+.yb-slider::-moz-range-thumb {
+	width: 26px;
+	height: 26px;
+	border: 0;
+	border-radius: 50%;
+	background: #fff;
+	box-shadow:
+		0 0 0 0.5px rgb(0 0 0 / 0.1),
+		0 3px 9px rgb(0 0 0 / 0.2);
+}
+.yb-segments {
+	display: flex;
+	padding: 2px;
+	border-radius: 11px;
+	background: var(--yb-fill);
+}
+.yb .yb-segment {
+	display: grid;
+	flex: 1;
+	place-items: center;
+	height: 32px;
+	padding: 0 6px;
+	border-radius: 9px;
+	font-size: 13px;
+	transition: background 0.2s;
+}
+.yb-segment[aria-pressed="true"] {
+	background: var(--yb-raised);
+	box-shadow: 0 2px 7px rgb(0 0 0 / 0.13);
+}
+.yb-pair {
+	display: grid;
+	grid-auto-flow: column;
+	grid-auto-columns: 1fr;
+	gap: 10px;
+}
+.yb .yb-toggle {
+	display: grid;
+	place-items: center;
+	height: 36px;
+	border-radius: 11px;
+	background: var(--yb-fill);
+	transition: background 0.2s;
+}
+.yb .yb-toggle[aria-pressed="true"] {
+	background: var(--yb-accent);
+	color: #fff;
+}
+.yb-stepper {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	height: 36px;
+	border-radius: 11px;
+	background: var(--yb-fill);
+}
+.yb-stepper .yb-btn {
+	height: 36px;
+	border-radius: 11px;
+}
+.yb-stepper output {
+	min-width: 2ch;
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+}
+
+.yb-sizes {
+	display: flex;
+	gap: 4px;
+	padding: 8px;
+}
+.yb .yb-size {
+	display: grid;
+	place-items: center;
+	width: 44px;
+	height: 44px;
+	border-radius: 14px;
+}
+.yb-size span {
+	width: 26px;
+	height: var(--yb-size);
+	border-radius: 13px;
+	background: currentColor;
+	rotate: -35deg;
+}
+.yb-size[aria-pressed="true"] {
+	background: var(--yb-fill);
+	color: var(--yb-accent);
+}
+.yb-notes {
+	display: grid;
+	grid-template-columns: repeat(4, 54px);
+	gap: 12px;
+	padding: 16px;
+}
+.yb .yb-note {
+	height: 54px;
+	border-radius: 6px;
+	background: var(--yb-color);
+	box-shadow:
+		0 1px 2px rgb(0 0 0 / 0.12),
+		0 5px 12px rgb(0 0 0 / 0.1);
+	transition: scale 0.35s var(--yb-spring);
+}
+.yb-shapes {
+	display: grid;
+	grid-template-columns: repeat(5, 56px);
+	gap: 4px;
+	padding: 10px;
+}
+.yb .yb-shape {
+	display: grid;
+	place-items: center;
+	height: 54px;
+	border-radius: 14px;
+	color: var(--yb-soft);
+	transition:
+		background 0.18s,
+		scale 0.35s var(--yb-spring);
+}
+:is(.yb-note, .yb-shape):active {
+	scale: 0.88;
+}
+@media (hover: hover) {
+	.yb-shape:hover {
+		background: var(--yb-fill);
+		color: var(--yb-accent);
+	}
+	.yb-note:hover {
+		scale: 1.06;
+	}
+}
+
+.yb-layer > .yb-toast {
+	position: absolute;
+	top: calc(70px + env(safe-area-inset-top));
+	left: 50%;
+	max-width: calc(100% - 32px);
+	padding: 10px 18px;
+	border-radius: 20px;
+	background: rgb(44 44 46 / 0.92);
+	color: #fff;
+	font-size: 14px;
+	translate: -50% -12px;
+	opacity: 0;
+	pointer-events: none;
+	transition:
+		opacity 0.2s,
+		translate 0.45s var(--yb-spring);
+}
+.yb-toast[data-open="true"] {
+	translate: -50% 0;
+	opacity: 1;
+}
+
+/* ------------------------------ full screen ----------------------------- */
+
+.yb-dialog {
+	position: fixed;
+	inset: 0;
+	width: 100%;
+	max-width: none;
+	height: 100dvh;
+	max-height: none;
+	margin: 0;
+	padding: 0;
+	overflow: hidden;
+	border: 0;
+	background: none;
+}
+.yb-dialog::backdrop {
+	background: rgb(0 0 0 / 0.2);
+}
+
+/* ------------------------------ in a document --------------------------- */
+
+/* Named twice: the editor's own reset for buttons is as specific as a class. */
+.yb-embed.yb-embed {
+	display: block;
+	width: 100%;
+	margin: 0;
+	padding: 4px;
+	overflow: hidden;
+	border: 1px solid rgb(120 120 128 / 0.22);
+	border-radius: 14px;
+	background: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+	transition: border-color 0.2s;
+}
+.yb-embed.yb-embed[data-empty="true"] {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	min-height: 150px;
+	background:
+		radial-gradient(circle, rgb(120 120 128 / 0.22) 1.1px, transparent 1.6px)
+		center / 22px 22px;
+	font-size: 14px;
+}
+.yb-embed-icon {
+	display: grid;
+	place-items: center;
+	width: 44px;
+	height: 44px;
+	border-radius: 13px;
+	background: #007aff;
+	color: #fff;
+}
+.yb-embed.yb-embed:disabled {
+	cursor: default;
+}
+@media (hover: hover) {
+	.yb-embed.yb-embed:hover:enabled {
+		border-color: #007aff;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.yb *,
+	.yb-dialog {
+		/* biome-ignore lint/complexity/noImportantStyles: over every rule above */
+		transition-duration: 0.01ms !important;
+	}
+}
