@@ -236,6 +236,8 @@ export type KeyboardToolbarItemName =
 	| "copyMarkdown"
 	/** Selects the whole block; its grips then take in the ones around it. */
 	| "selectBlock"
+	/** Selects every block: the phone's own "Select all" stops at one. */
+	| "selectAll"
 	/** Opens the kinds of block to turn the current or selected blocks into. */
 	| "turnInto"
 	| "delete";
@@ -258,6 +260,7 @@ export const DEFAULT_KEYBOARD_TOOLBAR: KeyboardToolbarItems = {
 		"undo",
 		"redo",
 		"selectBlock",
+		"selectAll",
 		"image",
 		"numbered",
 		"bold",
@@ -279,6 +282,9 @@ export const DEFAULT_KEYBOARD_TOOLBAR: KeyboardToolbarItems = {
 		"copy",
 		"cut",
 		"selectBlock",
+		"bulleted",
+		"numbered",
+		"selectAll",
 		"underline",
 		"link",
 		"strike",
@@ -290,16 +296,19 @@ export const DEFAULT_KEYBOARD_TOOLBAR: KeyboardToolbarItems = {
 		"undo",
 		"redo",
 	],
+	// Another kind of list first. Levels come right after; Backspace at the
+	// start of an item goes back a level too.
 	list: [
-		"outdent",
-		"indent",
+		"bulleted",
+		"numbered",
 		"todo",
 		"format",
 		"undo",
 		"redo",
+		"indent",
+		"outdent",
 		"selectBlock",
-		"bulleted",
-		"numbered",
+		"selectAll",
 		"bold",
 		"heading",
 		"moveUp",
@@ -318,6 +327,7 @@ export const DEFAULT_KEYBOARD_TOOLBAR: KeyboardToolbarItems = {
 		"undo",
 		"redo",
 		"selectBlock",
+		"selectAll",
 		"addRowAbove",
 		"addColumnLeft",
 		"deleteRow",
@@ -333,21 +343,26 @@ export const DEFAULT_KEYBOARD_TOOLBAR: KeyboardToolbarItems = {
 		"undo",
 		"redo",
 		"selectBlock",
+		"selectAll",
 		"moveUp",
 		"moveDown",
 		"duplicate",
 		"delete",
 	],
+	// The lists only for blocks with text, which can become one.
 	block: [
+		"bulleted",
+		"numbered",
 		"moveUp",
 		"moveDown",
-		"turnInto",
-		"duplicate",
+		"copy",
 		"delete",
+		"turnInto",
+		"selectAll",
+		"duplicate",
+		"cut",
 		"undo",
 		"redo",
-		"copy",
-		"cut",
 		"copyMarkdown",
 	],
 	source: [
@@ -684,6 +699,12 @@ export interface FolioAPI {
 	 * above all. Shown in the "wysiwyg" and "split" modes.
 	 */
 	openFind(): void;
+	/**
+	 * Select the whole document as blocks, as pressing Ctrl/⌘A twice does: for a
+	 * button of your own. Only in the "wysiwyg" and "split" modes, and not when
+	 * read-only.
+	 */
+	selectAll(): void;
 
 	/**
 	 * Save the document as a version, named or not. Rejects when version

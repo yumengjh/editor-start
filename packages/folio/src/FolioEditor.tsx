@@ -526,6 +526,19 @@ function EditorRoot({
 			openImport: () => fileInput.current?.click(),
 			openHelp: () => setHelp(true),
 			openFind: () => openFind.current?.(),
+			selectAll: () => {
+				const { mode } = store.state;
+				if (
+					propsRef.current.readOnly ||
+					(mode !== "wysiwyg" && mode !== "split")
+				)
+					return;
+				// The caret goes, and the keyboard with it: blocks are selected now.
+				const active = document.activeElement;
+				if (active instanceof HTMLElement && rootRef.current?.contains(active))
+					active.blur();
+				store.selectAllBlocks();
+			},
 			saveVersion: (name) => versions.saveVersion(name),
 			listVersions: () => versions.listVersions(),
 			openHistory: () => versions.openHistory(),

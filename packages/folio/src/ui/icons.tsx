@@ -257,6 +257,20 @@ export const Icons = {
 		</>,
 		"SelectBlock",
 	),
+	SelectAll: make(
+		<>
+			<rect
+				x="4"
+				y="4"
+				width="16"
+				height="16"
+				rx="3"
+				strokeDasharray="3.2 2.6"
+			/>
+			<path d="M8.5 9h7M8.5 12h7M8.5 15h7" />
+		</>,
+		"SelectAll",
+	),
 	HideKeyboard: make(
 		<>
 			<rect x="3" y="3.5" width="18" height="11.5" rx="3" />

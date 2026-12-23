@@ -604,11 +604,22 @@ export default function KeyboardToolbar({
 			];
 		if (name in BLOCK_BUTTONS) {
 			const { type, Icon, label, props } = BLOCK_BUTTONS[name];
+			// Of whole blocks, those that can change; an image is not among them.
+			const chosen = blocksSelected
+				? convertibleIds(store, targetBlockIds(store))
+				: null;
+			if (chosen && !chosen.length) return null;
 			return [
 				Icon,
 				t(label),
 				() => format.setType(type, props),
-				{ on: format.is(type), disabled: !format.typeEnabled },
+				{
+					// Of several, only when all are: tapping then takes it off.
+					on: chosen
+						? chosen.every((id) => store.get(id)?.type === type)
+						: format.is(type),
+					disabled: !format.typeEnabled,
+				},
 			];
 		}
 		switch (name) {
@@ -768,6 +779,16 @@ export default function KeyboardToolbar({
 						const ids = targetBlockIds(store);
 						fieldOf(root.current)?.blur();
 						store.select(ids);
+					},
+				];
+			case "selectAll":
+				return [
+					Icons.SelectAll,
+					t("keyboard.selectAll"),
+					() => {
+						setPanel(null);
+						fieldOf(root.current)?.blur();
+						store.selectAllBlocks();
 					},
 				];
 			case "turnInto":

@@ -181,6 +181,7 @@ export const zh: Messages = {
 		show: "回到键盘",
 		check: "勾选",
 		selectBlock: "选择块",
+		selectAll: "全选",
 		copy: "复制",
 		cut: "剪切",
 		heading: "标题",

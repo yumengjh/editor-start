@@ -183,6 +183,7 @@ export const en = {
 		show: "Back to the keyboard",
 		check: "Check off",
 		selectBlock: "Select block",
+		selectAll: "Select all",
 		copy: "Copy",
 		cut: "Cut",
 		heading: "Heading",

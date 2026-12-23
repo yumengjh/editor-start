@@ -523,8 +523,8 @@ test("buttons follow the caret, and style, undo and redo stay in place", async (
 
 	await caret(page, 2, 0);
 	await expect.poll(async () => (await names()).slice(0, 6)).toEqual([
-		"减少缩进",
-		"增加缩进",
+		"无序列表",
+		"有序列表",
 		"待办列表",
 		...fixed,
 	]);
@@ -612,7 +612,7 @@ test("everything on the desktop toolbar can be reached", async ({ page }) => {
 	await expect(button(page, "链接")).toBeVisible();
 	const found = new Set(await labels(".fo-dock"));
 	await caret(page, 1, 1);
-	await expect(button(page, "无序列表")).toBeVisible();
+	await expect(button(page, "增加缩进")).toBeVisible();
 	for (const label of await labels(".fo-dock")) found.add(label);
 	await button(page, "插入").tap();
 	for (const label of await labels(".fo-dock-panel")) found.add(label);
@@ -1234,6 +1234,103 @@ test("taps never zoom: touch-action, field sizes, and the touchZoom option", asy
 	await open(page, value, "{ touchZoom: true }");
 	expect((await check()).actions).toContain("auto");
 	expect(await gestures()).toEqual([true, true]);
+});
+
+test("select all takes every block, also those a finger cannot type in", async ({
+	page,
+}) => {
+	const text = "# 题\n\n一\n\n![图](/a.svg)\n\n- 二\n\n| 甲 | 乙 |\n| --- | --- |\n| 丙 | 丁 |";
+	await open(page, text);
+	const before = await markdown(page);
+	await caret(page, 1, 1);
+	await button(page, "全选").tap();
+	await expect(selected(page)).toHaveCount(5);
+	await expect(page.locator("[data-rich]:focus")).toHaveCount(0);
+	await expect(page.locator(".fo-range-grip")).toHaveCount(2);
+
+	// A tap on text goes back to writing.
+	await rich(page, 1).tap();
+	await expect(selected(page)).toHaveCount(0);
+
+	// From one block to all; copying and deleting them is in reach.
+	await page.setViewportSize({ width: 360, height: 640 });
+	await button(page, "选择块").tap();
+	await expect(selected(page)).toHaveCount(1);
+	await button(page, "全选").tap();
+	await expect(selected(page)).toHaveCount(5);
+	await bar(page)
+		.locator(".fo-dock-items")
+		.evaluate((el) => el.scrollTo(0, 0));
+	await expect(button(page, "复制")).toBeInViewport({ ratio: 1 });
+	await button(page, "删除").tap();
+	expect((await markdown(page)).trim()).toBe("");
+	await run(page, (w) => w.a.undo());
+	expect(await markdown(page)).toBe(before);
+});
+
+test("lists change kind with one tap, wherever they are selected", async ({
+	page,
+}) => {
+	await open(page, "- 一\n  - 二\n- 三\n\n正文\n\n![图](/a.svg)");
+	const bulleted = button(page, "无序列表");
+	const numbered = button(page, "有序列表");
+	// The caret in an item: only that one.
+	await caret(page, 2, 1);
+	await expect(bulleted).toHaveAttribute("aria-pressed", "true");
+	await expect(numbered).toBeInViewport({ ratio: 1 });
+	await numbered.tap();
+	expect(await markdown(page)).toContain("- 一\n  - 二\n1. 三");
+	await expect(rich(page, 2)).toBeFocused();
+	await bulleted.tap();
+
+	// Whole items: all of them, with their levels.
+	const take = (from: number, to: number) =>
+		page.evaluate(
+			([from, to]) => {
+				// biome-ignore lint/suspicious/noExplicitAny: the test page's handle
+				const api = (window as any).a;
+				const ids = api.getBlocks().map((b: { id: string }) => b.id);
+				api.setSelection({ kind: "blocks", anchor: ids[from], focus: ids[to] });
+			},
+			[from, to],
+		);
+	await button(page, "选择块").tap();
+	await take(0, 2);
+	await expect(bulleted).toHaveAttribute("aria-pressed", "true");
+	await expect(numbered).toBeInViewport({ ratio: 1 });
+	await numbered.tap();
+	expect(await markdown(page)).toMatch(/^1\. 一\n {2,3}1\. 二\n2\. 三\n/);
+	await expect(selected(page)).toHaveCount(3);
+	await expect(numbered).toHaveAttribute("aria-pressed", "true");
+	await expect(bulleted).toHaveAttribute("aria-pressed", "false");
+
+	// Once more takes the list off; the buttons stay under the finger.
+	await numbered.tap();
+	expect(await markdown(page)).toMatch(/^一\n\n二/);
+	await bulleted.tap();
+	expect(await markdown(page)).toMatch(/^- 一\n {2}- 二\n- 三\n/);
+
+	// Of mixed blocks neither is on; an image alone cannot become a list.
+	await take(2, 3);
+	await expect(bulleted).toHaveAttribute("aria-pressed", "false");
+	await take(4, 4);
+	await expect(button(page, "上移")).toBeVisible();
+	await expect(bulleted).toHaveCount(0);
+});
+
+test("a host's own button selects all, except when read-only", async ({
+	page,
+}) => {
+	await open(page, "一\n\n二\n\n三");
+	await rich(page).tap();
+	await run(page, (w) => w.a.selectAll());
+	await expect(selected(page)).toHaveCount(3);
+	await expect(page.locator("[data-rich]:focus")).toHaveCount(0);
+	await expect(button(page, "复制")).toBeVisible();
+
+	await open(page, "一\n\n二", "{ readOnly: true }");
+	await run(page, (w) => w.a.selectAll());
+	await expect(selected(page)).toHaveCount(0);
 });
 
 test("a host's own button opens find, without shortcuts", async ({ page }) => {
