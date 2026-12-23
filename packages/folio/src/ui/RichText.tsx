@@ -898,7 +898,12 @@ export function scrollCaretIntoView(el: HTMLElement) {
 	const top = rect.top || el.getBoundingClientRect().top;
 	const bottom = rect.bottom || el.getBoundingClientRect().bottom;
 	const margin = 80;
-	if (top < box.top + margin) scroller.scrollTop -= box.top + margin - top;
+	// Room a page keeps free for its own controls over the text.
+	const above = Math.max(
+		margin,
+		Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0,
+	);
+	if (top < box.top + above) scroller.scrollTop -= box.top + above - top;
 	else if (bottom > box.bottom - margin)
 		scroller.scrollTop += bottom - (box.bottom - margin);
 }

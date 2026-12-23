@@ -3,7 +3,7 @@
  *
  * An outside skin: it only overrides the editor's published class names, and
  * works without the script next to it (which adds the light that follows the
- * finger and the exit animation). See README.md.
+ * finger). See README.md.
  */
 
 /* ------------------------------ material ------------------------------ */
@@ -99,8 +99,9 @@
 		0 0 0 0.5px var(--lg-edge),
 		inset 0 0 14px var(--lg-rim-soft),
 		inset 0 -6px 12px -8px var(--lg-rim-soft);
-	transition: transform 0.5s var(--lg-spring);
-	animation: lg-frame-in 0.55s var(--lg-spring) backwards;
+	transition:
+		transform 0.5s var(--lg-spring),
+		opacity 0.2s;
 }
 /* The bright rim: light caught at two corners, and near the finger. */
 .folio-layer .fo-dock-bar::before {
@@ -125,8 +126,9 @@
 		linear-gradient(#000 0 0) content-box exclude,
 		linear-gradient(#000 0 0);
 	/* Moves with the glass. */
-	transition: transform 0.5s var(--lg-spring);
-	animation: lg-frame-in 0.55s var(--lg-spring) backwards;
+	transition:
+		transform 0.5s var(--lg-spring),
+		opacity 0.2s;
 }
 /* The light under the finger: over the glass and the lens, under the icons.
    No mix-blend-mode here: it would cut the glass off from what is behind it. */
@@ -218,26 +220,6 @@
 	transition-duration: 0.45s, 0.25s, 0.12s;
 }
 
-/* Icons pop in one after another: on opening, and when the buttons change. */
-.folio-layer .fo-dock-bar svg {
-	animation: lg-pop 0.5s var(--lg-spring) backwards;
-}
-.folio-layer .fo-dock-items > :nth-child(2) svg {
-	animation-delay: 25ms;
-}
-.folio-layer .fo-dock-items > :nth-child(3) svg {
-	animation-delay: 50ms;
-}
-.folio-layer .fo-dock-items > :nth-child(4) svg {
-	animation-delay: 75ms;
-}
-.folio-layer .fo-dock-items > :nth-child(5) svg {
-	animation-delay: 100ms;
-}
-.folio-layer .fo-dock-items > :nth-child(n + 6) svg {
-	animation-delay: 125ms;
-}
-
 /* ------------------------------- panels ------------------------------- */
 
 .folio-layer .fo-dock-panel {
@@ -305,46 +287,33 @@
 	display: none;
 }
 
-/* ------------------------------- leaving ------------------------------ */
+/* -------------------------- coming and going -------------------------- */
 
-/* A copy the script leaves behind for a moment when the toolbar goes away. */
-.folio-layer .fo-dock[data-lg-leaving] {
-	pointer-events: none;
+/* The editor keeps the toolbar for a moment after it is done with it. */
+.folio-layer .fo-dock {
+	transition: visibility 0.2s;
 }
-.folio-layer .fo-dock[data-lg-leaving] * {
-	animation: none;
+.folio-layer .fo-dock :is(.fo-dock-bar, .fo-dock-panel) {
+	transition: opacity 0.2s;
 }
-.folio-layer .fo-dock[data-lg-leaving]::before,
-.folio-layer .fo-dock[data-lg-leaving] .fo-dock-bar::before,
-.folio-layer .fo-dock[data-lg-leaving] :is(.fo-dock-bar > *, .fo-dock-panel) {
-	animation: lg-out 0.26s cubic-bezier(0.4, 0, 0.9, 0.5) forwards;
+.folio-layer .fo-dock:not([data-open]) :is(.fo-dock-bar, .fo-dock-panel) {
+	opacity: 0;
+}
+.folio-layer .fo-dock:not([data-open])::before,
+.folio-layer .fo-dock:not([data-open]) .fo-dock-bar::before {
+	opacity: 0;
+	transform: translateY(16px) scale(0.92);
+	transition:
+		transform 0.2s ease-in,
+		opacity 0.2s;
 }
 
-@keyframes lg-frame-in {
-	from {
-		opacity: 0;
-		transform: translateY(18px) scale(0.86, 0.7);
-	}
-}
-@keyframes lg-pop {
-	from {
-		opacity: 0;
-		transform: translateY(6px) scale(0.5);
-	}
-}
 @keyframes lg-panel-in {
 	from {
 		opacity: 0;
 		transform: translateY(26px) scale(0.95);
 	}
 }
-@keyframes lg-out {
-	to {
-		opacity: 0;
-		transform: translateY(16px) scale(0.92);
-	}
-}
-
 @media (prefers-reduced-motion: reduce) {
 	.folio-layer .fo-dock,
 	.folio-layer .fo-dock *,

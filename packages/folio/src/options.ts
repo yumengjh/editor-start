@@ -461,6 +461,14 @@ export interface FolioOptions {
 	 */
 	keyboardToolbar?: boolean | "auto" | Partial<KeyboardToolbarItems>;
 	/**
+	 * Where that toolbar's panels (insert, text style, emoji, turn into) open.
+	 * "keyboard" (default): in the place of the keyboard. "popover": above the
+	 * toolbar, out of their button, while the keyboard stays. With too little
+	 * room above the toolbar, as on a phone held sideways, a popover takes the
+	 * keyboard's place too.
+	 */
+	keyboardPanels?: "keyboard" | "popover";
+	/**
 	 * Zooming the page by touch inside the editor. "pinch" (default): only
 	 * with two fingers; tapping buttons quickly or opening a field never
 	 * zooms. `false`: not at all, for apps. `true`: whatever the browser does.

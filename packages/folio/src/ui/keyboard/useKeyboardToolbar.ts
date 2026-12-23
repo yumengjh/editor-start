@@ -7,9 +7,12 @@ import {
 } from "react";
 import type { EmojiGroup, FolioOptions } from "../../options";
 import { retryableImport } from "../lazyImport";
+import { keyboardViewport } from "./viewport";
 
 export interface KeyboardToolbarProps {
 	items: FolioOptions["keyboardToolbar"];
+	/** Panels open above the toolbar instead of in the keyboard's place. */
+	popover: boolean;
 	emojis?: EmojiGroup[];
 }
 
@@ -45,6 +48,8 @@ export function useKeyboardToolbar(
 	const wanted = !readOnly && (option === true || (option !== false && touch));
 	useEffect(() => {
 		if (!wanted) return;
+		// Before anything has the focus: the height without a keyboard.
+		keyboardViewport.read();
 		let live = true;
 		importToolbar().then(
 			(module) => live && setToolbar(() => module.default),

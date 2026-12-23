@@ -773,6 +773,7 @@ function EditorRoot({
 				{keyboardBar.Toolbar ? (
 					<keyboardBar.Toolbar
 						items={props.keyboardToolbar}
+						popover={props.keyboardPanels === "popover"}
 						emojis={Array.isArray(props.emojis) ? props.emojis : undefined}
 					/>
 				) : null}

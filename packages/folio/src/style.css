@@ -710,6 +710,15 @@
 	outline: none;
 	cursor: text;
 }
+/* A click anywhere below a short text goes on writing: the list fills the page. */
+.fo-page-write {
+	display: flex;
+	flex-direction: column;
+	min-height: 100%;
+}
+.fo-page-write > .fo-block-list {
+	flex: 1 0 auto;
+}
 .fo-blocks {
 	position: relative;
 }
@@ -1396,6 +1405,11 @@ body.fo-dragging-blocks * {
 	-webkit-user-select: none;
 	-webkit-tap-highlight-color: transparent;
 }
+/* Mounted, but waiting for the keyboard or just left. */
+.fo-dock:not([data-open]) {
+	visibility: hidden;
+	pointer-events: none;
+}
 .fo-dock:not([data-keyboard]) {
 	padding-bottom: env(safe-area-inset-bottom);
 }
@@ -1448,6 +1462,55 @@ body.fo-dragging-blocks * {
 .fo-dock-panel.fit {
 	height: auto;
 	max-height: min(60vh, 400px);
+}
+/* keyboardPanels: "popover". */
+.fo-dock-backdrop {
+	position: absolute;
+	right: 0;
+	bottom: 100%;
+	left: 0;
+	height: 100vh;
+}
+.fo-dock-popover {
+	position: absolute;
+	bottom: 100%;
+	box-sizing: border-box;
+	width: min(100% - 16px, 380px);
+	max-height: min(
+		calc(var(--fo-room, 60vh) - env(safe-area-inset-top) - 18px),
+		340px
+	);
+	margin-bottom: 8px;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	border-radius: 16px;
+	background: var(--fo-bg-1);
+	box-shadow: var(--fo-shadow);
+	transform: scale(var(--from, 0.16));
+	opacity: 0;
+	transition:
+		transform 0.2s ease-in,
+		opacity 0.2s;
+}
+/* These change the text at the caret: leave room for that line. */
+.fo-dock-popover:not([data-panel="insert"]) {
+	max-height: min(
+		calc(var(--fo-room, 60vh) - env(safe-area-inset-top) - 88px),
+		340px
+	);
+}
+.fo-dock-popover[data-open] {
+	transform: none;
+	opacity: 1;
+	transition:
+		transform 0.32s cubic-bezier(0.2, 0.9, 0.25, 1),
+		opacity 0.12s;
+}
+@media (prefers-reduced-motion: reduce) {
+	.fo-dock-popover,
+	.fo-dock-popover[data-open] {
+		transition: none;
+	}
 }
 .fo-dock-grid button.on {
 	color: var(--fo-primary);

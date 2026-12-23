@@ -49,7 +49,7 @@ import {
 import { getSourceEditor } from "../source/registry";
 import { DEFAULT_LINE_HEIGHT, type InlineMark, useFormat } from "../useFormat";
 import type { KeyboardToolbarProps } from "./useKeyboardToolbar";
-import { KeyboardViewport } from "./viewport";
+import { keyboardViewport as viewport } from "./viewport";
 
 /** What stands in for the keyboard; "keys" waits for it to slide back in. */
 type Panel = "insert" | "format" | "emoji" | "turnInto" | "keys";
@@ -69,6 +69,22 @@ const ALIGNS: [Align, IconComponent][] = [
 	["justify", Icons.AlignJustify],
 ];
 
+/** Until the keyboard has come up, or is known not to. */
+const KEYBOARD_WAIT_MS = 600;
+/** It may close and open again as the focus moves. */
+const KEYBOARD_GONE_MS = 200;
+/** As long as styles may take to move the toolbar away. */
+const LEAVE_MS = 320;
+/** The same for a popover. */
+const POPOVER_LEAVE_MS = 260;
+/** With less room above the toolbar, a panel goes where the keyboard is. */
+const POPOVER_ROOM = 240;
+/** A sliding keyboard reports its height again within this time. */
+const KEYBOARD_STILL_MS = 120;
+/** What a press puts the focus in, or does something of its own with. */
+const TAKES_FOCUS =
+	"[data-rich], input, textarea, select, button, a, summary, video, audio, [contenteditable='true'], [data-select-on-click]";
+
 const fieldOf = (root: HTMLElement | null) => {
 	const active = document.activeElement;
 	return active instanceof HTMLElement &&
@@ -81,6 +97,7 @@ const fieldOf = (root: HTMLElement | null) => {
 export default function KeyboardToolbar({
 	items,
 	emojis,
+	popover,
 }: KeyboardToolbarProps) {
 	const runtime = useRuntime();
 	const { store, t, root, layer, keyboard, options } = runtime;
@@ -102,9 +119,23 @@ export default function KeyboardToolbar({
 	const [panel, setPanel] = useState<Panel | null>(null);
 	const panelRef = useRef(panel);
 	panelRef.current = panel;
-	const [viewport] = useState(() => new KeyboardViewport());
+	/** The panel is a popover: the keyboard stays, and nothing else moves. */
+	const [floats, setFloats] = useState(false);
+	const floatsRef = useRef(floats);
+	floatsRef.current = floats;
+	/** The popovers to draw: the open one, and those on their way out. */
+	const [popovers, setPopovers] = useState<Panel[]>([]);
+	if (floats && panel && !popovers.includes(panel))
+		setPopovers([...popovers, panel]);
 	const dock = useRef<HTMLDivElement>(null);
-	const visible = mode !== "preview" && (focused || blocksSelected);
+	/** There is something to act on. */
+	const wanted = mode !== "preview" && (focused || blocksSelected);
+	const wantedRef = useRef(wanted);
+	wantedRef.current = wanted;
+	/** Shown; it is mounted a moment before and after, to travel with the keyboard. */
+	const [open, setOpen] = useState(false);
+	const [mounted, setMounted] = useState(false);
+	if (wanted && !mounted) setMounted(true);
 
 	/* ------------------------------ focus ------------------------------ */
 
@@ -133,6 +164,32 @@ export default function KeyboardToolbar({
 			window.clearTimeout(timer);
 			document.removeEventListener("focusin", now);
 			document.removeEventListener("focusout", later);
+		};
+	}, [root]);
+
+	// A tap beside the text would take the focus and give it back a moment
+	// later: the keyboard and the toolbar would leave and come again.
+	useEffect(() => {
+		const element = root.current;
+		if (!element) return;
+		let touch = false;
+		const onPointerDown = (e: PointerEvent) => {
+			touch = e.pointerType === "touch";
+		};
+		const onMouseDown = (e: MouseEvent) => {
+			if (
+				touch &&
+				e.target instanceof Element &&
+				!e.target.closest(TAKES_FOCUS) &&
+				fieldOf(element)
+			)
+				e.preventDefault();
+		};
+		element.addEventListener("pointerdown", onPointerDown, true);
+		element.addEventListener("mousedown", onMouseDown);
+		return () => {
+			element.removeEventListener("pointerdown", onPointerDown, true);
+			element.removeEventListener("mousedown", onMouseDown);
 		};
 	}, [root]);
 
@@ -178,18 +235,24 @@ export default function KeyboardToolbar({
 	const openPanel = useCallback(
 		(next: Panel) => {
 			if (!fieldOf(root.current)) focusEnd(store);
-			if (!panelRef.current || panelRef.current === "keys") refocus(false);
+			const top = dock.current?.getBoundingClientRect().top ?? 0;
+			const inPlace = panelRef.current && !floatsRef.current;
+			const float = popover && !inPlace && top >= POPOVER_ROOM;
+			setFloats(float);
+			if (!float && (!inPlace || panelRef.current === "keys")) refocus(false);
 			setPanel(next);
 			// Its emoji button is likely next.
 			if (next === "insert" && options.emojis) EmojiPanel.preload();
 		},
-		[refocus, root, store, options.emojis],
+		[refocus, root, store, options.emojis, popover],
 	);
 	// Selected blocks have no keyboard to come back to.
 	useEffect(() => {
 		if (!blocksSelected && panelRef.current === "turnInto") setPanel(null);
 	}, [blocksSelected]);
 	const showKeys = useCallback(() => {
+		// It never left.
+		if (floatsRef.current) return setPanel(null);
 		setPanel("keys");
 		refocus(true);
 	}, [refocus]);
@@ -207,13 +270,34 @@ export default function KeyboardToolbar({
 	// Tapping the text goes back to typing.
 	useEffect(() => {
 		const element = root.current;
-		if (!element || !panel || panel === "keys") return;
+		if (!element || !panel || panel === "keys" || floats) return;
 		const onClick = (e: MouseEvent) => {
 			if (e.target instanceof Element && e.target.closest(FIELD)) showKeys();
 		};
 		element.addEventListener("click", onClick);
 		return () => element.removeEventListener("click", onClick);
-	}, [root, panel, showKeys]);
+	}, [root, panel, floats, showKeys]);
+
+	useEffect(() => {
+		if (popovers.every((name) => floats && name === panel)) return;
+		const timer = window.setTimeout(
+			() =>
+				setPopovers((all) => all.filter((name) => floats && name === panel)),
+			POPOVER_LEAVE_MS,
+		);
+		return () => window.clearTimeout(timer);
+	}, [popovers, floats, panel]);
+	useEffect(() => {
+		if (!floats || !panel) return;
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key !== "Escape") return;
+			e.preventDefault();
+			e.stopPropagation();
+			setPanel(null);
+		};
+		document.addEventListener("keydown", onKey, true);
+		return () => document.removeEventListener("keydown", onKey, true);
+	}, [floats, panel]);
 
 	// Without a keyboard to wait for (a hardware one), stop waiting.
 	useEffect(() => {
@@ -229,16 +313,27 @@ export default function KeyboardToolbar({
 		(reflow: boolean) => {
 			const el = dock.current;
 			const editor = root.current;
-			const view = viewport.read();
 			if (!el || !editor) return;
-			if (view.open && panelRef.current === "keys") setPanel(null);
+			const inPlace = panelRef.current && !floatsRef.current;
+			// The panel keeps its height, and the toolbar its place, until the
+			// keyboard is all the way up: following it there and back is a bounce.
+			viewport.hold = Boolean(inPlace);
+			const view = viewport.read();
+			if (view.whole && panelRef.current === "keys") setPanel(null);
 			el.toggleAttribute("data-keyboard", view.open);
 			el.style.setProperty("--fo-panel", `${viewport.panelHeight}px`);
 			// A panel sits where the keyboard is, also while that slides away.
-			const height = panelRef.current ? viewport.full : view.height;
+			const height = inPlace ? viewport.full : view.height;
 			const size = el.offsetHeight;
 			const top = view.top + height - size;
 			el.style.transform = `translateY(${top}px)`;
+			el.style.setProperty("--fo-room", `${top - view.top}px`);
+			if (!el.hasAttribute("data-placed")) {
+				// Styles may animate moves, but not the one to the first place.
+				el.getBoundingClientRect();
+				el.setAttribute("data-placed", "");
+			}
+			if (!wantedRef.current) return;
 			setDockTop(top);
 			if (!reflow) return;
 			editor.style.setProperty("--fo-dock", "0px");
@@ -257,20 +352,68 @@ export default function KeyboardToolbar({
 			if (field?.matches("[data-rich]")) scrollCaretIntoView(field);
 			reveal(field, top);
 		},
-		[root, viewport],
+		[root],
 	);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: opening a panel changes the dock's height
 	useLayoutEffect(() => {
-		if (visible) place(true);
-	}, [visible, panel, place]);
+		if (wanted) place(true);
+	}, [wanted, panel, floats, place]);
+
+	// With the keyboard on its way, wait for it: shown at once, the toolbar
+	// would be at the bottom first and jump. A hardware keyboard never comes.
+	useEffect(() => {
+		if (!wanted) {
+			setOpen(false);
+			const timer = window.setTimeout(() => setMounted(false), LEAVE_MS);
+			return () => window.clearTimeout(timer);
+		}
+		if (blocksSelected || panel || viewport.read().open) {
+			setOpen(true);
+			return;
+		}
+		const timer = window.setTimeout(() => setOpen(true), KEYBOARD_WAIT_MS);
+		return () => window.clearTimeout(timer);
+	}, [wanted, blocksSelected, panel]);
 
 	useEffect(() => {
 		// Also while hidden: this is when the full height is seen.
 		viewport.read();
 		const vv = window.visualViewport;
 		let frame = 0;
-		const onResize = () => place(true);
+		let keyboardOpen = viewport.read().open;
+		let width = window.innerWidth;
+		let closed = 0;
+		let still = 0;
+		const onResize = () => {
+			place(true);
+			window.clearTimeout(closed);
+			window.clearTimeout(still);
+			const { open } = viewport.read();
+			// Another keyboard than before, not as high: up when it stands still.
+			if (open && panelRef.current === "keys")
+				still = window.setTimeout(
+					// Another panel may have been opened by now.
+					() => setPanel((now) => (now === "keys" ? null : now)),
+					KEYBOARD_STILL_MS,
+				);
+			const had = keyboardOpen && width === window.innerWidth;
+			keyboardOpen = open;
+			width = window.innerWidth;
+			if (open) {
+				if (wantedRef.current) setOpen(true);
+				return;
+			}
+			// Put away with the system's own button or gesture, which leaves the
+			// focus in the text: the writing is over, and so is the toolbar.
+			const inPlace = () => panelRef.current && !floatsRef.current;
+			if (!had || inPlace()) return;
+			closed = window.setTimeout(() => {
+				const field = fieldOf(root.current);
+				if (field && !inPlace() && getSelection()?.isCollapsed !== false)
+					field.blur();
+			}, KEYBOARD_GONE_MS);
+		};
 		const onScroll = () => place(false);
 		const onSelection = () => {
 			if (frame || !dock.current) return;
@@ -286,23 +429,54 @@ export default function KeyboardToolbar({
 		document.addEventListener("selectionchange", onSelection);
 		return () => {
 			cancelAnimationFrame(frame);
+			window.clearTimeout(closed);
+			window.clearTimeout(still);
 			vv?.removeEventListener("resize", onResize);
 			vv?.removeEventListener("scroll", onScroll);
 			window.removeEventListener("resize", onResize);
 			document.removeEventListener("selectionchange", onSelection);
 		};
-	}, [place, viewport, root]);
+	}, [place, root]);
+
+	// What changes the text at the caret leaves that line in view.
+	useEffect(() => {
+		if (!floats || !panel || panel === "insert") return;
+		const field = fieldOf(root.current);
+		const over = dock.current?.querySelector<HTMLElement>(
+			`.fo-dock-popover[data-panel="${panel}"]`,
+		);
+		if (field && over) return showAbove(field, over);
+	}, [floats, panel, root]);
 
 	useEffect(() => {
-		if (!visible) return;
+		if (!wanted) return;
 		const editor = root.current;
 		return () => {
 			editor?.style.removeProperty("--fo-dock");
 			setDockTop(null);
 		};
-	}, [visible, root]);
+	}, [wanted, root]);
 
-	if (!visible) return null;
+	// On its way out it keeps the buttons it had.
+	const shown = useRef<ReactNode>(null);
+	if (!mounted) return null;
+	const frame = (content: ReactNode) => {
+		shown.current = content;
+		return createPortal(
+			// biome-ignore lint/a11y/noStaticElementInteractions: a press between the buttons must not take the focus either
+			<div
+				ref={dock}
+				className="fo-dock"
+				data-open={open && wanted ? "" : undefined}
+				inert={!wanted}
+				onMouseDown={keepFocus}
+			>
+				{content}
+			</div>,
+			layer,
+		);
+	};
+	if (!wanted) return frame(shown.current);
 
 	/* ----------------------------- commands ---------------------------- */
 
@@ -352,8 +526,7 @@ export default function KeyboardToolbar({
 	};
 	const insert = (item: SlashItem) => {
 		if (item.action) return openPanel("emoji");
-		setPanel("keys");
-		refocus(true);
+		showKeys();
 		format.insert(item.type, item.props, item.id);
 	};
 	const copyMarkdown = () => {
@@ -378,6 +551,8 @@ export default function KeyboardToolbar({
 	const hide = () => {
 		setPanel(null);
 		fieldOf(root.current)?.blur();
+		// Not after the moment left for the focus to come back: leave with the keyboard.
+		setFocused(false);
 		store.clearSelection();
 	};
 
@@ -387,7 +562,7 @@ export default function KeyboardToolbar({
 		icon: IconComponent,
 		label: string,
 		run: () => void,
-		state?: { on?: boolean; disabled?: boolean },
+		state?: { on?: boolean; expanded?: boolean; disabled?: boolean },
 	];
 	const action = (name: KeyboardToolbarItemName): Action | null | undefined => {
 		if (name in MARKS) {
@@ -438,7 +613,7 @@ export default function KeyboardToolbar({
 					Icons.TextStyle,
 					t("keyboard.format"),
 					() => (panel === "format" ? showKeys() : openPanel("format")),
-					{ on: panel === "format" },
+					{ expanded: panel === "format" },
 				];
 			case "heading": {
 				const levels = format.typeItems.filter((i) => i.type === "heading");
@@ -470,7 +645,7 @@ export default function KeyboardToolbar({
 							Icons.Smile,
 							t("emoji.title"),
 							() => (panel === "emoji" ? showKeys() : openPanel("emoji")),
-							{ on: panel === "emoji" },
+							{ expanded: panel === "emoji" },
 						]
 					: null;
 			case "highlight":
@@ -598,11 +773,13 @@ export default function KeyboardToolbar({
 					() => {
 						if (panel === "turnInto")
 							blocksSelected ? setPanel(null) : showKeys();
-						else if (blocksSelected) setPanel("turnInto");
-						else openPanel("turnInto");
+						else if (blocksSelected) {
+							setFloats(popover);
+							setPanel("turnInto");
+						} else openPanel("turnInto");
 					},
 					{
-						on: panel === "turnInto",
+						expanded: panel === "turnInto",
 						disabled: !convertibleIds(store, targetBlockIds(store)).length,
 					},
 				];
@@ -628,14 +805,58 @@ export default function KeyboardToolbar({
 	const inserts = offeredSlashItems(options)
 		.filter((item) => !STYLES.includes(item.id))
 		.sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group));
-	const open =
+	const panelOpen =
+		!floats &&
 		panel !== null &&
 		panel !== "keys" &&
 		!(panel === "turnInto" && blocksSelected);
 
-	return createPortal(
-		// biome-ignore lint/a11y/noStaticElementInteractions: a press between the buttons must not take the focus either
-		<div ref={dock} className="fo-dock" onMouseDown={keepFocus}>
+	const panelContent = (name: Panel) =>
+		name === "insert" ? (
+			<div className="fo-dock-grid">
+				{inserts.map((item) => {
+					const Icon = item.icon;
+					return (
+						<button
+							key={item.id}
+							type="button"
+							onMouseDown={keepFocus}
+							onClick={() => insert(item)}
+						>
+							<span className="fo-dock-tile">
+								<Icon size={24} />
+							</span>
+							{t(item.label)}
+						</button>
+					);
+				})}
+			</div>
+		) : name === "turnInto" ? (
+			<TurnIntoPanel />
+		) : name === "format" ? (
+			<FormatPanel format={format} table={table()} />
+		) : name === "emoji" ? (
+			<LazyBoundary part="emoji" kind="fill" onClose={showKeys}>
+				<EmojiPanel
+					anchor={null}
+					groups={emojis}
+					onPick={pickEmoji}
+					onClose={showKeys}
+				/>
+			</LazyBoundary>
+		) : null;
+
+	return frame(
+		<>
+			{popovers.length ? (
+				// Over the text: a tap beside the popover closes it, and nothing else.
+				// biome-ignore lint/a11y/noStaticElementInteractions: Escape does the same
+				<div
+					className="fo-dock-backdrop"
+					onPointerDown={() => setPanel(null)}
+					onMouseDown={keepFocus}
+				/>
+			) : null}
 			<div
 				className="fo-dock-bar"
 				role="toolbar"
@@ -643,7 +864,7 @@ export default function KeyboardToolbar({
 			>
 				<BarButton
 					label={t("toolbar.insert")}
-					on={panel === "insert"}
+					expanded={panel === "insert"}
 					onClick={() =>
 						panel === "insert" ? showKeys() : openPanel("insert")
 					}
@@ -659,57 +880,87 @@ export default function KeyboardToolbar({
 					))}
 				</div>
 				<BarButton
-					label={t(open ? "keyboard.show" : "keyboard.hide")}
-					onClick={open ? showKeys : hide}
+					label={t(panelOpen ? "keyboard.show" : "keyboard.hide")}
+					onClick={panelOpen ? showKeys : hide}
 				>
-					{open ? (
+					{panelOpen ? (
 						<Icons.Keyboard size={22} />
 					) : (
 						<Icons.HideKeyboard size={22} />
 					)}
 				</BarButton>
 			</div>
-			{panel ? (
+			{popovers.map((name) => (
+				<Popover key={name} name={name} open={floats && name === panel}>
+					{panelContent(name)}
+				</Popover>
+			))}
+			{panel && !floats ? (
 				<div
 					className={`fo-dock-panel${panel === "turnInto" && blocksSelected ? " fit" : ""}`}
 				>
-					{panel === "insert" ? (
-						<div className="fo-dock-grid">
-							{inserts.map((item) => {
-								const Icon = item.icon;
-								return (
-									<button
-										key={item.id}
-										type="button"
-										onMouseDown={keepFocus}
-										onClick={() => insert(item)}
-									>
-										<span className="fo-dock-tile">
-											<Icon size={24} />
-										</span>
-										{t(item.label)}
-									</button>
-								);
-							})}
-						</div>
-					) : panel === "turnInto" ? (
-						<TurnIntoPanel />
-					) : panel === "format" ? (
-						<FormatPanel format={format} table={table()} />
-					) : panel === "emoji" ? (
-						<LazyBoundary part="emoji" kind="fill" onClose={showKeys}>
-							<EmojiPanel
-								anchor={null}
-								groups={emojis}
-								onPick={pickEmoji}
-								onClose={showKeys}
-							/>
-						</LazyBoundary>
-					) : null}
+					{panelContent(panel)}
 				</div>
 			) : null}
-		</div>,
-		layer,
+		</>,
+	);
+}
+
+/**
+ * A panel above the toolbar. It grows out of the middle of its button, from
+ * about the button's size, and goes back there. Turned around half way, it
+ * goes on from where it is.
+ */
+function Popover({
+	name,
+	open,
+	children,
+}: {
+	name: string;
+	open: boolean;
+	children: ReactNode;
+}) {
+	const ref = useRef<HTMLDivElement>(null);
+	useLayoutEffect(() => {
+		const el = ref.current;
+		const dock = el?.closest(".fo-dock");
+		if (!el || !dock) return;
+		if (!open) {
+			el.removeAttribute("data-open");
+			return;
+		}
+		const place = () => {
+			const bar = dock.getBoundingClientRect();
+			const buttons = [...dock.querySelectorAll(".fo-dock-bar .fo-icon-btn")];
+			const middle = (button?: Element) => {
+				const box = button?.getBoundingClientRect();
+				return box ? box.left + box.width / 2 - bar.left : 0;
+			};
+			// Its button may be out of sight, or gone: then from "+".
+			let x = middle(buttons.find((b) => b.ariaExpanded === "true"));
+			if (x < 12 || x > bar.width - 12) x = middle(buttons[0]);
+			const box = getComputedStyle(el);
+			const edge = Number.parseFloat(box.getPropertyValue("--edge")) || 8;
+			const most = bar.width - el.offsetWidth - edge;
+			const left = Math.max(edge, Math.min(x - el.offsetWidth / 2, most));
+			const strip = dock.querySelector<HTMLElement>(".fo-dock-bar");
+			const gap = Number.parseFloat(box.marginBottom) || 0;
+			const down = gap + (strip?.offsetHeight ?? 0) / 2;
+			el.style.left = `${left}px`;
+			el.style.transformOrigin = `${x - left}px calc(100% + ${down}px)`;
+			el.style.setProperty("--from", `${Math.max(0.16, 44 / el.offsetWidth)}`);
+		};
+		place();
+		// The first look is the small one, so that there is a way to go.
+		el.getBoundingClientRect();
+		el.setAttribute("data-open", "");
+		window.addEventListener("resize", place);
+		return () => window.removeEventListener("resize", place);
+	}, [open]);
+	return (
+		<div ref={ref} className="fo-dock-popover" data-panel={name} inert={!open}>
+			{children}
+		</div>
 	);
 }
 
@@ -748,6 +999,47 @@ function TurnIntoPanel() {
 	);
 }
 
+/**
+ * Scroll the caret's line out from under a popover, but not under what floats
+ * at the top. At the end of a text there is nothing left to scroll: that room
+ * is lent. When the popover closes, the text goes back to where it was.
+ */
+function showAbove(field: HTMLElement, popover: HTMLElement) {
+	const scroller = field.closest<HTMLElement>("[data-scroller]");
+	const line = field.matches("[data-rich]") ? caretRect(field) : null;
+	const bar = popover.parentElement?.getBoundingClientRect();
+	if (!scroller || !line || !bar) return;
+	const gap = Number.parseFloat(getComputedStyle(popover).marginBottom) || 0;
+	const bottom = bar.top - gap - popover.offsetHeight;
+	const top =
+		scroller.getBoundingClientRect().top +
+		(Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0);
+	const by = Math.min(line.bottom + 12 - bottom, line.top - top);
+	if (by <= 0) return;
+	const before = scroller.scrollTop;
+	const missing = before + by - (scroller.scrollHeight - scroller.clientHeight);
+	if (missing > 0) scroller.style.paddingBottom = `${Math.ceil(missing)}px`;
+	const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches
+		? "auto"
+		: "smooth";
+	const to = before + by;
+	let taken = false;
+	const take = () => {
+		taken = true;
+	};
+	scroller.addEventListener("touchmove", take, { passive: true });
+	scroller.scrollTo({ top: to, behavior });
+	return () => {
+		scroller.removeEventListener("touchmove", take);
+		// Back to where it was, unless someone has scrolled on since.
+		if (!taken) scroller.scrollTo({ top: before, behavior });
+		if (missing > 0)
+			window.setTimeout(() => {
+				scroller.style.paddingBottom = "";
+			}, 400);
+	};
+}
+
 /** Scroll whatever scrolls so that the caret is above the dock. */
 function reveal(field: HTMLElement | null, dockTop: number) {
 	if (!field) return;
@@ -768,12 +1060,15 @@ function reveal(field: HTMLElement | null, dockTop: number) {
 function BarButton({
 	label,
 	on,
+	expanded,
 	disabled,
 	onClick,
 	children,
 }: {
 	label: string;
 	on?: boolean;
+	/** It opens a panel, which is open or not. */
+	expanded?: boolean;
 	disabled?: boolean;
 	onClick(): void;
 	children: ReactNode;
@@ -781,9 +1076,10 @@ function BarButton({
 	return (
 		<button
 			type="button"
-			className={`fo-icon-btn${on ? " on" : ""}`}
+			className={`fo-icon-btn${on || expanded ? " on" : ""}`}
 			aria-label={label}
 			aria-pressed={on}
+			aria-expanded={expanded}
 			disabled={disabled}
 			onMouseDown={keepFocus}
 			onClick={onClick}

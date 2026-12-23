@@ -133,6 +133,92 @@ test("the toolbar sits on the keyboard and the text stays above it", async ({
 	).toBe("");
 });
 
+/** Counts how often the toolbar was added, and shown. */
+const watchDock = (page: Page) =>
+	page.evaluate(() => {
+		const seen = { added: 0, opened: 0, tops: [] as number[] };
+		Object.assign(window, { seen });
+		new MutationObserver((records) => {
+			for (const { type, target, addedNodes } of records) {
+				if (type === "childList") {
+					for (const node of addedNodes)
+						if (node instanceof Element && node.matches(".fo-dock")) seen.added++;
+				} else if (
+					target instanceof Element &&
+					target.matches(".fo-dock[data-open]")
+				) {
+					seen.opened++;
+					seen.tops.push(target.getBoundingClientRect().bottom);
+				}
+			}
+		}).observe(document.body, {
+			childList: true,
+			subtree: true,
+			attributes: true,
+			attributeFilter: ["data-open"],
+		});
+	});
+
+test("the toolbar waits for the keyboard, and stays through taps beside the text", async ({
+	page,
+}) => {
+	await open(page, "一\n\n二");
+	await watchDock(page);
+	await rich(page).tap();
+	await expect(page.locator(".fo-dock")).toHaveCount(1);
+	await expect(page.locator(".fo-dock")).toBeHidden();
+	await keyboard(page, KEYBOARD);
+	await expect(bar(page)).toBeVisible();
+	const height = page.viewportSize()?.height ?? 0;
+
+	// Below the last block, slowly: the field used to lose the focus on the way.
+	await page.evaluate(() => {
+		Object.assign(window, { lost: 0 });
+		document.addEventListener("focusout", (e) => {
+			if (!e.relatedTarget) (window as unknown as { lost: number }).lost++;
+		});
+	});
+	const area = await page.locator(".fo-page").boundingBox();
+	// The margin beside a line: nothing to do there, and nothing lost.
+	const line = await rich(page, 1).boundingBox();
+	await page.touchscreen.tap(4, (line?.y ?? 0) + 8);
+	await expect(rich(page)).toBeFocused();
+	expect(await run(page, (w) => w.lost)).toBe(0);
+	// Below the text: on in a new line.
+	await page.touchscreen.tap((area?.x ?? 0) + 100, 240);
+	await expect(rich(page, 2)).toBeFocused();
+	await page.waitForTimeout(400);
+	const seen = await run(page, (w) => w.seen);
+	expect(seen.added).toBe(1);
+	expect(seen.opened).toBe(1);
+	// Shown in its place on the keyboard, not at the bottom first.
+	expect(seen.tops[0]).toBeCloseTo(height - KEYBOARD, 0);
+});
+
+test("the toolbar leaves with a keyboard that the system put away", async ({
+	page,
+}) => {
+	await open(page, "一\n\n二");
+	await rich(page).tap();
+	await keyboard(page, KEYBOARD);
+	await expect(bar(page)).toBeVisible();
+	// Closed and open again as the focus moves on: nothing happens.
+	await keyboard(page, 0);
+	await rich(page, 1).tap();
+	await keyboard(page, KEYBOARD);
+	await page.waitForTimeout(400);
+	await expect(rich(page, 1)).toBeFocused();
+	await expect(bar(page)).toBeVisible();
+
+	// Android's back button: the focus stays in the text.
+	await keyboard(page, 0);
+	await expect(rich(page, 1)).not.toBeFocused();
+	await expect(page.locator(".fo-dock")).toHaveCount(0);
+	await rich(page, 1).tap();
+	await keyboard(page, KEYBOARD);
+	await expect(bar(page)).toBeVisible();
+});
+
 test("a panel takes the keyboard's place and keeps the caret", async ({
 	page,
 }) => {
@@ -160,6 +246,161 @@ test("a panel takes the keyboard's place and keeps the caret", async ({
 	await page.locator(".fo-dock-panel").getByText("待办", { exact: false }).tap();
 	await page.keyboard.type("买水");
 	expect(await markdown(page)).toBe("开头中结尾\n\n- [ ] 买水\n");
+});
+
+/** Every place the toolbar's buttons have from now on, frame by frame. */
+const watchBar = (page: Page) =>
+	page.evaluate(() => {
+		const tops = new Set<number>();
+		Object.assign(window, { tops });
+		const look = () => {
+			const bar = document.querySelector(".fo-dock-bar");
+			if (bar) tops.add(Math.round(bar.getBoundingClientRect().top));
+			requestAnimationFrame(look);
+		};
+		look();
+	});
+const barTops = (page: Page) =>
+	run(page, (w) => [...w.tops]) as Promise<number[]>;
+
+test("from a panel back to a sliding keyboard, the toolbar does not move", async ({
+	page,
+}) => {
+	await open(page, "一");
+	await rich(page).tap();
+	await keyboard(page, KEYBOARD);
+	await expect(bar(page)).toBeVisible();
+	await watchBar(page);
+	// Inside the page: sent one by one, a busy computer would let the keyboard
+	// stand still halfway, and the toolbar is right to go there then.
+	const slide = (heights: number[]) =>
+		page.evaluate(async (steps) => {
+			for (const height of steps) {
+				(window as unknown as { keyboard(h: number): void }).keyboard(height);
+				await new Promise((done) => setTimeout(done, 30));
+			}
+		}, heights);
+	await button(page, "插入").tap();
+	await slide([250, 180, 130, 60, 0]);
+	await button(page, "回到键盘").tap();
+	await slide([60, 130, 180, 250, KEYBOARD]);
+	await expect(page.locator(".fo-dock-panel")).toHaveCount(0);
+	expect(await barTops(page)).toHaveLength(1);
+	// Another keyboard, not as high: the toolbar goes there once it stands.
+	await button(page, "插入").tap();
+	await slide([130, 0]);
+	await button(page, "回到键盘").tap();
+	await slide([130, 200, 240]);
+	await expect(page.locator(".fo-dock-panel")).toHaveCount(0);
+	await expect.poll(() => barTops(page)).toHaveLength(2);
+});
+
+test("popover panels leave the keyboard, the caret and the toolbar alone", async ({
+	page,
+}) => {
+	await open(page, "一二三", '{ keyboardPanels: "popover" }');
+	await caret(page, 0, 2);
+	await keyboard(page, KEYBOARD);
+	await expect(bar(page)).toBeVisible();
+	await watchBar(page);
+	const popover = page.locator(".fo-dock-popover[data-open]");
+	const lost = await page.evaluateHandle(() => {
+		const seen: string[] = [];
+		document.addEventListener("focusout", () => seen.push("focusout"));
+		return seen;
+	});
+
+	await button(page, "插入").tap();
+	await expect(popover).toBeVisible();
+	await expect(button(page, "插入")).toHaveAttribute("aria-expanded", "true");
+	await expect(button(page, "收起键盘")).toBeVisible();
+	await page.waitForTimeout(400);
+	const box = await popover.boundingBox();
+	const plus = await button(page, "插入").boundingBox();
+	const strip = await bar(page).boundingBox();
+	expect(box?.x).toBeGreaterThanOrEqual(8);
+	expect(box?.y).toBeGreaterThanOrEqual(0);
+	expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThan(strip?.y ?? 0);
+	// It grows out of the middle of its button.
+	const [x, y] = await popover.evaluate((el) =>
+		getComputedStyle(el).transformOrigin.split(" ").map(Number.parseFloat),
+	);
+	expect((box?.x ?? 0) + x).toBeCloseTo((plus?.x ?? 0) + (plus?.width ?? 0) / 2, 0);
+	expect((box?.y ?? 0) + y).toBeCloseTo((strip?.y ?? 0) + (strip?.height ?? 0) / 2, 0);
+
+	// One at a time; the same button, Escape and a tap beside it close it.
+	await button(page, "文字样式").tap();
+	await expect(page.locator(".fo-dock-popover")).toHaveCount(1);
+	await popover.getByRole("button", { name: "粗体" }).tap();
+	await expect(popover).toBeVisible();
+	await button(page, "文字样式").tap();
+	await expect(page.locator(".fo-dock-popover")).toHaveCount(0);
+	await button(page, "插入").tap();
+	await page.keyboard.press("Escape");
+	await expect(page.locator(".fo-dock-popover")).toHaveCount(0);
+	await button(page, "插入").tap();
+	await expect(popover).toBeVisible();
+	await page.touchscreen.tap(200, 30);
+	await expect(page.locator(".fo-dock-popover")).toHaveCount(0);
+
+	await expect(rich(page)).toBeFocused();
+	expect(await lost.jsonValue()).toEqual([]);
+	expect(await rich(page).getAttribute("inputmode")).toBeNull();
+	expect(
+		await page.evaluate(() => window.getSelection()?.anchorOffset),
+	).toBeGreaterThan(0);
+	expect(await barTops(page)).toHaveLength(1);
+
+	await button(page, "插入").tap();
+	await popover.getByRole("button", { name: "分割线" }).tap();
+	await expect.poll(() => markdown(page)).toContain("---");
+	await expect(page.locator(".fo-dock-popover")).toHaveCount(0);
+});
+
+test("the line being styled stays in view above its popover", async ({
+	page,
+}) => {
+	const lines = Array.from({ length: 30 }, (_, i) => `第 ${i} 行`);
+	await open(page, lines.join("\n\n"), '{ keyboardPanels: "popover" }');
+	await rich(page, 0).tap();
+	await keyboard(page, KEYBOARD);
+	await rich(page, 29).scrollIntoViewIfNeeded();
+	await caret(page, 29, 2);
+	const at = () => rich(page, 29).boundingBox();
+	const before = await at();
+	await button(page, "文字样式").tap();
+	const popover = page.locator(".fo-dock-popover[data-open]");
+	await expect(popover).toBeVisible();
+	// Not while it is still small and out of the way.
+	await expect
+		.poll(() => popover.evaluate((el) => getComputedStyle(el).transform))
+		.toBe("none");
+	const covered = async () => {
+		const line = await at();
+		const top = (await popover.boundingBox())?.y ?? 0;
+		return Math.max(0, (line?.y ?? 0) + (line?.height ?? 0) - top);
+	};
+	await expect.poll(covered).toBe(0);
+	expect((await at())?.y).toBeGreaterThanOrEqual(0);
+	await button(page, "文字样式").tap();
+	await expect
+		.poll(async () => Math.round((await at())?.y ?? 0))
+		.toBe(Math.round(before?.y ?? 0));
+});
+
+test("without room above the toolbar, a popover takes the keyboard's place", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 740, height: 360 });
+	await open(page, "一", '{ keyboardPanels: "popover" }');
+	await rich(page).tap();
+	await keyboard(page, 200);
+	await button(page, "插入").tap();
+	await expect(page.locator(".fo-dock-panel")).toBeVisible();
+	await expect(page.locator(".fo-dock-popover")).toHaveCount(0);
+	await expect(rich(page)).toHaveAttribute("inputmode", "none");
+	await button(page, "回到键盘").tap();
+	await expect(rich(page)).not.toHaveAttribute("inputmode", "none");
 });
 
 test("buttons follow the caret, and style, undo and redo stay in place", async ({

@@ -1,15 +1,12 @@
 /*
  * The moving parts of the liquid glass toolbar: light that follows the finger
- * or the mouse, a lens that slides to the button under it, and an exit
- * animation. It reads the editor's DOM from outside, never touches the
+ * or the mouse, and a lens that slides to the button under it. It reads the editor's DOM from outside, never touches the
  * document being edited, and sets only custom properties and data-lg-*
  * attributes, which liquid-glass.css draws. See README.md.
  */
 
-const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 /** Farther than this a touch scrolls the buttons rather than pressing one. */
 const SCROLL_SLOP = 8;
-const LEAVE_MS = 260;
 
 /** The toolbar being touched or hovered. */
 let lit = null;
@@ -18,7 +15,7 @@ let frame = 0;
 let point = null;
 
 const dockOf = (target) =>
-	target instanceof Element ? target.closest(".fo-dock:not([data-lg-leaving])") : null;
+	target instanceof Element ? target.closest(".fo-dock[data-open]") : null;
 
 /** Move the light to `point`, once per frame. */
 function draw() {
@@ -101,44 +98,3 @@ document.addEventListener(
 	passive,
 );
 document.documentElement.addEventListener("mouseleave", fade);
-
-/* ------------------------------- leaving ------------------------------- */
-
-/** The editor removes the toolbar at once; a copy plays the way out. */
-function leave(dock, layer) {
-	if (reducedMotion.matches || document.hidden) return;
-	const copy = dock.cloneNode(true);
-	copy.setAttribute("data-lg-leaving", "");
-	copy.setAttribute("aria-hidden", "true");
-	copy.inert = true;
-	layer.append(copy);
-	setTimeout(() => copy.remove(), LEAVE_MS);
-}
-
-const isDock = (node) =>
-	node instanceof Element && node.matches(".fo-dock:not([data-lg-leaving])");
-
-/* The toolbar is a direct child of the editor's layer, and the layer of the
-   body: watching those two is enough, typing never wakes the observers. */
-const layers = new WeakSet();
-function watch(layer) {
-	if (layers.has(layer)) return;
-	layers.add(layer);
-	new MutationObserver((records) => {
-		for (const { addedNodes, removedNodes } of records) {
-			for (const node of removedNodes) if (isDock(node)) leave(node, layer);
-			if ([...addedNodes].some(isDock))
-				for (const old of layer.querySelectorAll("[data-lg-leaving]")) old.remove();
-		}
-	}).observe(layer, { childList: true });
-}
-const scan = () => {
-	for (const layer of document.querySelectorAll("body > .folio-layer")) watch(layer);
-};
-function begin() {
-	new MutationObserver(scan).observe(document.body, { childList: true });
-	scan();
-}
-// An async script in the head can run before there is a body.
-if (document.body) begin();
-else document.addEventListener("DOMContentLoaded", begin, { once: true });

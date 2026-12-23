@@ -13,6 +13,8 @@ export class KeyboardViewport {
 	full = 0;
 	/** The keyboard's height when it last showed; 0 before that. */
 	private last = 0;
+	/** While it slides, heights on the way are not the keyboard's. */
+	hold = false;
 
 	/** Current visible area in the coordinates of `position: fixed`. */
 	read() {
@@ -29,11 +31,13 @@ export class KeyboardViewport {
 		this.full = Math.max(this.full, height);
 		const covered = this.full - height;
 		const open = covered > MIN_KEYBOARD;
-		if (open) this.last = covered;
+		if (open && !this.hold) this.last = covered;
 		return {
 			top: vv?.offsetTop ?? 0,
 			height: vv?.height ?? window.innerHeight,
 			open,
+			/** As far up as it was before. */
+			whole: open && covered >= this.last - 1,
 		};
 	}
 
@@ -42,3 +46,9 @@ export class KeyboardViewport {
 		return this.last || Math.round(Math.min(340, this.full * 0.42));
 	}
 }
+
+/**
+ * One for the page: an editor opened with the keyboard already on its way up
+ * would never see the height without it.
+ */
+export const keyboardViewport = new KeyboardViewport();

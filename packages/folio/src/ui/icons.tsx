@@ -11,7 +11,7 @@ function make(paths: ReactNode, name: string) {
 				viewBox="0 0 24 24"
 				fill="none"
 				stroke="currentColor"
-				strokeWidth={1.6}
+				strokeWidth={1.7}
 				strokeLinecap="round"
 				strokeLinejoin="round"
 				aria-hidden="true"
@@ -73,23 +73,21 @@ export const Icons = {
 	),
 	Todo: make(
 		<>
-			<rect x="4.5" y="4.5" width="15" height="15" rx="2.5" />
-			<path d="M8.5 12.2l2.4 2.4 4.6-4.9" />
+			<rect x="4" y="4" width="16" height="16" rx="4.5" />
+			<path d="m8.3 12.3 2.6 2.6 4.8-5.3" />
 		</>,
 		"Todo",
 	),
 	Quote: make(
-		<path
-			d="M5 18.5v-5c0-3.7 1.7-6.4 5-7.9l.8 1.3c-1.9 1.1-2.9 2.6-3.1 4.6h2.8v7zM13.5 18.5v-5c0-3.7 1.7-6.4 5-7.9l.8 1.3c-1.9 1.1-2.9 2.6-3.1 4.6H19v7z"
-			fill="currentColor"
-			stroke="none"
-		/>,
+		<>
+			<path d="M4.5 5v14M9 7h11M9 12h11M9 17h6.5" />
+		</>,
 		"Quote",
 	),
 	Code: make(
 		<>
-			<rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
-			<path d="M10 9.5 7.5 12l2.5 2.5M14 9.5l2.5 2.5-2.5 2.5" />
+			<rect x="3" y="4.5" width="18" height="15" rx="3" />
+			<path d="m9.7 9.2-2.8 2.8 2.8 2.8M14.3 9.200l2.8 2.8-2.8 2.8" />
 		</>,
 		"Code",
 	),
@@ -97,12 +95,19 @@ export const Icons = {
 		<path d="M9 7.5 4.5 12 9 16.5M15 7.5l4.5 4.5-4.5 4.5" />,
 		"CodeInline",
 	),
-	Divider: make(<path d="M4 12h16" strokeWidth={2} />, "Divider"),
+	Divider: make(
+		<>
+			<rect x="6" y="3.5" width="12" height="4.7" rx="1.6" />
+			<path d="M3.5 12h17" />
+			<rect x="6" y="15.8" width="12" height="4.7" rx="1.6" />
+		</>,
+		"Divider",
+	),
 	Image: make(
 		<>
-			<rect x="3.5" y="4.5" width="17" height="15" rx="2" />
-			<circle cx="8.8" cy="9.6" r="1.5" />
-			<path d="M20.5 15.5 16 11l-8.5 8.5" />
+			<rect x="3" y="4.5" width="18" height="15" rx="3" />
+			<circle cx="8.3" cy="9.5" r="1.6" />
+			<path d="m3.5 17 4.3-4.2a1.5 1.5 0 0 1 2.1 0l2.6 2.6 2.3-2.2a1.5 1.5 0 0 1 2 0l4 3.7" />
 		</>,
 		"Image",
 	),
@@ -126,8 +131,8 @@ export const Icons = {
 	),
 	Table: make(
 		<>
-			<rect x="3.5" y="4.5" width="17" height="15" rx="2" />
-			<path d="M3.5 9.5h17M3.5 14.5h17M9.2 4.5v15M14.8 4.5v15" />
+			<rect x="3" y="4.5" width="18" height="15" rx="3" />
+			<path d="M3 9.5h18M3 14.5h18M12 9.5v10" />
 		</>,
 		"Table",
 	),
@@ -205,30 +210,29 @@ export const Icons = {
 	),
 	Trash: make(
 		<>
-			<path d="M4.5 7h15M9.5 7V4.5h5V7" />
-			<path d="M6.5 7l.8 12a1.5 1.5 0 0 0 1.5 1.4h6.4a1.5 1.5 0 0 0 1.5-1.4l.8-12" />
+			<path d="M4.5 6.5h15M9.5 6.5V5a1.2 1.2 0 0 1 1.2-1.2h2.6A1.2 1.2 0 0 1 14.5 5v1.5M6.3 6.5l.8 11.9a2 2 0 0 0 2 1.9h5.8a2 2 0 0 0 2-1.9l.8-11.9M10.2 10.2v6.3M13.8 10.2v6.3" />
 		</>,
 		"Trash",
 	),
 	Copy: make(
 		<>
-			<rect x="8.5" y="8.5" width="12" height="12" rx="2.5" />
-			<path d="M15.5 8.5V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5" />
+			<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.5" />
+			<path d="M15.5 5.5a2 2 0 0 0-2-1.5H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 1.5 2" />
 		</>,
 		"Copy",
 	),
 	Duplicate: make(
 		<>
-			<rect x="8.5" y="8.5" width="12" height="12" rx="2.5" />
-			<path d="M15.5 8.5V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5M14.5 12v5M12 14.5h5" />
+			<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.5" />
+			<path d="M15.5 5.5a2 2 0 0 0-2-1.5H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 1.5 2M14.2 11.7v5M11.7 14.2h5" />
 		</>,
 		"Duplicate",
 	),
 	Cut: make(
 		<>
-			<circle cx="6.5" cy="17.5" r="2.75" />
-			<circle cx="17.5" cy="17.5" r="2.75" />
-			<path d="M8.2 15.3 16.5 4M15.8 15.3 7.5 4" />
+			<circle cx="6.5" cy="17.5" r="2.5" />
+			<circle cx="17.5" cy="17.5" r="2.5" />
+			<path d="M8 15.5 17 4M16 15.5 7 4" />
 		</>,
 		"Cut",
 	),
@@ -248,24 +252,32 @@ export const Icons = {
 		"TurnInto",
 	),
 	SelectBlock: make(
-		<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M8 10h8M8 14h5" />,
+		<>
+			<path d="M4 8.5V6a2 2 0 0 1 2-2h2.5M15.5 4H18a2 2 0 0 1 2 2v2.5M20 15.5V18a2 2 0 0 1-2 2h-2.5M8.5 20H6a2 2 0 0 1-2-2v-2.5M8.5 10h7M8.5 14h4.5" />
+		</>,
 		"SelectBlock",
 	),
 	HideKeyboard: make(
-		<path d="M4 4.5h16V14H4zM7.5 8h.01M12 8h.01M16.5 8h.01M8.5 11h7M9.5 18l2.5 2.5 2.5-2.5" />,
+		<>
+			<rect x="3" y="3.5" width="18" height="11.5" rx="3" />
+			<circle cx="7.2" cy="7.4" r=".95" fill="currentColor" stroke="none" />
+			<circle cx="12" cy="7.4" r=".95" fill="currentColor" stroke="none" />
+			<circle cx="16.8" cy="7.4" r=".95" fill="currentColor" stroke="none" />
+			<path d="M8.5 11.3h7m-6 7 2.5 2.5 2.5-2.5" />
+		</>,
 		"HideKeyboard",
 	),
 	Undo: make(
 		<>
-			<path d="M8.5 5.5 5 9l3.5 3.5" />
-			<path d="M5 9h9.5a4.75 4.75 0 0 1 0 9.5H10" />
+			<path d="M8.5 5 4.5 9l4 4" />
+			<path d="M4.5 9H14a5.5 5.5 0 0 1 0 11h-3" />
 		</>,
 		"Undo",
 	),
 	Redo: make(
 		<>
-			<path d="M15.5 5.5 19 9l-3.5 3.5" />
-			<path d="M19 9H9.5a4.75 4.75 0 0 0 0 9.5H14" />
+			<path d="m15.5 5 4 4-4 4" />
+			<path d="M19.5 9H10a5.5 5.5 0 0 0 0 11h3" />
 		</>,
 		"Redo",
 	),
@@ -356,8 +368,12 @@ export const Icons = {
 	),
 	Keyboard: make(
 		<>
-			<rect x="2.5" y="6" width="19" height="12" rx="2.5" />
-			<path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M8 14h8" />
+			<rect x="3" y="6" width="18" height="12.5" rx="3" />
+			<circle cx="7" cy="10.2" r=".95" fill="currentColor" stroke="none" />
+			<circle cx="10.3" cy="10.2" r=".95" fill="currentColor" stroke="none" />
+			<circle cx="13.7" cy="10.2" r=".95" fill="currentColor" stroke="none" />
+			<circle cx="17" cy="10.2" r=".95" fill="currentColor" stroke="none" />
+			<path d="M8.5 14.5h7" />
 		</>,
 		"Keyboard",
 	),

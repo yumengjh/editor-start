@@ -14,7 +14,7 @@ import { enhancePreview } from "./preview/enhance";
 export function WysiwygView() {
 	return (
 		<div className="fo-scroller fo-editor-scroller" data-scroller="">
-			<div className="fo-page">
+			<div className="fo-page fo-page-write">
 				<BlockList />
 			</div>
 		</div>
