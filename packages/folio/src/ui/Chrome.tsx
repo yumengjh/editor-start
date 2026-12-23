@@ -477,6 +477,7 @@ export function ShortcutsDialog({ onClose }: { onClose(): void }) {
 			[
 				["Esc", "help.selectBlock"],
 				["⇧ ↑ / ↓", "help.extend"],
+				[`⇧ ${t("help.click")}`, "help.extendTo"],
 				[`${mod} A`, "help.selectAll"],
 				[`${alt} ⇧ ↑ / ↓`, "help.move"],
 				[`${mod} D`, "menu.duplicate"],

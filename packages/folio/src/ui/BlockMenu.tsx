@@ -2,13 +2,15 @@ import { Fragment, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { offeredSlashItems, type SlashItem } from "../blocks/registry";
 import { serializeMarkdown } from "../markdown";
-import { getSchema } from "../model/schema";
 import {
+	convertibleIds,
 	deleteBlocks,
 	deleteSelectedBlocks,
 	duplicateBlocks,
 	insertBelow,
+	isBlockOfType,
 	moveBy,
+	setBlocksType,
 	turnInto,
 } from "../store/commands";
 import { useRuntime } from "./context";
@@ -39,7 +41,9 @@ export function BlockMenu({ id, rect, onClose }: Props) {
 	if (!block || typeof document === "undefined") return null;
 
 	const ids = store.isSelected(id) ? store.selectedIds() : [id];
-	const canTurn = getSchema(block.type)?.content || block.type === "code";
+	const turning = convertibleIds(store, ids)
+		.map((each) => store.get(each))
+		.filter((each) => each !== undefined);
 	const items = offeredSlashItems(options).filter((i) => i.turnInto);
 
 	const run = (fn: () => void) => {
@@ -110,16 +114,15 @@ export function BlockMenu({ id, rect, onClose }: Props) {
 				onClick={() => setView("add")}
 			/>
 			<div className="fo-menu-sep" />
-			{canTurn && ids.length === 1 ? (
+			{turning.length ? (
 				<>
 					<div className="fo-menu-group">{t("menu.turnInto")}</div>
 					<div className="fo-turn-grid">
 						{items.map((item) => {
 							const Icon = item.icon;
-							const on =
-								item.type === block.type &&
-								(item.props?.level === undefined ||
-									item.props.level === block.props.level);
+							const on = turning.every((each) =>
+								isBlockOfType(each, item.type, item.props),
+							);
 							return (
 								<button
 									key={item.id}
@@ -127,7 +130,11 @@ export function BlockMenu({ id, rect, onClose }: Props) {
 									className={`fo-icon-btn${on ? " on" : ""}`}
 									title={t(item.label)}
 									onClick={() =>
-										run(() => turnInto(store, id, item.type, item.props))
+										run(() =>
+											ids.length > 1
+												? setBlocksType(store, item.type, item.props)
+												: turnInto(store, id, item.type, item.props),
+										)
 									}
 								>
 									<Icon size={17} />

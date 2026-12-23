@@ -60,7 +60,10 @@ export const zh: Messages = {
 		apply: "应用",
 		linkPlaceholder: "粘贴或输入链接",
 	},
-	gutter: { add: "在下方插入块", drag: "拖动排序 · 点击打开菜单" },
+	gutter: {
+		add: "在下方插入块",
+		drag: "点击选中并打开菜单 · 拖动移动 · Shift+点击连选",
+	},
 	menu: {
 		turnInto: "转换为",
 		duplicate: "复制块",
@@ -177,6 +180,9 @@ export const zh: Messages = {
 		hide: "收起键盘",
 		show: "回到键盘",
 		check: "勾选",
+		selectBlock: "选择块",
+		copy: "复制",
+		cut: "剪切",
 		heading: "标题",
 	},
 	outline: {
@@ -239,6 +245,8 @@ export const zh: Messages = {
 		lineBreak: "块内换行",
 		selectBlock: "选中当前块",
 		extend: "扩展选择",
+		extendTo: "连选文字、手柄或整块",
+		click: "点击",
 		selectAll: "全选（按两次）",
 		move: "移动块",
 		undo: "撤销",

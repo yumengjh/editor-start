@@ -97,13 +97,14 @@ function TextBlockImpl(props: BlockViewProps) {
 			const current = store.get(id);
 			if (!current) return;
 
-			// "---" typed on an empty line: that line becomes the divider.
+			// "---" typed on an empty line: that line becomes the divider. Smart
+			// punctuation (on by default on iPhones) has made a dash of the first two.
 			if (
 				options.markdownShortcuts &&
 				info.inputType === "insertText" &&
 				info.data === "-" &&
 				current.type === "paragraph" &&
-				text === "---"
+				/^(?:--|[—–])-$/.test(text)
 			) {
 				const index = store.indexOf(id);
 				const next = store.state.blocks[index + 1];

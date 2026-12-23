@@ -247,6 +247,10 @@
 	border-radius: 0 0 var(--lg-radius) var(--lg-radius);
 	scrollbar-width: none;
 }
+/* With blocks selected there is no keyboard: as tall as what is in it. */
+.folio-layer .fo-dock-panel.fit {
+	height: auto;
+}
 .folio-layer .fo-dock-panel > * {
 	animation: lg-panel-in 0.5s var(--lg-spring) backwards;
 }

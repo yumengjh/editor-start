@@ -96,6 +96,9 @@ function stop(e: Event) {
 	e.stopPropagation();
 }
 
+/** How long iOS may take to open its edit menu after a touch. */
+const SETTLE_MS = 350;
+
 /** Dispatched on the block list after a cross-block selection is deleted. */
 export const DELETE_EVENT = "folio:selectiondelete";
 
@@ -120,6 +123,10 @@ export class TextSelectionController {
 	private suppressMouseDown = false;
 	private scheduled = false;
 	private observer: MutationObserver | null = null;
+	/** A finger holds one end of the selection (ui/TouchSelection). */
+	private held = false;
+	/** Timer that puts the caret back after a touch. */
+	private settling = 0;
 
 	constructor(private readonly store: EditorStore) {}
 
@@ -164,6 +171,7 @@ export class TextSelectionController {
 		this.schedule();
 		return () => {
 			unsubscribe();
+			this.settle();
 			resize?.disconnect();
 			this.observer?.disconnect();
 			this.observer = null;
@@ -273,7 +281,7 @@ export class TextSelectionController {
 	 * native caret collapsed at the start point.
 	 */
 	private ensureFocus() {
-		if (this.drag?.managed) return;
+		if (this.drag?.managed || this.held) return;
 		const range = this.store.textRange();
 		if (!range) return;
 		const holder = holderOf(this.store.state.blocks, range);
@@ -290,6 +298,7 @@ export class TextSelectionController {
 		if (!rich) return; // mounts with the pins; painted (and focused) then
 		if (rich.ownerDocument.activeElement !== rich)
 			rich.focus({ preventScroll: true });
+		if (this.settling) return;
 		const now = getAnchorFocus(rich);
 		if (!now || now.anchor !== holder.offset || now.focus !== holder.offset)
 			setOffsets(rich, holder.offset);
@@ -337,6 +346,64 @@ export class TextSelectionController {
 			blockId: id,
 			offset: Math.min(offset ?? (x < box.left ? 0 : length), length),
 		};
+	}
+
+	/* -------------------------------- touch -------------------------------- */
+
+	/**
+	 * Select from `anchor` to a viewport point, for an end held by a finger.
+	 * Focus stays where it is until `release()`. Returns the point; in the
+	 * anchor's own block nothing is selected here, that is the browser's part.
+	 */
+	hold(anchor: TextPoint, x: number, y: number): TextPoint | null {
+		const hit = this.pointAt(x, y);
+		if (!hit) return null;
+		this.held = true;
+		this.settle();
+		if (hit.blockId === anchor.blockId) this.store.clearSelection();
+		else this.store.selectText(anchor, hit);
+		return hit;
+	}
+
+	/** The finger is up: focus moves to the start of the range. */
+	release() {
+		if (!this.held) return;
+		this.held = false;
+		if (!this.store.textRange()) return;
+		// iOS opens its edit menu, over the selected text, for a caret it finds
+		// when a touch ends. Focus moves now, the caret follows a moment later.
+		this.settling = window.setTimeout(() => {
+			this.settling = 0;
+			this.schedule();
+		}, SETTLE_MS);
+		this.ensureFocus();
+		document.getSelection()?.removeAllRanges();
+	}
+
+	private settle() {
+		window.clearTimeout(this.settling);
+		this.settling = 0;
+	}
+
+	/** Select within one block, with the browser's own selection. */
+	selectNative(anchor: TextPoint, focus: number) {
+		const rich = this.richOf(anchor.blockId);
+		if (!rich) return;
+		if (rich.ownerDocument.activeElement !== rich)
+			rich.focus({ preventScroll: true });
+		setAnchorFocus(rich, anchor.offset, focus);
+	}
+
+	/** Where a text point, or its `whole` block, is on screen, if it is mounted. */
+	rectOf(point: TextPoint, whole = false): DOMRect | null {
+		const rich = whole ? null : this.richOf(point.blockId);
+		if (rich) return pointRect(rich, point.offset);
+		const root = this.host?.root;
+		return (
+			root
+				?.querySelector(`.fo-blk[data-block-id="${CSS.escape(point.blockId)}"]`)
+				?.getBoundingClientRect() ?? null
+		);
 	}
 
 	/* ------------------------------- deletion ------------------------------ */
@@ -639,7 +706,7 @@ export class TextSelectionController {
 	}
 
 	/** Esc: select the touched blocks instead. */
-	private toBlockSelection() {
+	toBlockSelection() {
 		const range = this.store.textRange();
 		if (!range) return;
 		const blocks = this.store.state.blocks;
@@ -737,6 +804,14 @@ export class TextSelectionController {
 		const textRich =
 			rich && root.contains(rich) && rich.matches(TEXT_RICH) ? rich : null;
 		const selection = this.store.state.selection;
+		if (e.shiftKey && selection?.kind === "blocks") {
+			const id = host.blockAt(e.clientX, e.clientY);
+			if (!id) return false;
+			e.preventDefault();
+			this.suppressMouseDown = true;
+			this.store.selectBlocks(selection.anchor, id);
+			return true;
+		}
 		if (e.shiftKey) {
 			const anchor = this.shiftAnchor();
 			const hit = anchor && this.pointAt(e.clientX, e.clientY);
