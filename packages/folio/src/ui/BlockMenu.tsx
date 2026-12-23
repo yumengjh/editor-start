@@ -1,5 +1,4 @@
 import { Fragment, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { offeredSlashItems, type SlashItem } from "../blocks/registry";
 import { serializeMarkdown } from "../markdown";
 import {
@@ -14,7 +13,7 @@ import {
 	turnInto,
 } from "../store/commands";
 import { useRuntime } from "./context";
-import { useDismiss, useFloating } from "./floating";
+import { floatingPortal, useDismiss, useFloating } from "./floating";
 import { Icons } from "./icons";
 
 const GROUPS: SlashItem["group"][] = ["basic", "list", "advanced", "media"];
@@ -33,10 +32,15 @@ export function BlockMenu({ id, rect, onClose }: Props) {
 	// A fresh anchor per view re-positions the menu when its height changes.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: view is the trigger
 	const anchor = useMemo(
-		() => ({ left: rect.right + 4, top: rect.top, bottom: rect.top }),
+		() => ({
+			left: rect.right + 4,
+			top: rect.top,
+			bottom: rect.top,
+			button: rect,
+		}),
 		[rect, view],
 	);
-	const pos = useFloating(ref, anchor, { offset: 0 });
+	const pos = useFloating(ref, anchor, { offset: 0, beside: true });
 	const block = store.get(id);
 	if (!block || typeof document === "undefined") return null;
 
@@ -55,7 +59,8 @@ export function BlockMenu({ id, rect, onClose }: Props) {
 		const all = offeredSlashItems(options)
 			.filter((i) => !i.action)
 			.sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group));
-		return createPortal(
+		return floatingPortal(
+			ref,
 			<div
 				ref={ref}
 				className="fo-floating fo-menu fo-block-menu fo-add-menu"
@@ -100,7 +105,8 @@ export function BlockMenu({ id, rect, onClose }: Props) {
 		);
 	}
 
-	return createPortal(
+	return floatingPortal(
+		ref,
 		<div
 			ref={ref}
 			className="fo-floating fo-menu fo-block-menu"

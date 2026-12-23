@@ -50,7 +50,7 @@ defineBlock({ type: "kanban", component: KanbanBlock, slash: { label: "看板" }
 
 ---
 
-文档会自动保存在浏览器本地。随时可以导出为 Markdown 或 HTML。
+文档会自动保存在浏览器本地，随时可以导出为 Markdown 或 HTML。右上角的调色板切换整个网站的外观：**浮岛**，或编辑器默认的样子。
 `;
 
 const en = `# Welcome to Folio
@@ -102,7 +102,7 @@ defineBlock({ type: "kanban", component: KanbanBlock, slash: { label: "Kanban" }
 
 ---
 
-Your document is saved locally in the browser. Export it as Markdown or HTML at any time.
+Your document is saved locally in the browser. Export it as Markdown or HTML at any time. The palette in the header changes the look of the whole site: **Float Glass**, or the editor’s own.
 `;
 
 export function sampleMarkdown(locale: Locale) {

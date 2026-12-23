@@ -5,7 +5,6 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { createPortal } from "react-dom";
 import { blockIndexAtOffset } from "../dom/blockGeometry";
 import { ANDROID_EMOJI, emojiFontName } from "../emojiFont";
 import { getSchema } from "../model/schema";
@@ -16,7 +15,13 @@ import type { SyncStatus } from "../sync/http";
 import { type Typography, typographyAttributes } from "../typography";
 import { preloadsOnHover } from "../virtualConfig";
 import { useEditor, useIdleValue, useRuntime, useStore, useT } from "./context";
-import { type Anchor, useDismiss, useFloating } from "./floating";
+import {
+	type Anchor,
+	buttonAnchor,
+	floatingPortal,
+	useDismiss,
+	useFloating,
+} from "./floating";
 import { type IconComponent, Icons } from "./icons";
 import { preloadSourceViews } from "./sourceViewLoader";
 import { preloadVirtualPreview } from "./Views";
@@ -56,15 +61,17 @@ export function Popover({
 				aria-expanded={Boolean(anchor)}
 				onClick={() => {
 					if (anchor) return close();
-					const r = btn.current?.getBoundingClientRect();
-					if (r)
-						setAnchor({ left: r.right - 240, top: r.top, bottom: r.bottom });
+					if (!btn.current) return;
+					const under = buttonAnchor(btn.current);
+					const { right } = btn.current.getBoundingClientRect();
+					setAnchor({ ...under, left: right - 240 });
 				}}
 			>
 				{button}
 			</button>
 			{anchor
-				? createPortal(
+				? floatingPortal(
+						panel,
 						<div
 							ref={panel}
 							className={`fo-floating fo-panel ${className ?? ""}`}
@@ -529,7 +536,8 @@ export function ShortcutsDialog({ onClose }: { onClose(): void }) {
 			],
 		],
 	];
-	return createPortal(
+	return floatingPortal(
+		ref,
 		<div className="fo-dialog-backdrop">
 			<div
 				ref={ref}

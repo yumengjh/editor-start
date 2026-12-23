@@ -104,9 +104,20 @@ describe("windowing", () => {
 
 	it("aligns to concrete edges and chooses the nearest automatic position", () => {
 		const heights = new FenwickHeights([20, 100, 20]);
-		expect(alignOffset(heights, 1, "start", 60, 5)).toBe(15);
-		expect(alignOffset(heights, 1, "center", 60, 5)).toBe(40);
-		expect(alignOffset(heights, 1, "end", 60, 5)).toBe(65);
+		expect(alignOffset(heights, 1, "start", 60, { top: 5, bottom: 5 })).toBe(
+			15,
+		);
+		expect(alignOffset(heights, 1, "center", 60, { top: 5, bottom: 5 })).toBe(
+			40,
+		);
+		expect(alignOffset(heights, 1, "end", 60, { top: 5, bottom: 5 })).toBe(65);
+		// Controls of the page over the top 30px: the middle is that of the rest.
+		const room = { top: 30, bottom: 0 };
+		expect(alignOffset(heights, 1, "start", 60, room)).toBe(-10);
+		expect(alignOffset(heights, 1, "center", 60, room)).toBe(25);
+		expect(alignOffset(heights, 1, "end", 60, room)).toBe(60);
+		expect(resolveAlign(heights, 2, 100, 60)).toBe(null);
+		expect(resolveAlign(heights, 2, 100, 60, room)).toBe("start");
 		expect(resolveAlign(heights, 0, 0, 60)).toBe(null);
 		expect(resolveAlign(heights, 0, 5, 60)).toBe("start");
 		expect(resolveAlign(heights, 2, 70, 60)).toBe("end");

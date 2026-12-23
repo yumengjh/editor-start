@@ -26,6 +26,7 @@ import {
 	type ViewUpdate,
 } from "@codemirror/view";
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { scrollRoom } from "../../dom/scrollRoom";
 import type { SourceEdit } from "../../source";
 import { useRuntime } from "../context";
 import { setViewHandle } from "../viewHandles";
@@ -273,6 +274,10 @@ export default function CmSource({
 			EditorState.lineSeparator.of("\n"),
 			EditorState.readOnly.of(readOnly),
 			EditorView.lineWrapping,
+			EditorView.scrollMargins.of((editor) => {
+				const scroller = editor.dom.closest("[data-scroller]");
+				return scroller && scrollRoom(scroller);
+			}),
 			EditorView.contentAttributes.of({
 				"aria-label": label,
 				spellcheck: "false",

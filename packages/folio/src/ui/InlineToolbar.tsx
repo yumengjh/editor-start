@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import {
 	getOffsets,
 	type Offsets,
@@ -8,7 +7,7 @@ import {
 } from "../dom/selection";
 import type { MarkKey } from "../model/types";
 import { owns, type Runtime, useRuntime } from "./context";
-import { type Anchor, useFloating } from "./floating";
+import { type Anchor, floatingPortal, useFloating } from "./floating";
 import { Icons } from "./icons";
 import { type RichController, richControllers } from "./RichText";
 
@@ -161,7 +160,8 @@ export function InlineToolbar() {
 	});
 	if (!shown || typeof document === "undefined") return null;
 
-	return createPortal(
+	return floatingPortal(
+		ref,
 		// biome-ignore lint/a11y/noStaticElementInteractions: keeps the text selection while clicking toolbar buttons
 		<div
 			ref={ref}

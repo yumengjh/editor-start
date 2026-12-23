@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { offeredSlashItems, type SlashItem } from "../blocks/registry";
 import { clone } from "../model/clone";
 import { deleteRange, lengthOf } from "../model/inline";
@@ -7,7 +6,7 @@ import { createBlock, getSchema } from "../model/schema";
 import type { Block } from "../model/types";
 import type { EditorStore, SlashState } from "../store/store";
 import { useEditor, useRuntime } from "./context";
-import { useDismiss, useFloating } from "./floating";
+import { floatingPortal, useDismiss, useFloating } from "./floating";
 
 export function applySlashItem(
 	store: EditorStore,
@@ -164,7 +163,8 @@ export function SlashMenu() {
 	if (!slash || typeof document === "undefined") return null;
 
 	let lastGroup = "";
-	return createPortal(
+	return floatingPortal(
+		ref,
 		<div
 			ref={ref}
 			className="fo-floating fo-menu fo-slash-menu"

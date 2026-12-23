@@ -1,0 +1,130 @@
+/*
+ * Float Glass (浮岛): the variables. Values are those of
+ * docs/design/float-glass-ui.md.
+ *
+ * They are on every element with data-skin="float-glass": a page (<html>), an
+ * app's root, an editor. Light and dark follow data-theme on that element:
+ * "light", "dark", and anything else is what the system says.
+ *
+ * To change one, use the same selector after this file, so that an editor
+ * inside a page changes too:
+ *
+ *   [data-skin="float-glass"] { --ui-accent: … }
+ */
+
+/* The outermost one only: an app that sets its own fonts or safe areas there
+   has them everywhere below. */
+[data-skin="float-glass"]:not([data-skin="float-glass"] *) {
+	--ui-blur: blur(22px) saturate(1.8);
+	/* Not linear(): WebKit plays that on the page's own thread, at 60 frames at
+	   most. A bezier is handed to the system, which can do 120. */
+	--ui-spring: cubic-bezier(0.34, 1.36, 0.5, 1);
+	/* For what travels far: the same spring would swing out too widely. */
+	--ui-glide: cubic-bezier(0.34, 1.2, 0.42, 1);
+	--ui-push: cubic-bezier(0.32, 0.72, 0, 1);
+	/* Back into its button. */
+	--ui-leave: cubic-bezier(0.4, 0, 0.7, 0.2);
+	--ui-emoji:
+		"Apple Color Emoji", "Noto Color Emoji", "Segoe UI Emoji", sans-serif;
+	--ui-font:
+		-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+		"Helvetica Neue", "Segoe UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+	/* For the few words that stand out. */
+	--ui-strong: 600;
+	/* What the system covers at the edges of the screen. */
+	--ui-safe-top: env(safe-area-inset-top, 0px);
+	--ui-safe-right: env(safe-area-inset-right, 0px);
+	--ui-safe-bottom: env(safe-area-inset-bottom, 0px);
+	--ui-safe-left: env(safe-area-inset-left, 0px);
+}
+
+[data-skin="float-glass"] {
+	color-scheme: light;
+	/* What is written on, and text on it. */
+	--ui-paper: #fbfbfd;
+	--ui-ink: #1c1c1e;
+	--ui-soft: #6c6c70;
+	/* What is on, and the one main button. */
+	--ui-accent: #007aff;
+	--ui-tint: rgb(0 122 255 / 0.13);
+	--ui-danger: #ff3b30;
+	/* Glass, for what floats; --ui-solid takes its place where glass is off. */
+	--ui-glass: rgb(255 255 255 / 0.76);
+	--ui-solid: #fff;
+	--ui-rim: rgb(255 255 255 / 0.9);
+	--ui-edge: rgb(0 0 0 / 0.07);
+	--ui-shadow: 0 8px 30px rgb(20 25 45 / 0.13), 0 1px 4px rgb(20 25 45 / 0.07);
+	/* Greys on top of either: resting, pressed, the raised part of a switch. */
+	--ui-fill: rgb(118 118 128 / 0.13);
+	--ui-press: rgb(118 118 128 / 0.2);
+	--ui-raised: #fff;
+	--ui-line: rgb(60 60 67 / 0.16);
+	/* Behind a question that has to be answered. */
+	--ui-veil: rgb(0 0 0 / 0.2);
+	/* A sheet of paper lying on the page. */
+	--ui-sheet: #fff;
+	/* The background of lists: solid, as glass is for what floats. */
+	--ui-card: linear-gradient(var(--ui-fill), var(--ui-fill)), var(--ui-paper);
+	/* The same in light and dark: text on the accent, the raised part's shadow,
+	   and messages, which are always dark. */
+	--ui-on-accent: #fff;
+	--ui-raised-shadow: 0 2px 7px rgb(0 0 0 / 0.13);
+	--ui-toast: rgb(44 44 46 / 0.92);
+	--ui-toast-ink: #fff;
+}
+[data-skin="float-glass"][data-theme="dark"] {
+	color-scheme: dark;
+	--ui-paper: #1c1c1e;
+	--ui-ink: #fff;
+	--ui-soft: #a1a1a8;
+	--ui-accent: #0a84ff;
+	--ui-tint: rgb(10 132 255 / 0.26);
+	--ui-danger: #ff453a;
+	--ui-glass: rgb(50 50 54 / 0.76);
+	--ui-solid: #323236;
+	--ui-rim: rgb(255 255 255 / 0.13);
+	--ui-edge: rgb(0 0 0 / 0.4);
+	--ui-shadow: 0 8px 30px rgb(0 0 0 / 0.42), 0 1px 4px rgb(0 0 0 / 0.3);
+	--ui-fill: rgb(118 118 128 / 0.28);
+	--ui-press: rgb(118 118 128 / 0.42);
+	--ui-raised: #6a6a70;
+	--ui-line: rgb(235 235 245 / 0.16);
+	--ui-veil: rgb(0 0 0 / 0.42);
+	--ui-sheet: #2c2c2e;
+}
+@media (prefers-color-scheme: dark) {
+	[data-skin="float-glass"]:not([data-theme="light"], [data-theme="dark"]) {
+		color-scheme: dark;
+		--ui-paper: #1c1c1e;
+		--ui-ink: #fff;
+		--ui-soft: #a1a1a8;
+		--ui-accent: #0a84ff;
+		--ui-tint: rgb(10 132 255 / 0.26);
+		--ui-danger: #ff453a;
+		--ui-glass: rgb(50 50 54 / 0.76);
+		--ui-solid: #323236;
+		--ui-rim: rgb(255 255 255 / 0.13);
+		--ui-edge: rgb(0 0 0 / 0.4);
+		--ui-shadow: 0 8px 30px rgb(0 0 0 / 0.42), 0 1px 4px rgb(0 0 0 / 0.3);
+		--ui-fill: rgb(118 118 128 / 0.28);
+		--ui-press: rgb(118 118 128 / 0.42);
+		--ui-raised: #6a6a70;
+		--ui-line: rgb(235 235 245 / 0.16);
+		--ui-veil: rgb(0 0 0 / 0.42);
+		--ui-sheet: #2c2c2e;
+	}
+}
+
+/* Without glass: data-glass="off" on the element or around it, and the
+   system's "reduce transparency". */
+[data-glass="off"] [data-skin="float-glass"],
+[data-skin="float-glass"][data-glass="off"] {
+	--ui-glass: var(--ui-solid);
+	--ui-blur: none;
+}
+@media (prefers-reduced-transparency: reduce) {
+	[data-skin="float-glass"][data-skin] {
+		--ui-glass: var(--ui-solid);
+		--ui-blur: none;
+	}
+}

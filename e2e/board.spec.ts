@@ -7,6 +7,7 @@ import type {
 	LineElement,
 	StickyElement,
 } from "../packages/board/src/core/model";
+import { clearStorage } from "./fixtures/storage";
 
 test.beforeEach(({ page }) => {
 	page.on("pageerror", (error) => {
@@ -427,7 +428,7 @@ test.describe("touch", () => {
 test("as a block: drawn full screen, shown and kept in the document", async ({ page }) => {
 	await page.setViewportSize(SIZE);
 	await page.goto("/");
-	await page.evaluate(() => window.localStorage.clear());
+	await clearStorage(page);
 	await page.reload();
 	await expect(page.locator(".fo-blocks .fo-blk").first()).toBeVisible();
 	await page.getByRole("button", { name: /文件|File/ }).click();
@@ -489,9 +490,7 @@ test.describe("as a block on a phone", () => {
 
 	test("the first tap selects the board, the second opens it", async ({ page }) => {
 		await page.goto("/");
-		await page.evaluate(() =>
-			(window as never as { localStorage: Storage }).localStorage.clear(),
-		);
+		await clearStorage(page);
 		await page.reload();
 		await page.locator(".fo-blocks [data-rich]").nth(1).tap();
 		await page.keyboard.press("End");

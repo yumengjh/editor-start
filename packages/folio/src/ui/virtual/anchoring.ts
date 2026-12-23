@@ -1,3 +1,4 @@
+import { NO_ROOM, type ScrollRoom } from "../../dom/scrollRoom";
 import type { HeightIndex, ItemKey, KeyLookup, ScrollAlign } from "./types";
 import { alignOffset, type Edge, offsetAt, resolveAlign } from "./windowing";
 
@@ -139,7 +140,7 @@ interface ScrollRequest {
 	key?: ItemKey;
 	/** The alignment in use; "auto" is resolved on the first pass. */
 	edge: Edge | null;
-	margin: number;
+	room: ScrollRoom;
 	attempts: number;
 }
 
@@ -196,12 +197,15 @@ export class AnchorTracker {
 		this.capture(scrollTop, scrollTop, listTop, model);
 	}
 
-	/** Bring item `index` into view; `sync` re-aligns it until it is stable. */
+	/**
+	 * Bring item `index` into view, clear of `room`; `sync` re-aligns it until it
+	 * is stable.
+	 */
 	scrollTo(
 		index: number,
 		align: ScrollAlign,
 		model: ScrollModel,
-		margin = 0,
+		room: ScrollRoom = NO_ROOM,
 	): void {
 		this.retainedKey = undefined;
 		if (!isItemIndex(index, model.heights.size)) {
@@ -212,7 +216,7 @@ export class AnchorTracker {
 			index,
 			key: model.keyOf?.(index),
 			edge: align === "auto" ? null : align,
-			margin,
+			room,
 			attempts: 0,
 		};
 	}
@@ -329,7 +333,7 @@ export class AnchorTracker {
 				found,
 				viewTop,
 				viewHeight,
-				request.margin,
+				request.room,
 			);
 			if (!request.edge) {
 				// An already visible target leaves the current viewport in place.
@@ -337,13 +341,7 @@ export class AnchorTracker {
 				return viewTop;
 			}
 		}
-		return alignOffset(
-			heights,
-			found,
-			request.edge,
-			viewHeight,
-			request.margin,
-		);
+		return alignOffset(heights, found, request.edge, viewHeight, request.room);
 	}
 
 	private capture(

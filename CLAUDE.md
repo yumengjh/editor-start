@@ -7,7 +7,8 @@
 - 只做要求的功能，不顺手加基础设施。想到更大的方案，先说，再做。
 - 可以有多种习惯的行为（手势、面板位置、排版）做成配置项，默认值取最顺手的那种。
 - **问题修在它该在的层**：换一个宿主页面也会遇到的，改 `packages/folio` 并加测试；只和某个 app 或演示站有关的，改那边。
-- 换肤是外部文件（`public/skins/`），靠覆盖公开的类名实现，不为某一种外观改编辑器源码。
+- 换外观用 `skin` 选项：样式挂在 `[data-skin="…"]` 下，图标和默认摆法放在 `skin` 对象里。整套的外观是独立的包（`packages/float-glass`），只换一小块的是外部文件（`public/skins/`）。都不为某一种外观改编辑器源码；缺少挂钩时，加一个所有外观都能用的。
+- `packages/float-glass` 的 `ui-*` 类和组件由鱼忘和演示站共用：改数值前先想到两边，只有一边需要的写在那一边。
 - 做完一个功能，同一轮更新文档：对着 diff 逐条核对 `packages/folio/README.md`、`docs/design/`、根 README、示例文档和快捷键帮助。只记值得记的细节：为什么这样做、试过什么不行。
 - 提交、推送、发布 npm 都要先得到同意。推到 `main` 会自动更新线上演示站。
 
@@ -40,7 +41,8 @@
 
 ## 检查
 
-- `test:e2e` 测的是构建产物：改了源码要先构建演示站、`packages/folio` 和 `packages/board`，再跑 Playwright，否则测的是旧代码。
+- `test:e2e` 测的是构建产物：改了源码要先构建演示站、`packages/folio`、`packages/board` 和 `packages/float-glass`，再跑 Playwright，否则测的是旧代码。
+- Playwright 默认用编辑器自己的外观；`E2E_SKIN=float-glass` 用浮岛再跑一遍。改了菜单、工具栏或布局，两种都要跑。
 - 提交前：`biome check`、`tsc --noEmit`、`vitest run`、完整 Playwright、`git diff --check`。
 - 机器很忙时，和时间有关的测试会误报；不要和原生构建同时跑。先单独重跑，再判断是不是真问题。
 - Chromium 没有真正的手机键盘。涉及键盘、触摸、选区的改动，还要在 iOS 和 Android 上实际点一遍。

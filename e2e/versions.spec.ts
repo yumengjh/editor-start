@@ -12,6 +12,7 @@
  * size.
  */
 import { expect, type Page, test } from "@playwright/test";
+import { clearStorage } from "./fixtures/storage";
 
 const BASE =
 	"# Title\n\nAlpha paragraph\n\nBeta paragraph\n\nGamma paragraph\n";
@@ -20,8 +21,8 @@ const MOD = process.platform === "darwin" ? "Meta" : "Control";
 /** The demo page with no saved document and no versions. */
 async function freshEditor(page: Page) {
 	await page.goto("/");
+	await clearStorage(page);
 	await page.evaluate(async () => {
-		window.localStorage.clear();
 		await Promise.all(
 			["folio:versions:v1", "folio:doc:v1"].map(
 				(name) =>

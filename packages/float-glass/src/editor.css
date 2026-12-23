@@ -1,0 +1,3098 @@
+/*
+ * @yumg/yueditor in Float Glass (浮岛), for the editor's `skin: floatGlass`.
+ *
+ * No bars across the page: the text fills the editor and scrolls behind a few
+ * islands. The header is up to three of them, the tools are one at the bottom,
+ * the word count a small one beside it. Menus grow out of their button. What
+ * the values mean is in docs/design/float-glass-ui.md.
+ *
+ * For a host that lays islands of its own over the editor, on `.folio`:
+ *
+ *   --ui-room-top, --ui-room-bottom   what they cover, kept clear of text
+ */
+
+/* ------------------------------- variables ----------------------------- */
+
+:is(.folio, .folio-layer)[data-skin="float-glass"][data-theme] {
+	--fo-bg: var(--ui-paper);
+	--fo-text: var(--ui-ink);
+	--fo-text-2: var(--ui-soft);
+	--fo-border: var(--ui-line);
+	--fo-hover: var(--ui-fill);
+	--fo-active: var(--ui-press);
+	--fo-danger: var(--ui-danger);
+	--fo-primary: var(--ui-accent);
+	--fo-primary-hover: var(--ui-accent);
+	--fo-accent-soft: var(--ui-tint);
+	--fo-sel: var(--ui-tint);
+	--fo-cell-sel: var(--ui-tint);
+	--fo-cell-sel-border: var(--ui-accent);
+
+	/* Everything that floats. */
+	--fg-island:
+		inset 0 0.5px 0 0.5px var(--ui-rim), 0 0 0 0.5px var(--ui-edge),
+		var(--ui-shadow);
+	/* A row of a menu, and its text: a mouse needs less than a finger. */
+	--fg-row: 36px;
+	--fg-text: 14px;
+	/* Read by the editor: from the button to its menu, and how long a copy of
+	   the menu stays to go back into it. */
+	--fo-gap: 12;
+	--fo-align: center;
+	--fo-leave: 200;
+}
+/* For the blocks of a host that use them. */
+.folio[data-skin="float-glass"][data-theme] {
+	--fo-bg-2: var(--ui-press);
+	--fo-elev: var(--ui-solid);
+	--fo-shadow: 0 0 0 0.5px var(--ui-edge), var(--ui-shadow);
+}
+/* The renderer's documents, on a page in this look or with it themselves. */
+[data-skin="float-glass"] .folio-view.folio-view,
+.folio-view[data-skin="float-glass"][data-theme] {
+	--fo-bg: var(--ui-paper);
+	--fo-text: var(--ui-ink);
+	--fo-text-2: var(--ui-soft);
+	--fo-border: var(--ui-line);
+	--fo-danger: var(--ui-danger);
+	--fo-primary: var(--ui-accent);
+	--fo-sel: var(--ui-tint);
+}
+@media (pointer: coarse) {
+	:is(.folio, .folio-layer)[data-skin="float-glass"][data-theme] {
+		--fg-row: 44px;
+		--fg-text: 15px;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	:is(.folio, .folio-layer)[data-skin="float-glass"][data-theme] {
+		--fo-leave: 0;
+	}
+}
+
+@keyframes float-glass-fade {
+	from {
+		opacity: 0;
+	}
+}
+@keyframes float-glass-grow {
+	from {
+		transform: scale(var(--fo-from, 0.92));
+	}
+}
+@keyframes float-glass-pop {
+	from {
+		transform: scale(0.92);
+	}
+}
+
+/* -------------------------------- buttons ------------------------------ */
+
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-icon-btn {
+	border-radius: 18px;
+	color: var(--ui-ink);
+	transition:
+		background-color 0.18s,
+		color 0.18s,
+		scale 0.4s var(--ui-spring);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-icon-btn.sm {
+	border-radius: 13px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-icon-btn:active:not(:disabled) {
+	background: var(--ui-press);
+	scale: 0.9;
+}
+/* Being on is a tint; what opened a menu is gray, its icon in the accent. */
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-icon-btn.on {
+	background: var(--ui-tint);
+	color: var(--ui-accent);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-icon-btn[aria-expanded="true"][aria-expanded] {
+	background: var(--ui-fill);
+	color: var(--ui-accent);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-icon-btn:disabled {
+	opacity: 0.3;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-custom-label {
+	font-size: 14px;
+	font-weight: 400;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-text-btn {
+	justify-content: center;
+	height: var(--fg-row);
+	padding: 0 16px;
+	border: 0;
+	border-radius: 18px;
+	background: var(--ui-fill);
+	color: var(--ui-ink);
+	font-size: var(--fg-text);
+	white-space: nowrap;
+	transition:
+		background-color 0.18s,
+		scale 0.4s var(--ui-spring);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-text-btn.sm {
+	height: 30px;
+	padding: 0 12px;
+	border-radius: 15px;
+	font-size: 13px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-text-btn:hover:not(:disabled) {
+	background: var(--ui-press);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-text-btn:active:not(:disabled) {
+	scale: 0.95;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	:is(.fo-load-notice, .fo-versions, .fo-find)
+	.fo-text-btn.primary,
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-text-btn.primary {
+	background: var(--ui-accent);
+	color: var(--ui-on-accent, #fff);
+	font-weight: var(--ui-strong);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	:is(.fo-load-notice, .fo-versions, .fo-find)
+	.fo-text-btn.primary:hover:not(:disabled) {
+	background: var(--ui-accent);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-text-btn:disabled {
+	opacity: 0.3;
+}
+@media (hover: hover) {
+	:is(.folio, .folio-layer)[data-skin="float-glass"]
+		.fo-icon-btn:hover:not(:disabled, .on, [aria-expanded="true"]) {
+		background: var(--ui-fill);
+		color: var(--ui-ink);
+	}
+	:is(.folio, .folio-layer)[data-skin="float-glass"]
+		.fo-icon-btn.on:hover:not(:disabled, [aria-expanded="true"]) {
+		background: var(--ui-tint);
+		color: var(--ui-accent);
+	}
+}
+/* A tap leaves "hover" behind on touch screens. */
+@media (hover: none) {
+	:is(.folio, .folio-layer)[data-skin="float-glass"]
+		.fo-icon-btn:hover:not(:disabled, .on, [aria-expanded="true"], :active) {
+		background: none;
+		color: var(--ui-ink);
+	}
+	:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-text-btn {
+		height: 40px;
+		border-radius: 20px;
+	}
+	:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-text-btn.sm {
+		height: 36px;
+		border-radius: 18px;
+		font-size: 14px;
+	}
+}
+/* A choice of a few: the chosen one is raised from the gray. */
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	:is(.fo-segmented, .fo-choice, .fo-floating > .fo-emoji-parts) {
+	gap: 0;
+	padding: 2px;
+	border-radius: 11px;
+	background: var(--ui-fill);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	:is(.fo-segmented, .fo-choice, .fo-floating > .fo-emoji-parts)
+	button {
+	justify-content: center;
+	height: 32px;
+	padding: 0 12px;
+	border-radius: 9px;
+	color: var(--ui-ink);
+	font-size: 13px;
+	font-weight: 400;
+	white-space: nowrap;
+	transition: background-color 0.18s;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	:is(.fo-segmented, .fo-choice)
+	button.on,
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-floating
+	> .fo-emoji-parts
+	button[aria-pressed="true"] {
+	background: var(--ui-raised);
+	box-shadow: var(--ui-raised-shadow, 0 2px 7px rgb(0 0 0 / 0.13));
+	color: var(--ui-ink);
+}
+@media (pointer: coarse) {
+	:is(.folio, .folio-layer)[data-skin="float-glass"]
+		:is(.fo-segmented, .fo-choice, .fo-floating > .fo-emoji-parts)
+		button {
+		height: 36px;
+		font-size: 14px;
+	}
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	:is(.fo-icon-btn, .fo-text-btn, .fo-segmented button, .fo-menu-icon)
+	> svg {
+	stroke-width: 1.7;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] kbd {
+	font-family: var(--ui-font);
+	font-size: 13px;
+}
+
+/* --------------------------------- page -------------------------------- */
+
+/* Clear of the text: what the islands of each side cover, and some air. */
+.folio[data-skin="float-glass"] {
+	--fg-top: var(--ui-room-top, calc(28px + var(--ui-safe-top)));
+	--fg-bottom: var(--ui-room-bottom, calc(28px + var(--ui-safe-bottom)));
+	background: var(--ui-paper);
+}
+.folio[data-skin="float-glass"]:not([data-layout="compact"]) > .fo-topbar ~ * {
+	--fg-top: calc(68px + var(--ui-safe-top));
+}
+.folio[data-skin="float-glass"]:not([data-layout="compact"])
+	> .fo-format-toolbar
+	~ * {
+	--fg-bottom: calc(82px + var(--ui-safe-bottom));
+}
+/* Text runs behind the islands, and the caret never stops under them. */
+.folio[data-skin="float-glass"] .fo-scroller {
+	scroll-padding: var(--fg-top) 0 var(--fg-bottom);
+	scrollbar-color: var(--ui-press) transparent;
+}
+.folio[data-skin="float-glass"]:not([data-layout="compact"])
+	.fo-stage
+	.fo-page {
+	padding-top: calc(var(--fg-top) + 16px);
+}
+.folio[data-skin="float-glass"]:not([data-layout="compact"])
+	.fo-stage
+	:is(.fo-block-list, .fo-md-source, .fo-preview) {
+	padding-bottom: max(var(--fg-bottom), 40vh);
+}
+@media (pointer: coarse) {
+	.folio[data-skin="float-glass"]:not([data-layout="compact"])
+		.fo-stage
+		.fo-page {
+		padding-top: var(--fg-top);
+	}
+	.folio[data-skin="float-glass"] .fo-scroller {
+		scrollbar-width: none;
+	}
+	.folio[data-skin="float-glass"] .fo-scroller::-webkit-scrollbar {
+		display: none;
+	}
+}
+/* The editor ends its text above the keyboard toolbar. Here it runs on behind
+   it, for the height of the toolbar and its margins. */
+.folio[data-skin="float-glass"][style*="--fo-dock"]:not(
+		[data-layout="compact"]
+	) {
+	padding-bottom: max(0px, calc(var(--fo-dock) - 66px));
+}
+.folio[data-skin="float-glass"][style*="--fo-dock"]:not([data-layout="compact"])
+	.fo-page {
+	padding-bottom: 72px;
+}
+
+/* -------------------------------- header ------------------------------- */
+
+/* Only the islands take a click: between them it is the text's. */
+.folio[data-skin="float-glass"]:not([data-layout="compact"]) > .fo-topbar {
+	position: absolute;
+	top: calc(12px + var(--ui-safe-top));
+	right: calc(12px + var(--ui-safe-right));
+	left: calc(12px + var(--ui-safe-left));
+	z-index: 15;
+	gap: 8px;
+	height: 44px;
+	padding: 0;
+	border: 0;
+	background: none;
+	font-family: var(--ui-font);
+	pointer-events: none;
+}
+.folio[data-skin="float-glass"]:not([data-layout="compact"]) .fo-topbar-group {
+	flex: 0 1 auto;
+	gap: 0;
+	box-sizing: border-box;
+	min-width: 0;
+	max-width: 100%;
+	height: 44px;
+	padding: 3px;
+	overflow-x: auto;
+	overscroll-behavior: contain;
+	border-radius: 22px;
+	background: var(--ui-glass);
+	box-shadow: var(--fg-island);
+	-webkit-backdrop-filter: var(--ui-blur);
+	backdrop-filter: var(--ui-blur);
+	pointer-events: auto;
+	scrollbar-width: none;
+}
+.folio[data-skin="float-glass"]:not([data-layout="compact"])
+	.fo-topbar-group::-webkit-scrollbar {
+	display: none;
+}
+.folio[data-skin="float-glass"] .fo-topbar-group:empty {
+	display: none;
+}
+.folio[data-skin="float-glass"]:not([data-layout="compact"])
+	.fo-topbar[data-groups="3"] {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+.folio[data-skin="float-glass"] .fo-topbar[data-groups="3"] > .start {
+	justify-self: start;
+}
+.folio[data-skin="float-glass"] .fo-topbar[data-groups="3"] > .end {
+	justify-self: end;
+}
+.folio[data-skin="float-glass"] .fo-topbar:not([data-groups="3"]) {
+	justify-content: flex-start;
+}
+.folio[data-skin="float-glass"] .fo-topbar:not([data-groups="3"]) > .end {
+	margin-left: auto;
+}
+/* So that an island wider than its place starts at its first button. */
+.folio[data-skin="float-glass"]:not([data-layout="compact"])
+.fo-topbar-group.end {
+	justify-content: flex-start;
+}
+.folio[data-skin="float-glass"] .fo-topbar .fo-icon-btn {
+	flex: none;
+	min-width: 40px;
+	height: 38px;
+	padding: 0 8px;
+	border-radius: 19px;
+}
+.folio[data-skin="float-glass"] .fo-topbar .fo-icon-btn.with-label {
+	padding: 0 12px;
+}
+.folio[data-skin="float-glass"] .fo-topbar .fo-icon-btn > svg,
+.folio[data-skin="float-glass"] .fo-topbar .fo-custom-icon > svg,
+.folio[data-skin="float-glass"] .fo-topbar .fo-segmented svg {
+	width: 21px;
+	height: 21px;
+}
+/* A panel that is shown stays shown: not worth a color of its own. */
+.folio[data-skin="float-glass"] .fo-topbar .fo-icon-btn[aria-pressed="true"] {
+	background: none;
+	color: var(--ui-accent);
+}
+.folio[data-skin="float-glass"]
+	.fo-topbar
+	.fo-icon-btn[aria-pressed="true"]:is(:hover, :active) {
+	background: var(--ui-fill);
+}
+.folio[data-skin="float-glass"] .fo-topbar .fo-sep {
+	width: 6px;
+	margin: 0;
+	background: none;
+}
+.folio[data-skin="float-glass"] .fo-topbar .fo-logo {
+	margin: 0 2px 0 9px;
+}
+.folio[data-skin="float-glass"] .fo-doc-title {
+	flex: 0 1 auto;
+	max-width: 15rem;
+	padding: 0 14px 0 8px;
+	font-family: var(--fo-font-sans);
+	font-size: 14px;
+	font-weight: var(--ui-strong);
+	letter-spacing: 0;
+}
+.folio[data-skin="float-glass"] .fo-topbar .fo-segmented {
+	flex: none;
+	padding: 0;
+	background: none;
+}
+.folio[data-skin="float-glass"] .fo-topbar .fo-segmented button {
+	width: 44px;
+	height: 38px;
+	padding: 0;
+	border-radius: 19px;
+	transition:
+		background-color 0.18s,
+		color 0.18s;
+}
+.folio[data-skin="float-glass"] .fo-topbar .fo-segmented button.on {
+	background: var(--ui-tint);
+	box-shadow: none;
+	color: var(--ui-accent);
+}
+.folio[data-skin="float-glass"] .fo-topbar .fo-segmented button:active {
+	background: var(--ui-press);
+}
+.folio[data-skin="float-glass"] .fo-topbar .fo-seg-label {
+	display: none;
+}
+
+/* --------------------------------- tools -------------------------------- */
+
+.folio[data-skin="float-glass"]:not([data-layout="compact"])
+> .fo-format-toolbar {
+	position: absolute;
+	right: 0;
+	bottom: calc(14px + var(--ui-safe-bottom));
+	left: 0;
+	z-index: 15;
+	box-sizing: border-box;
+	width: fit-content;
+	max-width: calc(100% - 24px);
+	height: 48px;
+	margin: 0 auto;
+	padding: 0;
+	overflow: hidden;
+	border: 0;
+	border-radius: 24px;
+	background: var(--ui-glass);
+	box-shadow: var(--fg-island);
+	-webkit-backdrop-filter: var(--ui-blur);
+	backdrop-filter: var(--ui-blur);
+	font-family: var(--ui-font);
+}
+/* The tools slide, the glass stays; they fade out over the ends. */
+.folio[data-skin="float-glass"] .fo-format-toolbar-inner {
+	--fade: linear-gradient(
+		90deg,
+		transparent,
+		#000 10px calc(100% - 10px),
+		transparent
+	);
+	flex: 0 1 auto;
+	gap: 0;
+	min-width: 0;
+	margin: 0;
+	padding: 0 4px;
+	overflow-x: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: none;
+	-webkit-mask-image: var(--fade);
+	mask-image: var(--fade);
+}
+.folio[data-skin="float-glass"] .fo-format-toolbar-inner::-webkit-scrollbar {
+	display: none;
+}
+.folio[data-skin="float-glass"]
+	.fo-format-toolbar
+	:is(.fo-icon-btn, .fo-insert-btn) {
+	flex: none;
+	width: auto;
+	min-width: 40px;
+	height: 40px;
+	margin: 0;
+	padding: 0 8px;
+	border-radius: 20px;
+	color: var(--ui-ink);
+}
+.folio[data-skin="float-glass"]
+	.fo-format-toolbar
+	.fo-icon-btn
+	> svg:first-child,
+.folio[data-skin="float-glass"] .fo-format-toolbar .fo-custom-icon > svg,
+.folio[data-skin="float-glass"] .fo-format-toolbar .fo-insert-btn > svg {
+	flex: none;
+	width: 23px;
+	height: 23px;
+}
+.folio[data-skin="float-glass"] .fo-format-toolbar .fo-icon-btn.on {
+	background: var(--ui-tint);
+	color: var(--ui-accent);
+}
+.folio[data-skin="float-glass"]
+	.fo-format-toolbar
+	.fo-icon-btn[aria-expanded="true"][aria-expanded] {
+	background: var(--ui-fill);
+	color: var(--ui-accent);
+}
+.folio[data-skin="float-glass"] .fo-format-toolbar .fo-icon-btn:disabled {
+	opacity: 0.3;
+}
+.folio[data-skin="float-glass"] .fo-format-toolbar .fo-sep {
+	width: 10px;
+	margin: 0;
+	background: none;
+}
+/* "+" is a tool like the others, and turns into the "×" that closes it. */
+.folio[data-skin="float-glass"] .fo-insert-btn {
+	background: none;
+	transition:
+		background-color 0.18s,
+		color 0.18s,
+		scale 0.4s var(--ui-spring);
+}
+.folio[data-skin="float-glass"] .fo-format-toolbar .fo-insert-btn > svg {
+	transition: transform 0.46s var(--ui-glide);
+}
+.folio[data-skin="float-glass"] .fo-insert-btn.open {
+	background: var(--ui-fill);
+	color: var(--ui-accent);
+	transform: none;
+}
+.folio[data-skin="float-glass"] .fo-format-toolbar .fo-insert-btn.open > svg {
+	transform: rotate(45deg);
+}
+.folio[data-skin="float-glass"] .fo-insert-btn:hover:not(:disabled) {
+	background: var(--ui-fill);
+}
+.folio[data-skin="float-glass"] .fo-insert-btn:active:not(:disabled) {
+	background: var(--ui-press);
+	scale: 0.9;
+}
+.folio[data-skin="float-glass"] .fo-insert-btn:disabled {
+	opacity: 0.3;
+}
+.folio[data-skin="float-glass"] .fo-type-select {
+	height: 40px;
+	padding: 0 10px 0 12px;
+	border-radius: 20px;
+	font-size: 15px;
+}
+.folio[data-skin="float-glass"] .fo-type-select:disabled {
+	opacity: 0.3;
+}
+.folio[data-skin="float-glass"] .fo-type-select.open {
+	background: var(--ui-fill);
+	color: var(--ui-accent);
+}
+.folio[data-skin="float-glass"] .fo-size-select {
+	font-variant-numeric: tabular-nums;
+}
+.folio[data-skin="float-glass"] .fo-format-toolbar .fo-icon-select {
+	padding: 0 7px 0 9px;
+}
+/* A tool with a menu beside it: one shape in two parts. */
+.folio[data-skin="float-glass"] .fo-split-btn {
+	border-radius: 20px;
+	transition: background-color 0.18s;
+}
+.folio[data-skin="float-glass"] .fo-split-btn:hover:not(.disabled) {
+	background: var(--ui-fill);
+	box-shadow: none;
+}
+.folio[data-skin="float-glass"]
+	.fo-format-toolbar
+	.fo-split-btn
+	> .fo-icon-btn {
+	min-width: 37px;
+	padding: 0 3px 0 9px;
+	border-radius: 20px 6px 6px 20px;
+}
+.folio[data-skin="float-glass"] .fo-chevron-btn {
+	width: 20px;
+	height: 40px;
+	padding: 0 5px 0 0;
+	border-radius: 6px 20px 20px 6px;
+	color: var(--ui-soft);
+}
+.folio[data-skin="float-glass"] .fo-chevron-btn:hover:not(:disabled) {
+	background: none;
+	color: var(--ui-ink);
+}
+.folio[data-skin="float-glass"] .fo-chevron-btn.on {
+	background: none;
+	color: var(--ui-accent);
+}
+/* What they open is above them. */
+.folio[data-skin="float-glass"]:not([data-layout="compact"]) .fo-format-toolbar
+	:is(.fo-chevron-btn > svg, .fo-caret, .fo-type-current > svg) {
+	transform: rotate(180deg);
+}
+/* The keyboard toolbar has all of these, and the same place. */
+.folio[data-skin="float-glass"][style*="--fo-dock"] > .fo-format-toolbar {
+	visibility: hidden;
+}
+@media (pointer: coarse) {
+	.folio[data-skin="float-glass"]
+		.fo-format-toolbar
+		:is(.fo-icon-btn, .fo-insert-btn) {
+		min-width: 46px;
+	}
+	.folio[data-skin="float-glass"]
+		.fo-format-toolbar
+		.fo-split-btn
+		> .fo-icon-btn {
+		min-width: 40px;
+	}
+	.folio[data-skin="float-glass"] .fo-chevron-btn {
+		width: 30px;
+	}
+}
+
+/* --------------------------------- status ------------------------------- */
+
+/* Saved or not, and the words. The block's type is in the tools, and the rest
+   is for the few who look for it: hover. */
+.folio[data-skin="float-glass"]:not([data-layout="compact"]) > .fo-statusbar {
+	position: absolute;
+	bottom: calc(20px + var(--ui-safe-bottom));
+	left: calc(12px + var(--ui-safe-left));
+	z-index: 14;
+	gap: 0;
+	max-width: calc(100% - 24px);
+	height: 36px;
+	padding: 0 7px;
+	border: 0;
+	border-radius: 18px;
+	background: var(--ui-glass);
+	box-shadow: var(--fg-island);
+	-webkit-backdrop-filter: var(--ui-blur);
+	backdrop-filter: var(--ui-blur);
+	color: var(--ui-soft);
+	font: 400 13px / 1 var(--ui-font);
+	font-variant-numeric: tabular-nums;
+}
+.folio[data-skin="float-glass"]:not([data-layout="compact"]) .fo-statusbar > * {
+	padding: 0 7px;
+}
+.folio[data-skin="float-glass"]:not([data-layout="compact"])
+	.fo-statusbar
+	> :not(.fo-save-state, .fo-grow + span) {
+	display: none;
+}
+.folio[data-skin="float-glass"] .fo-save-state {
+	flex: none;
+	gap: 6px;
+}
+/* What the tools leave free at the side. */
+.folio[data-skin="float-glass"]:not(
+		[data-layout="compact"]
+	) > .fo-format-toolbar
+	~ .fo-statusbar {
+	max-width: calc(50% - 558px);
+}
+.folio[data-skin="float-glass"]:not([data-layout="compact"])
+	.fo-statusbar
+	> .fo-grow
+	+ span {
+	min-width: 0;
+	overflow: hidden;
+	line-height: 1.4;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* The count goes first, then all of it. That something was not saved is always
+   said. */
+@container folio (max-width: 1399px) {
+	.folio[data-skin="float-glass"]:not([data-layout="compact"])
+		> .fo-format-toolbar
+		~ .fo-statusbar
+		> :not(.fo-save-state) {
+		display: none;
+	}
+}
+@container folio (max-width: 1279px) {
+	.folio[data-skin="float-glass"]:not([data-layout="compact"])
+		> .fo-format-toolbar
+		~ .fo-statusbar {
+		max-width: calc(100% - 24px);
+		bottom: calc(74px + var(--ui-safe-bottom));
+		padding: 0;
+		background: none;
+		box-shadow: none;
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+	}
+	.folio[data-skin="float-glass"]:not([data-layout="compact"])
+		> .fo-format-toolbar
+		~ .fo-statusbar
+		> :not(.fo-save-state.error) {
+		display: none;
+	}
+	.folio[data-skin="float-glass"]:not([data-layout="compact"])
+		> .fo-format-toolbar
+		~ .fo-statusbar
+		> .error {
+		height: 36px;
+		padding: 0 14px;
+		border-radius: 18px;
+		background: var(--ui-glass);
+		box-shadow: var(--fg-island);
+		-webkit-backdrop-filter: var(--ui-blur);
+		backdrop-filter: var(--ui-blur);
+	}
+}
+@container folio (max-width: 980px) {
+	.folio[data-skin="float-glass"]:not([data-layout="compact"])
+		.fo-topbar
+		.fo-custom-icon
+		+ .fo-custom-label {
+		display: none;
+	}
+	.folio[data-skin="float-glass"]:not([data-layout="compact"])
+		.fo-topbar
+		.fo-icon-btn.with-label {
+		padding: 0 8px;
+	}
+}
+@container folio (max-width: 720px) {
+	.folio[data-skin="float-glass"]:not([data-layout="compact"]) > .fo-statusbar {
+		padding: 0;
+		background: none;
+		box-shadow: none;
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+	}
+	.folio[data-skin="float-glass"]:not([data-layout="compact"])
+		> .fo-statusbar
+		> :not(.fo-save-state.error) {
+		display: none;
+	}
+	.folio[data-skin="float-glass"]:not([data-layout="compact"])
+		> .fo-statusbar
+		> .error {
+		height: 36px;
+		padding: 0 14px;
+		border-radius: 18px;
+		background: var(--ui-glass);
+		box-shadow: var(--fg-island);
+		-webkit-backdrop-filter: var(--ui-blur);
+		backdrop-filter: var(--ui-blur);
+	}
+
+	/* Few islands: the modes, and everything else behind them, sliding. */
+	.folio[data-skin="float-glass"]:not([data-layout="compact"])
+	.fo-topbar[data-groups] {
+		display: flex;
+		justify-content: flex-start;
+	}
+	.folio[data-skin="float-glass"]:not([data-layout="compact"])
+		.fo-topbar
+		.fo-topbar-group.middle {
+		flex: none;
+	}
+	.folio[data-skin="float-glass"]:not([data-layout="compact"])
+		.fo-topbar
+		> .end {
+		margin-left: auto;
+	}
+	/* What is cut off at an end fades. With nothing cut off this lies over the
+	   empty edge of the outer button. */
+	.folio[data-skin="float-glass"]:not([data-layout="compact"]) .fo-topbar
+		> .end::before,
+	.folio[data-skin="float-glass"]:not([data-layout="compact"])
+		.fo-topbar
+		> .end::after {
+		position: sticky;
+		z-index: 1;
+		flex: none;
+		width: 14px;
+		height: 38px;
+		background: linear-gradient(var(--to), transparent, var(--ui-solid));
+		content: "";
+		pointer-events: none;
+	}
+	.folio[data-skin="float-glass"]:not([data-layout="compact"])
+		.fo-topbar
+		> .end::before {
+		--to: -90deg;
+		left: -3px;
+		margin: 0 -11px 0 -3px;
+	}
+	.folio[data-skin="float-glass"]:not([data-layout="compact"])
+		.fo-topbar
+		> .end::after {
+		--to: 90deg;
+		right: -3px;
+		margin: 0 -3px 0 -11px;
+	}
+	.folio[data-skin="float-glass"]:not([data-layout="compact"]) .fo-doc-title {
+		display: none;
+	}
+	.folio[data-skin="float-glass"]:not([data-layout="compact"])
+		.fo-topbar
+		.fo-segmented
+		button {
+		width: 40px;
+	}
+}
+/* Undo and redo are in the keyboard toolbar. */
+@media (pointer: coarse) {
+	@container folio (max-width: 720px) {
+		.folio[data-skin="float-glass"]:not([data-layout="compact"])
+			.fo-topbar[data-groups="3"]
+			> .start {
+			display: none;
+		}
+	}
+}
+
+/* -------------------------------- outline ------------------------------- */
+
+/* An island over the empty margin; the text keeps the middle of the page. */
+.folio[data-skin="float-glass"]:not([data-layout="compact"]) .fo-outline {
+	position: absolute;
+	top: calc(var(--fg-top) + 0px);
+	left: calc(12px + var(--ui-safe-left));
+	z-index: 13;
+	box-sizing: border-box;
+	width: 232px;
+	max-height: calc(100% - var(--fg-top) - var(--fg-bottom));
+	padding: 6px;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	border-radius: 22px;
+	background: var(--ui-glass);
+	box-shadow: var(--fg-island);
+	-webkit-backdrop-filter: var(--ui-blur);
+	backdrop-filter: var(--ui-blur);
+	/* The editor's font has the chosen emoji in it. */
+	font: 400 14px / 1.35 var(--fo-font-sans);
+	animation: float-glass-fade 0.18s;
+}
+.folio[data-skin="float-glass"] .fo-outline-title {
+	margin: 0;
+	padding: 9px 12px 5px;
+	color: var(--ui-soft);
+	font-size: 13px;
+	font-weight: 400;
+	letter-spacing: 0;
+}
+.folio[data-skin="float-glass"] .fo-outline button {
+	height: 34px;
+	padding: 0 12px;
+	border-radius: 13px;
+	color: var(--ui-ink);
+	transition: background-color 0.18s;
+}
+.folio[data-skin="float-glass"] .fo-outline button:hover {
+	background: var(--ui-fill);
+	color: var(--ui-ink);
+}
+.folio[data-skin="float-glass"] .fo-outline button:active {
+	background: var(--ui-press);
+}
+.folio[data-skin="float-glass"] .fo-outline button.on {
+	background: var(--ui-tint);
+	color: var(--ui-accent);
+	font-weight: 400;
+}
+.folio[data-skin="float-glass"] .fo-outline-empty {
+	padding: 0 12px 10px;
+	color: var(--ui-soft);
+}
+/* Not enough margin for it: the text moves aside. */
+@container folio (max-width: 1320px) {
+	.folio[data-skin="float-glass"]:not([data-layout="compact"])
+		.fo-outline
+		~ .fo-stage {
+		margin-left: 220px;
+	}
+}
+.folio[data-skin="float-glass"]:not([data-layout="compact"])[data-width="wide"]
+	.fo-outline
+	~ .fo-stage {
+	margin-left: 220px;
+}
+@container folio (max-width: 1180px) {
+	.folio[data-skin="float-glass"]:not([data-layout="compact"])
+		.fo-outline
+		~ .fo-stage {
+		margin-left: 0;
+	}
+}
+@container folio (max-width: 1180px) {
+	.folio[data-skin="float-glass"]:not(
+			[data-layout="compact"]
+		)[data-width="wide"]
+		.fo-outline
+		~ .fo-stage {
+		margin-left: 0;
+	}
+}
+
+/* --------------------------------- menus -------------------------------- */
+
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-floating {
+	border: 0;
+	border-radius: 22px;
+	background: var(--ui-glass);
+	box-shadow: var(--fg-island);
+	-webkit-backdrop-filter: var(--ui-blur);
+	backdrop-filter: var(--ui-blur);
+	color: var(--ui-ink);
+	font-family: var(--ui-font);
+	font-size: var(--fg-text);
+	line-height: 1.35;
+	/* Out of its button: the editor sets the origin and the size to start from. */
+	animation:
+		float-glass-grow 0.46s var(--ui-glide),
+		float-glass-fade 0.1s;
+}
+/* The copy that goes back into it. */
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-floating[data-leaving] {
+	transform: scale(var(--fo-from, 0.92));
+	opacity: 0;
+	transition:
+		transform 0.2s var(--ui-leave),
+		opacity 0.16s 0.03s;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-menu {
+	min-width: 200px;
+	padding: 6px;
+	overscroll-behavior: contain;
+	scrollbar-width: none;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-menu::-webkit-scrollbar {
+	display: none;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-panel .fo-menu {
+	min-width: 0;
+	padding: 0;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-menu-item {
+	gap: 11px;
+	min-height: var(--fg-row);
+	padding: 0 12px;
+	border-radius: 13px;
+	color: var(--ui-ink);
+	font-size: var(--fg-text);
+	transition: background-color 0.12s;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-menu-item:is(:hover, .on, :focus-visible) {
+	background: var(--ui-fill);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-menu-item:active {
+	background: var(--ui-press);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-menu-item.danger {
+	color: var(--ui-danger);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-menu-icon,
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-slash-menu
+	.fo-menu-icon {
+	width: 20px;
+	height: 20px;
+	border: 0;
+	background: none;
+	color: inherit;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-menu-icon svg {
+	width: 20px;
+	height: 20px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-menu-label {
+	white-space: nowrap;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-menu-hint {
+	color: var(--ui-soft);
+	font-size: 13px;
+	font-variant-numeric: tabular-nums;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-menu-group {
+	padding: 9px 12px 5px;
+	color: var(--ui-soft);
+	font-size: 13px;
+	font-weight: 400;
+	letter-spacing: 0;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-menu-sep {
+	height: 1px;
+	margin: 6px 12px;
+	background: var(--ui-line);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-menu-empty {
+	padding: 9px 12px;
+	color: var(--ui-soft);
+	font-size: var(--fg-text);
+}
+/* What the text is now, in the accent. */
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	:is(.fo-type-menu, .fo-size-menu)
+	.fo-menu-item.on:not(:hover) {
+	background: none;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	:is(.fo-type-menu, .fo-size-menu)
+	.fo-menu-item.on,
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	:is(.fo-type-menu, .fo-size-menu)
+	.fo-menu-item.on
+	:is(.fo-menu-icon, .fo-menu-hint) {
+	color: var(--ui-accent);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-size-menu {
+	min-width: 116px;
+	font-variant-numeric: tabular-nums;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-insert-menu {
+	min-width: 232px;
+	max-height: min(440px, calc(100vh - 160px));
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-block-menu {
+	min-width: 232px;
+	max-height: min(520px, calc(100vh - 16px));
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	:is(.fo-slash-menu, .fo-add-menu) {
+	min-width: 248px;
+	max-height: min(400px, calc(100vh - 32px));
+}
+
+/* A row of a few choices inside a menu. */
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-turn-grid {
+	gap: 2px;
+	padding: 0 6px 2px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-turn-grid .fo-icon-btn {
+	min-width: 38px;
+	height: 38px;
+	padding: 0;
+	border-radius: 13px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-turn-grid svg {
+	width: 21px;
+	height: 21px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-menu-row {
+	gap: 0;
+	padding: 2px 4px 2px 12px;
+	font-size: var(--fg-text);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-menu-row-label {
+	color: var(--ui-ink);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-menu-row .fo-icon-btn {
+	min-width: 36px;
+	height: 34px;
+	border-radius: 11px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-menu-row
+	.fo-icon-btn.on {
+	background: var(--ui-tint);
+	color: var(--ui-accent);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-menu-back {
+	gap: 6px;
+	height: var(--fg-row);
+	padding: 0 10px;
+	border-radius: 13px;
+	color: var(--ui-ink);
+	font-size: var(--fg-text);
+	font-weight: var(--ui-strong);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-menu-back:hover {
+	background: var(--ui-fill);
+}
+
+/* Colors are dots. */
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-color-menu {
+	min-width: 0;
+	padding: 14px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-color-reset {
+	gap: 10px;
+	height: var(--fg-row);
+	margin: -6px -8px 8px;
+	width: calc(100% + 16px);
+	padding: 0 8px;
+	border-radius: 13px;
+	color: var(--ui-ink);
+	font-size: var(--fg-text);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-color-reset:hover {
+	background: var(--ui-fill);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-swatches {
+	grid-template-columns: repeat(10, 24px);
+	gap: 10px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-swatch {
+	position: relative;
+	width: 24px;
+	height: 24px;
+	border: 0;
+	border-radius: 50%;
+	box-shadow: inset 0 0 0 1px rgb(120 120 128 / 0.28);
+	transition: scale 0.4s var(--ui-spring);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] button.fo-swatch:active {
+	scale: 0.86;
+}
+/* Hitting beside a dot is hitting it. */
+:is(.folio, .folio-layer)[data-skin="float-glass"] button.fo-swatch::before {
+	position: absolute;
+	inset: -5px;
+	border-radius: 50%;
+	content: "";
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-swatch.on {
+	box-shadow:
+		0 0 0 1.5px var(--ui-solid),
+		0 0 0 3.5px var(--ui-accent);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-swatch.none {
+	width: 20px;
+	height: 20px;
+	background: none;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-swatch.none::after {
+	left: 0;
+	width: 100%;
+}
+
+/* The size of a table. */
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-table-menu {
+	min-width: 0;
+	padding: 14px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-table-picker-label {
+	margin-bottom: 11px;
+	color: var(--ui-soft);
+	font-size: 14px;
+	font-variant-numeric: tabular-nums;
+	line-height: 19px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-table-picker-grid {
+	gap: 4px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-table-picker-grid
+	button {
+	width: 20px;
+	height: 20px;
+	border: 0;
+	border-radius: 6px;
+	background: var(--ui-fill);
+	transition: background-color 0.1s;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-table-picker-grid
+	button.on {
+	background: var(--ui-accent);
+}
+/* It gets larger under the pointer. Above its button it does so upwards, from a
+   first row at the bottom, or it would cover the tools and leave the screen.
+   246px is its height at the start. */
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-table-menu[data-side="above"] {
+	translate: 0 calc(246px - 100%);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-table-menu[data-side="above"]
+	.fo-table-picker {
+	display: flex;
+	flex-direction: column-reverse;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-table-menu[data-side="above"]
+	.fo-table-picker-label {
+	margin: 11px 0 0;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-table-menu[data-side="above"]
+	.fo-table-picker-grid {
+	transform: scaleY(-1);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-table-ctx {
+	min-width: 220px;
+}
+
+/* ------------------------- toolbars at a selection ---------------------- */
+
+/* They come and go with a selection, so they hardly move. */
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-inline-toolbar {
+	gap: 0;
+	padding: 3px;
+	border-radius: 23px;
+	animation:
+		float-glass-pop 0.36s var(--ui-spring),
+		float-glass-fade 0.16s;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-inline-toolbar[data-leaving] {
+	transform: scale(0.92);
+	transition:
+		transform 0.16s ease,
+		opacity 0.16s;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-inline-toolbar
+	.fo-icon-btn {
+	min-width: 40px;
+	height: 38px;
+	padding: 0 8px;
+	border-radius: 19px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-inline-toolbar
+	.fo-icon-btn
+	svg {
+	width: 21px;
+	height: 21px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-inline-toolbar .fo-sep {
+	width: 6px;
+	margin: 0;
+	background: none;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-inline-toolbar
+	.fo-text-btn {
+	height: 34px;
+	margin: 0 2px;
+	border-radius: 17px;
+	background: none;
+	font-size: 14px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-inline-toolbar
+	.fo-text-btn:hover {
+	background: var(--ui-fill);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-link-form,
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-image-toolbar
+	.fo-link-form {
+	gap: 0;
+	padding: 0 0 0 12px;
+	color: var(--ui-soft);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-link-form input {
+	width: 250px;
+	max-width: 56vw;
+	height: 38px;
+	padding: 0 8px;
+	font-size: 15px;
+}
+@media (pointer: coarse) {
+	:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-link-form input {
+		font-size: 16px;
+	}
+}
+
+/* -------------------------------- settings ------------------------------ */
+
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-panel {
+	box-sizing: border-box;
+	width: 290px;
+	max-height: calc(100vh - 24px);
+	padding: 8px 14px;
+	overflow-y: auto;
+	scrollbar-width: none;
+}
+/* A menu without a class of its own is in the same container. */
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-panel > .fo-menu {
+	margin: -2px -8px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-panel-title {
+	padding: 6px 0 4px;
+	font-size: 15px;
+	font-weight: var(--ui-strong);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	:is(.fo-setting, .fo-toggle-row) {
+	gap: 12px;
+	min-height: calc(var(--fg-row) + 4px);
+	padding: 0;
+	font-size: var(--fg-text);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-toggle-row:hover {
+	background: none;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-choice button {
+	height: 28px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-switch {
+	width: 42px;
+	height: 26px;
+	border-radius: 13px;
+	background: var(--ui-press);
+	transition: background-color 0.24s;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-switch::after {
+	top: 2px;
+	left: 2px;
+	width: 22px;
+	height: 22px;
+	box-shadow: 0 2px 6px rgb(0 0 0 / 0.2);
+	transition: transform 0.36s var(--ui-spring);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-toggle-row
+	input:checked
+	+ .fo-switch::after {
+	transform: translateX(16px);
+}
+
+/* --------------------------------- help --------------------------------- */
+
+/* Something to read: a sheet with cards, not glass. */
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-dialog-backdrop {
+	background: var(--ui-veil);
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+	font-family: var(--ui-font);
+	animation: float-glass-fade 0.18s;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-dialog {
+	width: min(100%, 720px);
+	padding: 0 20px 20px;
+	overscroll-behavior: contain;
+	border: 0;
+	border-radius: 26px;
+	background: var(--ui-paper);
+	box-shadow: var(--fg-island);
+	scrollbar-width: none;
+	animation: float-glass-pop 0.38s var(--ui-spring);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-dialog-backdrop[data-leaving] {
+	opacity: 0;
+	transition: opacity 0.16s;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-dialog-head {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	margin: 0 -20px;
+	padding: 14px 14px 10px 24px;
+	background: var(--ui-paper);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-dialog h2 {
+	font-size: 17px;
+	font-weight: var(--ui-strong);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-dialog-head
+	.fo-icon-btn {
+	width: 36px;
+	height: 36px;
+	background: var(--ui-fill);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-dialog-head
+	.fo-icon-btn:hover {
+	background: var(--ui-press);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-shortcut-grid {
+	align-items: start;
+	gap: 14px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-shortcut-grid section {
+	padding: 2px 16px;
+	border-radius: 14px;
+	background: var(--ui-card, var(--ui-fill));
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-shortcut-grid h3 {
+	margin: 0;
+	padding: 10px 0 4px;
+	color: var(--ui-soft);
+	font-size: 13px;
+	font-weight: 400;
+	letter-spacing: 0;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-shortcut-row {
+	min-height: 38px;
+	padding: 0;
+	border: 0;
+	border-top: 0.5px solid var(--ui-line);
+	font-size: 14px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] h3 + .fo-shortcut-row {
+	border-top: 0;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-shortcut-row kbd {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--ui-soft);
+	font-size: 14px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-md-hints {
+	gap: 8px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-md-hints h3 {
+	padding-bottom: 0;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-md-hints kbd {
+	margin-bottom: 0;
+	padding: 4px 10px;
+	border: 0;
+	border-radius: 10px;
+	background: var(--ui-fill);
+	color: var(--ui-ink);
+	font-family: var(--fo-font-mono);
+	font-size: 13px;
+	white-space: pre;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-shortcut-grid
+	.fo-md-hints {
+	padding-bottom: 14px;
+}
+
+/* --------------------------------- emoji -------------------------------- */
+
+/* The one from a button. In the keyboard toolbar it is the editor's own. */
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-emoji-panel.fo-floating {
+	gap: 8px;
+	width: 348px;
+	padding: 12px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-floating
+	.fo-emoji-parts
+	button {
+	color: var(--ui-ink);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-floating
+	.fo-emoji-search {
+	height: 36px;
+	padding: 0 12px;
+	border: 0;
+	border-radius: 12px;
+	background: var(--ui-fill);
+	color: var(--ui-ink);
+	font-size: 15px;
+	-webkit-appearance: none;
+	appearance: none;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-floating
+	.fo-emoji-search:focus {
+	box-shadow: inset 0 0 0 1.5px var(--ui-accent);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-floating
+	:is(.fo-emoji-tab, .fo-emoji) {
+	border-radius: 10px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-floating .fo-emoji-tab {
+	height: 32px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-floating
+	:is(.fo-emoji-tab, .fo-emoji, .fo-sticker-choice, .fo-sticker-add):hover {
+	background: var(--ui-fill);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-floating
+	:is(.fo-emoji-tab, .fo-emoji, .fo-sticker-choice, .fo-sticker-add):active {
+	background: var(--ui-press);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-floating .fo-emoji-list {
+	margin-right: -6px;
+	padding-right: 6px;
+	scrollbar-width: none;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-floating
+	.fo-emoji-list::-webkit-scrollbar {
+	display: none;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-floating
+	.fo-emoji-list
+	h3 {
+	padding: 8px 4px 5px;
+	color: var(--ui-soft);
+	font-size: 13px;
+	font-weight: 400;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-floating
+	.fo-emoji-empty {
+	color: var(--ui-soft);
+	font-size: 14px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-floating
+	.fo-sticker-choice,
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-floating
+	.fo-sticker-add {
+	border-radius: 14px;
+	color: var(--ui-soft);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-floating
+	.fo-sticker-add {
+	border: 0;
+	background: var(--ui-fill);
+}
+@media (pointer: coarse) {
+	:is(.folio, .folio-layer)[data-skin="float-glass"]
+		.fo-floating
+		.fo-emoji-search {
+		height: 40px;
+		font-size: 16px;
+	}
+}
+
+/* ------------------------------ sticker maker --------------------------- */
+
+/* A screen of its own, drawn in this look already: here it takes the
+   variables. It is opened on its own too, so it goes by the page's look. */
+[data-skin="float-glass"] .folio-layer > .fo-st.fo-st {
+	--fo-bg: var(--ui-paper);
+	--fo-elev: var(--ui-solid);
+	--fo-text: var(--ui-ink);
+	--fo-text-2: var(--ui-soft);
+	--fo-hover: var(--ui-fill);
+	--fo-danger: var(--ui-danger);
+	--fo-primary: var(--ui-accent);
+	--fo-accent-soft: var(--ui-tint);
+	--fo-shadow:
+		inset 0 0.5px 0 0.5px var(--ui-rim), 0 0 0 0.5px var(--ui-edge),
+		var(--ui-shadow);
+	--st-spring: var(--ui-spring);
+	--st-on: var(--ui-raised);
+	font-family: var(--ui-font);
+}
+[data-skin="float-glass"] .fo-st .fo-st-done {
+	box-shadow: none;
+	font-weight: var(--ui-strong);
+}
+[data-skin="float-glass"] .fo-st .fo-st-choice button[aria-pressed="true"] {
+	box-shadow: var(--ui-raised-shadow, 0 2px 7px rgb(0 0 0 / 0.13));
+	font-weight: 400;
+}
+
+/* --------------------------------- images ------------------------------- */
+
+.folio-layer[data-skin="float-glass"] .fo-lightbox::backdrop {
+	background: rgb(0 0 0 / 0.86);
+}
+.folio-layer[data-skin="float-glass"] .fo-lightbox[open] {
+	animation: float-glass-fade 0.18s;
+}
+.folio-layer[data-skin="float-glass"] .fo-lightbox img {
+	border-radius: 14px;
+	animation: float-glass-pop 0.38s var(--ui-spring);
+}
+.folio-layer[data-skin="float-glass"] .fo-lightbox-close {
+	top: calc(12px + var(--ui-safe-top));
+	right: calc(12px + var(--ui-safe-right));
+	display: grid;
+	place-items: center;
+	width: 44px;
+	height: 44px;
+	border-radius: 22px;
+	background: rgb(118 118 128 / 0.42);
+	color: #fff;
+	font: 300 26px / 1 var(--ui-font);
+	transition: scale 0.4s var(--ui-spring);
+}
+.folio-layer[data-skin="float-glass"] .fo-lightbox-close:active {
+	scale: 0.9;
+}
+
+/* ------------------------------ find and notices ------------------------ */
+
+/* One island in the row of the page's buttons, over them while it is open. */
+.folio[data-skin="float-glass"] > .fo-find {
+	inset: calc(12px + var(--ui-safe-top)) 12px auto;
+	gap: 0;
+	max-width: 616px;
+	height: 44px;
+	margin-inline: auto;
+	padding: 0 2px 0 0;
+	border: 0;
+	border-radius: 22px;
+	background: var(--ui-glass);
+	box-shadow: var(--fg-island);
+	-webkit-backdrop-filter: var(--ui-blur);
+	backdrop-filter: var(--ui-blur);
+	font-family: var(--ui-font);
+	animation: float-glass-fade 0.18s;
+}
+.folio[data-skin="float-glass"] .fo-find .fo-find-input.fo-find-input {
+	flex: 1;
+	min-width: 0;
+	height: 44px;
+	padding: 0 6px 0 18px;
+	border: 0;
+	border-radius: 22px;
+	outline: 0;
+	background: none;
+	font-size: 17px;
+	-webkit-appearance: none;
+	appearance: none;
+}
+.folio[data-skin="float-glass"] .fo-find svg {
+	width: 18px;
+	height: 18px;
+}
+.folio[data-skin="float-glass"] .fo-find-input::-webkit-search-cancel-button {
+	display: none;
+}
+.folio[data-skin="float-glass"] .fo-find-count {
+	color: var(--ui-soft);
+	font-size: 14px;
+}
+.folio[data-skin="float-glass"] .fo-find .fo-icon-btn {
+	border-radius: 20px;
+	color: var(--ui-ink);
+}
+/* With a mouse it leaves the header alone: a smaller one, under it. */
+@media (pointer: fine) {
+	.folio[data-skin="float-glass"] > .fo-find {
+		right: calc(12px + var(--ui-safe-right));
+		left: auto;
+		width: 380px;
+		max-width: calc(100% - 24px);
+		margin: 0;
+	}
+	.folio[data-skin="float-glass"] > .fo-topbar ~ .fo-find {
+		top: calc(64px + var(--ui-safe-top));
+	}
+	.folio[data-skin="float-glass"] .fo-find .fo-find-input.fo-find-input {
+		font-size: 15px;
+	}
+	.folio[data-skin="float-glass"] .fo-find .fo-icon-btn {
+		min-width: 38px;
+		height: 38px;
+		border-radius: 19px;
+	}
+}
+.folio[data-skin="float-glass"] .fo-find-current-block {
+	border-radius: 10px;
+	outline: 2px solid var(--ui-accent);
+}
+
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-load-card {
+	gap: 10px;
+	min-height: 44px;
+	box-sizing: border-box;
+	padding: 6px 8px 6px 18px;
+	border: 0;
+	border-radius: 22px;
+	background: var(--ui-glass);
+	box-shadow: var(--fg-island);
+	-webkit-backdrop-filter: var(--ui-blur);
+	backdrop-filter: var(--ui-blur);
+	color: var(--ui-ink);
+	font: 400 var(--fg-text) / 1.35 var(--ui-font);
+	animation:
+		float-glass-pop 0.38s var(--ui-spring),
+		float-glass-fade 0.18s;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-load-card
+	> :last-child:not(.fo-load-actions) {
+	padding-right: 10px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-load-actions {
+	gap: 6px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-load-spinner {
+	width: 16px;
+	height: 16px;
+	border: 2px solid var(--ui-press);
+	border-top-color: var(--ui-accent);
+}
+.folio[data-skin="float-glass"] > .fo-load-notice.floating {
+	inset-block-start: calc(12px + var(--ui-safe-top));
+	inset-inline-end: 12px;
+	max-width: calc(100% - 24px);
+}
+.folio[data-skin="float-glass"] > .fo-topbar ~ .fo-load-notice.floating {
+	inset-block-start: calc(64px + var(--ui-safe-top));
+}
+
+/* Files held over the page: it steps back, and one island says what happens. */
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-drop-overlay {
+	inset: 0;
+	width: fit-content;
+	height: 52px;
+	margin: auto;
+	padding: 0 24px;
+	border: 0;
+	border-radius: 26px;
+	background: var(--ui-glass);
+	box-shadow:
+		var(--fg-island),
+		0 0 0 200vmax var(--ui-veil);
+	-webkit-backdrop-filter: var(--ui-blur);
+	backdrop-filter: var(--ui-blur);
+	color: var(--ui-accent);
+	font: 400 16px / 1.35 var(--ui-font);
+	font-weight: var(--ui-strong);
+	animation: float-glass-fade 0.18s;
+}
+/* --------------------------- keyboard toolbar ------------------------- */
+
+/* One island with every tool. It travels with the keyboard, and fades without
+   moving on its own; pulled down, it puts the keyboard away. */
+.folio-layer[data-skin="float-glass"] .fo-dock {
+	--gap: 10px;
+	--under: max(14px, var(--ui-safe-bottom));
+	padding: 0 12px var(--under);
+	border: 0;
+	background: none;
+	color: var(--ui-ink);
+	font: 400 15px / 1.35 var(--ui-font);
+	pointer-events: none;
+	transition: visibility 0.16s;
+}
+.folio-layer[data-skin="float-glass"] .fo-dock[data-keyboard] {
+	--under: var(--gap);
+}
+.folio-layer[data-skin="float-glass"] .fo-dock[data-placed] {
+	transition:
+		transform 0.25s cubic-bezier(0.38, 0.7, 0.125, 1),
+		visibility 0.16s;
+}
+.folio-layer[data-skin="float-glass"] .fo-dock > :not(.fo-dock-popover) {
+	transition:
+		opacity 0.16s,
+		transform 0.25s var(--ui-push);
+}
+.folio-layer[data-skin="float-glass"] .fo-dock:not([data-open]) > * {
+	opacity: 0;
+}
+.folio-layer[data-skin="float-glass"] .fo-dock-bar {
+	border-radius: 24px;
+}
+.folio-layer[data-skin="float-glass"]
+	:is(.fo-dock-bar, .fo-dock-panel, .fo-dock-popover) {
+	border: 0;
+	background: var(--ui-glass);
+	box-shadow:
+		inset 0 0.5px 0 0.5px var(--ui-rim),
+		0 0 0 0.5px var(--ui-edge),
+		var(--ui-shadow);
+	-webkit-backdrop-filter: var(--ui-blur);
+	backdrop-filter: var(--ui-blur);
+}
+.folio-layer[data-skin="float-glass"]
+	.fo-dock[data-open]
+	:is(.fo-dock-bar, .fo-dock-panel, .fo-dock-popover, .fo-dock-backdrop) {
+	pointer-events: auto;
+}
+.folio-layer[data-skin="float-glass"] .fo-dock-items {
+	height: 48px;
+	padding: 0 4px;
+	border-radius: 24px;
+}
+.folio-layer[data-skin="float-glass"] .fo-dock .fo-icon-btn {
+	color: var(--ui-ink);
+	transition:
+		background 0.18s,
+		scale 0.4s var(--ui-spring);
+}
+/* As wide as leaves half a button at the end of most phones: there is more. */
+.folio-layer[data-skin="float-glass"] .fo-dock-items .fo-icon-btn {
+	min-width: 48px;
+	height: 40px;
+	border-radius: 20px;
+}
+.folio-layer[data-skin="float-glass"] .fo-dock svg {
+	stroke-width: 1.7;
+}
+/* As large as in the iPhone's Notes; the editor draws them at 22px. */
+.folio-layer[data-skin="float-glass"] .fo-dock-items svg {
+	width: 27px;
+	height: 27px;
+}
+/* Being on is a tint, not a second filled button. */
+.folio-layer[data-skin="float-glass"] .fo-dock .fo-icon-btn.on {
+	background: var(--ui-tint);
+	color: var(--ui-accent);
+}
+/* What opened a panel: gray, with the icon in the accent. */
+.folio-layer[data-skin="float-glass"] .fo-dock
+	.fo-icon-btn[aria-expanded="true"] {
+	background: var(--ui-fill);
+	color: var(--ui-accent);
+}
+.folio-layer[data-skin="float-glass"]
+	.fo-dock
+	.fo-icon-btn:active:not(:disabled) {
+	scale: 0.9;
+}
+.folio-layer[data-skin="float-glass"]
+	.fo-dock-items
+	.fo-icon-btn:active:not(:disabled, .on) {
+	background: var(--ui-press);
+}
+.folio-layer[data-skin="float-glass"] .fo-dock .fo-icon-btn:disabled {
+	opacity: 0.3;
+}
+
+/* "+" turns into "×" while its panel is open: the same button closes it. */
+.folio-layer[data-skin="float-glass"] .fo-dock-items
+	> .fo-icon-btn:first-child
+	svg {
+	transition: transform 0.46s var(--ui-glide);
+}
+.folio-layer[data-skin="float-glass"]
+	.fo-dock-items
+	> .fo-icon-btn[aria-expanded="true"]:first-child
+	svg {
+	transform: rotate(45deg);
+}
+
+/* Panels grow out of their button, like the app's menus. The keyboard and the
+   toolbar stay where they are. */
+.folio-layer[data-skin="float-glass"] .fo-dock-popover {
+	--edge: 12;
+	width: min(100% - 24px, 372px);
+	max-height: calc(var(--fo-room, 60vh) - var(--ui-safe-top) - 24px);
+	margin-bottom: 12px;
+	border-radius: 26px;
+	scrollbar-width: none;
+	transition:
+		transform 0.2s var(--ui-leave),
+		opacity 0.16s 0.03s;
+}
+/* These change the text: its line stays in view between them and the top. */
+.folio-layer[data-skin="float-glass"]
+.fo-dock-popover:not([data-panel="insert"]) {
+	max-height: max(
+		200px,
+		calc(var(--fo-room, 60vh) - var(--ui-safe-top) - 124px)
+	);
+}
+.folio-layer[data-skin="float-glass"] .fo-dock-popover[data-open] {
+	transition:
+		transform 0.46s var(--ui-glide),
+		opacity 0.1s;
+}
+.folio-layer[data-skin="float-glass"] .fo-dock-popover::-webkit-scrollbar {
+	display: none;
+}
+.folio-layer[data-skin="float-glass"] .fo-dock-grid {
+	grid-template-columns: repeat(4, 1fr);
+	gap: 14px 0;
+	padding: 18px 10px 16px;
+}
+
+/* On a phone held sideways: in the place of the keyboard and as tall, so the
+   toolbar above stays put. */
+.folio-layer[data-skin="float-glass"] .fo-dock-panel {
+	height: calc(var(--fo-panel, 300px) + var(--gap) - 8px - var(--under));
+	margin-top: 8px;
+	border-radius: 22px;
+	scrollbar-width: none;
+	animation: float-glass-fade 0.18s;
+}
+.folio-layer[data-skin="float-glass"] .fo-dock-panel::-webkit-scrollbar {
+	display: none;
+}
+.folio-layer[data-skin="float-glass"] .fo-dock-panel.fit {
+	height: auto;
+}
+.folio-layer[data-skin="float-glass"]
+	.fo-dock
+	:is(
+		.fo-dock-tile,
+		.fo-dock-row,
+		.fo-dock-types button,
+		.fo-dock-chips button
+	) {
+	border-radius: 14px;
+	background: var(--ui-fill);
+}
+.folio-layer[data-skin="float-glass"] .fo-dock-row .fo-icon-btn {
+	border-radius: 11px;
+}
+.folio-layer[data-skin="float-glass"] .fo-dock-tile {
+	transition: scale 0.4s var(--ui-spring);
+}
+.folio-layer[data-skin="float-glass"]
+	.fo-dock-grid
+	button:active
+	.fo-dock-tile {
+	background: var(--ui-press);
+	scale: 0.88;
+}
+.folio-layer[data-skin="float-glass"]
+	.fo-dock
+	:is(.fo-dock-types, .fo-dock-chips)
+	button {
+	transition:
+		background 0.18s,
+		scale 0.4s var(--ui-spring);
+}
+.folio-layer[data-skin="float-glass"]
+	.fo-dock
+	:is(.fo-dock-types, .fo-dock-chips)
+	button.on {
+	background: var(--ui-tint);
+	color: var(--ui-accent);
+}
+.folio-layer[data-skin="float-glass"]
+	.fo-dock
+	:is(.fo-dock-types, .fo-dock-chips)
+	button:active {
+	scale: 0.95;
+}
+.folio-layer[data-skin="float-glass"] .fo-dock-colors button.on i {
+	box-shadow:
+		0 0 0 1.5px var(--ui-solid),
+		0 0 0 3.5px var(--ui-accent);
+}
+
+/* -------------------------------- blocks -------------------------------- */
+
+/* What is part of the document is lighter than a control's gray. */
+.folio[data-skin="float-glass"] {
+	--fg-card: rgb(118 118 128 / 0.08);
+}
+.folio[data-skin="float-glass"][data-theme="dark"] {
+	--fg-card: rgb(118 118 128 / 0.18);
+}
+@media (prefers-color-scheme: dark) {
+	.folio[data-skin="float-glass"]:not(
+			[data-theme="light"],
+			[data-theme="dark"]
+		) {
+		--fg-card: rgb(118 118 128 / 0.18);
+	}
+}
+.folio[data-skin="float-glass"] .fo-gutter-btn {
+	border-radius: 8px;
+	color: var(--ui-soft);
+	opacity: 0.8;
+	transition: background-color 0.18s;
+}
+.folio[data-skin="float-glass"]
+	.fo-gutter-btn:is(:hover, [aria-expanded="true"]) {
+	background: var(--ui-fill);
+	color: var(--ui-ink);
+	opacity: 1;
+}
+.folio[data-skin="float-glass"] .fo-blk.selected::after,
+.folio[data-skin="float-glass"] .fo-blk[data-text-selected]::after {
+	inset: 0 -8px;
+	border-radius: 10px;
+	opacity: 1;
+}
+/* Lifted: a sheet of paper. */
+.folio[data-skin="float-glass"] .fo-blk[data-drag-lift] {
+	border-radius: 14px;
+	background: var(--ui-sheet, var(--ui-solid));
+	box-shadow:
+		0 0 0 8px var(--ui-sheet, var(--ui-solid)),
+		0 0 0 8.5px var(--ui-edge),
+		0 10px 34px 4px rgb(20 25 45 / 0.2);
+}
+.folio[data-skin="float-glass"] .fo-blk[data-drag-lift].selected::after {
+	content: none;
+}
+.folio[data-skin="float-glass"] .fo-todo-box {
+	border-radius: 5px;
+}
+.folio[data-skin="float-glass"] .fo-tb-callout {
+	border-radius: 14px;
+}
+.folio[data-skin="float-glass"] .fo-callout-icon svg {
+	width: 20px;
+	height: 20px;
+}
+.folio[data-skin="float-glass"] .fo-code-block {
+	border: 0;
+	border-radius: 14px;
+	background: var(--fg-card);
+}
+.folio[data-skin="float-glass"] .fo-code-block-bar {
+	top: 6px;
+	right: 6px;
+	gap: 2px;
+}
+.folio[data-skin="float-glass"] .fo-code-lang {
+	height: 28px;
+	padding: 0 10px;
+	border: 0;
+	border-radius: 14px;
+	color: var(--ui-soft);
+	font-family: var(--ui-font);
+	font-size: 13px;
+}
+/* It opens the list, and is a black triangle otherwise. */
+.folio[data-skin="float-glass"]
+.fo-code-lang::-webkit-calendar-picker-indicator {
+	--chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.7 6 7.7l3-3'/%3E%3C/svg%3E");
+	-webkit-appearance: none;
+	appearance: none;
+	box-sizing: border-box;
+	width: 12px;
+	height: 12px;
+	margin: 0 0 0 4px;
+	padding: 0;
+	background: var(--ui-soft);
+	-webkit-mask: var(--chevron) center / 12px no-repeat;
+	mask: var(--chevron) center / 12px no-repeat;
+}
+.folio[data-skin="float-glass"] .fo-code-lang:is(:hover, :focus) {
+	background: var(--ui-fill);
+	color: var(--ui-ink);
+}
+.folio[data-skin="float-glass"] .fo-code-block-bar .fo-icon-btn {
+	min-width: 28px;
+	height: 28px;
+	border-radius: 14px;
+	color: var(--ui-soft);
+}
+.folio[data-skin="float-glass"] .fo-divider-block hr {
+	border-top-color: var(--ui-line);
+}
+.folio[data-skin="float-glass"]
+	:is(.fo-image-frame img, .fo-image-failed, .fo-sticker-picture[data-empty]) {
+	border-radius: 14px;
+}
+.folio[data-skin="float-glass"]
+	:is(.fo-image-failed, .fo-sticker-picture[data-empty]) {
+	background: var(--fg-card);
+	color: var(--ui-soft);
+}
+.folio[data-skin="float-glass"] .fo-resize-handle {
+	width: 5px;
+	height: 44px;
+	margin-top: -22px;
+	background: rgb(255 255 255 / 0.92);
+	box-shadow: 0 0 3px rgb(0 0 0 / 0.5);
+}
+/* Not there yet: gray, waiting. */
+.folio[data-skin="float-glass"] .fo-image-empty {
+	gap: 8px;
+	padding: 12px 12px 12px 16px;
+	border: 0;
+	border-radius: 14px;
+	background: var(--fg-card);
+	color: var(--ui-soft);
+	font-size: 14px;
+}
+.folio[data-skin="float-glass"] .fo-image-empty.drag {
+	background: var(--ui-tint);
+	box-shadow: inset 0 0 0 2px var(--ui-accent);
+}
+.folio[data-skin="float-glass"] .fo-image-url {
+	height: 36px;
+	padding: 0 14px;
+	border: 0;
+	border-radius: 18px;
+	background: var(--ui-fill);
+	font-size: 14px;
+}
+.folio[data-skin="float-glass"] .fo-image-url:focus {
+	box-shadow: inset 0 0 0 1.5px var(--ui-accent);
+}
+.folio[data-skin="float-glass"] .fo-muted {
+	color: var(--ui-soft);
+	font-size: 14px;
+}
+.folio[data-skin="float-glass"] .fo-image-frame .fo-upload-status {
+	padding: 6px 12px;
+	border: 0;
+	border-radius: 16px;
+	background: var(--ui-glass);
+	box-shadow: var(--fg-island);
+	-webkit-backdrop-filter: var(--ui-blur);
+	backdrop-filter: var(--ui-blur);
+	color: var(--ui-ink);
+	font-size: 13px;
+}
+.folio[data-skin="float-glass"] .fo-attachment {
+	gap: 12px;
+	padding: 10px 10px 10px 12px;
+	border: 0;
+	border-radius: 14px;
+	background: var(--fg-card);
+}
+.folio[data-skin="float-glass"] .fo-attachment-icon {
+	min-width: 38px;
+	height: 38px;
+	border-radius: 10px;
+	background: var(--ui-tint);
+	color: var(--ui-accent);
+	font-size: 11px;
+}
+.folio[data-skin="float-glass"] .fo-attachment-name {
+	font-size: 15px;
+}
+.folio[data-skin="float-glass"] .fo-attachment-size {
+	color: var(--ui-soft);
+	font-size: 13px;
+}
+.folio[data-skin="float-glass"] .fo-unknown-block {
+	padding: 12px 16px;
+	border: 0;
+	border-radius: 14px;
+	background: var(--fg-card);
+	color: var(--ui-soft);
+	font-size: 14px;
+}
+/* Over the table while the caret is in it. */
+.folio[data-skin="float-glass"] .fo-table-tools {
+	bottom: calc(100% + 8px);
+	gap: 0;
+	padding: 3px;
+	border: 0;
+	border-radius: 20px;
+	background: var(--ui-glass);
+	box-shadow: var(--fg-island);
+	-webkit-backdrop-filter: var(--ui-blur);
+	backdrop-filter: var(--ui-blur);
+	animation: float-glass-fade 0.16s;
+}
+.folio[data-skin="float-glass"] .fo-table-tools .fo-icon-btn {
+	min-width: 36px;
+	height: 34px;
+	border-radius: 17px;
+}
+.folio[data-skin="float-glass"] .fo-table-tools .fo-icon-btn svg {
+	width: 20px;
+	height: 20px;
+}
+.folio[data-skin="float-glass"] .fo-table-tools .fo-sep {
+	width: 6px;
+	margin: 0;
+	background: none;
+}
+.folio[data-skin="float-glass"] .fo-sticker-turn {
+	background: var(--ui-accent);
+}
+
+/* --------------------------------- modes -------------------------------- */
+
+.folio[data-skin="float-glass"] .fo-md-source {
+	font-size: 14px;
+}
+.folio[data-skin="float-glass"] .fo-ln.active,
+.folio[data-skin="float-glass"]
+	.fo-md-source.fo-cm-source
+	.cm-line.fo-ln-active {
+	background: var(--ui-fill);
+	box-shadow:
+		-10px 0 0 var(--ui-fill),
+		10px 0 0 var(--ui-fill);
+}
+.folio[data-skin="float-glass"] .fo-code-block .fo-ln.active {
+	background: none;
+	box-shadow: none;
+}
+/* Two halves of a page, apart by a hairline and nothing else. */
+.folio[data-skin="float-glass"] .fo-split .fo-source-scroller {
+	background: none;
+}
+.folio[data-skin="float-glass"] .fo-split-divider {
+	background: var(--ui-line);
+}
+/* One above the other, each has islands on one side only. */
+@container folio (max-width: 720px) {
+	.folio[data-skin="float-glass"] .fo-split-pane:first-child {
+		--fg-bottom: 16px;
+	}
+	.folio[data-skin="float-glass"] .fo-split-pane:last-child {
+		--fg-top: 16px;
+	}
+}
+.folio[data-skin="float-glass"] .fo-load-notice.overlay {
+	background: none;
+}
+
+/* -------------------------------- preview ------------------------------- */
+
+/* The same blocks as in the editor, in the preview and in the renderer's
+   documents. */
+:is(
+		.folio[data-skin="float-glass"],
+		.folio-view[data-skin="float-glass"],
+		[data-skin="float-glass"] .folio-view
+	)
+	.fo-preview
+	pre {
+	border: 0;
+	border-radius: 14px;
+	background: var(--fg-card, var(--ui-fill));
+}
+:is(
+		.folio[data-skin="float-glass"],
+		.folio-view[data-skin="float-glass"],
+		[data-skin="float-glass"] .folio-view
+	)
+	.fo-preview
+	.callout {
+	padding: 0.7rem 1rem;
+	border: 0;
+	border-radius: 14px;
+}
+:is(
+		.folio[data-skin="float-glass"],
+		.folio-view[data-skin="float-glass"],
+		[data-skin="float-glass"] .folio-view
+	)
+	.fo-preview
+	.attachment
+	a {
+	border: 0;
+	border-radius: 14px;
+	background: var(--fg-card, var(--ui-fill));
+}
+:is(
+		.folio[data-skin="float-glass"],
+		.folio-view[data-skin="float-glass"],
+		[data-skin="float-glass"] .folio-view
+	)
+	.fo-preview
+	.attachment
+	a:hover {
+	background: var(--ui-fill);
+}
+:is(
+		.folio[data-skin="float-glass"],
+		.folio-view[data-skin="float-glass"],
+		[data-skin="float-glass"] .folio-view
+	)
+	.fo-preview
+	.attachment
+	span {
+	color: var(--ui-soft);
+}
+:is(
+		.folio[data-skin="float-glass"],
+		.folio-view[data-skin="float-glass"],
+		[data-skin="float-glass"] .folio-view
+	)
+	.fo-preview
+	img {
+	border-radius: 14px;
+}
+:is(
+		.folio[data-skin="float-glass"],
+		.folio-view[data-skin="float-glass"],
+		[data-skin="float-glass"] .folio-view
+	)
+	.fo-preview
+	.sticker
+	img {
+	border-radius: 0;
+}
+/* Drawn here: the browser grays out a box that cannot be changed. */
+:is(
+		.folio[data-skin="float-glass"],
+		.folio-view[data-skin="float-glass"],
+		[data-skin="float-glass"] .folio-view
+	)
+	.fo-preview
+	.task-list
+	input {
+	-webkit-appearance: none;
+	appearance: none;
+	width: 1rem;
+	height: 1rem;
+	margin: 0 0.5rem 0 0;
+	border: 1.5px solid var(--fo-border-strong);
+	border-radius: 5px;
+	vertical-align: -0.15em;
+}
+:is(
+		.folio[data-skin="float-glass"],
+		.folio-view[data-skin="float-glass"],
+		[data-skin="float-glass"] .folio-view
+	)
+	.fo-preview
+	.task-list
+	input:checked {
+	border-color: var(--ui-accent);
+	background:
+		var(--ui-accent)
+		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5.5 12.5 4.2 4.3L18.5 7.5'/%3E%3C/svg%3E")
+		center / 88% no-repeat;
+}
+
+/* ---------------------------- version history --------------------------- */
+
+/* A page like the editor's: the comparison fills it, over it what leads back
+   and what restores, the versions in a panel, the tools below. */
+.folio[data-skin="float-glass"] .fo-versions {
+	font-family: var(--ui-font);
+	animation: float-glass-fade 0.18s;
+}
+.folio[data-skin="float-glass"] .fo-versions-bar {
+	position: absolute;
+	top: calc(12px + var(--ui-safe-top));
+	right: calc(12px + var(--ui-safe-right));
+	left: calc(12px + var(--ui-safe-left));
+	z-index: 3;
+	gap: 8px;
+	height: 44px;
+	padding: 0;
+	border: 0;
+	pointer-events: none;
+}
+.folio[data-skin="float-glass"]
+	.fo-versions-bar
+	> :is(button, .fo-versions-title, .fo-versions-notice) {
+	pointer-events: auto;
+}
+.folio[data-skin="float-glass"]
+	.fo-versions-bar
+	> :is(.fo-icon-btn, .fo-versions-title, .fo-versions-notice:not(:empty)) {
+	box-sizing: border-box;
+	height: 44px;
+	border-radius: 22px;
+	background: var(--ui-glass);
+	box-shadow: var(--fg-island);
+	-webkit-backdrop-filter: var(--ui-blur);
+	backdrop-filter: var(--ui-blur);
+	color: var(--ui-ink);
+}
+.folio[data-skin="float-glass"] .fo-versions-bar > .fo-icon-btn {
+	flex: none;
+	width: 44px;
+	padding: 0;
+}
+.folio[data-skin="float-glass"] .fo-versions-bar > .fo-icon-btn svg {
+	width: 23px;
+	height: 23px;
+}
+.folio[data-skin="float-glass"]
+	.fo-versions-bar
+	> :is(.fo-versions-title, .fo-versions-notice:not(:empty)) {
+	margin: 0;
+	padding: 0 18px;
+	font-size: 15px;
+	font-weight: var(--ui-strong);
+	letter-spacing: 0;
+	line-height: 44px;
+	white-space: nowrap;
+}
+.folio[data-skin="float-glass"]
+	.fo-versions-bar
+	> .fo-versions-notice:not(:empty) {
+	overflow: hidden;
+	font-weight: 400;
+	text-overflow: ellipsis;
+}
+/* The name over its column says it too. */
+.folio[data-skin="float-glass"] .fo-versions-current {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	overflow: hidden;
+	border: 0;
+	clip-path: inset(50%);
+}
+.folio[data-skin="float-glass"] .fo-versions-bar > .fo-versions-restore {
+	height: 44px;
+	padding: 0 19px;
+	border-radius: 22px;
+	box-shadow: var(--ui-shadow);
+	font-size: 15px;
+}
+.folio[data-skin="float-glass"] .fo-versions-restore svg {
+	width: 19px;
+	height: 19px;
+}
+
+/* The tools of the comparison. */
+.folio[data-skin="float-glass"] .fo-versions-compare {
+	position: relative;
+}
+.folio[data-skin="float-glass"] .fo-versions-compare-head {
+	--fade: linear-gradient(
+		90deg,
+		transparent,
+		#000 10px calc(100% - 10px),
+		transparent
+	);
+	position: absolute;
+	right: 0;
+	bottom: calc(14px + var(--ui-safe-bottom));
+	left: 0;
+	z-index: 3;
+	box-sizing: border-box;
+	flex-wrap: nowrap;
+	gap: 12px;
+	width: fit-content;
+	max-width: calc(100% - 24px);
+	height: 48px;
+	margin: 0 auto;
+	padding: 0 8px;
+	overflow-x: auto;
+	overscroll-behavior: contain;
+	border: 0;
+	border-radius: 24px;
+	background: var(--ui-glass);
+	box-shadow: var(--fg-island);
+	-webkit-backdrop-filter: var(--ui-blur);
+	backdrop-filter: var(--ui-blur);
+	scrollbar-width: none;
+	white-space: nowrap;
+}
+.folio[data-skin="float-glass"] .fo-versions-compare-head::-webkit-scrollbar {
+	display: none;
+}
+.folio[data-skin="float-glass"] .fo-versions-compare-head > * {
+	flex: none;
+}
+/* What is cut off at an end fades. */
+.folio[data-skin="float-glass"] .fo-versions-compare-head::before,
+.folio[data-skin="float-glass"] .fo-versions-compare-head::after {
+	position: sticky;
+	z-index: 1;
+	order: 9;
+	flex: none;
+	width: 16px;
+	height: 48px;
+	background: linear-gradient(var(--to), transparent, var(--ui-solid));
+	content: "";
+	pointer-events: none;
+}
+.folio[data-skin="float-glass"] .fo-versions-compare-head::before {
+	--to: -90deg;
+	left: -8px;
+	order: -9;
+	margin: 0 -20px 0 -8px;
+}
+.folio[data-skin="float-glass"] .fo-versions-compare-head::after {
+	--to: 90deg;
+	right: -8px;
+	margin: 0 -8px 0 -20px;
+}
+.folio[data-skin="float-glass"] .fo-versions-compare-head .fo-segmented {
+	border-radius: 16px;
+}
+.folio[data-skin="float-glass"] .fo-versions-compare-head .fo-segmented button {
+	height: 28px;
+	border-radius: 14px;
+}
+.folio[data-skin="float-glass"] .fo-versions-compare-head .fo-icon-btn {
+	min-width: 38px;
+	height: 38px;
+	border-radius: 19px;
+}
+.folio[data-skin="float-glass"] .fo-versions-compare-head .fo-icon-btn svg {
+	width: 21px;
+	height: 21px;
+}
+.folio[data-skin="float-glass"] .fo-versions-compare-head > .fo-icon-btn {
+	margin: 0 -6px;
+}
+.folio[data-skin="float-glass"] .fo-versions-compare-head .fo-icon-btn.on {
+	background: var(--ui-tint);
+	color: var(--ui-accent);
+}
+.folio[data-skin="float-glass"] .fo-versions-head-sep {
+	display: none;
+}
+.folio[data-skin="float-glass"] .fo-versions-base-tab {
+	border-radius: 14px;
+}
+.folio[data-skin="float-glass"] .fo-versions-base-tab.on {
+	background: var(--ui-raised);
+	box-shadow: var(--ui-raised-shadow, 0 2px 7px rgb(0 0 0 / 0.13));
+	color: var(--ui-ink);
+}
+.folio[data-skin="float-glass"] .fo-segmented .fo-versions-base-clear {
+	padding: 0 9px 0 0;
+	color: var(--ui-soft);
+}
+.folio[data-skin="float-glass"]
+	:is(.fo-versions-only, .fo-versions-summary, .fo-versions-position) {
+	color: var(--ui-ink);
+	font-size: 14px;
+}
+.folio[data-skin="float-glass"] .fo-versions-only {
+	gap: 7px;
+}
+.folio[data-skin="float-glass"] .fo-versions-only input {
+	width: 16px;
+	height: 16px;
+}
+.folio[data-skin="float-glass"] .fo-versions-summary {
+	gap: 8px;
+	color: var(--ui-soft);
+}
+.folio[data-skin="float-glass"] .fo-versions-nav {
+	gap: 0;
+	margin: 0 -3px 0 0;
+}
+
+/* What is compared, over its column. */
+.folio[data-skin="float-glass"] .fo-versions-columns {
+	position: relative;
+	z-index: 2;
+	height: 34px;
+	margin: calc(66px + var(--ui-safe-top)) 0 calc(-100px - var(--ui-safe-top));
+	border: 0;
+	background: none;
+	font-size: 14px;
+	pointer-events: none;
+}
+.folio[data-skin="float-glass"] .fo-versions-columns,
+.folio[data-skin="float-glass"] .fo-versions-columns.is-split {
+	padding-block: 0;
+}
+.folio[data-skin="float-glass"] .fo-versions-column {
+	box-sizing: border-box;
+	justify-self: start;
+	align-items: center;
+	gap: 7px;
+	max-width: 100%;
+	height: 34px;
+	padding: 0 15px;
+	border-radius: 17px;
+	background: var(--ui-glass);
+	box-shadow: var(--fg-island);
+	-webkit-backdrop-filter: var(--ui-blur);
+	backdrop-filter: var(--ui-blur);
+	pointer-events: auto;
+}
+.folio[data-skin="float-glass"] .fo-versions-column-name {
+	font-weight: var(--ui-strong);
+}
+.folio[data-skin="float-glass"]
+	:is(.fo-versions-column-when, .fo-versions-column-arrow) {
+	overflow: hidden;
+	color: var(--ui-soft);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.folio[data-skin="float-glass"] .fo-versions-column-when {
+	flex: 0 1 auto;
+}
+.folio[data-skin="float-glass"]
+	.fo-versions-compare
+	> :is(.fo-versions-note, .fo-versions-error) {
+	margin: calc(68px + var(--ui-safe-top)) 24px 0;
+	padding: 0;
+	border: 0;
+	color: var(--ui-soft);
+	font-size: 14px;
+}
+.folio[data-skin="float-glass"] .fo-versions-compare > .fo-versions-error {
+	color: var(--ui-danger);
+}
+.folio[data-skin="float-glass"]
+	.fo-versions-compare
+	> .fo-versions-note
+	+ :is(.fo-versions-note, .fo-versions-error) {
+	margin-top: 4px;
+}
+.folio[data-skin="float-glass"]
+	:is(.fo-versions-note, .fo-versions-error)
+	~ .fo-versions-columns {
+	margin: 12px 0 -46px;
+}
+.folio[data-skin="float-glass"] .fo-versions-view > .fo-versions-scroller {
+	padding-top: calc(118px + var(--ui-safe-top));
+	scroll-padding: calc(112px + var(--ui-safe-top)) 0
+		calc(82px + var(--ui-safe-bottom));
+	scrollbar-color: var(--ui-press) transparent;
+}
+.folio[data-skin="float-glass"]
+	:is(.fo-versions-note, .fo-versions-error)
+	~ .fo-versions-view
+	> .fo-versions-scroller {
+	padding-top: 60px;
+	scroll-padding-top: 54px;
+}
+
+/* A tint for each kind of change, and its sign beside it. */
+.folio[data-skin="float-glass"] :is(.fo-versions-row, .fo-versions-cell) {
+	/* A line of the page between two that follow each other. */
+	border-block: 1px solid transparent;
+	border-radius: 11px;
+	background-clip: padding-box;
+}
+.folio[data-skin="float-glass"] .fo-versions-row.is-split {
+	border: 0;
+}
+.folio[data-skin="float-glass"]
+	:is(.fo-versions-row, .fo-versions-cell):is(
+		.is-added,
+		.is-removed,
+		.is-modified,
+		.is-moved
+	) {
+	box-shadow: none;
+}
+.folio[data-skin="float-glass"] .fo-versions-row.is-modified:not(.is-split) {
+	background: var(--fo-ver-mod-bg);
+}
+.folio[data-skin="float-glass"] .fo-versions-cell.is-modified.is-base {
+	background: var(--fo-ver-del-bg);
+}
+.folio[data-skin="float-glass"] .fo-versions-cell.is-modified.is-target {
+	background: var(--fo-ver-add-bg);
+}
+.folio[data-skin="float-glass"] .fo-versions-cell.is-empty {
+	background: var(--fg-card);
+}
+.folio[data-skin="float-glass"] .fo-versions-row.is-current {
+	outline: 2px solid var(--ui-accent);
+}
+.folio[data-skin="float-glass"] .fo-versions-row-restore {
+	background: var(--ui-fill);
+}
+.folio[data-skin="float-glass"] .fo-versions-badge {
+	height: 22px;
+	padding: 0 9px;
+	border-radius: 11px;
+	font-size: 12px;
+	font-weight: 400;
+}
+.folio[data-skin="float-glass"] .fo-versions-tag {
+	padding: 1px 7px;
+	border-radius: 9px;
+	font-size: 12px;
+	font-weight: 400;
+}
+.folio[data-skin="float-glass"] .fo-versions-fold::before,
+.folio[data-skin="float-glass"] .fo-versions-fold::after {
+	border-top: 0.5px solid var(--ui-line);
+}
+.folio[data-skin="float-glass"] .fo-versions-fold-btn {
+	gap: 6px;
+	height: 32px;
+	padding: 0 14px;
+	border: 0;
+	border-radius: 16px;
+	background: var(--ui-fill);
+	color: var(--ui-ink);
+	font-family: var(--ui-font);
+	font-size: 13px;
+	transition:
+		background-color 0.18s,
+		scale 0.4s var(--ui-spring);
+}
+.folio[data-skin="float-glass"] .fo-versions-fold-btn:hover {
+	background: var(--ui-press);
+	color: var(--ui-ink);
+}
+.folio[data-skin="float-glass"] .fo-versions-fold-btn:active {
+	scale: 0.95;
+}
+.folio[data-skin="float-glass"] :is(.fo-versions-empty, .fo-versions-loading) {
+	color: var(--ui-soft);
+	font-size: 15px;
+}
+.folio[data-skin="float-glass"] .fo-versions-loading {
+	padding-top: calc(118px + var(--ui-safe-top));
+}
+
+/* The versions. */
+.folio[data-skin="float-glass"] .fo-versions-side {
+	box-sizing: border-box;
+	width: 300px;
+	margin: calc(68px + var(--ui-safe-top)) calc(12px + var(--ui-safe-right))
+		calc(14px + var(--ui-safe-bottom)) 0;
+	overflow: hidden;
+	border: 0;
+	border-radius: 26px;
+	background: var(--ui-solid);
+	box-shadow: var(--fg-island);
+}
+.folio[data-skin="float-glass"] .fo-versions-side-head {
+	padding: 12px 12px 8px;
+}
+.folio[data-skin="float-glass"] .fo-versions-save {
+	gap: 8px;
+	height: 40px;
+	border-radius: 20px;
+	font-size: 15px;
+}
+.folio[data-skin="float-glass"] .fo-versions-save svg {
+	width: 19px;
+	height: 19px;
+}
+.folio[data-skin="float-glass"] .fo-versions-tools {
+	gap: 8px;
+	padding: 0 12px 8px;
+}
+.folio[data-skin="float-glass"]
+	.fo-versions-side
+	> .fo-versions-tools:first-child {
+	padding-top: 12px;
+}
+.folio[data-skin="float-glass"] .fo-versions-search {
+	gap: 7px;
+	height: 36px;
+	padding: 0 11px;
+	border: 0;
+	border-radius: 12px;
+	background: var(--ui-fill);
+	color: var(--ui-soft);
+}
+.folio[data-skin="float-glass"] .fo-versions-search:focus-within {
+	box-shadow: inset 0 0 0 1.5px var(--ui-accent);
+}
+.folio[data-skin="float-glass"] .fo-versions-search svg {
+	flex: none;
+	width: 18px;
+	height: 18px;
+}
+.folio[data-skin="float-glass"] .fo-versions-search input {
+	font-size: 14px;
+	-webkit-appearance: none;
+	appearance: none;
+}
+.folio[data-skin="float-glass"] .fo-versions-filter-row {
+	gap: 8px;
+}
+.folio[data-skin="float-glass"] .fo-versions-filters {
+	gap: 0;
+	padding: 2px;
+	border-radius: 11px;
+	background: var(--ui-fill);
+}
+.folio[data-skin="float-glass"] .fo-versions-filters button {
+	flex: 1;
+	height: 28px;
+	padding: 0 4px;
+	border-radius: 9px;
+	color: var(--ui-ink);
+	font-size: 13px;
+	transition: background-color 0.18s;
+}
+.folio[data-skin="float-glass"] .fo-versions-filters button:hover {
+	background: none;
+	color: var(--ui-ink);
+}
+.folio[data-skin="float-glass"] .fo-versions-filters button.on {
+	background: var(--ui-raised);
+	box-shadow: var(--ui-raised-shadow, 0 2px 7px rgb(0 0 0 / 0.13));
+	color: var(--ui-ink);
+	font-weight: 400;
+}
+.folio[data-skin="float-glass"] .fo-versions-pick-mode {
+	height: 32px;
+	border-radius: 11px;
+}
+.folio[data-skin="float-glass"] .fo-versions-pick-mode.on {
+	background: var(--ui-tint);
+	color: var(--ui-accent);
+}
+.folio[data-skin="float-glass"] .fo-versions-bulk {
+	height: 40px;
+	margin: 0 12px 8px;
+	padding: 0 5px 0 14px;
+	border-radius: 14px;
+	background: var(--ui-fill);
+	color: var(--ui-ink);
+	font-size: 14px;
+}
+.folio[data-skin="float-glass"] .fo-versions-bulk-delete {
+	background: none;
+	color: var(--ui-danger);
+}
+.folio[data-skin="float-glass"] .fo-versions-list {
+	padding: 0 8px 12px;
+	overscroll-behavior: contain;
+	scrollbar-width: none;
+}
+.folio[data-skin="float-glass"] .fo-versions-list::-webkit-scrollbar {
+	display: none;
+}
+.folio[data-skin="float-glass"] .fo-versions-day {
+	margin: 12px 12px 4px;
+	color: var(--ui-soft);
+	font-size: 13px;
+	font-weight: 400;
+	letter-spacing: 0;
+}
+.folio[data-skin="float-glass"] .fo-versions-day:first-child {
+	margin-top: 6px;
+}
+.folio[data-skin="float-glass"] :is(.fo-versions-item, .fo-versions-pick) {
+	border-radius: 14px;
+}
+.folio[data-skin="float-glass"] .fo-versions-item {
+	transition: background-color 0.18s;
+}
+.folio[data-skin="float-glass"] .fo-versions-item:hover {
+	background: var(--ui-fill);
+}
+.folio[data-skin="float-glass"] .fo-versions-item.on {
+	background: var(--ui-tint);
+}
+.folio[data-skin="float-glass"] .fo-versions-item.picked {
+	background: var(--ui-tint);
+}
+.folio[data-skin="float-glass"] .fo-versions-pick {
+	gap: 2px;
+	padding: 8px 12px;
+}
+.folio[data-skin="float-glass"] .fo-versions-pick:has(.fo-versions-check) {
+	gap: 10px;
+}
+.folio[data-skin="float-glass"] .fo-versions-item-title,
+.folio[data-skin="float-glass"]
+	.fo-versions-item.manual
+	.fo-versions-item-title {
+	font-size: 14px;
+	font-weight: 400;
+}
+.folio[data-skin="float-glass"]
+	.fo-versions-item.manual
+	.fo-versions-item-title {
+	font-weight: var(--ui-strong);
+}
+.folio[data-skin="float-glass"] .fo-versions-item.on .fo-versions-item-title {
+	color: var(--ui-accent);
+}
+.folio[data-skin="float-glass"]
+	:is(.fo-versions-item-meta, .fo-versions-item-note) {
+	color: var(--ui-soft);
+	font-size: 13px;
+}
+.folio[data-skin="float-glass"] .fo-versions-item-actions {
+	gap: 0;
+	padding: 6px 6px 0 0;
+}
+.folio[data-skin="float-glass"] .fo-versions-item-actions .fo-icon-btn {
+	min-width: 32px;
+	height: 32px;
+	border-radius: 16px;
+}
+.folio[data-skin="float-glass"] .fo-versions-item-actions .fo-icon-btn svg {
+	width: 18px;
+	height: 18px;
+}
+.folio[data-skin="float-glass"]
+	.fo-versions-item-actions
+	.fo-icon-btn[aria-pressed="true"] {
+	background: none;
+	color: var(--ui-accent);
+}
+.folio[data-skin="float-glass"] .fo-versions-run {
+	gap: 7px;
+	height: 34px;
+	padding: 0 12px;
+	border-radius: 14px;
+	color: var(--ui-soft);
+	font-size: 13px;
+}
+.folio[data-skin="float-glass"] .fo-versions-run:hover {
+	background: var(--ui-fill);
+	color: var(--ui-ink);
+}
+.folio[data-skin="float-glass"] .fo-versions-check {
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+}
+.folio[data-skin="float-glass"] .fo-versions-side .fo-versions-note {
+	margin: 10px 12px;
+	color: var(--ui-soft);
+	font-size: 14px;
+}
+.folio[data-skin="float-glass"] .fo-versions-foot {
+	padding: 9px 20px 13px;
+	border: 0;
+	color: var(--ui-soft);
+	font-size: 13px;
+}
+.folio[data-skin="float-glass"] .fo-versions-error {
+	margin: 8px 20px;
+	font-size: 14px;
+}
+.folio[data-skin="float-glass"] .fo-versions-form {
+	gap: 8px;
+}
+.folio[data-skin="float-glass"] .fo-versions-item .fo-versions-form {
+	padding: 8px;
+}
+.folio[data-skin="float-glass"] .fo-versions-input {
+	box-sizing: border-box;
+	height: 36px;
+	padding: 0 12px;
+	border: 0;
+	border-radius: 12px;
+	background: var(--ui-fill);
+	font-family: var(--ui-font);
+	font-size: 14px;
+}
+.folio[data-skin="float-glass"] .fo-versions-input.fo-versions-note-input {
+	height: auto;
+	min-height: 64px;
+	padding: 8px 12px;
+}
+.folio[data-skin="float-glass"] .fo-versions-input:focus {
+	outline: 0;
+	box-shadow: inset 0 0 0 1.5px var(--ui-accent);
+}
+.folio[data-skin="float-glass"] .fo-versions-form-actions {
+	gap: 6px;
+}
+@media (pointer: coarse) {
+	.folio[data-skin="float-glass"]
+		:is(.fo-versions-input, .fo-versions-search input) {
+		font-size: 16px;
+	}
+	.folio[data-skin="float-glass"] .fo-versions-search {
+		height: 40px;
+	}
+	.folio[data-skin="float-glass"] .fo-versions-item-actions .fo-icon-btn {
+		min-width: 40px;
+		height: 40px;
+	}
+}
+@container folio (max-width: 720px) {
+	.folio[data-skin="float-glass"] .fo-versions-side {
+		width: auto;
+		max-height: 44%;
+		margin: 0 12px calc(12px + var(--ui-safe-bottom));
+	}
+	.folio[data-skin="float-glass"] .fo-versions-columns,
+	.folio[data-skin="float-glass"] .fo-versions-columns.is-split {
+		padding-inline: 12px;
+	}
+	.folio[data-skin="float-glass"] .fo-versions-column-when {
+		display: none;
+	}
+	/* From change to change first; the rest slides in. */
+	.folio[data-skin="float-glass"] .fo-versions-nav {
+		order: -1;
+		margin: 0 0 0 -4px;
+	}
+	.folio[data-skin="float-glass"] .fo-versions-layout-label {
+		display: none;
+	}
+	/* Beside the text there, not over it. */
+	.folio[data-skin="float-glass"]
+	.fo-versions-row:has(> .fo-versions-row-restore) {
+		padding-right: 44px;
+	}
+	.folio[data-skin="float-glass"] .fo-versions-row-restore {
+		top: 4px;
+		right: 4px;
+	}
+}
+
+/* -------------------------------- compact ------------------------------- */
+
+/* A field to write in, for comments and forms: no islands, one gray shape with
+   its tools in its last row. */
+.folio[data-skin="float-glass"][data-layout="compact"] {
+	border: 0;
+	border-radius: 18px;
+	background: var(--fg-card);
+	transition: box-shadow 0.18s;
+}
+.folio[data-skin="float-glass"][data-layout="compact"]:focus-within {
+	box-shadow: inset 0 0 0 1.5px var(--ui-accent);
+}
+.folio[data-skin="float-glass"][data-layout="compact"]
+	:is(.fo-topbar, .fo-format-toolbar, .fo-statusbar) {
+	border: 0;
+	background: none;
+	font-family: var(--ui-font);
+}
+.folio[data-skin="float-glass"][data-layout="compact"] .fo-topbar {
+	height: 44px;
+	padding: 0 5px;
+}
+.folio[data-skin="float-glass"][data-layout="compact"] .fo-format-toolbar {
+	order: 1;
+	height: 44px;
+	padding: 0;
+	overflow: hidden;
+}
+.folio[data-skin="float-glass"][data-layout="compact"]
+	.fo-format-toolbar-inner {
+	flex: 1;
+	padding: 0 5px;
+}
+.folio[data-skin="float-glass"][data-layout="compact"]
+	.fo-format-toolbar
+	:is(.fo-icon-btn, .fo-insert-btn, .fo-type-select, .fo-chevron-btn) {
+	height: 36px;
+}
+.folio[data-skin="float-glass"][data-layout="compact"]
+	.fo-format-toolbar
+	:is(.fo-icon-btn, .fo-insert-btn) {
+	min-width: 36px;
+}
+.folio[data-skin="float-glass"][data-layout="compact"]
+	.fo-format-toolbar
+	:is(.fo-icon-btn > svg:first-child, .fo-insert-btn > svg) {
+	width: 21px;
+	height: 21px;
+}
+.folio[data-skin="float-glass"][data-layout="compact"] .fo-stage .fo-page {
+	padding: 10px max(16px, var(--gutter)) 6px;
+}
+.folio[data-skin="float-glass"][data-layout="compact"]
+	.fo-stage
+	:is(.fo-block-list, .fo-md-source, .fo-preview) {
+	padding-bottom: 0;
+}
+.folio[data-skin="float-glass"][data-layout="compact"] .fo-scroller {
+	scroll-padding: 8px 0;
+}
+.folio[data-skin="float-glass"][data-layout="compact"] .fo-statusbar {
+	order: 2;
+	height: 28px;
+	padding: 0 9px 6px;
+	color: var(--ui-soft);
+	font-size: 13px;
+}
+
+/* -------------------------------- others -------------------------------- */
+
+/* A board in the document is of the same material; the glass setting and the
+   edges of the screen come from here. */
+[data-skin="float-glass"] .yb-dialog .yb.yb,
+.yb-dialog[data-skin="float-glass"] .yb.yb {
+	--yb-paper: var(--ui-paper);
+	--yb-glass: var(--ui-glass);
+	--yb-blur: var(--ui-blur);
+	--yb-safe-top: var(--ui-safe-top);
+	--yb-safe-bottom: var(--ui-safe-bottom);
+}
+
+/* The editor's sizes for a phone and for headings need Chrome 105. Android
+   phones that do not get WebView updates stay below that. */
+@supports not selector(:has(a)) {
+	.folio[data-skin="float-glass"] .fo-blk-heading .h1 {
+		font-size: 1.95em;
+	}
+	.folio[data-skin="float-glass"] .fo-blk-heading .h2 {
+		font-size: 1.5em;
+	}
+	.folio[data-skin="float-glass"] .fo-blk-heading .h3 {
+		font-size: 1.22em;
+	}
+	@media (max-width: 720px) {
+		.folio[data-skin="float-glass"]:not([data-layout="compact"]) .fo-workspace {
+			--gutter: 1.25rem;
+		}
+		.folio[data-skin="float-glass"] .fo-blk-gutter,
+		.folio[data-skin="float-glass"] .fo-outline,
+		.folio[data-skin="float-glass"]:not([data-layout="compact"])
+			> .fo-statusbar,
+		.folio[data-skin="float-glass"]:not([data-layout="compact"]) .fo-doc-title,
+		.folio[data-skin="float-glass"]:not([data-layout="compact"])
+			.fo-topbar
+			.fo-hide-sm {
+			display: none;
+		}
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	:is(.folio, .folio-layer)[data-skin="float-glass"] *,
+	:is(.folio, .folio-layer)[data-skin="float-glass"] *::before,
+	:is(.folio, .folio-layer)[data-skin="float-glass"] *::after {
+		scale: none;
+		transition-duration: 0.01ms;
+	}
+	:is(.folio, .folio-layer)[data-skin="float-glass"]
+		:is(
+			.fo-floating,
+			.fo-inline-toolbar,
+			.fo-dialog,
+			.fo-load-card,
+			.fo-lightbox img
+		) {
+		animation: float-glass-fade 0.12s;
+	}
+}

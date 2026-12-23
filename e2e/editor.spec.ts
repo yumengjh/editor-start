@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { clearStorage } from "./fixtures/storage";
 
 test.beforeEach(async ({ page }) => {
 	await page.goto("/");
-	await page.evaluate(() => window.localStorage.clear());
+	await clearStorage(page);
 	await page.reload();
 	await expect(page.locator(".fo-blocks .fo-blk").first()).toBeVisible();
 });
@@ -182,6 +183,10 @@ test("table size grid grows past its initial 10 × 8", async ({ page }) => {
 	await page.getByRole("button", { name: "表格", exact: true }).click();
 	const cells = page.locator(".fo-table-picker-grid button");
 	await expect(cells).toHaveCount(80);
+	// A skin may let the menu grow: its cells would move away under the pointer.
+	await page
+		.locator(".fo-table-menu")
+		.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
 	await page.getByRole("button", { name: "8 行 × 10 列", exact: true }).hover();
 	await expect(cells).toHaveCount(99);
 	await page.getByRole("button", { name: "9 行 × 11 列", exact: true }).click();
@@ -221,4 +226,20 @@ test("underline: shortcut and toolbar button, saved as <u> in Markdown", async (
 	await expect(page.locator(".fo-blk u")).toHaveCount(2);
 	await page.getByRole("tab", { name: /源码/ }).click();
 	await expect(page.locator(".fo-md-source textarea")).toHaveValue("# <u>one</u> <u>two</u>\n");
+});
+
+test("the outline's button is there only where an outline can be", async ({ page }) => {
+	const button = page.getByRole("button", { name: "显示 / 隐藏大纲" });
+	const outline = page.locator(".fo-outline");
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await expect(outline).toBeVisible();
+	await expect(button).toHaveAttribute("aria-pressed", "true");
+	await page.getByRole("tab", { name: /双栏/ }).click();
+	await expect(outline).toBeHidden();
+	await expect(button).toBeDisabled();
+	await expect(button).toHaveAttribute("aria-pressed", "false");
+	await page.getByRole("tab", { name: /所见即所得/ }).click();
+	await page.setViewportSize({ width: 1100, height: 800 });
+	await expect(outline).toBeHidden();
+	await expect(button).toBeHidden();
 });

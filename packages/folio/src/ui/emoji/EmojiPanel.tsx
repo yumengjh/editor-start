@@ -10,7 +10,7 @@ import {
 import type { EmojiGroup, StickerItem, StickerOptions } from "../../options";
 import { useRuntime } from "../context";
 import { keepFocus } from "../Dropdown";
-import { type Anchor, useDismiss, useFloating } from "../floating";
+import { type Anchor, Leaving, useDismiss, useFloating } from "../floating";
 import { defaultEmojis } from "./data";
 import { StickerPanel } from "./StickerPanel";
 
@@ -73,7 +73,7 @@ export default function EmojiPanel({
 	onClose(): void;
 }) {
 	const docked = !anchor;
-	const { t, keyboard } = useRuntime();
+	const { t, keyboard, layer } = useRuntime();
 	const panel = useRef<HTMLDivElement>(null);
 	const input = useRef<HTMLInputElement>(null);
 	const scroller = useRef<HTMLDivElement>(null);
@@ -217,7 +217,7 @@ export default function EmojiPanel({
 		</div>
 	);
 
-	return (
+	const content = (
 		<div
 			ref={panel}
 			className={`fo-emoji-panel ${docked ? "docked" : "fo-floating"}`}
@@ -303,5 +303,12 @@ export default function EmojiPanel({
 				)}
 			</div>
 		</div>
+	);
+	return docked ? (
+		content
+	) : (
+		<Leaving of={panel} layer={layer}>
+			{content}
+		</Leaving>
 	);
 }

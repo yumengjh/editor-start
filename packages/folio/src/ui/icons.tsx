@@ -1,25 +1,39 @@
-import type { ReactNode, SVGProps } from "react";
+import {
+	createContext,
+	type ReactNode,
+	type SVGProps,
+	useContext,
+} from "react";
+import type { VersionIcons } from "./versions/icons";
 
 type IconProps = SVGProps<SVGSVGElement> & { size?: number };
 
-function make(paths: ReactNode, name: string) {
+/** The skin's own drawings, by icon name (see skin.ts). */
+export const SkinIcons = createContext<
+	Readonly<Record<string, string | undefined>> | undefined
+>(undefined);
+
+export function make(paths: ReactNode, name: string, stroke = 1.7) {
 	function Icon({ size = 16, ...rest }: IconProps) {
+		const drawn = useContext(SkinIcons)?.[name];
 		return (
 			<svg
+				key={drawn === undefined ? "own" : "skin"}
 				width={size}
 				height={size}
 				viewBox="0 0 24 24"
 				fill="none"
 				stroke="currentColor"
-				strokeWidth={1.7}
+				strokeWidth={stroke}
 				strokeLinecap="round"
 				strokeLinejoin="round"
 				aria-hidden="true"
 				focusable="false"
+				{...(drawn === undefined
+					? { children: paths }
+					: { dangerouslySetInnerHTML: { __html: drawn } })}
 				{...rest}
-			>
-				{paths}
-			</svg>
+			/>
 		);
 	}
 	Icon.displayName = `Icon${name}`;
@@ -667,3 +681,6 @@ export function HighlightIcon({
 		</svg>
 	);
 }
+
+/** Every built-in icon, those of the version history too. */
+export type IconName = keyof typeof Icons | keyof typeof VersionIcons;

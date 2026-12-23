@@ -1,0 +1,527 @@
+import {
+	devices,
+	expect,
+	type Locator,
+	type Page,
+	test,
+} from "@playwright/test";
+
+/* The editor in 浮岛 (`@yumg/float-glass`): islands over a page that is all text. */
+
+// The look comes from the address, whatever the rest of the suite runs in.
+test.use({ storageState: { cookies: [], origins: [] } });
+
+const MOD = process.platform === "darwin" ? "Meta" : "Control";
+const header = (page: Page) => page.locator(".fo-topbar");
+const tools = (page: Page) => page.locator(".fo-format-toolbar");
+const scroller = (page: Page) => page.locator(".fo-editor-scroller");
+const paragraph = (page: Page) =>
+	page.locator(".fo-blocks .fo-tb-paragraph [data-rich]");
+
+let errors: string[] = [];
+
+async function open(page: Page) {
+	page.on("pageerror", (e) => errors.push(e.message));
+	await page.goto("/?skin=float-glass");
+	await expect(paragraph(page).first()).toBeVisible();
+	await expect(page.locator(".folio")).toHaveAttribute(
+		"data-skin",
+		"float-glass",
+	);
+}
+test.beforeEach(() => {
+	errors = [];
+});
+test.afterEach(() => {
+	expect(errors).toEqual([]);
+});
+
+const box = async (target: Locator) => {
+	const found = await target.boundingBox();
+	if (!found) throw new Error("not on the page");
+	return { ...found, bottom: found.y + found.height };
+};
+/** Once nothing moves any more: where it opens to, not where it starts. */
+const settled = async (target: Locator) => {
+	await target.evaluate((el) =>
+		Promise.all(el.getAnimations().map((a) => a.finished)),
+	);
+	return box(target);
+};
+
+/** What floats over the text: every element of the chrome that is glass. */
+const islands = (page: Page) =>
+	page.evaluate(() =>
+		[
+			...document.querySelectorAll(
+				".fo-topbar-group, .fo-format-toolbar, .fo-statusbar, .fo-outline, .fo-find",
+			),
+		]
+			.filter((el) => {
+				const style = getComputedStyle(el);
+				return (
+					style.backdropFilter !== "none" &&
+					style.visibility === "visible" &&
+					el.getClientRects().length > 0
+				);
+			})
+			.map((el) => {
+				const { left, right, top, bottom } = el.getBoundingClientRect();
+				return { name: el.className, left, right, top, bottom };
+			}),
+	);
+
+async function expectApart(page: Page, width: number) {
+	const all = await islands(page);
+	for (const [i, a] of all.entries()) {
+		expect(a.left, a.name).toBeGreaterThanOrEqual(11);
+		expect(a.right, a.name).toBeLessThanOrEqual(width - 11);
+		for (const b of all.slice(i + 1)) {
+			const apart =
+				a.right <= b.left ||
+				b.right <= a.left ||
+				a.bottom <= b.top ||
+				b.bottom <= a.top;
+			expect(apart, `${a.name} and ${b.name} at ${width}`).toBe(true);
+		}
+	}
+	return all;
+}
+
+/** Glass within glass blurs what is blurred already. */
+const nestedGlass = (page: Page) =>
+	page.evaluate(() => {
+		const glass = (el: Element) =>
+			getComputedStyle(el).backdropFilter !== "none";
+		return [...document.querySelectorAll(".folio *, .folio-layer *")]
+			.filter(glass)
+			.filter((el) => {
+				for (let up = el.parentElement; up; up = up.parentElement)
+					if (glass(up)) return true;
+				return false;
+			})
+			.map((el) => el.className);
+	});
+
+test.describe("on a desktop", () => {
+	test.use({ viewport: { width: 1440, height: 900 } });
+
+	test("the chrome is islands that keep clear of each other at every width", async ({
+		page,
+	}) => {
+		await open(page);
+		await expect(page.locator(".folio-layer").first()).toHaveAttribute(
+			"data-skin",
+			"float-glass",
+		);
+		await paragraph(page).first().click();
+		for (const width of [1440, 1280, 1100, 820, 390]) {
+			await page.setViewportSize({ width, height: 900 });
+			await expect
+				.poll(async () => {
+					const at = await box(scroller(page));
+					return at.x + at.width;
+				})
+				.toBe(width);
+			const all = await expectApart(page, width);
+			expect(all.length).toBeGreaterThanOrEqual(3);
+			// No bars: the text has the whole height.
+			expect(await box(scroller(page))).toMatchObject({ y: 0, height: 900 });
+		}
+		expect(await nestedGlass(page)).toEqual([]);
+	});
+
+	test("text runs behind the islands, and neither end of it stops there", async ({
+		page,
+	}) => {
+		await open(page);
+		const top = await box(header(page));
+		const bottom = await box(tools(page));
+		expect(
+			(await box(page.locator(".fo-blocks .fo-blk").first())).y,
+		).toBeGreaterThan(top.bottom);
+
+		// Typing at the end keeps the caret above the tools.
+		const last = page.locator(".fo-blocks [data-rich]").last();
+		await last.click();
+		await page.keyboard.press(`${MOD}+End`);
+		await page.keyboard.press("End");
+		for (let i = 0; i < 12; i++) {
+			await page.keyboard.press("Enter");
+			await page.keyboard.type(`line ${i}`);
+		}
+		const line = page
+			.locator(".fo-blocks")
+			.getByText("line 11", { exact: true });
+		await expect(line).toBeVisible();
+		await expect
+			.poll(async () => (await box(line)).bottom)
+			.toBeLessThanOrEqual(bottom.y);
+
+		await scroller(page).evaluate((el) => {
+			el.scrollTop = el.scrollHeight;
+		});
+		await expect
+			.poll(async () => (await box(page.locator(".fo-blk").last())).bottom)
+			.toBeLessThan(bottom.y);
+		// Something is under the header now, and shows through.
+		const under = await page.locator(".fo-blocks .fo-blk").evaluateAll(
+			(all, edge) =>
+				all.filter((el) => {
+					const { top, bottom } = el.getBoundingClientRect();
+					return bottom > 0 && top < edge;
+				}).length,
+			top.bottom,
+		);
+		expect(under).toBeGreaterThan(0);
+
+		// A heading that is jumped to stops below the header.
+		await page.locator(".fo-outline button").nth(1).click();
+		const heading = page.locator(".fo-blk-heading").nth(1);
+		await expect
+			.poll(async () => Math.round((await box(heading)).y))
+			.toBeGreaterThanOrEqual(top.bottom);
+		await expect
+			.poll(async () => (await box(heading)).y)
+			.toBeLessThan(top.bottom + 60);
+	});
+
+	test("a click between the islands of the header reaches the text", async ({
+		page,
+	}) => {
+		await open(page);
+		const groups = page.locator(".fo-topbar-group");
+		const first = await box(groups.first());
+		const second = await box(groups.nth(1));
+		const hit = await page.evaluate(
+			([x, y]) =>
+				Boolean(document.elementFromPoint(x, y)?.closest(".fo-topbar")),
+			[(first.x + first.width + second.x) / 2, first.y + first.height / 2],
+		);
+		expect(hit).toBe(false);
+	});
+
+	test("a menu grows out of its button and goes back into it", async ({
+		page,
+	}) => {
+		await open(page);
+		await paragraph(page).first().click();
+		const button = tools(page).locator(".fo-insert-btn");
+		await button.click();
+		await expect(button).toHaveAttribute("aria-expanded", "true");
+		const menu = page.locator(".folio-layer .fo-floating:not([data-leaving])");
+		const from = await box(button);
+		const to = await settled(menu);
+		// Up, because the tools are at the bottom, and 12px away.
+		expect(to.bottom).toBeCloseTo(from.y - 12, 0);
+		const origin = await menu.evaluate((el) =>
+			getComputedStyle(el).transformOrigin.split(" ").map(Number.parseFloat),
+		);
+		expect(to.x + origin[0]).toBeCloseTo(from.x + from.width / 2, 0);
+		expect(to.y + origin[1]).toBeCloseTo(from.y + from.height / 2, 0);
+
+		await page.evaluate(() => {
+			const seen = window as never as { left: string[] };
+			seen.left = [];
+			new MutationObserver((all) => {
+				for (const { target } of all)
+					seen.left.push((target as HTMLElement).className);
+			}).observe(document.body, {
+				attributeFilter: ["data-leaving"],
+				subtree: true,
+			});
+		});
+		await page.keyboard.press("Escape");
+		await expect(page.locator(".folio-layer .fo-floating")).toHaveCount(0);
+		const left = await page.evaluate(
+			() => (window as never as { left: string[] }).left,
+		);
+		expect(left).toHaveLength(1);
+		await expect(button).toHaveAttribute("aria-expanded", "false");
+	});
+
+	test("the table size grows upwards, away from the tools", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 1280, height: 720 });
+		await open(page);
+		await paragraph(page).first().click();
+		await tools(page)
+			.getByRole("button", { name: "表格", exact: true })
+			.click();
+		const menu = page.locator(".fo-table-menu:not([data-leaving])");
+		const before = await settled(menu);
+		for (let rows = 1; rows <= 20; rows++)
+			await menu
+				.getByRole("button", { name: `${rows} 行 × 3 列`, exact: true })
+				.hover();
+		const after = await box(menu);
+		expect(after.height).toBeGreaterThan(before.height + 200);
+		expect(after.bottom).toBeCloseTo(before.bottom, 0);
+		expect(after.y).toBeGreaterThanOrEqual(8);
+		await menu
+			.getByRole("button", { name: "20 行 × 3 列", exact: true })
+			.click();
+		await expect(
+			page.locator(".fo-table-block").first().locator("tr"),
+		).toHaveCount(20);
+	});
+
+	test("with less motion asked for, a menu just goes", async ({ page }) => {
+		await page.emulateMedia({ reducedMotion: "reduce" });
+		await open(page);
+		await tools(page).locator(".fo-insert-btn").click();
+		const menu = page.locator(".folio-layer .fo-floating");
+		await expect(menu).toHaveCSS("--fo-leave", "0");
+		await page.keyboard.press("Escape");
+		expect(await menu.count()).toBe(0);
+	});
+
+	test("the header's panels open inside the page and below their button", async ({
+		page,
+	}) => {
+		await open(page);
+		const button = page.getByRole("button", { name: "显示设置" });
+		await button.click();
+		const panel = page.locator(".folio-layer .fo-floating:not([data-leaving])");
+		const to = await settled(panel);
+		expect(to.y).toBeCloseTo((await box(button)).bottom + 12, 0);
+		expect(to.x + to.width).toBeLessThanOrEqual(1440 - 8);
+		expect(await nestedGlass(page)).toEqual([]);
+	});
+
+	test("find has its own island, and what it finds is not under one", async ({
+		page,
+	}) => {
+		await open(page);
+		await paragraph(page).first().click();
+		await page.keyboard.press(`${MOD}+f`);
+		const find = page.locator(".fo-find");
+		await expect(find).toBeVisible();
+		await settled(find);
+		await expectApart(page, 1440);
+		const top = await box(find);
+		expect(top.y).toBeGreaterThan((await box(header(page))).bottom);
+
+		await find.locator(".fo-find-input").fill("代码与表格");
+		const found = () =>
+			page.evaluate(() => {
+				const [at] = CSS.highlights.get("fo-find-current") ?? [];
+				if (!at) return null;
+				const range = document.createRange();
+				range.setStart(at.startContainer, at.startOffset);
+				range.setEnd(at.endContainer, at.endOffset);
+				const { top, bottom } = range.getBoundingClientRect();
+				return { top, bottom };
+			});
+		await expect
+			.poll(async () => (await found())?.top ?? 0)
+			.toBeGreaterThan(top.y);
+		await expect
+			.poll(async () => (await found())?.bottom ?? 9999)
+			.toBeLessThan((await box(tools(page))).y);
+		await page.keyboard.press("Escape");
+		await expect(find).toHaveCount(0);
+	});
+
+	// Long documents work out themselves where to scroll to.
+	for (const long of ["0", "1"])
+		test(`a heading picked in the outline stops below the header, in every view (virtual: ${long})`, async ({
+			page,
+		}) => {
+			page.on("pageerror", (e) => errors.push(e.message));
+			await page.goto(
+				`/?skin=float-glass&virtualize=${long}&virtualSource=${long}&virtualPreview=${long}`,
+			);
+			const field = paragraph(page).first();
+			await field.click();
+			await field.evaluate((el) => {
+				const data = new DataTransfer();
+				const parts = Array.from(
+					{ length: 60 },
+					(_, i) => `## Part ${i}\n\nOne line.\n\nAnother one.`,
+				);
+				data.setData("text/plain", parts.join("\n\n"));
+				el.dispatchEvent(
+					new ClipboardEvent("paste", {
+						clipboardData: data,
+						bubbles: true,
+						cancelable: true,
+					}),
+				);
+			});
+			const views = {
+				所见即所得: ".fo-blocks .fo-tb-heading",
+				源码: long === "1" ? ".cm-line" : ".fo-code-area-layer .fo-ln",
+				预览: ".fo-preview h2",
+			};
+			for (const [mode, lines] of Object.entries(views)) {
+				await page.getByRole("tab", { name: mode }).click();
+				// The other views load when they are first shown.
+				await expect(page.locator(lines).first()).toBeVisible();
+				const bar = await box(header(page));
+				for (const part of ["Part 40", "Part 9"]) {
+					await page
+						.locator(".fo-outline")
+						.getByRole("button", { name: part, exact: true })
+						.click();
+					const line = page.locator(lines, { hasText: part }).first();
+					const below = async () => {
+						const at = await line.boundingBox();
+						return at ? at.y - bar.bottom : -1;
+					};
+					const what = `${part} in ${mode}`;
+					await expect.poll(below, what).toBeGreaterThanOrEqual(0);
+					await expect.poll(below, what).toBeLessThan(60);
+				}
+			}
+		});
+
+	test("its icons and tools come with it and go with it", async ({ page }) => {
+		await open(page);
+		const history = page.getByRole("button", { name: /^版本历史|^历史版本/ });
+		const drawing = () =>
+			page
+				.getByRole("button", { name: "显示设置" })
+				.locator("svg")
+				.evaluate((svg) => svg.innerHTML);
+		await expect(history).toBeVisible();
+		const own = await drawing();
+		// Undo is in the header here, and not a second time in the tools.
+		await expect(
+			page.locator(".folio").getByRole("button", { name: /^撤销/ }),
+		).toHaveCount(1);
+		await expect(header(page).locator(".fo-topbar-group")).toHaveCount(3);
+
+		const look = page.getByRole("button", { name: /^外观/ });
+		await look.click();
+		await expect(page.locator(".folio")).not.toHaveAttribute("data-skin");
+		expect(await drawing()).not.toBe(own);
+		await expect(header(page)).toHaveCSS("position", "static");
+		await look.click();
+		await expect(page.locator(".folio")).toHaveAttribute(
+			"data-skin",
+			"float-glass",
+		);
+		expect(await drawing()).toBe(own);
+	});
+
+	test("without glass the islands are solid", async ({ page }) => {
+		await open(page);
+		const island = page.locator(".fo-topbar-group").first();
+		await expect(island).not.toHaveCSS("backdrop-filter", "none");
+		await page.evaluate(() => {
+			document.documentElement.dataset.glass = "off";
+		});
+		await expect(island).toHaveCSS("backdrop-filter", "none");
+		await expect(tools(page)).toHaveCSS("backdrop-filter", "none");
+		await expect(island).toHaveCSS("background-color", "rgb(255, 255, 255)");
+	});
+
+	test("version history is in the look, and comes back to the text", async ({
+		page,
+	}) => {
+		await open(page);
+		await paragraph(page).first().click();
+		await page.keyboard.type("new ");
+		await page.getByRole("button", { name: /^版本历史|^历史版本/ }).click();
+		const versions = page.locator(".fo-versions");
+		await expect(versions).toBeVisible();
+		await page.locator(".fo-versions-save").click();
+		await page.locator(".fo-versions-side-head input").first().fill("one");
+		await page.keyboard.press("Enter");
+		await expect(page.locator(".fo-versions-item")).toHaveCount(1);
+		expect(await nestedGlass(page)).toEqual([]);
+		await versions.getByRole("button", { name: "返回" }).click();
+		await expect(versions).toHaveCount(0);
+		await expect(tools(page)).toBeVisible();
+	});
+});
+
+test.describe("on a phone", () => {
+	const { defaultBrowserType: _, ...phone } = devices["iPhone 13"];
+	test.use(phone);
+
+	test("the keyboard toolbar takes the place of the tools, as one island", async ({
+		page,
+	}) => {
+		await open(page);
+		const size = page.viewportSize() ?? { width: 0, height: 0 };
+		await expectApart(page, size.width);
+		await paragraph(page).first().tap();
+		const dock = page.locator(".fo-dock[data-open]");
+		await expect(dock).toBeVisible();
+		if (await tools(page).count())
+			await expect(tools(page)).toHaveCSS("visibility", "hidden");
+		const bar = await settled(page.locator(".fo-dock-bar"));
+		expect(bar.height).toBe(48);
+		expect(bar.x).toBeGreaterThanOrEqual(12);
+		expect(bar.x + bar.width).toBeLessThanOrEqual(size.width - 12);
+		// The text goes on behind it.
+		expect((await box(scroller(page))).bottom).toBeGreaterThan(bar.y);
+
+		await scroller(page).evaluate((el) => {
+			el.scrollTop = el.scrollHeight;
+		});
+		await expect
+			.poll(async () => (await box(page.locator(".fo-blk").last())).bottom)
+			.toBeLessThan(bar.y);
+	});
+
+	test("what opens from the keyboard toolbar floats, and keeps the focus", async ({
+		page,
+	}) => {
+		await open(page);
+		const text = paragraph(page).first();
+		await text.tap();
+		const dock = page.locator(".fo-dock[data-open]");
+		await expect(dock).toBeVisible();
+		await dock.locator(".fo-dock-items .fo-icon-btn").first().tap();
+		const panel = page.locator(".fo-dock-popover[data-open]");
+		await expect(panel).toBeVisible();
+		const size = page.viewportSize() ?? { width: 0, height: 0 };
+		const at = await settled(panel);
+		expect(at.x).toBeGreaterThanOrEqual(8);
+		expect(at.x + at.width).toBeLessThanOrEqual(size.width - 8);
+		expect(at.bottom).toBeLessThanOrEqual(
+			(await box(page.locator(".fo-dock-bar"))).y,
+		);
+		await expect(text).toBeFocused();
+	});
+
+	test("find lies over the header, inside the screen", async ({ page }) => {
+		await open(page);
+		await paragraph(page).first().tap();
+		await page.keyboard.press(`${MOD}+f`);
+		const find = page.locator(".fo-find");
+		await expect(find).toBeVisible();
+		const size = page.viewportSize() ?? { width: 0, height: 0 };
+		const at = await settled(find);
+		expect(at.x).toBeGreaterThanOrEqual(12);
+		expect(at.x + at.width).toBeLessThanOrEqual(size.width - 12);
+		expect(at.y).toBeLessThanOrEqual((await box(header(page))).y);
+		// Smaller, and iOS zooms the page in.
+		const text = await find
+			.locator(".fo-find-input")
+			.evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize));
+		expect(text).toBeGreaterThanOrEqual(16);
+	});
+
+	test("the header's buttons slide, and every one is in reach", async ({
+		page,
+	}) => {
+		await open(page);
+		const size = page.viewportSize() ?? { width: 0, height: 0 };
+		const buttons = page.locator(".fo-topbar button:visible");
+		for (const button of await buttons.all()) {
+			await button.scrollIntoViewIfNeeded();
+			const at = await box(button);
+			expect(at.x).toBeGreaterThanOrEqual(8);
+			expect(at.x + at.width).toBeLessThanOrEqual(size.width - 8);
+		}
+		// The page itself never slides sideways.
+		expect(
+			await page.evaluate(() => document.documentElement.scrollWidth),
+		).toBe(size.width);
+	});
+});

@@ -1,5 +1,7 @@
 @import "tailwindcss";
 @import "./styles/tokens/theme.css";
+@import "../packages/float-glass/src/tokens.css";
+@import "./styles/float-glass.css";
 
 * {
   box-sizing: border-box;
@@ -63,6 +65,19 @@ textarea {
 }
 
 /* Demo page: the editor fills the viewport */
+.app-page {
+  display: contents;
+}
+/* On a phone the header has room for the page's two buttons as icons. */
+@container folio (max-width: 720px) {
+  .app-editor .fo-topbar :is(.fo-custom-label, .fo-sep) {
+    display: none;
+  }
+}
+/* Until it is there, the page shows: that already has its look and theme. */
+.app-editor.folio-loading {
+  background: none;
+}
 .app-editor {
   height: 100vh;
   height: 100dvh;
@@ -113,6 +128,28 @@ textarea {
   font-size: 0.875rem;
   font-weight: 600;
   text-decoration: none;
+}
+
+/* Changes the look, on pages without the editor */
+.site-skin {
+  position: fixed;
+  z-index: 10;
+  top: 0.75rem;
+  right: 0.75rem;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid var(--c-border);
+  border-radius: 7px;
+  background: var(--c-bg);
+  color: var(--c-text-2);
+  cursor: pointer;
+}
+.site-skin:hover {
+  background-image: linear-gradient(var(--c-hover), var(--c-hover));
+  color: var(--c-text);
 }
 
 @media (prefers-reduced-motion: reduce) {

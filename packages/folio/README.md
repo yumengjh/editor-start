@@ -8,6 +8,7 @@
 - **样式全部隔离**：类名带 `fo-` 前缀，CSS 变量带 `--fo-` 前缀，只作用于编辑器根元素和它的浮层，不依赖、也不影响宿主样式。
 - **同一页面可以放多个编辑器**：状态、菜单、快捷键、文案都按实例隔离。
 - **内置中英文案和浅色、深色主题**，可以运行中切换，文案可以逐条覆盖或接入你自己的 i18n。
+- **整套外观可以换**：图标、菜单、工具栏和动画由 `skin` 选项替换，现成的有[浮岛](../float-glass/README.md)。
 - **核心不依赖框架**：`@yumg/yueditor/core` 只有文档模型、Markdown 转换、状态和撤销栈，可以在 Node 或 Worker 里使用。
 
 包里另有一套**模块化入口**（`@yumg/yueditor/modular`），是不依赖 React 的最小 contentEditable 编辑器，见文末“模块化入口”。
@@ -266,6 +267,7 @@ export const FolioEditor = defineComponent({
 | `mode` / `defaultMode` / `onModeChange` | 视图模式：`wysiwyg` `split` `source` `preview` | `wysiwyg` |
 | `modes` | 模式切换中提供哪些模式 | 全部四种 |
 | `theme` / `defaultTheme` / `onThemeChange` | `light` `dark` `auto`。`theme` 是受控值，要同时传 `onThemeChange`，否则顶栏的主题按钮点了不变；只给初始值用 `defaultTheme`（见“主题与语言”） | `auto` |
+| `skin` | 换一整套外观（见“换一套外观”），例如 `@yumg/float-glass` 的 `floatGlass`；运行中可以切换。深浅色仍由 `theme` 决定 | 内置外观 |
 | `settings` | 初始显示设置：`width` `font` `outline` `focusMode` `typewriter` `syncScroll` `toolbar` `inlineToolbar` `emoji`（`font` / `system`）`spacing` | — |
 | `locale` | `zh`、`en` 或用 `registerLocale` 注册的语言 | `en` |
 | `messages` | 覆盖任意文案（部分对象即可） | — |
@@ -597,7 +599,7 @@ let cut = try found.generateMaskedImage(ofInstances: found.allInstances, from: h
 - 正在写字时点正文旁边的空白，焦点和键盘都不动，工具栏不会闪。所见即所得模式下，正文下方的空白都可以点，点了接着往下写。
 - 打开面板的按钮（“＋”、文字样式、表情、转换为）用 `aria-expanded` 表示面板是否打开，粗体这类开关用 `aria-pressed`。
 - 自己写工具栏样式时：显示期间 `.fo-dock` 有 `data-open`，离开后元素还保留 320ms，可以给两个方向都做过渡；第一次放好位置之后才有 `data-placed`，位置的过渡写在 `.fo-dock[data-placed]` 上，工具栏就不会从屏幕顶部飞进来。除了往下拖时的位移，默认样式没有动画。按钮排 `.fo-dock-items` 在左、右还有内容时分别有 `data-before`、`data-after`；往下拖的距离是 `.fo-dock-bar` 上的 `--fo-pull`。
-- 页面顶部有浮在正文上的按钮时，给滚动容器 `.fo-editor-scroller` 设 `scroll-padding-top`，光标滚动时不会停在按钮下面。
+- 页面顶部或底部有浮在正文上的按钮时，给滚动容器 `.fo-scroller` 设 `scroll-padding`，写明上下各被盖住多少。光标、大纲跳转、查找和按键移动都会让开这两段，长文档、源码和预览也一样；`renderFolio` 看的是它自己的滚动容器，整页滚动时看 `<html>`。
 - `heading` 每点一次换一级：一级、二级、三级、正文。要固定的级别用 `h1` `h2` `h3`。
 - 选中整块时，`bulleted`、`numbered`（无序、有序列表）等类型按钮对选中的所有块一起生效：列表之间互换时层级不变；已经都是这一种时高亮，再点一次变回正文。只选了图片这类不能转换的块时，这些按钮不出现。
 - `painter`（格式刷）先复制格式，选中目标文字后再点一次应用。
@@ -963,6 +965,55 @@ createEditor(el, { translate: (key, vars) => (i18n.exists(`folio.${key}`) ? i18n
 ```
 
 布局会根据编辑器自身的宽度自适应（CSS 容器查询），放在窄的侧栏里也能正常显示。
+
+### 换一套外观
+
+`skin` 选项换掉整套界面：图标、菜单、工具栏、弹层动画，不只是颜色。现成的一套是[浮岛](../float-glass/README.md)（`@yumg/float-glass`）：
+
+```ts
+import { floatGlass } from "@yumg/float-glass";
+import "@yumg/yueditor/style.css";
+import "@yumg/float-glass/style.css";
+
+const editor = createEditor(el, { skin: floatGlass });
+editor.update({ skin: undefined }); // 换回内置的，文档、撤销记录和光标都不受影响
+```
+
+自己做一套，需要一份样式和一个对象：
+
+```ts
+const paper: Skin = {
+	name: "paper", // 写在编辑器和浮层的 data-skin 上
+	icons: { Bold: '<path d="M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z"/>' },
+	defaults: { header: ["title", "spacer", "undo", "redo", "theme"], keyboardPanels: "popover" },
+};
+```
+
+```css
+/* 都写在自己的名字下面，几套外观就能同时加载、随时切换 */
+.folio[data-skin="paper"][data-theme],
+.folio-layer[data-skin="paper"][data-theme] {
+	--fo-primary: #8a5a2b;
+}
+```
+
+| 字段 | 作用 |
+| --- | --- |
+| `name` | 样式挂靠的名字。编辑器根元素和它的浮层容器都有 `data-skin="…"` |
+| `icons` | 按名字替换内置图标，没写的照旧。内容是 `<svg viewBox="0 0 24 24">` 里面的部分，用 `currentColor` 描边。名字见类型 `IconName`，版本历史的图标也包括在内。内容会原样插入页面，不要放用户提供的文字 |
+| `defaults` | 这套外观需要的配置：`header` `toolbar` `imageToolbar` `logo` `statusbar` `toolbarDivider` `keyboardToolbar` `keyboardPanels` `keyboardPullDown`。宿主自己传了的以宿主为准；宿主写 `true` 时用外观给的列表 |
+
+菜单和面板的位置、动画由样式决定，编辑器提供这些变量，写在 `[data-skin="…"]` 上即可：
+
+| 变量 | 作用 |
+| --- | --- |
+| `--fo-gap: 12` | 从按钮打开的菜单离按钮多远（像素，不带单位） |
+| `--fo-align: center` | 菜单对着按钮居中，默认左对齐 |
+| `--fo-leave: 200` | 关闭后留一份副本这么久（毫秒，不带单位），带 `data-leaving` 属性，用来做离场动画。不写就立刻消失。菜单本身已经关闭，不影响操作和读屏 |
+| `--fo-from`、`transform-origin` | 编辑器写在菜单上：按钮宽 ÷ 菜单宽（0.16–0.5），以及按钮中心的位置。用 `transform: scale(var(--fo-from))` 就能从按钮里长出来 |
+| `data-side` | 编辑器写在菜单上：开在按钮的哪一边，`above` 或 `below` |
+
+只想改颜色、圆角时不需要 `skin`，直接覆盖上面的变量。
 
 ### 中英文混排
 

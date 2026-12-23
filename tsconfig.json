@@ -11,7 +11,9 @@
       "@folio/editor": ["./packages/folio/src/index.ts"],
       "@folio/editor/react": ["./packages/folio/src/react.ts"],
       "@folio/editor/core": ["./packages/folio/src/core.ts"],
-      "@yumg/yueditor/versions": ["./packages/folio/src/versions.ts"]
+      "@yumg/yueditor/versions": ["./packages/folio/src/versions.ts"],
+      "@yumg/float-glass": ["./packages/float-glass/src/index.ts"],
+      "@yumg/float-glass/react": ["./packages/float-glass/src/react.tsx"]
     },
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["vite/client"],

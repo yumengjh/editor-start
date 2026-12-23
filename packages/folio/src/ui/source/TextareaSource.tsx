@@ -6,6 +6,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { relativeTop } from "../../dom/blockGeometry";
+import { scrollRoom } from "../../dom/scrollRoom";
 import type { SourceEdit } from "../../source";
 import { CodeArea, handleIndentKeys, insertAtCaret } from "../CodeArea";
 import { useRuntime } from "../context";
@@ -126,7 +127,10 @@ export function TextareaSource({
 			scrollToLine(line) {
 				const s = scroller.current;
 				if (s && lines()?.[line])
-					s.scrollTo({ top: lineTop(line) - 24, behavior: "smooth" });
+					s.scrollTo({
+						top: lineTop(line) - scrollRoom(s).top - 24,
+						behavior: "smooth",
+					});
 			},
 		});
 		return () => {

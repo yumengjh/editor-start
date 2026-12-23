@@ -387,7 +387,10 @@ export class PreviewWindow {
 				}
 				const inside = this.offsetInside(model, target, blockIndex);
 				// Keep aligning as sections mount and turn out taller or shorter.
-				this.tracker.scrollTo(target, "start", scrollModel, JUMP_GAP - inside);
+				this.tracker.scrollTo(target, "start", scrollModel, {
+					top: this.port.room().top + JUMP_GAP - inside,
+					bottom: 0,
+				});
 			}
 		}
 		let actual = top;

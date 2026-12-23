@@ -1,5 +1,4 @@
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import {
 	type ImageProps,
 	imageAlign,
@@ -11,6 +10,7 @@ import type { Block } from "../model/types";
 import type { ImageToolbarItem } from "../options";
 import { CustomButton } from "./CustomButton";
 import { useEditor, useRuntime } from "./context";
+import { floatingPortal } from "./floating";
 import { type IconComponent, Icons } from "./icons";
 import { openLightbox } from "./lightbox";
 import { pickFiles } from "./uploads";
@@ -128,7 +128,8 @@ function Toolbar({
 		}
 	};
 
-	return createPortal(
+	return floatingPortal(
+		ref,
 		// biome-ignore lint/a11y/useSemanticElements: a toolbar, not a form group
 		<div
 			ref={ref}

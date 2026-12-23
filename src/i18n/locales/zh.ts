@@ -18,6 +18,11 @@ export const zh = {
 			dark: "深色模式",
 			label: "主题：{{mode}}。点击切换主题。",
 		},
+		skin: {
+			label: "外观",
+			"float-glass": "外观：浮岛（点按换成默认）",
+			default: "外观：默认（点按换成浮岛）",
+		},
 		backHome: "返回编辑器",
 		loading: "正在加载编辑器…",
 	},

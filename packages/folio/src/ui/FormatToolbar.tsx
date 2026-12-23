@@ -6,7 +6,7 @@ import type { CustomItem, ToolbarItem } from "../options";
 import { CustomButton } from "./CustomButton";
 import { useEditor, useRuntime } from "./context";
 import { Dropdown, keepFocus, MenuItem } from "./Dropdown";
-import type { Anchor } from "./floating";
+import { type Anchor, buttonAnchor } from "./floating";
 import { type IconComponent, Icons } from "./icons";
 import {
 	AlignSelect,
@@ -303,7 +303,7 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 						disabled={readOnly}
 						onMouseDown={keepFocus}
 						onClick={(e) =>
-							runtime.emoji.current?.(e.currentTarget.getBoundingClientRect())
+							runtime.emoji.current?.(buttonAnchor(e.currentTarget))
 						}
 					>
 						<Icons.Smile size={20} />
@@ -447,7 +447,7 @@ function InsertMenu({
 					disabled={disabled}
 					onMouseDown={keepFocus}
 					onClick={(e) => {
-						anchor.current = e.currentTarget.getBoundingClientRect();
+						anchor.current = buttonAnchor(e.currentTarget);
 						toggle();
 					}}
 				>

@@ -1,3 +1,4 @@
+import { scrollRoom } from "../../dom/scrollRoom";
 import { rangeForOffsets } from "../../dom/selection";
 import { type FindMatch, searchText } from "./search";
 
@@ -113,9 +114,11 @@ export function watchMatch(scroller: HTMLElement, match: FindMatch) {
 			const rect = matchRanges(element, match)[0]?.getClientRects()[0];
 			if (!rect) return;
 			const viewport = scroller.getBoundingClientRect();
-			if (rect.top < viewport.top || rect.bottom > viewport.bottom) {
-				scroller.scrollTop +=
-					rect.top - viewport.top - scroller.clientHeight / 2;
+			const room = scrollRoom(scroller);
+			const top = viewport.top + room.top;
+			const bottom = viewport.bottom - room.bottom;
+			if (rect.top < top || rect.bottom > bottom) {
+				scroller.scrollTop += rect.top - (top + bottom) / 2;
 			}
 		},
 		dispose() {

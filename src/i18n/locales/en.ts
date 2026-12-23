@@ -18,6 +18,11 @@ export const en = {
 			dark: "Dark",
 			label: "Theme: {{mode}}. Click to change theme.",
 		},
+		skin: {
+			label: "Look",
+			"float-glass": "Look: Float Glass (click for the default one)",
+			default: "Look: default (click for Float Glass)",
+		},
 		backHome: "Back to editor",
 		loading: "Loading editor…",
 	},

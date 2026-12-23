@@ -1,3 +1,4 @@
+import { NO_ROOM, type ScrollRoom } from "../../dom/scrollRoom";
 import type { HeightIndex, IndexRange, Segment } from "./types";
 
 /**
@@ -214,14 +215,14 @@ export function resolveAlign(
 	index: number,
 	viewTop: number,
 	viewHeight: number,
-	margin = 0,
+	room: ScrollRoom = NO_ROOM,
 ): "start" | "end" | null {
 	const top = offsetAt(heights, index);
 	const height = heights.heightOf(index);
-	const above = top - margin < viewTop;
-	const below = top + height + margin > viewTop + viewHeight;
+	const above = top - room.top < viewTop;
+	const below = top + height + room.bottom > viewTop + viewHeight;
 	if (above === below) return null;
-	const tall = height + 2 * margin > viewHeight;
+	const tall = height + room.top + room.bottom > viewHeight;
 	return above === tall ? "end" : "start";
 }
 
@@ -231,11 +232,11 @@ export function alignOffset(
 	index: number,
 	edge: Edge,
 	viewHeight: number,
-	margin = 0,
+	room: ScrollRoom = NO_ROOM,
 ): number {
 	const top = offsetAt(heights, index);
 	const height = heights.heightOf(index);
-	if (edge === "start") return top - margin;
-	if (edge === "end") return top + height + margin - viewHeight;
-	return top + height / 2 - viewHeight / 2;
+	if (edge === "start") return top - room.top;
+	if (edge === "end") return top + height + room.bottom - viewHeight;
+	return top + height / 2 - (room.top + viewHeight - room.bottom) / 2;
 }

@@ -4,12 +4,15 @@ import {
 	defineBlock,
 	type FolioAPI,
 	FolioEditor,
+	type Skin,
 	type Theme,
 	type VirtualOptions,
 	type VirtualSwitch,
 } from "@folio/editor/react";
 import "@folio/editor/style.css";
-import { useMemo, useState } from "react";
+import { floatGlass } from "@yumg/float-glass";
+import "@yumg/float-glass/style.css";
+import { type MouseEvent, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { parseBenchParams } from "../../packages/folio/bench/params";
 import "../../packages/board/src/style.css";
@@ -20,6 +23,7 @@ import {
 } from "../../packages/board/src/block";
 import type { BenchParams } from "../../packages/folio/bench/types";
 import { localizePath } from "../i18n/routing";
+import { changeSkin, otherSkin, SKIN_ICON, useSkin } from "../lib/skin";
 import { getResolvedTheme } from "../lib/theme";
 import { demoStickers } from "./demoStickers";
 import { useLocale } from "./LocaleProvider";
@@ -148,7 +152,14 @@ function readEmojiFont(): string | undefined {
 		: "Folio Emoji";
 }
 
-const SKIN = `${import.meta.env.BASE_URL}skins/liquid-glass/liquid-glass`;
+const LIQUID_GLASS = `${import.meta.env.BASE_URL}skins/liquid-glass/liquid-glass`;
+const FLOAT_GLASS: Skin = floatGlass;
+
+/** A press on the page's own header buttons leaves the caret, and a phone's keyboard, where they are. */
+function keepCaret(e: MouseEvent<HTMLElement>) {
+	if ((e.target as Element).closest(".fo-topbar .fo-custom-btn"))
+		e.preventDefault();
+}
 
 /**
  * The demo app: the Folio editor used as a regular package, the same way any
@@ -157,6 +168,8 @@ const SKIN = `${import.meta.env.BASE_URL}skins/liquid-glass/liquid-glass`;
 export function EditorPage() {
 	const locale = useLocale();
 	const { t } = useTranslation();
+	const look = useSkin();
+	const skin = look === "float-glass" ? FLOAT_GLASS : undefined;
 	const [theme, setTheme] = useState<Theme>(readTheme);
 	const [bench] = useState(readBenchParams);
 	const [emojiFont] = useState(readEmojiFont);
@@ -175,14 +188,28 @@ export function EditorPage() {
 					localizePath(window.location.pathname, locale === "zh" ? "en" : "zh"),
 				),
 		};
-		return [...DEFAULT_HEADER, language];
-	}, [locale, t]);
+		const palette: CustomItem = {
+			key: "skin",
+			title: t(`app.skin.${look ?? "label"}`),
+			icon: SKIN_ICON,
+			onClick: () => look && changeSkin(otherSkin(look)),
+		};
+		// A look may arrange the header its own way; the page's buttons follow.
+		const own = skin?.defaults?.header;
+		return [...(Array.isArray(own) ? own : DEFAULT_HEADER), palette, language];
+	}, [locale, t, look, skin]);
 
 	return (
-		<>
-			{/* The toolbar's look comes from outside the editor: see public/skins. */}
-			<link rel="stylesheet" href={`${SKIN}.css`} />
-			<script type="module" async src={`${SKIN}.js`} />
+		// biome-ignore lint/a11y/noStaticElementInteractions: only keeps the focus where it is
+		<div className="app-page" onMouseDown={keepCaret}>
+			{/* The default look's phone toolbar comes from outside the editor too:
+			    see public/skins. */}
+			{look === "default" ? (
+				<>
+					<link rel="stylesheet" href={`${LIQUID_GLASS}.css`} />
+					<script type="module" async src={`${LIQUID_GLASS}.js`} />
+				</>
+			) : null}
 			<FolioEditor
 				className="app-editor"
 				locale={locale}
@@ -198,6 +225,7 @@ export function EditorPage() {
 				stickers={stickers}
 				storageKey={bench ? undefined : "folio"}
 				header={header}
+				skin={skin}
 				theme={theme}
 				onThemeChange={(next) => {
 					setTheme(next);
@@ -212,6 +240,6 @@ export function EditorPage() {
 				}}
 				fallback={<output className="app-loading">{t("app.loading")}</output>}
 			/>
-		</>
+		</div>
 	);
 }

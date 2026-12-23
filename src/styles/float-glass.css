@@ -1,0 +1,142 @@
+/*
+ * The site in 浮岛: its own colors taken from the look's variables, and its own
+ * few controls in the look's material (docs/design/float-glass-ui.md). The
+ * editor's part is in packages/float-glass.
+ */
+
+:root[data-skin="float-glass"] {
+	--c-bg: var(--ui-paper);
+	--c-bg-1: var(--ui-fill);
+	--c-bg-2: var(--ui-press);
+	--c-elev: var(--ui-solid);
+	--c-text: var(--ui-ink);
+	--c-text-2: var(--ui-soft);
+	--c-text-3: var(--ui-soft);
+	--c-border: var(--ui-line);
+	--c-border-strong: var(--ui-line);
+	--c-hover: var(--ui-fill);
+	--c-active: var(--ui-press);
+	--c-primary: var(--ui-accent);
+	--c-primary-hover: var(--ui-accent);
+	--c-accent-soft: var(--ui-tint);
+	--c-sel: var(--ui-tint);
+	--c-code-bg: var(--ui-fill);
+	--c-danger: var(--ui-danger);
+	--c-shadow: var(--ui-shadow);
+	--c-navigation-progress: var(--ui-accent);
+}
+[data-skin="float-glass"] body {
+	font-family: var(--ui-font);
+}
+
+/* 404: one thing to say, one button. */
+[data-skin="float-glass"] .apple-label {
+	font-size: 15px;
+	font-weight: 400;
+	letter-spacing: 0;
+	font-variant-numeric: tabular-nums;
+}
+[data-skin="float-glass"] .apple-title-large {
+	margin-top: 8px;
+	font-size: 32px;
+	line-height: 1.2;
+	letter-spacing: 0;
+}
+[data-skin="float-glass"] .apple-body {
+	margin-top: 12px;
+	font-size: 15px;
+}
+[data-skin="float-glass"] .apple-button-primary {
+	align-items: center;
+	height: 44px;
+	padding: 0 19px;
+	border-radius: 22px;
+	background: var(--ui-accent);
+	box-shadow: var(--ui-shadow);
+	color: #fff;
+	font-size: 16px;
+	font-weight: var(--ui-strong);
+	transition:
+		filter 0.18s,
+		scale 0.4s var(--ui-spring);
+}
+[data-skin="float-glass"] .apple-button-primary:active {
+	filter: brightness(0.9);
+	scale: 0.95;
+}
+[data-skin="float-glass"] :is(.apple-button-primary, .site-skin):focus-visible {
+	outline: 2.5px solid var(--ui-accent);
+	outline-offset: 1px;
+}
+
+/* The one island of a page without the editor. */
+[data-skin="float-glass"] .site-skin {
+	top: calc(12px + var(--ui-safe-top));
+	right: calc(12px + var(--ui-safe-right));
+	width: 44px;
+	height: 44px;
+	border: 0;
+	border-radius: 22px;
+	background: var(--ui-glass);
+	box-shadow:
+		inset 0 0.5px 0 0.5px var(--ui-rim),
+		0 0 0 0.5px var(--ui-edge),
+		var(--ui-shadow);
+	-webkit-backdrop-filter: var(--ui-blur);
+	backdrop-filter: var(--ui-blur);
+	color: var(--ui-ink);
+	touch-action: manipulation;
+	transition: scale 0.4s var(--ui-spring);
+}
+[data-skin="float-glass"] .site-skin svg {
+	width: 24px;
+	height: 24px;
+}
+[data-skin="float-glass"] .site-skin:active {
+	background-image: linear-gradient(var(--ui-press), var(--ui-press));
+	scale: 0.9;
+}
+
+/* A rendered document takes the page's colors: the renderer itself does not
+   know the visitor's theme when the server writes it. */
+[data-skin="float-glass"] .folio-view[data-theme] {
+	--fo-font-sans: var(--ui-font);
+	--fo-bg: var(--c-bg);
+	--fo-bg-1: var(--c-bg-1);
+	--fo-text: var(--c-text);
+	--fo-text-2: var(--c-text-2);
+	--fo-text-3: var(--c-text-3);
+	--fo-border: var(--c-border);
+	--fo-border-strong: var(--c-border-strong);
+	--fo-primary: var(--c-primary);
+	--fo-sel: var(--c-sel);
+	--fo-code-bg: var(--c-code-bg);
+	--fo-inline-code: var(--c-inline-code);
+	--fo-danger: var(--c-danger);
+	--fo-callout-note: var(--c-callout-note);
+	--fo-callout-note-fg: var(--c-callout-note-fg);
+	--fo-callout-tip: var(--c-callout-tip);
+	--fo-callout-tip-fg: var(--c-callout-tip-fg);
+	--fo-callout-warning: var(--c-callout-warning);
+	--fo-callout-warning-fg: var(--c-callout-warning-fg);
+	--fo-callout-danger: var(--c-callout-danger);
+	--fo-callout-danger-fg: var(--c-callout-danger-fg);
+	--fo-tk-keyword: var(--tk-keyword);
+	--fo-tk-string: var(--tk-string);
+	--fo-tk-number: var(--tk-number);
+	--fo-tk-comment: var(--tk-comment);
+	--fo-tk-fn: var(--tk-fn);
+	--fo-tk-type: var(--tk-type);
+	color-scheme: inherit;
+}
+/* Clear of the island, and of the edges of a phone. */
+[data-skin="float-glass"] .render-demo-self .fo-preview {
+	padding-block: 68px;
+}
+[data-skin="float-glass"] :is(.render-demo-header, .render-demo-footer) {
+	background: none;
+	color: var(--ui-soft);
+}
+[data-skin="float-glass"] .render-demo-footer {
+	border-top: 0.5px solid var(--ui-line);
+}

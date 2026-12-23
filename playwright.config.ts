@@ -2,6 +2,10 @@ import { defineConfig, devices } from "@playwright/test";
 
 // Parallel workers on one machine each pass their own E2E_PORT.
 const port = process.env.E2E_PORT ?? "4173";
+const baseURL = `http://127.0.0.1:${port}`;
+// The specs describe the editor's own look. E2E_SKIN=float-glass runs them in
+// the other one; float-glass.spec.ts and theme-switch.spec.ts choose themselves.
+const skin = process.env.E2E_SKIN ?? "default";
 
 export default defineConfig({
 	fullyParallel: true,
@@ -12,7 +16,13 @@ export default defineConfig({
 	// These run under their own configs: playwright.spike.config.ts, playwright.perf.config.ts.
 	testIgnore: ["**/ime-spike.spec.ts", "**/perf.spec.ts"],
 	use: {
-		baseURL: `http://127.0.0.1:${port}`,
+		baseURL,
+		storageState: {
+			cookies: [],
+			origins: [
+				{ origin: baseURL, localStorage: [{ name: "skin", value: skin }] },
+			],
+		},
 		trace: "on-first-retry",
 	},
 	webServer: {
@@ -20,7 +30,7 @@ export default defineConfig({
 		env: { ...process.env, NITRO_HOST: "127.0.0.1", NITRO_PORT: port },
 		reuseExistingServer: !process.env.CI,
 		timeout: 120_000,
-		url: `http://127.0.0.1:${port}/health`,
+		url: `${baseURL}/health`,
 	},
 	projects: [
 		{

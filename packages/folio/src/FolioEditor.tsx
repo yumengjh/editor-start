@@ -32,6 +32,7 @@ import {
 	type Theme,
 	type ToolbarItem,
 } from "./options";
+import { type Skin, withSkin } from "./skin";
 import { prepareStickers } from "./stickers";
 import { focusEnd, insertBlock, setBlocksType } from "./store/commands";
 import { connectHost, type HostConnection, type SaveState } from "./store/host";
@@ -67,7 +68,7 @@ import { compressImage, readAttachment, readDataUrl } from "./ui/fileData";
 import { Find } from "./ui/find/Find";
 import { ImageToolbar } from "./ui/ImageToolbar";
 import { InlineToolbar } from "./ui/InlineToolbar";
-import { Icons } from "./ui/icons";
+import { Icons, SkinIcons } from "./ui/icons";
 import { useKeyboardToolbar } from "./ui/keyboard/useKeyboardToolbar";
 import { LazyBoundary } from "./ui/LazyPart";
 import { richControllers } from "./ui/RichText";
@@ -176,7 +177,8 @@ function initialBlocks(props: FolioOptions, saved: Block[] | null): Block[] {
  * on the client; size it with CSS (it fills its parent's height).
  */
 export const FolioEditor = forwardRef<FolioAPI, FolioEditorProps>(
-	function FolioEditor(props, ref) {
+	function FolioEditor(given, ref) {
+		const props = withSkin(given);
 		const [mounted, setMounted] = useState(Boolean(props.immediate));
 		useEffect(() => setMounted(true), []);
 		const theme = props.theme ?? props.defaultTheme ?? "auto";
@@ -184,6 +186,7 @@ export const FolioEditor = forwardRef<FolioAPI, FolioEditorProps>(
 			<div
 				className={`folio folio-loading ${props.className ?? ""}`}
 				data-theme={theme}
+				data-skin={props.skin?.name}
 				data-layout={props.layout ?? "page"}
 				data-toolbar={props.toolbar === false ? undefined : ""}
 				style={props.style}
@@ -768,6 +771,7 @@ function EditorRoot({
 				className={props.className}
 				style={props.style}
 				theme={theme}
+				skin={props.skin}
 				layout={props.layout === "compact" ? "compact" : "page"}
 				handles={viewOptions.blockHandles && !viewOptions.readOnly}
 				divider={props.toolbarDivider !== false}
@@ -882,6 +886,7 @@ function Frame({
 	className,
 	style,
 	theme,
+	skin,
 	layout,
 	handles,
 	divider,
@@ -895,6 +900,7 @@ function Frame({
 	className?: string;
 	style?: CSSProperties;
 	theme: Theme;
+	skin?: Skin;
 	layout: "page" | "compact";
 	handles: boolean;
 	divider: boolean;
@@ -916,12 +922,15 @@ function Frame({
 	);
 	const emojiFont = settings.emoji === "system" ? undefined : hostEmojiFont;
 	useTouchZoom(zoom, { root: rootRef, layer });
+	const look = skin?.name;
 	// Menus render into the layer: keep its theme / font in step with the root.
 	useLayoutEffect(() => {
 		layer.dataset.theme = theme;
+		if (look) layer.dataset.skin = look;
+		else delete layer.dataset.skin;
 		layer.dataset.font = settings.font;
 		applyTypography(layer, typography);
-	}, [layer, theme, settings.font, typography]);
+	}, [layer, theme, look, settings.font, typography]);
 	useLayoutEffect(() => {
 		applyEmojiFont(layer, emojiFont);
 		if (rootRef.current) applyEmojiFont(rootRef.current, emojiFont);
@@ -932,6 +941,7 @@ function Frame({
 			className={`folio ${className ?? ""}`}
 			style={style}
 			data-theme={theme}
+			data-skin={look}
 			data-layout={layout}
 			data-handles={handles ? "" : undefined}
 			data-divider={divider ? undefined : "none"}
@@ -942,7 +952,7 @@ function Frame({
 			{...typographyAttributes(typography)}
 			{...handlers}
 		>
-			{children}
+			<SkinIcons.Provider value={skin?.icons}>{children}</SkinIcons.Provider>
 		</div>
 	);
 }
@@ -1012,6 +1022,7 @@ function Header(props: {
 }) {
 	const { store, t, api, mac, options } = useRuntime();
 	const settings = useEditor((s) => s.settings);
+	const mode = useEditor((s) => s.mode);
 	const canUndo = useEditor((s) => s.canUndo);
 	const canRedo = useEditor((s) => s.canRedo);
 	// A string: the header re-renders only when the title text changes.
@@ -1027,19 +1038,25 @@ function Header(props: {
 		key: "toolbar" | "outline" | "focusMode",
 		label: string,
 		Icon: typeof Icons.Toolbar,
-	) => (
-		<button
-			key={key}
-			type="button"
-			className={`fo-icon-btn fo-hide-sm${settings[key] ? " on" : ""}`}
-			title={t(label)}
-			aria-label={t(label)}
-			aria-pressed={settings[key]}
-			onClick={() => store.setSettings({ [key]: !settings[key] })}
-		>
-			<Icon size={17} />
-		</button>
-	);
+		options: { className?: string; disabled?: boolean } = {},
+	) => {
+		const { className = "fo-hide-sm", disabled = false } = options;
+		const on = settings[key] && !disabled;
+		return (
+			<button
+				key={key}
+				type="button"
+				className={`fo-icon-btn ${className}${on ? " on" : ""}`}
+				title={t(label)}
+				aria-label={t(label)}
+				aria-pressed={on}
+				disabled={disabled}
+				onClick={() => store.setSettings({ [key]: !settings[key] })}
+			>
+				<Icon size={17} />
+			</button>
+		);
+	};
 
 	const render = (item: HeaderItem, i: number): ReactNode => {
 		if (typeof item === "object")
@@ -1097,7 +1114,11 @@ function Header(props: {
 					? toggle("toolbar", "settings.toolbar", Icons.Toolbar)
 					: null;
 			case "outline":
-				return toggle("outline", "outline.toggle", Icons.Outline);
+				// Where the page has no room for one, neither the button is shown.
+				return toggle("outline", "outline.toggle", Icons.Outline, {
+					className: "fo-outline-toggle",
+					disabled: mode === "split",
+				});
 			case "focus":
 				return toggle("focusMode", "settings.focusMode", Icons.Focus);
 			case "settings":

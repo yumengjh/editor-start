@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { DeepPartial, Messages, Translate } from "./i18n";
 import type { Block, BlockProps, ViewMode } from "./model/types";
+import type { Skin } from "./skin";
 import type { EditorSelection } from "./store/selection";
 import type { EditorChange, EditorStore, Settings } from "./store/store";
 import type { SyncProvider, SyncSession, SyncStatus } from "./sync/http";
@@ -8,9 +9,11 @@ import type { Typography } from "./typography";
 import type { ImageCompression } from "./ui/fileData";
 import type { VirtualSwitch } from "./virtualConfig";
 
+export type { Skin, SkinDefaults } from "./skin";
 export type { Typography, TypographyOptions } from "./typography";
 
 export type { ImageCompression } from "./ui/fileData";
+export type { IconName } from "./ui/icons";
 export type {
 	PreloadTiming,
 	VirtualOptions,
@@ -483,6 +486,13 @@ export interface FolioOptions {
 	theme?: Theme;
 	defaultTheme?: Theme;
 	onThemeChange?(theme: Theme): void;
+	/**
+	 * A whole look from outside, such as `floatGlass` of `@yumg/float-glass`:
+	 * the name its stylesheet is scoped to, its icons, and the options it
+	 * counts on. It can change while the editor is open. Light and dark stay
+	 * with `theme`.
+	 */
+	skin?: Skin;
 	/** Initial display settings (width, font, outline, focus mode…). */
 	settings?: Partial<Settings>;
 	/** Extra class on the root element. */

@@ -8,7 +8,6 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { createPortal } from "react-dom";
 import type { PastePayload } from "../dom/paste";
 import { caretOnFirstLine, caretOnLastLine } from "../dom/selection";
 import { lengthOf, textOf } from "../model/inline";
@@ -17,7 +16,12 @@ import type { Run } from "../model/types";
 import { focusSibling } from "../store/commands";
 import { useRuntime, useStore, useT } from "../ui/context";
 import { keepFocus, MenuItem } from "../ui/Dropdown";
-import { type Anchor, useDismiss, useFloating } from "../ui/floating";
+import {
+	type Anchor,
+	floatingPortal,
+	useDismiss,
+	useFloating,
+} from "../ui/floating";
 import { Icons } from "../ui/icons";
 import {
 	type ChangeInfo,
@@ -884,7 +888,8 @@ function TableMenu({
 			fn();
 			if (refocus) restore();
 		};
-	return createPortal(
+	return floatingPortal(
+		panel,
 		<div
 			ref={panel}
 			className="fo-floating fo-menu fo-table-ctx"

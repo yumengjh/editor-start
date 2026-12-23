@@ -362,6 +362,7 @@ class DocumentView implements RenderHandle {
 			port.scrollTop() +
 				element.getBoundingClientRect().top -
 				port.viewTop() -
+				port.room().top -
 				JUMP_GAP,
 		);
 	}

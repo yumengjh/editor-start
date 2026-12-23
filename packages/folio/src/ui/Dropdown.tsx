@@ -5,9 +5,14 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { createPortal } from "react-dom";
 import { useRuntime } from "./context";
-import { type Anchor, useDismiss, useFloating } from "./floating";
+import {
+	type Anchor,
+	buttonAnchor,
+	floatingPortal,
+	useDismiss,
+	useFloating,
+} from "./floating";
 
 /** Keep the editor's focus and text selection when a control is pressed. */
 export const keepFocus = (e: React.MouseEvent) => e.preventDefault();
@@ -45,14 +50,14 @@ export function Dropdown({
 		// Anchor to the whole split button when the trigger is its chevron.
 		const host =
 			btn.current?.closest<HTMLElement>(".fo-split-btn") ?? btn.current;
-		const r = host?.getBoundingClientRect();
-		if (r) setAnchor({ left: r.left, top: r.top, bottom: r.bottom });
+		if (host) setAnchor(buttonAnchor(host));
 	};
 	return (
 		<>
 			{trigger({ ref: btn, open: Boolean(anchor), toggle })}
 			{anchor
-				? createPortal(
+				? floatingPortal(
+						panel,
 						// biome-ignore lint/a11y/noStaticElementInteractions: keeps the editor selection while clicking
 						<div
 							ref={panel}

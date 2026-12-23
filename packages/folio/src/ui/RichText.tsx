@@ -14,6 +14,7 @@ import {
 	readClipboard,
 	textPayload,
 } from "../dom/paste";
+import { scrollRoom } from "../dom/scrollRoom";
 import {
 	getOffsets,
 	type Offsets,
@@ -917,15 +918,12 @@ export function scrollCaretIntoView(el: HTMLElement) {
 	const box = scroller.getBoundingClientRect();
 	const top = rect.top || el.getBoundingClientRect().top;
 	const bottom = rect.bottom || el.getBoundingClientRect().bottom;
-	const margin = 80;
-	// Room a page keeps free for its own controls over the text.
-	const above = Math.max(
-		margin,
-		Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0,
-	);
+	const room = scrollRoom(scroller);
+	const above = Math.max(80, room.top);
+	const below = Math.max(80, room.bottom);
 	if (top < box.top + above) scroller.scrollTop -= box.top + above - top;
-	else if (bottom > box.bottom - margin)
-		scroller.scrollTop += bottom - (box.bottom - margin);
+	else if (bottom > box.bottom - below)
+		scroller.scrollTop += bottom - (box.bottom - below);
 }
 
 export const RichText = memo(RichTextImpl);

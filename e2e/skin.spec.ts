@@ -10,7 +10,8 @@ test("the injected skin frames the toolbar, lights a press and fades it away", a
 }) => {
 	const errors: string[] = [];
 	page.on("pageerror", (e) => errors.push(e.message));
-	await page.goto("/");
+	// Only the default look has it.
+	await page.goto("/?skin=default");
 	await page.locator(".fo-blocks [data-rich]").nth(1).tap();
 	const dock = page.locator(".fo-dock");
 	await expect(dock).toBeVisible();

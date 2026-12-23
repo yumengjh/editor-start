@@ -14,8 +14,12 @@ let start = null;
 let frame = 0;
 let point = null;
 
+/* Not in an editor that has a skin of its own: a page may change looks while
+   it is open, and a script cannot be unloaded. */
 const dockOf = (target) =>
-	target instanceof Element ? target.closest(".fo-dock[data-open]") : null;
+	target instanceof Element
+		? target.closest(".folio-layer:not([data-skin]) .fo-dock[data-open]")
+		: null;
 
 /** Move the light to `point`, once per frame. */
 function draw() {

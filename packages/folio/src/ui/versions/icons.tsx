@@ -1,31 +1,8 @@
-import type { ReactNode, SVGProps } from "react";
+import type { ReactNode } from "react";
+import { make as icon } from "../icons";
 
-type IconProps = SVGProps<SVGSVGElement> & { size?: number };
-
-/** Same drawing style as ui/icons.tsx. */
-function make(paths: ReactNode, name: string) {
-	function Icon({ size = 16, ...rest }: IconProps) {
-		return (
-			<svg
-				width={size}
-				height={size}
-				viewBox="0 0 24 24"
-				fill="none"
-				stroke="currentColor"
-				strokeWidth={1.6}
-				strokeLinecap="round"
-				strokeLinejoin="round"
-				aria-hidden="true"
-				focusable="false"
-				{...rest}
-			>
-				{paths}
-			</svg>
-		);
-	}
-	Icon.displayName = `Icon${name}`;
-	return Icon;
-}
+/** A little lighter than those of ui/icons.tsx, and replaced by the same names. */
+const make = (paths: ReactNode, name: string) => icon(paths, name, 1.6);
 
 export const VersionIcons = {
 	History: make(

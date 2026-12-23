@@ -3179,7 +3179,8 @@ body.fo-dragging-blocks * {
 /* ==================================================================== */
 
 @container folio (max-width: 1180px) {
-	.fo-outline {
+	.fo-outline,
+	.fo-topbar .fo-outline-toggle {
 		display: none;
 	}
 }

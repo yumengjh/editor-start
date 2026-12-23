@@ -8,6 +8,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { scrollRoom } from "../../dom/scrollRoom";
 import { AnchorTracker, type ScrollModel } from "./anchoring";
 import type {
 	HeightIndex,
@@ -242,7 +243,8 @@ function connectViewport(
 				setScrollPin(null);
 			} else {
 				// Keep aligning the requested key as newly mounted rows change offsets.
-				tracker.scrollTo(index, alignment.align, model);
+				const room = scrollRoom(container ?? view.document.documentElement);
+				tracker.scrollTo(index, alignment.align, model, room);
 			}
 		}
 		let actual = top;

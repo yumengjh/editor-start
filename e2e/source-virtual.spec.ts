@@ -5,6 +5,7 @@
  * sync, outline jumps, IME composition and read-only.
  */
 import { type CDPSession, expect, type Locator, type Page, test } from "@playwright/test";
+import { clearStorage } from "./fixtures/storage";
 
 const content = (page: Page) => page.locator(".fo-md-source .cm-content");
 
@@ -41,7 +42,7 @@ async function caretAfter(page: Page, text: string) {
 
 test.beforeEach(async ({ page }) => {
 	await page.goto("/");
-	await page.evaluate(() => window.localStorage.clear());
+	await clearStorage(page);
 	await page.goto("/?virtualSource=1");
 	await expect(page.locator(".fo-blocks .fo-blk").first()).toBeVisible();
 });

@@ -7,6 +7,7 @@ import type {
 } from "../../packages/folio/src/render";
 import { FolioView } from "../../packages/folio/src/render-react";
 import type { VirtualSwitch } from "../../packages/folio/src/virtualConfig";
+import { SkinSwitch } from "../components/SkinSwitch";
 import "../../packages/folio/src/render.css";
 
 /*
@@ -22,6 +23,7 @@ import "../../packages/folio/src/render.css";
  *   ?scroller=self|window     what scrolls
  *   ?highlight=0              no code highlighting
  *   ?virtualize=on|off|auto
+ *   ?skin=float-glass|default the site's look, which the button at the top right changes
  *
  * `window.__folioView` exposes the renderer's handle and timings.
  */
@@ -47,6 +49,8 @@ interface RenderSearch {
 	scroller: "self" | "window";
 	highlight: boolean;
 	virtualize: VirtualSwitch;
+	/** The site's look, for a link; read before React starts (lib/skin.ts). */
+	skin?: string;
 }
 
 const pick = <T extends string>(
@@ -81,6 +85,7 @@ export const Route = createFileRoute("/render")({
 				: search.virtualize === "off" || search.virtualize === false
 					? false
 					: "auto",
+		skin: typeof search.skin === "string" ? search.skin : undefined,
 	}),
 	loaderDeps: ({ search }) => ({
 		ssr:
@@ -187,7 +192,13 @@ function RenderPage() {
 			)}
 		</div>
 	);
-	if (search.scroller === "self") return content;
+	if (search.scroller === "self")
+		return (
+			<>
+				{content}
+				<SkinSwitch />
+			</>
+		);
 	return (
 		<>
 			<header className="render-demo-header">
@@ -195,6 +206,7 @@ function RenderPage() {
 			</header>
 			{content}
 			<footer className="render-demo-footer">Page footer</footer>
+			<SkinSwitch />
 		</>
 	);
 }

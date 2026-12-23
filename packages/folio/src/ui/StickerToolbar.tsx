@@ -1,6 +1,6 @@
-import { createPortal } from "react-dom";
 import { readSticker, type StickerProps, stickerProps } from "../model/sticker";
 import { useEditor, useRuntime } from "./context";
+import { floatingPortal } from "./floating";
 import { type IconComponent, Icons } from "./icons";
 import { useBlockToolbar } from "./useBlockToolbar";
 
@@ -79,7 +79,8 @@ function Toolbar({ id }: { id: string }) {
 			<Icon size={16} />
 		</button>
 	);
-	return createPortal(
+	return floatingPortal(
+		ref,
 		// biome-ignore lint/a11y/useSemanticElements: a toolbar, not a form group
 		<div
 			ref={ref}

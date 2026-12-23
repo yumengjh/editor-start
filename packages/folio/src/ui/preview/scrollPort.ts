@@ -1,3 +1,5 @@
+import { type ScrollRoom, scrollRoom } from "../../dom/scrollRoom";
+
 /**
  * Where a sectioned rendering scrolls: an element with its own scrollbar, or
  * the page itself. The windowing (previewWindow.ts) reads and writes the
@@ -10,6 +12,8 @@ export interface ScrollPort {
 	viewTop(): number;
 	/** Height of the visible area, px. */
 	viewHeight(): number;
+	/** What its page keeps free at its top and bottom, px. */
+	room(): ScrollRoom;
 	/** Scroll to `top` at once (no smooth scrolling). */
 	scrollTo(top: number): void;
 	/** Call `onScroll` on scrolling and `onResize` when the visible area changes size; returns the cleanup. */
@@ -22,6 +26,7 @@ export function elementPort(element: HTMLElement): ScrollPort {
 		scrollTop: () => element.scrollTop,
 		viewTop: () => element.getBoundingClientRect().top + element.clientTop,
 		viewHeight: () => element.clientHeight,
+		room: () => scrollRoom(element),
 		scrollTo: (top) => element.scrollTo({ top, behavior: "instant" }),
 		listen(onScroll, onResize) {
 			element.addEventListener("scroll", onScroll, { passive: true });
@@ -47,6 +52,7 @@ export function windowPort(view: Window): ScrollPort {
 		viewTop: () => 0,
 		viewHeight: () =>
 			view.document.documentElement.clientHeight || view.innerHeight,
+		room: () => scrollRoom(view.document.documentElement),
 		scrollTo: (top) => view.scrollTo({ top, behavior: "instant" }),
 		listen(onScroll, onResize) {
 			view.addEventListener("scroll", onScroll, { passive: true });
