@@ -8,7 +8,12 @@ import {
 	useLayoutEffect,
 	useRef,
 } from "react";
-import { type PastePayload, readClipboard } from "../dom/paste";
+import {
+	blocksToRuns,
+	type PastePayload,
+	readClipboard,
+	textPayload,
+} from "../dom/paste";
 import {
 	getOffsets,
 	type Offsets,
@@ -511,13 +516,10 @@ function RichTextImpl(props: RichTextProps) {
 				return;
 			}
 			if (payload.kind === "blocks") {
-				const inserted: Run[] = [];
-				payload.blocks.forEach((b, i) => {
-					if (i > 0) inserted.push({ text: props.multiline ? "\n" : " " });
-					inserted.push(
-						...(b.content ?? [{ text: String(b.props.code ?? "") }]),
-					);
-				});
+				const inserted = blocksToRuns(
+					payload.blocks,
+					props.multiline ? "\n" : " ",
+				);
 				const next = insertRuns(
 					deleteRange(runs, sel.start, sel.end),
 					sel.start,
@@ -680,8 +682,26 @@ function RichTextImpl(props: RichTextProps) {
 					);
 					return;
 				}
+				case "insertFromPaste": {
+					// Only without a paste event: some phone keyboards and WebViews.
+					const payload = e.dataTransfer
+						? readClipboard(e.dataTransfer)
+						: textPayload(e.data ?? "");
+					if (!payload) return;
+					e.preventDefault();
+					pastePayload(payload);
+					return;
+				}
 				case "insertText": {
 					if (e.isComposing || composing.current || !e.data) return;
+					// Phone keyboards insert from their own clipboard as typed text.
+					if (/\n[^\n]/.test(e.data)) {
+						const payload = textPayload(e.data);
+						if (!payload) return;
+						e.preventDefault();
+						pastePayload(payload);
+						return;
+					}
 					const sel = getOffsets(el);
 					if (!sel) return;
 					const wanted =

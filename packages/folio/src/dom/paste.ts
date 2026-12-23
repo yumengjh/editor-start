@@ -1,190 +1,16 @@
-import { parseMarkdown } from "../markdown";
-import { domToRuns, normalize } from "../model/inline";
-import { imageWidth } from "../model/media";
+import { lengthOf, textOf } from "../model/inline";
 import { createBlock } from "../model/schema";
 import type { Block, Run } from "../model/types";
 import { BLOCKS_MIME } from "../store/commands";
+import { htmlToBlocks } from "./pasteHtml";
+import {
+	cleanText,
+	looksLikeMarkdown,
+	surelyMarkdown,
+	textToBlocks,
+} from "./pasteText";
 
-const BLOCKISH = new Set([
-	"P",
-	"DIV",
-	"H1",
-	"H2",
-	"H3",
-	"H4",
-	"H5",
-	"H6",
-	"UL",
-	"OL",
-	"LI",
-	"BLOCKQUOTE",
-	"PRE",
-	"HR",
-	"TABLE",
-	"FIGURE",
-	"IMG",
-	"SECTION",
-	"ARTICLE",
-	"HEADER",
-	"FOOTER",
-	"MAIN",
-]);
-
-function trimRuns(runs: Run[]): Run[] {
-	const out = normalize(runs.map((r) => ({ ...r })));
-	if (out.length) out[0] = { ...out[0], text: out[0].text.replace(/^\s+/, "") };
-	const last = out.length - 1;
-	if (last >= 0)
-		out[last] = { ...out[last], text: out[last].text.replace(/\s+$/, "") };
-	return normalize(
-		out.map((r) => ({
-			...r,
-			text: r.text.replace(/[ \t\r\n]+/g, (m) =>
-				m.includes("\n") && r.marks?.code ? m : " ",
-			),
-		})),
-	);
-}
-
-function inlineRuns(el: Node): Run[] {
-	return trimRuns(domToRuns(el));
-}
-
-function hasBlockChild(el: Element) {
-	return Array.from(el.children).some((c) => BLOCKISH.has(c.tagName));
-}
-
-function listBlocks(list: Element, indent: number, out: Block[]) {
-	const ordered = list.tagName === "OL";
-	for (const li of Array.from(list.children)) {
-		if (li.tagName !== "LI") continue;
-		const clone = li.cloneNode(true) as Element;
-		for (const nested of Array.from(clone.querySelectorAll("ul,ol")))
-			nested.remove();
-		const checkbox = clone.querySelector(
-			'input[type="checkbox"]',
-		) as HTMLInputElement | null;
-		checkbox?.remove();
-		const type = checkbox ? "todo" : ordered ? "numbered" : "bulleted";
-		const props: Record<string, unknown> = { indent };
-		if (checkbox)
-			props.checked = checkbox.checked || checkbox.hasAttribute("checked");
-		out.push(createBlock(type, props, inlineRuns(clone)));
-		for (const nested of Array.from(li.children)) {
-			if (nested.tagName === "UL" || nested.tagName === "OL") {
-				listBlocks(nested, indent + 1, out);
-			}
-		}
-	}
-}
-
-function percentWidth(value: string | null) {
-	const width = imageWidth(
-		value?.endsWith("%") ? Number.parseFloat(value) : undefined,
-	);
-	return width === undefined ? null : { width };
-}
-
-function walk(el: Element, out: Block[]) {
-	let inline: Node[] = [];
-	const flushInline = () => {
-		if (!inline.length) return;
-		const wrapper = document.createElement("span");
-		for (const n of inline) wrapper.appendChild(n.cloneNode(true));
-		const runs = inlineRuns(wrapper);
-		if (runs.length) out.push(createBlock("paragraph", {}, runs));
-		inline = [];
-	};
-	for (const node of Array.from(el.childNodes)) {
-		if (
-			node.nodeType !== Node.ELEMENT_NODE ||
-			!BLOCKISH.has((node as Element).tagName)
-		) {
-			if (
-				node.nodeType === Node.ELEMENT_NODE &&
-				(node as Element).tagName === "BR"
-			) {
-				inline.push(document.createTextNode("\n"));
-			} else inline.push(node);
-			continue;
-		}
-		flushInline();
-		const child = node as HTMLElement;
-		const tag = child.tagName;
-		if (/^H[1-6]$/.test(tag)) {
-			out.push(
-				createBlock("heading", { level: Number(tag[1]) }, inlineRuns(child)),
-			);
-		} else if (tag === "UL" || tag === "OL") {
-			listBlocks(child, 0, out);
-		} else if (tag === "BLOCKQUOTE") {
-			out.push(createBlock("quote", {}, trimRuns(domToRuns(child))));
-		} else if (tag === "PRE") {
-			const code = child.querySelector("code");
-			const lang = code?.className.match(/language-([\w+-]+)/)?.[1] ?? "";
-			out.push(
-				createBlock("code", {
-					code: child.textContent?.replace(/\n$/, "") ?? "",
-					language: lang,
-				}),
-			);
-		} else if (tag === "HR") {
-			out.push(createBlock("divider"));
-		} else if (tag === "IMG") {
-			const src = child.getAttribute("src");
-			if (src)
-				out.push(
-					createBlock("image", {
-						src,
-						alt: child.getAttribute("alt") ?? "",
-						...percentWidth(child.getAttribute("width")),
-					}),
-				);
-		} else if (tag === "FIGURE") {
-			const img = child.querySelector("img");
-			if (img?.getAttribute("src")) {
-				out.push(
-					createBlock("image", {
-						src: img.getAttribute("src"),
-						alt:
-							child.querySelector("figcaption")?.textContent ??
-							img.getAttribute("alt") ??
-							"",
-						...percentWidth(child.style.width || img.getAttribute("width")),
-					}),
-				);
-			}
-		} else if (tag === "TABLE") {
-			const rows = Array.from(child.querySelectorAll("tr")).map((tr) =>
-				Array.from(tr.children).map((cell) => inlineRuns(cell)),
-			);
-			const cols = Math.max(0, ...rows.map((r) => r.length));
-			if (cols) {
-				const filled = rows.map((r) =>
-					Array.from({ length: cols }, (_, i) => r[i] ?? []),
-				);
-				out.push(
-					createBlock("table", { rows: filled, align: Array(cols).fill(null) }),
-				);
-			}
-		} else if (tag === "LI") {
-			out.push(createBlock("bulleted", { indent: 0 }, inlineRuns(child)));
-		} else if (hasBlockChild(child)) {
-			walk(child, out);
-		} else {
-			const runs = inlineRuns(child);
-			if (runs.length) out.push(createBlock("paragraph", {}, runs));
-		}
-	}
-	flushInline();
-}
-
-export function htmlToBlocks(html: string): Block[] {
-	const doc = new DOMParser().parseFromString(html, "text/html");
-	const out: Block[] = [];
-	walk(doc.body, out);
-	return out;
-}
+export { blocksToRuns } from "./pasteHtml";
 
 export const isMarkdownFile = (file: File) =>
 	/\.(md|markdown|txt)$/i.test(file.name);
@@ -194,38 +20,151 @@ export type PastePayload =
 	| { kind: "text"; text: string }
 	| { kind: "files"; files: File[] };
 
-/** Decide how clipboard data should land in the editor. */
-export function readClipboard(data: DataTransfer): PastePayload | null {
-	const own = data.getData(BLOCKS_MIME);
-	if (own) {
+/** Blocks copied from an editor; null when the data is something else. */
+function ownBlocks(json: string): Block[] | null {
+	try {
+		const blocks: unknown = JSON.parse(json);
+		const valid =
+			Array.isArray(blocks) &&
+			blocks.length > 0 &&
+			blocks.every(
+				(b) =>
+					typeof b?.type === "string" &&
+					typeof b.props === "object" &&
+					b.props !== null &&
+					(b.content === undefined ||
+						(Array.isArray(b.content) &&
+							b.content.every((r: Run) => typeof r?.text === "string"))),
+			);
+		return valid ? (blocks as Block[]) : null;
+	} catch {
+		return null;
+	}
+}
+
+/** Text without formatting: from the clipboard, or put in at once by a phone keyboard. */
+export function textPayload(source: string): PastePayload | null {
+	const text = cleanText(source).replace(/^\n+|\n+$/g, "");
+	if (!text) return null;
+	const oneLine = !text.includes("\n");
+	if (oneLine && /^https?:\/\/\S+$/.test(text.trim()))
+		return { kind: "text", text };
+	const blocks = textToBlocks(text);
+	// A plain line keeps its spaces.
+	if (oneLine && blocks[0]?.type === "paragraph" && !looksLikeMarkdown(text))
+		return { kind: "text", text };
+	return blocks.length ? { kind: "blocks", blocks } : { kind: "text", text };
+}
+
+/* ------------------------------------------------------------------ */
+/* Code editors                                                        */
+/* ------------------------------------------------------------------ */
+
+/** VS Code's names for languages that are written differently after ```. */
+const EDITOR_LANGUAGES: Record<string, string> = {
+	javascriptreact: "jsx",
+	typescriptreact: "tsx",
+	shellscript: "bash",
+	"objective-c": "objectivec",
+};
+
+/** Text copied in a code editor: the language, "" if unknown, or null for other sources. */
+function editorLanguage(data: DataTransfer, html: string): string | null {
+	const vscode = data.getData("vscode-editor-data");
+	if (vscode) {
 		try {
-			return { kind: "blocks", blocks: JSON.parse(own) as Block[] };
+			const mode = (JSON.parse(vscode) as { mode?: unknown }).mode;
+			if (typeof mode === "string") return EDITOR_LANGUAGES[mode] ?? mode;
 		} catch {
-			/* fall through */
+			/* not from VS Code */
 		}
 	}
-	if (data.files.length)
-		return { kind: "files", files: Array.from(data.files) };
+	const outer = html
+		.replace(/<!--.*?-->|<\/?(html|head|body|meta)\b[^>]*>/gis, "")
+		.match(/^\s*<div style=(?:"([^"]*)"|'([^']*)')/i);
+	const style = outer?.[1] ?? outer?.[2] ?? "";
+	return /white-space:\s*pre/i.test(style) &&
+		/font-family:[^;]*(mono|menlo|consolas|courier)/i.test(style) &&
+		!/<(p|h[1-6]|ul|ol|table|a|strong)[\s>]/i.test(html)
+		? ""
+		: null;
+}
+
+function codePayload(source: string, language: string): PastePayload | null {
+	const code = cleanText(source).replace(/^\n+|\s+$/g, "");
+	if (!code.includes("\n")) return code ? { kind: "text", text: code } : null;
+	if (
+		/^(markdown|mdx|plaintext)$/.test(language) ||
+		(!language && surelyMarkdown(code))
+	)
+		return textPayload(code);
+	return {
+		kind: "blocks",
+		blocks: [createBlock("code", { code, language })],
+	};
+}
+
+/* ------------------------------------------------------------------ */
+/* HTML or text                                                        */
+/* ------------------------------------------------------------------ */
+
+const FORMATTED =
+	/<(h[1-6]|ul|ol|li|table|blockquote|pre|strong|b|em|i|code|hr|s|del|u|dl)[\s>]|font-weight:\s*(bold|[6-9]00)|font:[^;"']*\bbold\b|font-style:\s*italic|line-through|mso-list/i;
+const STRUCTURED = /<(p|br|a|img|figure|details)[\s/>]/i;
+
+const filledLines = (text: string) =>
+	text.split("\n").filter((line) => line.trim()).length;
+
+function linesOf(block: Block): number {
+	if (block.type === "code") return filledLines(String(block.props.code));
+	if (block.type === "table")
+		return (block.props.rows as Run[][][])
+			.flat()
+			.reduce((n, cell) => n + Math.max(1, filledLines(textOf(cell))), 0);
+	return Math.max(1, filledLines(textOf(block.content)));
+}
+
+/**
+ * Whether the HTML lost line breaks that the text still has. Text with links
+ * or formatting must lose many: small labels in a line are lines in the text.
+ */
+function isSqueezed(blocks: Block[], html: string, text: string) {
+	if (/katex|mathjax|<math/i.test(html)) return false;
+	const expected = filledLines(cleanText(text));
+	const found = blocks.reduce((n, block) => n + linesOf(block), 0);
+	const formatted = blocks.some(
+		(b) => b.type !== "paragraph" || b.content?.some((run) => run.marks),
+	);
+	return formatted
+		? expected >= 8 && found * 4 <= expected
+		: expected >= 2 && found * 2 <= expected;
+}
+
+/** Decide how clipboard data should land in the editor. */
+export function readClipboard(data: DataTransfer): PastePayload | null {
+	const own = ownBlocks(data.getData(BLOCKS_MIME));
+	if (own) return { kind: "blocks", blocks: own };
 	const html = data.getData("text/html");
 	const text = data.getData("text/plain");
-	// Code editors put plain text in styled <div>/<span>s: prefer the text then.
-	if (
-		html &&
-		/<(h[1-6]|ul|ol|li|table|blockquote|pre|img|strong|b|em|i|a|code|hr|s|del)[\s>]/i.test(
-			html,
-		)
-	) {
+	const files = Array.from(data.files);
+	if (files.length) {
+		// Office apps add a picture of what was copied; "copy image" adds an <img>.
+		if (html && files.every((file) => file.type.startsWith("image/"))) {
+			const blocks = htmlToBlocks(html);
+			if (blocks.some((b) => b.type === "table" || lengthOf(b.content) > 0))
+				return { kind: "blocks", blocks };
+		}
+		return { kind: "files", files };
+	}
+	const language = editorLanguage(data, html);
+	if (language !== null && text) return codePayload(text, language);
+	const formatted = FORMATTED.test(html);
+	// Markdown source shown on a page: its text says more than its HTML.
+	const source = !formatted && looksLikeMarkdown(cleanText(text));
+	if (html && !source && (formatted || STRUCTURED.test(html))) {
 		const blocks = htmlToBlocks(html);
-		// A single paragraph is just inline text (keeps marks).
-		if (blocks.length) return { kind: "blocks", blocks };
+		if (blocks.length && !isSqueezed(blocks, html, text))
+			return { kind: "blocks", blocks };
 	}
-	if (!text) return null;
-	if (
-		/\n/.test(text.trim()) ||
-		/^(#{1,6} |[-*+] |\d+\. |> |```|\||!\[|<img\s)/.test(text)
-	) {
-		const blocks = parseMarkdown(text);
-		if (blocks.length) return { kind: "blocks", blocks };
-	}
-	return { kind: "text", text: text.replace(/\r\n?/g, "\n") };
+	return textPayload(text);
 }

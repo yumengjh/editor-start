@@ -10,7 +10,7 @@
  * and IME input can delete the range at keydown and carry on natively.
  */
 
-import { type PastePayload, readClipboard } from "../../dom/paste";
+import { type PastePayload, readClipboard, textPayload } from "../../dom/paste";
 import {
 	getAnchorFocus,
 	lineHeight,
@@ -747,6 +747,9 @@ export class TextSelectionController {
 			else if (type === "insertLineBreak") controller?.insertText("\n");
 			else if (transfer) {
 				const payload = readClipboard(transfer);
+				if (payload) controller?.paste(payload);
+			} else if (data && /\n[^\n]/.test(data)) {
+				const payload = textPayload(data);
 				if (payload) controller?.paste(payload);
 			} else if (data) controller?.insertText(data);
 		});

@@ -9,6 +9,7 @@ Folio 是一个基于**块**的 Markdown 编辑器。每一段、每个列表项
 - 输入 \`/\` 唤出块菜单，插入标题、列表、代码、表格、图片……
 - 选中文字，使用浮动工具栏设置 **粗体**、*斜体*、<u>下划线</u>、~~删除线~~、\`行内代码\` 和 [链接](https://commonmark.org)
 - 直接书写 Markdown：行首输入 \`# \`、\`- \`、\`1. \`、\`[] \`、\`> \` 会自动转换
+- 从网页、AI 对话、Word、Excel 复制的内容可以直接粘贴，标题、列表、代码和表格都会保留
 - 粘贴或拖入图片和文件即可插入；点选图片可以调整宽度、对齐和说明，附件会显示为可下载的卡片
 - 点工具栏的笑脸，或在 \`/\` 菜单里选“表情”，用中文或英文搜索表情 🎉
 - 在 \`/\` 菜单里选“画板”，点开后可以手写、贴便笺、画流程图；单独的画板在 [/board](/board)
@@ -60,6 +61,7 @@ Folio is a **block-based** Markdown editor. Every paragraph, list item and table
 - Type \`/\` to open the block menu and insert headings, lists, code, tables, images…
 - Select text to format it as **bold**, *italic*, <u>underline</u>, ~~strikethrough~~, \`inline code\` or a [link](https://commonmark.org)
 - Just write Markdown: \`# \`, \`- \`, \`1. \`, \`[] \` and \`> \` at the start of a line convert automatically
+- Paste from web pages, AI chats, Word or Excel: headings, lists, code and tables are kept
 - Paste or drop images and files to insert them; click an image to change its width, alignment and caption, attachments become cards you can download
 - Click the smiley in the toolbar, or pick “Emoji” in the \`/\` menu, and search in English or Chinese 🎉
 - Pick “Board” in the \`/\` menu to sketch, stick notes and draw diagrams; the board also works [on its own](/board?lang=en)

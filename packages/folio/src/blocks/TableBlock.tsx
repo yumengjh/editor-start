@@ -9,6 +9,7 @@ import {
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
+import type { PastePayload } from "../dom/paste";
 import { caretOnFirstLine, caretOnLastLine } from "../dom/selection";
 import { lengthOf, textOf } from "../model/inline";
 import { createBlock } from "../model/schema";
@@ -86,6 +87,7 @@ interface CellProps {
 		api: RichApi,
 	): void;
 	onEnter(row: number, col: number): void;
+	onPaste(row: number, col: number, payload: PastePayload): boolean;
 	onFocus(row: number, col: number): void;
 }
 
@@ -110,6 +112,7 @@ const Cell = memo(function Cell(p: CellProps) {
 				onChange={(runs, info) => p.onChange(row, col, runs, info)}
 				onKeyDown={(e, api) => p.onKey(row, col, e, api)}
 				onEnter={() => p.onEnter(row, col)}
+				onPaste={(payload) => p.onPaste(row, col, payload)}
 				onFocus={() => p.onFocus(row, col)}
 			/>
 		</Tag>
@@ -119,7 +122,7 @@ const Cell = memo(function Cell(p: CellProps) {
 function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 	const store = useStore();
 	const t = useT();
-	const { mac, options } = useRuntime();
+	const { mac, options, uploads } = useRuntime();
 	const mod = mac ? "⌘" : "Ctrl+";
 	const id = block.id;
 	const { rows, align } = block.props;
@@ -193,6 +196,41 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 			store.caret = { blockId: id, position: info.caret };
 		},
 		[store, id],
+	);
+
+	/** A pasted table fills the cells from here on; files go below the table. */
+	const onPaste = useCallback(
+		(r: number, c: number, payload: PastePayload) => {
+			if (payload.kind === "files") {
+				uploads.insertAfter(id, payload.files);
+				return true;
+			}
+			if (payload.kind !== "blocks" || payload.blocks.length !== 1)
+				return false;
+			const [pasted] = payload.blocks;
+			const current = store.get(id)?.props as TableProps | undefined;
+			if (pasted.type !== "table" || !current) return false;
+			const cells = pasted.props.rows as Run[][][];
+			const height = Math.max(current.rows.length, r + cells.length);
+			const width = Math.max(
+				current.align.length,
+				c + Math.max(...cells.map((row) => row.length)),
+			);
+			store.updateProps(id, {
+				rows: Array.from({ length: height }, (_, y) =>
+					Array.from(
+						{ length: width },
+						(_, x) => cells[y - r]?.[x - c] ?? current.rows[y]?.[x] ?? [],
+					),
+				),
+				align: Array.from(
+					{ length: width },
+					(_, x) => current.align[x] ?? null,
+				),
+			});
+			return true;
+		},
+		[store, id, uploads],
 	);
 
 	/* ----------------------------- range helpers ----------------------------- */
@@ -681,6 +719,7 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 										onChange={onChange}
 										onKey={onKey}
 										onEnter={onEnter}
+										onPaste={onPaste}
 										onFocus={onCellFocus}
 									/>
 								))}

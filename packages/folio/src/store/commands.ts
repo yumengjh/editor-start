@@ -392,9 +392,23 @@ export function insertBlocksAt(
 	const items = inserted.map((b) => ({ ...b, id: newId() }));
 	const out: Block[] = [];
 	const first = items[0];
+	// A heading, list or quote pasted after text stays one.
+	const separate =
+		block.type === "paragraph" &&
+		first.type !== "paragraph" &&
+		items.length > 1;
 	// Merge the first pasted text block into the current line.
-	if (first.content && (lengthOf(before) > 0 || block.type !== "paragraph")) {
-		out.push({ ...block, content: concatRuns(before, first.content) });
+	if (
+		first.content &&
+		!separate &&
+		(lengthOf(before) > 0 || block.type !== "paragraph")
+	) {
+		// Headings have one line.
+		const text =
+			block.type === "heading"
+				? first.content.map((r) => ({ ...r, text: r.text.replace(/\n/g, " ") }))
+				: first.content;
+		out.push({ ...block, content: concatRuns(before, text) });
 		items.shift();
 	} else if (lengthOf(before) > 0 || !items.length) {
 		out.push({ ...block, content: before });
