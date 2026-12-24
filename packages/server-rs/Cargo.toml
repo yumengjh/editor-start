@@ -1,0 +1,38 @@
+[package]
+name = "yueditor-server"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+description = "Embeddable document service core for Yueditor: block-level incremental sync and conflict detection. The same blocks/v1 protocol as @yumg/yueditor-server."
+license = "MIT"
+include = ["src", "examples", "README.md"]
+
+[features]
+default = ["sqlite", "axum"]
+sqlite = ["dep:rusqlite"]
+axum = ["dep:axum", "dep:futures-core", "dep:tokio"]
+s3 = ["dep:ureq"]
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["query"], optional = true }
+futures-core = { version = "0.3", default-features = false, optional = true }
+rusqlite = { version = "0.34", features = ["bundled"], optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value", "float_roundtrip"] }
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt"], optional = true }
+ureq = { version = "2.12", default-features = false, features = ["tls"], optional = true }
+
+[dev-dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+tokio = { version = "1", features = ["rt", "net", "macros"] }
+
+[[example]]
+name = "serve"
+required-features = ["axum", "sqlite"]
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1
+panic = "abort"

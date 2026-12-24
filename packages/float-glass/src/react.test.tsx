@@ -83,6 +83,7 @@ describe("the components", () => {
 					/>
 					<SwipeRow
 						label="一行"
+						current
 						actions={[{ label: "删除", short: "删除", run: nothing }]}
 						onClick={nothing}
 					>
@@ -98,7 +99,31 @@ describe("the components", () => {
 		);
 		expect(html).toContain('aria-label="返回"');
 		expect(html).toContain('aria-pressed="true">浅色');
+		expect(html).toContain('class="ui-row" aria-current="true"');
 		expect(html).not.toContain("ui-overlay");
+	});
+
+	it("say in a menu what is on and what is off", () => {
+		const html = renderToStaticMarkup(
+			<UiProvider>
+				<Menu
+					anchor={at(0, 0)}
+					label="更多"
+					groups={[
+						[
+							{ label: "只读", checked: false, run: nothing },
+							{ label: "分组", checked: true, run: nothing },
+							{ label: "全选", run: nothing },
+						],
+					]}
+				/>
+			</UiProvider>,
+		);
+		expect(html.match(/role="menuitem\w*"( aria-checked="\w+")?/g)).toEqual([
+			'role="menuitemcheckbox" aria-checked="false"',
+			'role="menuitemcheckbox" aria-checked="true"',
+			'role="menuitem"',
+		]);
 	});
 
 	it("say when the provider is missing", () => {

@@ -6,8 +6,10 @@
  * createEditor(el, { storageKey: "post-42", sync: createHttpSync({ url: "/api/yueditor", docId: "post-42" }) });
  * ```
  */
+export type { Block } from "./model/types";
 export {
 	type ConflictResolution,
+	type ConflictSides,
 	createHttpSync,
 	type HttpSyncOptions,
 	type SyncConflict,
@@ -15,5 +17,31 @@ export {
 	type SyncProvider,
 	type SyncSession,
 	type SyncStatus,
+	type SyncTarget,
 } from "./sync/http";
-export type { Conflict, ConflictKind } from "./sync/protocol";
+export {
+	createLibrarySync,
+	type LibraryHost,
+	type LibraryItem,
+	type LibrarySync,
+	type LibrarySyncOptions,
+	type OpenDocument,
+	type SyncState,
+} from "./sync/library";
+export type { Conflict, ConflictKind, RemoteChange } from "./sync/protocol";
+export { HttpError } from "./sync/request";
+export {
+	type BlockCodec,
+	changeVaultPassword,
+	createVault,
+	createVaultCodec,
+	hasVault,
+	openVault,
+	VaultError,
+	type VaultKeys,
+} from "./sync/vault";
+export {
+	createVersionSync,
+	type VersionSync,
+	type VersionSyncOptions,
+} from "./sync/versionSync";

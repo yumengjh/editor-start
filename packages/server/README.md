@@ -2,7 +2,9 @@
 
 `@yumg/yueditor-server` 是可嵌入的 Yueditor 文档服务核心。它用 `blocks/v1` 模型存储和同步有序的块，处理增量拉取、提交去重和块级冲突。核心公开 Web 标准的 `Request → Response` 处理器，Hono 是参考接入方式。路由挂载、身份验证、文档权限、持久化和定时清理由宿主负责。
 
-当前范围包括文档同步和宿主管理 API。服务端版本、恢复和事件端点尚未提供。账户、文件上传、富文本清洗和块内协同合并由宿主或客户端处理。
+当前范围包括文档同步、服务端版本与恢复，以及宿主管理 API。事件端点尚未提供。账户、文件上传、富文本清洗和块内协同合并由宿主或客户端处理。
+
+后端是 Rust，或者服务器内存很小时，可以用 [Rust 版](https://github.com/yumengjh/editor-start/blob/main/packages/server-rs/README.md)：协议和 SQLite 的表都相同，还没有服务端版本和 PostgreSQL。反过来，存大文件的接口（`blobs/v1`）只有 Rust 版有，这个核心没有。客户端的[端到端加密](https://github.com/yumengjh/editor-start/blob/main/packages/folio/README.md#端到端加密)要用它，所以加密同步请接 Rust 版。
 
 ## 安装
 
@@ -189,7 +191,7 @@ const storage = createSqlStorage({ executor, dialect: "postgres" });
 | `maxPushBytes` | 4 MiB | 单次推送请求体上限 |
 | `maxChangesPerPush` | 5,000 | 单次推送操作数上限 |
 | `maxBlockBytes` | 512 KiB | 单块大小上限 |
-| `maxPullLimit` | 2,000 | 拉取单页最大块数 |
+| `maxPullLimit` | 2,000 | 拉取单页最大块数。只看块数，不看大小，块普遍很大时调低它 |
 | `tombstoneMs` | 30 天 | 删除墓碑保留时间，配置单位为毫秒 |
 | `pushRecordMs` | 7 天 | 推送去重记录保留时间，配置单位为毫秒 |
 | `autoEvery` | 30 分钟 | 开了版本时，推送距上一个版本超过这么久就存一个自动版本 |
@@ -197,7 +199,7 @@ const storage = createSqlStorage({ executor, dialect: "postgres" });
 
 ## 版本
 
-传 `versions` 选项打开服务端版本历史，不传时版本接口返回 `501 unsupported`。SQL 存储用同一个库：
+传 `versions` 选项打开服务端版本历史，不传时版本接口返回 `415`，错误码 `unsupported`。SQL 存储用同一个库：
 
 ```ts
 import { createSqlStorage, createSqlVersions, migrate } from "@yumg/yueditor-server/storage/sql";
@@ -231,6 +233,26 @@ const core = createServerCore({
 
 版本记录的字段和编辑器的 `VersionInfo` 相同，只是 `frontier` 换成了游标字符串 `cursor`。版本 id 放进路径前要做 URL 编码。
 
+## 同步整个应用
+
+客户端的 [`createLibrarySync`](https://github.com/yumengjh/editor-start/blob/main/packages/folio/README.md#同步整个应用) 让每台设备都有应用的全部内容。它只用上面的文档接口，核心不用配置：一篇叫 `index` 的文档记录所有条目，每个条目的正文另有一篇，名字以条目 id 开头。删掉条目后，它的正文只是被清空，文档本身还在；核心没有替客户端删除文档的接口。
+
+还原数据库备份之后，**每台设备都要从头同步**：服务端一旦追上设备上次的游标，设备就发现不了数据变旧了。做法和代价见客户端说明里的“服务端还原了备份”。
+
+这些名字里没有用户，**多个用户共用一个核心时，要在交给处理器之前给 `docId` 加上用户**：
+
+```js
+async function serve(request) {
+  const user = await authenticate(request);
+  if (!user) return new Response(null, { status: 401 });
+  const url = new URL(request.url);
+  url.pathname = url.pathname.replace("/docs/", `/docs/${encodeURIComponent(`${user.id}/`)}`);
+  return handle(new Request(url, request), user);
+}
+```
+
+之后 `authorize`、`onCommit` 和宿主管理 API 用的都是加过用户的 `docId`，长度仍不能超过 256 个字符。
+
 ## 宿主管理 API
 
 | 方法 | 行为 |
@@ -246,5 +268,6 @@ const core = createServerCore({
 - 把 `docId`、同步游标和翻页令牌当作不透明值。客户端应保存并原样传回游标和令牌。
 - 核心校验同步载荷，但不会对块内容做 HTML 清洗。宿主负责渲染和导出途径的内容安全。
 - PostgreSQL 当前只验证了 SQL 生成和参数绑定，未运行真实数据库集成测试。
+- 没有大文件接口：`info.features` 里没有 `blobs`，`/blobs/…` 返回 `404`。没有加密的同步用不到它，图片的 data URL 就在块里，受 `maxBlockBytes` 限制。
 - 没有实时变化通知（`info.features.events` 为 `false`）：客户端靠拉取看到别人的改动。宿主有自己的推送通道时，可以在 `onCommit` 里通知客户端，客户端收到后调用 `editor.sync.pull()`。
 - 手动保存版本没有幂等键，同一请求重复发送会存两个版本。

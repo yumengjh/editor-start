@@ -3,6 +3,7 @@ import {
 	type KeyboardEvent,
 	useEffect,
 	useMemo,
+	useRef,
 	useState,
 } from "react";
 import type { VersionController } from "../../versions/integration/controller";
@@ -273,6 +274,23 @@ export function HistoryPanel({
 	const [picking, setPicking] = useState(false);
 	const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
 	const filtering = filter !== "all" || query.trim() !== "";
+	/** The menu that is open. */
+	const menu = useRef<{ id: string; close(): void } | null>(null);
+	useEffect(() => {
+		host.closeInner = () => {
+			const { current } = menu;
+			if (current) current.close();
+			else if (editing || saving) {
+				setEditing(null);
+				setSaving(false);
+			} else if (picking) setPicking(false);
+			else return false;
+			return true;
+		};
+		return () => {
+			host.closeInner = null;
+		};
+	}, [host, editing, saving, picking]);
 
 	// Filtering and search look at every version, not just the loaded pages.
 	const { hasMore, loading, loadAll } = list;
@@ -585,25 +603,30 @@ export function HistoryPanel({
 											)}
 											<Dropdown
 												className="fo-versions-menu"
-												trigger={({ ref, open, toggle }) => (
-													<button
-														ref={ref}
-														type="button"
-														className={`fo-icon-btn sm${open ? " on" : ""}`}
-														title={t("versions.more")}
-														aria-label={t("versions.more")}
-														aria-haspopup="menu"
-														aria-expanded={open}
-														onClick={toggle}
-														onKeyDown={(e) => {
-															// Escape closes the menu, not the history.
-															if (open && e.key === "Escape")
-																e.preventDefault();
-														}}
-													>
-														<VersionIcons.More size={14} />
-													</button>
-												)}
+												trigger={({ ref, open, toggle }) => {
+													const { id } = version;
+													if (open) menu.current = { id, close: toggle };
+													else if (menu.current?.id === id) menu.current = null;
+													return (
+														<button
+															ref={ref}
+															type="button"
+															className={`fo-icon-btn sm${open ? " on" : ""}`}
+															title={t("versions.more")}
+															aria-label={t("versions.more")}
+															aria-haspopup="menu"
+															aria-expanded={open}
+															onClick={toggle}
+															onKeyDown={(e) => {
+																// Escape closes the menu, not the history.
+																if (open && e.key === "Escape")
+																	e.preventDefault();
+															}}
+														>
+															<VersionIcons.More size={14} />
+														</button>
+													);
+												}}
 											>
 												{(close) => (
 													<>

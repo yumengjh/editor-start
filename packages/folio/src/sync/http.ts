@@ -14,6 +14,7 @@ import type {
 	RemoteChange,
 } from "./protocol";
 import { HttpError, requestJson } from "./request";
+import type { BlockCodec } from "./vault";
 import { RemoteVersionStore } from "./versions";
 
 export type SyncStatus =
@@ -27,8 +28,23 @@ export type SyncStatus =
 export type ConflictResolution = "both" | "mine" | "theirs";
 
 export interface SyncConflict extends Conflict {
-	resolution: ConflictResolution;
+	resolution: ConflictResolution | "merged";
 }
+
+/** The local side of a conflict. */
+export interface ConflictSides {
+	/** The block as it is here; missing when it was deleted here. */
+	mine?: Block;
+	/** The block both sides started from, with the `keepBase` option. */
+	base?: Block;
+}
+
+/** What a session reads and changes: the editor's store, or a document that is
+ * not open in one. */
+export type SyncTarget = Pick<
+	EditorStore,
+	"subscribeChanges" | "applyRemote" | "load"
+> & { readonly state: { readonly blocks: Block[] } };
 
 export interface SyncSession {
 	readonly status: SyncStatus;
@@ -36,6 +52,10 @@ export interface SyncSession {
 	readonly error: unknown;
 	/** `false` when the server lets this user read but not write. */
 	readonly canWrite: boolean;
+	/** Opaque: another one whenever the server's document is another. */
+	readonly cursor: string;
+	/** Not in step: something is still to be sent or fetched, or is on its way. */
+	readonly pending: boolean;
 	subscribe(listener: (status: SyncStatus) => void): () => void;
 	/** Fetch changes from the server now. */
 	pull(): Promise<void>;
@@ -51,7 +71,7 @@ export interface SyncEnvironment {
 
 /** What the editor's `sync` option takes. `createHttpSync` makes one. */
 export interface SyncProvider {
-	connect(store: EditorStore, environment?: SyncEnvironment): SyncSession;
+	connect(store: SyncTarget, environment?: SyncEnvironment): SyncSession;
 	/** The document id on the server. */
 	readonly docId?: string;
 	/** Version history on the server; the editor's history panel uses it instead of the browser. */
@@ -75,14 +95,52 @@ export interface HttpSyncOptions {
 	 * Settle a conflict. Default: keep both versions when both sides edited a
 	 * block (the local one is inserted after the server's as a new block), and
 	 * keep whichever side still has the block when the other deleted it, so no
-	 * text is lost.
+	 * text is lost. Returning a block puts that one in the place of both.
 	 */
-	resolve?: (conflict: Conflict) => ConflictResolution;
+	resolve?: (
+		conflict: Conflict,
+		sides: ConflictSides,
+	) => ConflictResolution | Block;
+	/**
+	 * Keep the last synced blocks too, not only their hashes, so that `resolve`
+	 * can merge three ways. For small documents.
+	 */
+	keepBase?: boolean;
+	/**
+	 * Save the document, when the editor does not do so itself. Awaited before
+	 * the sync base is stored: a base that is ahead of the saved document would
+	 * make the server's changes look like they were undone here.
+	 */
+	persist?: () => Promise<void>;
+	/**
+	 * Awaited before changes from the server are applied; throwing leaves the
+	 * document as it is, and the session offline. `reset`: `changes` are the
+	 * whole document. `exists`: `false` when the server does not have it (any
+	 * more). `cursor`: where the session is after them.
+	 */
+	accept?: (
+		changes: readonly RemoteChange[],
+		state: { reset: boolean; exists: boolean; cursor: string },
+	) => void | Promise<void>;
+	/**
+	 * What the server gets in the place of the blocks, such as sealed ones: see
+	 * `createVaultCodec`. Everything else here deals with the blocks as they are.
+	 */
+	codec?: BlockCodec;
+	/**
+	 * Awaited before conflicts are settled, with the document as it is here: to
+	 * keep it elsewhere, when `resolve` gives it up.
+	 */
+	beforeSettle?: (
+		conflicts: readonly Conflict[],
+		blocks: readonly Block[],
+	) => void | Promise<void>;
 	/** Called after conflicts were settled. */
 	onConflict?: (conflicts: SyncConflict[]) => void;
 	/**
 	 * On the first sync of a document the server already has: `"server"`
-	 * replaces the local document (default), `"merge"` keeps local blocks too.
+	 * replaces the local document (default), `"merge"` keeps local blocks too,
+	 * and settles blocks that differ as conflicts.
 	 */
 	initial?: "server" | "merge";
 	/** Where the sync base is stored. Default: IndexedDB when the editor has a `storageKey`, otherwise memory. */
@@ -97,13 +155,31 @@ export interface HttpSyncOptions {
 interface BaseEntry {
 	hash: string;
 	key: string;
+	/** With a `codec`: the hash of what the server has. `hash` is of the block. */
+	wire?: string;
+	block?: Block;
 }
+
+/** A change from the server, with the block as it is here. */
+type Received = RemoteChange & { wire?: string };
+/** Blocks sealed at the same time. */
+const SEAL_AT_ONCE = 16;
 
 const PROTOCOL = { v: 1, model: "blocks/v1" } as const;
 const META = "catalog";
 const BASE = "blocks";
 const CURSOR = "cursor";
 const MAX_BACKOFF = 60_000;
+/** For a block that both sides have, without a base: no block has this hash. */
+const UNKNOWN_HASH = "0".repeat(32);
+/** The server's own defaults, until it said what it takes. */
+const LIMITS = { maxPushBytes: 4 << 20, maxChangesPerPush: 5000 };
+
+/** What an error means for the status. */
+function told(error: unknown): ["offline" | "error", unknown] {
+	const permanent = (error as { permanent?: boolean })?.permanent === true;
+	return [error instanceof HttpError || permanent ? "error" : "offline", error];
+}
 
 function defaultResolve(conflict: Conflict): ConflictResolution {
 	if (conflict.kind === "edit-edit") return "both";
@@ -173,7 +249,8 @@ class HttpSyncSession implements SyncSession {
 	private readonly hashes = new WeakMap<Block, string>();
 	private base = new Map<string, BaseEntry>();
 	private sortedBase: string[] | null = null;
-	private cursor = "";
+	cursor = "";
+	private limits = LIMITS;
 	private kv: Promise<KVStore>;
 	private dirtyBase = new Set<string>();
 	private ready: Promise<void>;
@@ -185,15 +262,15 @@ class HttpSyncSession implements SyncSession {
 	private retryTimer: ReturnType<typeof setTimeout> | null = null;
 	private pullTimer: ReturnType<typeof setInterval> | null = null;
 	private backoff = 0;
+	/** Why the last push failed, until one succeeds: a pull alone is not "synced". */
+	private unsent: unknown = null;
 	private readonly cleanups: (() => void)[] = [];
-	private readonly fetcher: typeof fetch;
 
 	constructor(
-		private readonly store: EditorStore,
+		private readonly store: SyncTarget,
 		private readonly options: HttpSyncOptions,
 		environment: SyncEnvironment,
 	) {
-		this.fetcher = options.fetch ?? ((...args) => globalThis.fetch(...args));
 		this.kv = Promise.resolve(
 			options.kv ??
 				(environment.storageKey && typeof indexedDB !== "undefined"
@@ -207,6 +284,10 @@ class HttpSyncSession implements SyncSession {
 	}
 
 	/* ------------------------------- public -------------------------------- */
+
+	get pending(): boolean {
+		return this.pushTimer !== null || this.wantPush || this.status !== "synced";
+	}
 
 	subscribe(listener: (status: SyncStatus) => void): () => void {
 		this.listeners.add(listener);
@@ -251,6 +332,7 @@ class HttpSyncSession implements SyncSession {
 			await this.loadBase();
 			const info = await this.request<InfoResponse>("GET", "info");
 			this.canWrite = info.can.write && (info.exists || info.can.create);
+			this.limits = { ...LIMITS, ...info.limits };
 		} catch (error) {
 			this.fail(error);
 		}
@@ -316,33 +398,53 @@ class HttpSyncSession implements SyncSession {
 	private run(): Promise<void> {
 		if (this.running) return this.running;
 		this.running = (async () => {
+			// Not over before `running` is set.
+			await null;
 			try {
 				while (!this.destroyed && (this.wantPull || this.wantPush)) {
 					this.setStatus("syncing");
 					if (this.wantPull) {
 						this.wantPull = false;
-						await this.pullAll();
+						await this.pullAll().catch((error) => {
+							// A push with nothing to send would say all is well.
+							this.wantPull = true;
+							throw error;
+						});
 					} else {
 						this.wantPush = false;
-						if (this.canWrite && (await this.pushOnce())) this.wantPush = true;
+						this.unsent = null;
+						const more =
+							this.canWrite &&
+							(await this.pushOnce().catch((error) => {
+								this.unsent = error;
+								throw error;
+							}));
+						if (more) this.wantPush = true;
 					}
 				}
-				this.backoff = 0;
-				if (!this.destroyed) this.setStatus("synced");
 			} catch (error) {
-				this.fail(error);
-			} finally {
 				this.running = null;
+				this.fail(error);
+				return;
 			}
+			// First, as a listener may ask for more.
+			this.running = null;
+			this.backoff = 0;
+			if (this.destroyed) return;
+			if (this.unsent) this.setStatus(...told(this.unsent));
+			else this.setStatus("synced");
 		})();
 		return this.running;
 	}
 
 	private fail(error: unknown) {
 		if (this.destroyed) return;
-		const offline = !(error instanceof HttpError);
-		const retryable = offline || error.status >= 500 || error.status === 409;
-		this.setStatus(offline ? "offline" : "error", error);
+		const [status] = told(error);
+		const retryable =
+			status === "offline" ||
+			(error instanceof HttpError &&
+				(error.status >= 500 || error.status === 409));
+		this.setStatus(status, error);
 		if (!retryable) return;
 		this.backoff = Math.min(
 			MAX_BACKOFF,
@@ -367,7 +469,25 @@ class HttpSyncSession implements SyncSession {
 		path: string,
 		body?: unknown,
 	): Promise<T> {
-		return requestJson<T>(this.options, this.fetcher, method, path, body);
+		return requestJson<T>(this.options, method, path, body);
+	}
+
+	/** What the server sent, with the blocks as they are here. */
+	private async received(
+		changes: readonly RemoteChange[],
+	): Promise<Received[]> {
+		const { codec, docId } = this.options;
+		if (!codec) return [...changes];
+		const local = new Map(this.store.state.blocks.map((b) => [b.id, b]));
+		return Promise.all(
+			changes.map(async (change) => {
+				if ("deleted" in change) return change;
+				const near = local.get(change.id);
+				const block = await codec.open(change.block, docId, near);
+				const hash = await hashBlock(block);
+				return { ...change, block, hash, wire: change.hash };
+			}),
+		);
 	}
 
 	/* --------------------------------- base -------------------------------- */
@@ -391,6 +511,7 @@ class HttpSyncSession implements SyncSession {
 	}
 
 	private setBase(id: string, entry: BaseEntry | null) {
+		if (entry && !this.options.keepBase) delete entry.block;
 		if (entry) this.base.set(id, entry);
 		else this.base.delete(id);
 		this.dirtyBase.add(id);
@@ -398,6 +519,8 @@ class HttpSyncSession implements SyncSession {
 	}
 
 	private async saveBase() {
+		await this.options.persist?.();
+		this.checkConnected();
 		const dirty = [...this.dirtyBase];
 		this.dirtyBase.clear();
 		const kv = await this.kv;
@@ -427,15 +550,25 @@ class HttpSyncSession implements SyncSession {
 		return hash;
 	}
 
+	/**
+	 * Wait until every block has its hash. In a loop, because the document may
+	 * be edited meanwhile: when it ends, `hashes` has all of them, and nothing
+	 * else ran since.
+	 */
+	private hashMissing(): Promise<unknown> | null {
+		const missing = this.store.state.blocks.filter((b) => !this.hashes.has(b));
+		if (missing.length === 0) return null;
+		return Promise.all(missing.map((block) => this.hashOf(block)));
+	}
+
 	/** Ids whose local state differs from the base: edited, new, or deleted locally. */
-	private async pendingIds(): Promise<Set<string>> {
+	private pendingIds(): Set<string> {
 		const pending = new Set<string>();
-		const blocks = this.store.state.blocks;
 		const local = new Set<string>();
-		for (const block of blocks) {
+		for (const block of this.store.state.blocks) {
 			local.add(block.id);
 			const entry = this.base.get(block.id);
-			if (!entry || entry.hash !== (await this.hashOf(block)))
+			if (!entry || entry.hash !== this.hashes.get(block))
 				pending.add(block.id);
 		}
 		for (const id of this.base.keys()) if (!local.has(id)) pending.add(id);
@@ -474,10 +607,11 @@ class HttpSyncSession implements SyncSession {
 				changes.push({ op: "put", id: block.id, block, baseHash: null, after });
 				sent.set(block.id, hash);
 			} else if (hash !== entry.hash) {
+				const baseHash = entry.wire ?? entry.hash;
 				changes.push(
 					moved
-						? { op: "put", id: block.id, block, baseHash: entry.hash, after }
-						: { op: "put", id: block.id, block, baseHash: entry.hash },
+						? { op: "put", id: block.id, block, baseHash, after }
+						: { op: "put", id: block.id, block, baseHash },
 				);
 				sent.set(block.id, hash);
 			} else if (moved) {
@@ -486,48 +620,118 @@ class HttpSyncSession implements SyncSession {
 		}
 		for (const [id, entry] of this.base) {
 			if (!local.has(id))
-				changes.push({ op: "delete", id, baseHash: entry.hash });
+				changes.push({
+					op: "delete",
+					id,
+					baseHash: entry.wire ?? entry.hash,
+				});
 		}
 		return { changes, sent };
 	}
 
+	/** As many changes as the server takes at once, at least one, as it gets them. */
+	private async batch(changes: PushChange[]): Promise<PushChange[]> {
+		const { codec, docId } = this.options;
+		const { maxPushBytes, maxChangesPerPush } = this.limits;
+		// Leave room for what is around them.
+		let room = maxPushBytes - 1024;
+		const out: PushChange[] = [];
+		const most = Math.min(changes.length, maxChangesPerPush);
+		for (let at = 0; at < most; at += SEAL_AT_ONCE) {
+			const some = changes.slice(at, Math.min(at + SEAL_AT_ONCE, most));
+			const sealed = !codec
+				? some
+				: await Promise.all(
+						some.map(async (change) =>
+							change.op === "put"
+								? { ...change, block: await codec.seal(change.block, docId) }
+								: change,
+						),
+					);
+			for (const change of sealed) {
+				room -= new Blob([JSON.stringify(change)]).size + 1;
+				if (room < 0 && out.length > 0) return out;
+				out.push(change);
+			}
+		}
+		return out;
+	}
+
 	/** Push once; returns `true` when another round is needed. */
 	private async pushOnce(): Promise<boolean> {
-		const { changes, sent } = await this.diff();
-		if (changes.length === 0) return false;
+		const { changes: all, sent } = await this.diff();
+		if (all.length === 0) return false;
+		const sealed = await this.batch(all);
+		const changes = all.slice(0, sealed.length);
 		const response = await this.request<PushResponse>("POST", "push", {
 			...PROTOCOL,
 			pushId: crypto.randomUUID?.() ?? `${newId()}${newId()}`,
 			base: this.cursor,
-			changes,
+			changes: sealed,
 		});
 		if (this.destroyed) return false;
 		if (response.status === "conflict" && response.pull) {
 			await this.pullAll();
 			return true;
 		}
+		const others = await this.received(response.changes);
 		if (response.status === "ok") {
-			for (const change of changes) {
-				const key = response.keys[change.id];
+			const wires = await Promise.all(
+				sealed.map((change, i) =>
+					change === changes[i] || change.op !== "put"
+						? undefined
+						: hashBlock(change.block),
+				),
+			);
+			for (const [i, change] of changes.entries()) {
 				const entry = this.base.get(change.id);
+				// No key for what the server had already, as when the answer to the
+				// same push was lost.
+				const key = response.keys[change.id] ?? entry?.key;
 				if (change.op === "delete") this.setBase(change.id, null);
 				else if (change.op === "put" && key !== undefined) {
-					this.setBase(change.id, { hash: sent.get(change.id) as string, key });
+					const hash = sent.get(change.id) as string;
+					const { block } = change;
+					this.setBase(change.id, { hash, key, block, wire: wires[i] });
 				} else if (change.op === "move" && key !== undefined && entry) {
 					this.setBase(change.id, { ...entry, key });
 				}
 			}
-			await this.applyServerChanges(response.changes);
-			this.cursor = response.cursor;
+			await this.accept(others, response.cursor);
+			await this.applyServerChanges(others);
+			// From the cursor before: what others changed did not fit in here.
 			if (response.pull) await this.pullAll();
-			this.reconcileOrder();
+			else this.cursor = response.cursor;
+			// Blocks moved here that are still to be sent have their old keys.
+			if (changes.length === all.length) this.reconcileOrder();
 			await this.saveBase();
 			return true;
 		}
-		await this.applyServerChanges(response.changes);
+		const servers = await this.received(
+			response.conflicts.map((c) => c.server),
+		);
+		const conflicts = response.conflicts
+			.map((conflict, i) => ({ ...conflict, server: servers[i] }))
+			.filter((conflict) => !this.alike(conflict.server, sent));
+		const before = this.store.state.blocks;
+		if (conflicts.length) await this.options.beforeSettle?.(conflicts, before);
+		await this.accept(others, response.cursor);
+		await this.applyServerChanges(others);
 		this.cursor = response.cursor;
-		await this.settle(response.conflicts);
+		this.settle(conflicts, before);
 		await this.saveBase();
+		return true;
+	}
+
+	/**
+	 * Both sides have the same after all, and only sealed it on their own: as
+	 * when the answer to a push was lost. The server's is the base then.
+	 */
+	private alike(server: Received, sent: ReadonlyMap<string, string>) {
+		if ("deleted" in server || sent.get(server.id) !== server.hash)
+			return false;
+		const { hash, key, block, wire } = server;
+		this.setBase(server.id, { hash, key, block, wire });
 		return true;
 	}
 
@@ -558,10 +762,11 @@ class HttpSyncSession implements SyncSession {
 	/* --------------------------------- pull -------------------------------- */
 
 	private async pullAll(): Promise<void> {
-		const received: RemoteChange[] = [];
+		const received: Received[] = [];
 		let reset = false;
 		let page: string | undefined;
 		let cursor: string | undefined;
+		let exists = true;
 		for (;;) {
 			const query = page
 				? `page=${encodeURIComponent(page)}`
@@ -572,19 +777,18 @@ class HttpSyncSession implements SyncSession {
 			);
 			if (this.destroyed) return;
 			reset ||= response.reset === true;
-			received.push(...response.changes);
+			received.push(...(await this.received(response.changes)));
 			if (response.next) {
 				page = response.next;
 				continue;
 			}
 			cursor = response.cursor;
-			if (!response.exists) {
-				// Nothing on the server yet: everything local is new.
-				if (this.base.size > 0)
-					for (const id of [...this.base.keys()]) this.setBase(id, null);
-			}
+			exists = response.exists;
 			break;
 		}
+		await this.accept(received, cursor ?? this.cursor, reset, exists);
+		// Nothing on the server yet: everything local is new.
+		if (!exists) for (const id of [...this.base.keys()]) this.setBase(id, null);
 		if (reset) {
 			await this.applyReset(received);
 			this.reconcileOrder();
@@ -593,13 +797,34 @@ class HttpSyncSession implements SyncSession {
 		await this.saveBase();
 	}
 
+	private async accept(
+		changes: readonly RemoteChange[],
+		cursor: string,
+		reset = false,
+		exists = true,
+	) {
+		await this.options.accept?.(changes, { reset, exists, cursor });
+		this.checkConnected();
+	}
+
+	/**
+	 * Before the document or the base is changed. After `destroy()` nobody saves
+	 * what comes in; a base that says it did would send the old text back.
+	 */
+	private checkConnected() {
+		if (this.destroyed) throw new Error("Disconnected");
+	}
+
 	/**
 	 * Apply server changes. Blocks with unpushed local changes are left alone,
 	 * base included, so the next push meets them as conflicts.
 	 */
-	private async applyServerChanges(changes: readonly RemoteChange[]) {
+	private async applyServerChanges(changes: readonly Received[]) {
 		if (changes.length === 0) return;
-		const pending = await this.pendingIds();
+		for (let more = this.hashMissing(); more; more = this.hashMissing())
+			await more;
+		this.checkConnected();
+		const pending = this.pendingIds();
 		const local = new Set(this.store.state.blocks.map((b) => b.id));
 		const placed = new Map<string, Block>();
 		const changesForStore: RemoteBlockChange[] = [];
@@ -612,8 +837,9 @@ class HttpSyncSession implements SyncSession {
 				continue;
 			}
 			const old = this.base.get(change.id);
-			this.setBase(change.id, { hash: change.hash, key: change.key });
-			this.hashes.set(change.block, change.hash);
+			const { hash, key, block, wire } = change;
+			this.setBase(change.id, { hash, key, block, wire });
+			this.hashes.set(block, hash);
 			if (!local.has(change.id) || old?.key !== change.key)
 				placed.set(change.id, change.block);
 			else changesForStore.push({ id: change.id, block: change.block });
@@ -640,10 +866,13 @@ class HttpSyncSession implements SyncSession {
 	}
 
 	/** The client's base is unusable: rebuild it from the whole server document. */
-	private async applyReset(changes: readonly RemoteChange[]) {
-		const server = new Map<string, Extract<RemoteChange, { key: string }>>();
+	private async applyReset(changes: readonly Received[]) {
+		const server = new Map<string, Extract<Received, { key: string }>>();
 		for (const change of changes)
 			if (!("deleted" in change)) server.set(change.id, change);
+		for (let more = this.hashMissing(); more; more = this.hashMissing())
+			await more;
+		this.checkConnected();
 		const old = this.base;
 		const neverSynced = old.size === 0;
 		const blocks = this.store.state.blocks;
@@ -660,8 +889,9 @@ class HttpSyncSession implements SyncSession {
 				compareKeys(a.key, b.key),
 			);
 			for (const entry of serverBlocks) {
-				this.setBase(entry.id, { hash: entry.hash, key: entry.key });
-				this.hashes.set(entry.block, entry.hash);
+				const { hash, key, block, wire } = entry;
+				this.setBase(entry.id, { hash, key, block, wire });
+				this.hashes.set(block, hash);
 			}
 			this.store.load(serverBlocks.map((entry) => entry.block));
 			return;
@@ -670,33 +900,34 @@ class HttpSyncSession implements SyncSession {
 		const local = new Map(blocks.map((b) => [b.id, b]));
 		const changesForStore: RemoteBlockChange[] = [];
 		const placed = new Map<string, Block>();
+		const merge = this.options.initial === "merge";
 		for (const [id, entry] of server) {
+			const { hash, key, block, wire } = entry;
 			const mine = local.get(id);
 			const before = old.get(id);
-			const localHash = mine ? await this.hashOf(mine) : undefined;
+			const localHash = mine && this.hashes.get(mine);
 			const unchanged =
 				before !== undefined && (mine ? localHash === before.hash : false);
 			if (
 				mine &&
-				(localHash === entry.hash || unchanged || before === undefined)
+				(localHash === hash || unchanged || (before === undefined && !merge))
 			) {
 				// Same content, or untouched locally: the server's version is the base.
-				this.setBase(id, { hash: entry.hash, key: entry.key });
-				if (localHash !== entry.hash)
-					changesForStore.push({ id, block: entry.block });
+				this.setBase(id, { hash, key, block, wire });
+				if (localHash !== hash) changesForStore.push({ id, block });
 			} else if (mine || before !== undefined) {
 				// Changed or deleted locally since the old base: keep the old base
 				// hash so the next push reports a conflict if the server changed it.
-				this.setBase(id, { hash: (before as BaseEntry).hash, key: entry.key });
+				this.setBase(id, { hash: UNKNOWN_HASH, ...before, key });
 			} else {
-				this.setBase(id, { hash: entry.hash, key: entry.key });
-				placed.set(id, entry.block);
+				this.setBase(id, { hash, key, block, wire });
+				placed.set(id, block);
 			}
 		}
 		for (const [id, block] of local) {
 			if (server.has(id)) continue;
 			const before = old.get(id);
-			if (before && before.hash === (await this.hashOf(block))) {
+			if (before && before.hash === this.hashes.get(block)) {
 				changesForStore.push({ id, deleted: true });
 			}
 			// Otherwise it is new or edited locally: it stays and is pushed as new.
@@ -707,31 +938,43 @@ class HttpSyncSession implements SyncSession {
 
 	/* ------------------------------- conflicts ----------------------------- */
 
-	private async settle(conflicts: readonly Conflict[]) {
+	private settle(
+		conflicts: readonly (Conflict & { server: Received })[],
+		before: readonly Block[],
+	) {
 		if (conflicts.length === 0) return;
-		const resolve = this.options.resolve ?? defaultResolve;
+		const { resolve = defaultResolve } = this.options;
 		const settled: SyncConflict[] = [];
 		const changes: RemoteBlockChange[] = [];
 		const placed = new Map<string, Block>();
 		const local = new Map(this.store.state.blocks.map((b) => [b.id, b]));
+		const seen = new Map(before.map((b) => [b.id, b]));
 		for (const conflict of conflicts) {
-			const resolution = resolve(conflict);
-			settled.push({ ...conflict, resolution });
 			const server = conflict.server;
 			const mine = local.get(conflict.id);
+			// Written in since `beforeSettle` saw it: the next push meets it again.
+			if (this.options.beforeSettle && mine !== seen.get(conflict.id)) continue;
+			const base = this.base.get(conflict.id)?.block;
+			const answer = resolve(conflict, { mine, base });
+			const merged = typeof answer === "string" ? null : answer;
+			const resolution = typeof answer === "string" ? answer : "merged";
+			settled.push({ ...conflict, resolution });
 			if ("deleted" in server) {
 				// The server deleted it. "theirs" deletes it here too; otherwise the
 				// local block is pushed again as a new block.
 				this.setBase(conflict.id, null);
 				if (resolution === "theirs" && mine)
 					changes.push({ id: conflict.id, deleted: true });
+				else if (merged) changes.push({ id: conflict.id, block: merged });
 				continue;
 			}
-			this.setBase(conflict.id, { hash: server.hash, key: server.key });
-			this.hashes.set(server.block, server.hash);
+			const { hash, key, block, wire } = server;
+			this.setBase(conflict.id, { hash, key, block, wire });
+			this.hashes.set(block, hash);
 			if (resolution === "mine") continue;
-			if (mine) changes.push({ id: conflict.id, block: server.block });
-			else placed.set(conflict.id, server.block);
+			const kept = merged ?? block;
+			if (mine) changes.push({ id: conflict.id, block: kept });
+			else placed.set(conflict.id, kept);
 			if (resolution === "both" && mine) {
 				const copy = { ...mine, id: newId() };
 				changes.push({ id: copy.id, block: copy, after: conflict.id });

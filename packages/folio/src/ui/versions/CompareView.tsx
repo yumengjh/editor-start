@@ -375,6 +375,8 @@ export function CompareView({
 	// Two columns need room: narrower, fall back to one.
 	const rootRef = useRef<HTMLDivElement>(null);
 	const [wide, setWide] = useState(true);
+	/** Only then is it said why there is one column. */
+	const [askedForTwo, setAskedForTwo] = useState(false);
 	useEffect(() => {
 		const element = rootRef.current;
 		if (!element || typeof ResizeObserver === "undefined") return;
@@ -810,10 +812,13 @@ export function CompareView({
 						<button
 							key={layout}
 							type="button"
-							aria-pressed={view.layout === layout}
-							className={view.layout === layout ? "on" : ""}
+							aria-pressed={split === (layout === "split")}
+							className={split === (layout === "split") ? "on" : ""}
 							title={t(`versions.layouts.${layout}`)}
-							onClick={() => host.setLayout(layout)}
+							onClick={() => {
+								setAskedForTwo(layout === "split");
+								host.setLayout(layout);
+							}}
 						>
 							{layout === "split" ? (
 								<VersionIcons.Columns size={15} />
@@ -885,7 +890,7 @@ export function CompareView({
 					</button>
 				</div>
 			</div>
-			{view.layout === "split" && !wide ? (
+			{askedForTwo && !split ? (
 				<p className="fo-versions-note">{t("versions.narrow")}</p>
 			) : null}
 			{current?.oldest && !swapped ? (

@@ -31,6 +31,7 @@ import {
 	type HeaderItem,
 	type Theme,
 	type ToolbarItem,
+	type VersionsOptions,
 } from "./options";
 import { type Skin, withSkin } from "./skin";
 import { prepareStickers } from "./stickers";
@@ -313,11 +314,15 @@ function EditorRoot({
 
 	/* ------------------------------ versions ------------------------------ */
 	const versionsOption = props.versions ?? true;
+	const versionsIn: VersionsOptions =
+		typeof versionsOption === "object" ? versionsOption : {};
 	const versions = useVersionsHost(store, {
 		enabled: versionsOption !== false,
-		auto:
-			typeof versionsOption === "object" ? versionsOption.auto !== false : true,
+		auto: versionsIn.auto !== false,
 		storageKey: props.storageKey,
+		kv: versionsIn.store,
+		docId: versionsIn.docId,
+		changes: versionsIn.changes,
 		// With server versions, the history panel reads and saves them there.
 		backend: props.sync?.versions,
 		backendDocId: props.sync?.docId,
@@ -857,6 +862,8 @@ function EditorRoot({
 				<VersionsOverlay
 					confirm={confirmAction}
 					shortcuts={props.shortcuts !== false}
+					onOpen={versionsIn.onOpen}
+					onClose={versionsIn.onClose}
 				/>
 				{dragFile ? (
 					<div className="fo-drop-overlay">{t("file.drop")}</div>

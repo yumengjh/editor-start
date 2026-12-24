@@ -1,7 +1,11 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { FolioVersion } from "../../options";
 import type { EditorStore } from "../../store/store";
-import type { VersionController } from "../../versions/integration/controller";
+import type {
+	VersionChanges,
+	VersionController,
+} from "../../versions/integration/controller";
+import type { KVStore } from "../../versions/store/kv";
 import type {
 	VersionBackend,
 	VersionInfo,
@@ -15,6 +19,11 @@ export interface VersionsSettings {
 	auto: boolean;
 	/** Keep versions in IndexedDB under this key; in memory without one. */
 	storageKey?: string;
+	/** Keep versions in the host's own store instead, as those of `docId`. */
+	kv?: KVStore;
+	docId?: string;
+	/** Tells what others do to the versions in that store. */
+	changes?: VersionChanges;
 	/** Keep versions on a server instead (from the sync provider). */
 	backend?: VersionBackend;
 	/** The document id on that server. */
@@ -138,7 +147,7 @@ export class VersionsHost {
 			base: null,
 			swapped: false,
 			...readPreferences(settings.storageKey),
-			persistent: Boolean(settings.storageKey),
+			persistent: Boolean(settings.storageKey ?? settings.kv),
 			generation: 0,
 			failed: false,
 		};
@@ -192,6 +201,16 @@ export class VersionsHost {
 
 	compareAgainst(against: "current" | "previous") {
 		this.setView({ against, swapped: false });
+	}
+
+	/** Closes what is open in the history, such as a menu; false when nothing is. */
+	closeInner: (() => boolean) | null = null;
+
+	/** A step back: out of a menu or the like first. Returns whether the history closed. */
+	back(): boolean {
+		if (this.closeInner?.()) return false;
+		this.close();
+		return true;
 	}
 
 	/** Compare the selected version with `base`; null goes back to the document. */
@@ -281,18 +300,21 @@ export class VersionsHost {
 		{ createVersionController, openVersionDatabase }: Runtime,
 		settings: VersionsSettings,
 	): () => void {
-		const { backend } = settings;
-		const database = backend
-			? { kv: undefined, persistent: true, close() {} }
-			: openVersionDatabase(settings.storageKey);
+		const { backend, kv } = settings;
+		// A store of the host's stays open: it is not the editor's to close.
+		const database =
+			backend || kv
+				? { kv, persistent: true, close() {} }
+				: openVersionDatabase(settings.storageKey);
 		const controller = createVersionController({
 			store: this.store,
 			docId: backend
 				? (settings.backendDocId ?? "folio")
-				: (settings.storageKey ?? "folio"),
+				: (settings.docId ?? settings.storageKey ?? "folio"),
 			kv: database.kv,
 			backend,
 			auto: settings.auto,
+			changes: backend ? undefined : settings.changes,
 		});
 		this.controller = controller;
 		this.storageKey = settings.storageKey;
@@ -406,10 +428,31 @@ export function useVersionsHost(
 	// twice, so registering in the constructor could leave the discarded,
 	// never-connected host registered and the history button would do nothing.
 	hosts.set(store, host);
-	const { enabled, auto, storageKey, backend, backendDocId } = settings;
+	const { enabled, auto, storageKey, kv, docId, changes } = settings;
+	const { backend, backendDocId } = settings;
 	useEffect(
-		() => host.connect({ enabled, auto, storageKey, backend, backendDocId }),
-		[host, enabled, auto, storageKey, backend, backendDocId],
+		() =>
+			host.connect({
+				enabled,
+				auto,
+				storageKey,
+				kv,
+				docId,
+				changes,
+				backend,
+				backendDocId,
+			}),
+		[
+			host,
+			enabled,
+			auto,
+			storageKey,
+			kv,
+			docId,
+			changes,
+			backend,
+			backendDocId,
+		],
 	);
 	return host;
 }

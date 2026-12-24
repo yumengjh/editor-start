@@ -75,6 +75,8 @@ const ALIGNS: [Align, IconComponent][] = [
 const KEYBOARD_WAIT_MS = 600;
 /** It may close and open again as the focus moves. */
 const KEYBOARD_GONE_MS = 200;
+/** Less than this next to the editor is a margin, not something of its own. */
+const BESIDE = 160;
 /** As long as styles may take to move the toolbar away. */
 const LEAVE_MS = 320;
 /** The same for a popover. */
@@ -335,6 +337,12 @@ export default function KeyboardToolbar({
 			const size = el.offsetHeight;
 			const top = view.top + height - size;
 			el.style.transform = `translateY(${top}px)`;
+			// Beside a list, say, it is as wide as the editor. A phone's margins
+			// are not worth a toolbar that ends before the screen does.
+			const box = editor.getBoundingClientRect();
+			const beside = window.innerWidth - box.width > BESIDE;
+			el.style.left = beside ? `${box.left}px` : "";
+			el.style.width = beside ? `${box.width}px` : "";
 			el.style.setProperty("--fo-room", `${top - view.top}px`);
 			if (!el.hasAttribute("data-placed")) {
 				// Styles may animate moves, but not the one to the first place.

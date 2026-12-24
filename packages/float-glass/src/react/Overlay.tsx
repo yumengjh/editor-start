@@ -86,14 +86,23 @@ export function Popover({
 			const t = anchor.button?.isConnected
 				? anchor.button.getBoundingClientRect()
 				: anchor.rect;
-			const screen = { width: window.innerWidth, height: window.innerHeight };
-			// Not getBoundingClientRect: that one is scaled while it grows.
-			const { offsetWidth: w, offsetHeight: h } = el;
+			// A browser lays its keyboard over the page. Enlarged with two fingers,
+			// less is seen as well: that is no reason to move.
+			const view = window.visualViewport;
+			const seen = view && view.scale < 1.01 ? view : null;
+			const screen = {
+				width: window.innerWidth,
+				height: seen ? seen.offsetTop + seen.height : window.innerHeight,
+			};
 			const point = !t.width;
 			const gap = point ? 4 : 12;
 			// Not under the clock, which a page reaches up to.
 			const safe = getComputedStyle(el).getPropertyValue("--ui-safe-top");
-			const clear = (Number.parseFloat(safe) || 0) + EDGE;
+			const clear =
+				Math.max(Number.parseFloat(safe) || 0, seen?.offsetTop ?? 0) + EDGE;
+			el.style.maxHeight = `${screen.height - clear - EDGE}px`;
+			// Not getBoundingClientRect: that one is scaled while it grows.
+			const { offsetWidth: w, offsetHeight: h } = el;
 			const up = t.top - gap - clear;
 			const down = screen.height - t.top - t.height - gap;
 			const below = down >= up || (point && down >= h + EDGE);
@@ -121,8 +130,16 @@ export function Popover({
 			);
 		};
 		place();
+		// What is in it may change, and one that lies above its button grows upwards.
+		const size = new ResizeObserver(place);
+		size.observe(el);
 		window.addEventListener("resize", place);
-		return () => window.removeEventListener("resize", place);
+		window.visualViewport?.addEventListener("resize", place);
+		return () => {
+			size.disconnect();
+			window.removeEventListener("resize", place);
+			window.visualViewport?.removeEventListener("resize", place);
+		};
 	}, [anchor]);
 
 	useLayoutEffect(() => {
@@ -157,7 +174,7 @@ export function Popover({
 			const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
 			const items = [
 				...(root.current?.querySelectorAll<HTMLElement>(
-					"[role=menuitem]:not(:disabled)",
+					"[role^=menuitem]:not(:disabled)",
 				) ?? []),
 			];
 			if (!step || !items.length) return;
@@ -227,7 +244,9 @@ export function Menu(props: {
 							<button
 								key={item.label}
 								type="button"
-								role="menuitem"
+								{...(item.checked === undefined
+									? { role: "menuitem" }
+									: { role: "menuitemcheckbox", "aria-checked": item.checked })}
 								className={`ui-item${item.danger ? " ui-danger" : ""}`}
 								disabled={item.disabled}
 								onClick={() => (item.opens ? item.run() : close(item.run))}

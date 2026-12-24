@@ -1,4 +1,8 @@
-import { type KeyboardEvent as ReactKeyboardEvent, useEffect } from "react";
+import {
+	type KeyboardEvent as ReactKeyboardEvent,
+	useEffect,
+	useRef,
+} from "react";
 import { useRuntime } from "../context";
 import { LazyBoundary, LoadNotice, lazyPart } from "../LazyPart";
 import { retryableImport } from "../lazyImport";
@@ -26,17 +30,31 @@ export function isHistoryShortcut(e: KeyboardEvent | ReactKeyboardEvent) {
 	);
 }
 
+interface OverlayProps {
+	confirm(message: string): Promise<boolean>;
+	shortcuts?: boolean;
+	/** For the host page: see `VersionsOptions`. */
+	onOpen?(close: () => boolean): void;
+	onClose?(): void;
+}
+
 function Overlay({
 	host,
 	confirm,
-	shortcuts,
-}: {
-	host: VersionsHost;
-	confirm(message: string): Promise<boolean>;
-	shortcuts: boolean;
-}) {
+	shortcuts = true,
+	onOpen,
+	onClose,
+}: OverlayProps & { host: VersionsHost }) {
 	const { root } = useRuntime();
 	const view = useVersionsView(host);
+
+	const tell = useRef({ onOpen, onClose });
+	tell.current = { onOpen, onClose };
+	useEffect(() => {
+		if (!view.open) return;
+		tell.current.onOpen?.(() => host.back());
+		return () => tell.current.onClose?.();
+	}, [host, view.open]);
 
 	useEffect(() => {
 		const element = root.current;
@@ -82,18 +100,10 @@ function Overlay({
  * and restore. Renders nothing while closed (the editor underneath stays
  * mounted and untouched). Also handles the history shortcut.
  */
-export function VersionsOverlay({
-	confirm,
-	shortcuts = true,
-}: {
-	confirm(message: string): Promise<boolean>;
-	shortcuts?: boolean;
-}) {
+export function VersionsOverlay(props: OverlayProps) {
 	const { store } = useRuntime();
 	const host = versionsHostOf(store);
-	return host ? (
-		<Overlay host={host} confirm={confirm} shortcuts={shortcuts} />
-	) : null;
+	return host ? <Overlay host={host} {...props} /> : null;
 }
 
 /** The header button that opens and closes version history. */

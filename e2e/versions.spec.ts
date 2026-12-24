@@ -240,6 +240,27 @@ test("opens from the keyboard and lists the shortcut in help", async ({
 	await expect(page.locator(".fo-dialog")).toContainText("版本历史");
 });
 
+test("without room for two columns there is one, and asking for two says why", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 900, height: 700 });
+	await freshEditor(page);
+	await setDocument(page, BASE);
+	await openHistory(page);
+	await saveNamedVersion(page, "Base");
+	const layout = (name: string) =>
+		page.locator(".fo-versions-layout").getByRole("button", { name });
+	const why = page.getByText("宽度不够两栏");
+	await expect(layout("单栏")).toHaveAttribute("aria-pressed", "true");
+	await expect(why).toHaveCount(0);
+
+	await layout("双栏").click();
+	await expect(why).toBeVisible();
+	await expect(layout("单栏")).toHaveAttribute("aria-pressed", "true");
+	await layout("单栏").click();
+	await expect(why).toHaveCount(0);
+});
+
 /** Open a version's "more" menu and pick an item. */
 async function versionMenu(page: Page, title: string, item: string) {
 	const row = page.locator(".fo-versions-item", {

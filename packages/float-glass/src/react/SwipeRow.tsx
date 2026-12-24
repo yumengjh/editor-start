@@ -33,6 +33,8 @@ export function SwipeRow(props: {
 	lead?: RowAction;
 	/** One of a grid: it has the menu, and does not slide. */
 	tile?: boolean;
+	/** What it stands for is open beside the list. */
+	current?: boolean;
 	onClick(): void;
 	children: ReactNode;
 }) {
@@ -180,6 +182,7 @@ export function SwipeRow(props: {
 			<button
 				type="button"
 				className={props.tile ? "ui-tile-body" : "ui-row"}
+				aria-current={props.current || undefined}
 				onPointerDown={onDown}
 				onPointerMove={onMove}
 				onPointerUp={onUp}

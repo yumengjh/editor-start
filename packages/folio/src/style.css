@@ -3475,6 +3475,12 @@ body.fo-dragging-blocks * {
 .fo-versions-item.on .fo-versions-item-actions {
 	opacity: 1;
 }
+/* No finger is ever over them: they would react, and not be seen. */
+@media (hover: none) {
+	.fo-versions-item-actions {
+		opacity: 1;
+	}
+}
 .fo-versions-run {
 	display: flex;
 	align-items: center;

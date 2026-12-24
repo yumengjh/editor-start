@@ -459,6 +459,43 @@ export class StoredVersionStore implements VersionStore, VersionBackend {
 		}
 	}
 
+	/**
+	 * Put in a version that was saved elsewhere, as it is: its id, its time and
+	 * what is said about it. One that is here already stays.
+	 */
+	async add(info: VersionInfo, blocks: readonly Block[]): Promise<void> {
+		const hashed = await this.hashSnapshot(blocks);
+		const staged = new LayeredNodes();
+		const root = await buildManifest(
+			staged,
+			hashed.map((item) => item.entry),
+		);
+		const nodes = reachableNodes(staged, root);
+		const { id, docId, createdAt } = info;
+		await this.kv.transaction(VERSION_STORES, "readwrite", async (tx) => {
+			if (await tx.get("versions", id)) return;
+			for (const { entry, content } of hashed)
+				if ((await tx.get("blocks", entry.hash)) === undefined)
+					await tx.put("blocks", entry.hash, content);
+			for (const [hash, node] of nodes)
+				if ((await tx.get("nodes", hash)) === undefined)
+					await tx.put("nodes", hash, node);
+			const catalog =
+				(await tx.get<Catalog>("catalog", docId)) ?? EMPTY_CATALOG;
+			const ordinal = catalog.revision + 1;
+			const entries = catalog.entries.slice();
+			const index = entries.findIndex((entry) => entry.createdAt <= createdAt);
+			entries.splice(index < 0 ? entries.length : index, 0, {
+				id,
+				createdAt,
+				ordinal,
+				root,
+			});
+			await tx.put("versions", id, { ...info, root: root.hash });
+			await tx.put("catalog", docId, { revision: ordinal, entries });
+		});
+	}
+
 	async get(versionId: string): Promise<VersionInfo | undefined> {
 		return this.kv.transaction(["versions"], "readonly", (tx) =>
 			tx.get<VersionInfo>("versions", versionId),

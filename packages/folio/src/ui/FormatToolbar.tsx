@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, useRef } from "react";
+import { Fragment, type ReactNode, useEffect, useRef } from "react";
 import { offeredSlashItems, type SlashItem } from "../blocks/registry";
 import { emptyTable } from "../blocks/schemas";
 import type { BlockProps } from "../model/types";
@@ -76,6 +76,27 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 		typeEnabled,
 		is,
 	} = useFormat();
+
+	// Where the tools do not fit they slide sideways, and a mouse only has a
+	// wheel that goes up and down.
+	const bar = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		const outer = bar.current;
+		if (!outer) return;
+		const onWheel = (e: WheelEvent) => {
+			if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+			const lines = e.deltaMode === WheelEvent.DOM_DELTA_LINE;
+			const by = lines ? e.deltaY * 20 : e.deltaY;
+			// Which of the two slides is up to the styles.
+			for (const el of [outer.firstElementChild, outer]) {
+				const before = el?.scrollLeft;
+				el?.scrollBy({ left: by, behavior: "instant" });
+				if (el?.scrollLeft !== before) return e.preventDefault();
+			}
+		};
+		outer.addEventListener("wheel", onWheel, { passive: false });
+		return () => outer.removeEventListener("wheel", onWheel);
+	}, []);
 
 	/* -------------------------------- render --------------------------------- */
 
@@ -335,6 +356,7 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 
 	return (
 		<div
+			ref={bar}
 			className="fo-format-toolbar"
 			role="toolbar"
 			aria-label={t("toolbar.label")}

@@ -304,7 +304,7 @@ export const FolioEditor = defineComponent({
 | `stickers` | 表情面板里的贴纸，由你提供（见“贴纸”） | 没有 |
 | `confirm(message)` | 新建、导入前的确认，可返回 Promise | `window.confirm` |
 | `sync` / `onSyncStatus` | 与文档服务核心同步（见“同步到服务端”）；挂载时读取，换一个对象会重新连接 / 同步状态变化回调 | — |
-| `versions` | 版本历史（见下文“版本历史”）：`true` / `false` / `{ auto: false }`（不自动保存，只保留手动保存的版本）。`false` 时不下载版本相关的代码 | `true` |
+| `versions` | 版本历史（见下文“版本历史”）：`true` / `false` / `{ auto, store, docId, changes, onOpen, onClose }`。`auto: false` 不自动保存，只保留手动保存的版本；`store` 和 `docId` 把版本存进自己的数据库；`changes` 告诉编辑器别处改了哪些版本；`onOpen(close)` / `onClose()` 用来接返回键。`false` 时不下载版本相关的代码 | `true` |
 | `layout` | `page`：撑满容器高度的文档工作台；`compact`：评论、回复等短内容用的输入框样式，自带边框、留白小，高度随内容在 `--fo-min-height`（默认 `6rem`）和 `--fo-max-height`（默认不限）之间变化，默认不虚拟滚动，也不显示大纲侧栏（需要时传 `settings: { outline: true }`） | `page` |
 | `toolbarDivider` | 顶栏、格式工具栏与编辑区之间的分隔线；`false` 隐藏，紧凑评论框看上去就是一个整框 | `true` |
 | `className` / `style` | 根元素的类名 / 样式（`style` 仅 React） | — |
@@ -596,6 +596,7 @@ let cut = try found.generateMaskedImage(ofInstances: found.allInstances, from: h
 - `keyboardPanels: "popover"` 时，面板浮在工具栏上方，键盘和光标都不动，最后一个按钮始终是“收起键盘”。再点一次按钮、点面板外面或按 `Esc` 关闭。文字样式、表情面板会让正在编辑的那一行保持可见，关闭后滚回原处。工具栏上方不到 240px（手机横放）时仍然顶替键盘。样式写在 `.fo-dock-popover` 上：打开时有 `data-open`，`data-panel` 是面板名，`--from` 是起始比例，`transform-origin` 已设为按钮中心，关闭后保留 260ms 供动画使用。
 - 工具栏和键盘一起出现、一起离开：点进正文后等键盘升起来再显示，不会先在屏幕底部闪一下；接了实体键盘、没有屏幕键盘时，约 0.6 秒后显示。用系统自己的按钮或手势收起键盘时，编辑器随之失去焦点，工具栏也离开（面板开着、选中了文字或旋转屏幕时除外）。
 - 从面板回到键盘时，工具栏停在原处，等键盘完全升起再交接，不会跟着键盘的中间高度弹跳。
+- 平板上编辑器旁边还有列表等内容、两侧合计空出超过 160px 时，工具栏和面板只占编辑器那一栏的宽度。空得更少时当作页边距，工具栏仍和屏幕一样宽。
 - 正在写字时点正文旁边的空白，焦点和键盘都不动，工具栏不会闪。所见即所得模式下，正文下方的空白都可以点，点了接着往下写。
 - 打开面板的按钮（“＋”、文字样式、表情、转换为）用 `aria-expanded` 表示面板是否打开，粗体这类开关用 `aria-pressed`。
 - 自己写工具栏样式时：显示期间 `.fo-dock` 有 `data-open`，离开后元素还保留 320ms，可以给两个方向都做过渡；第一次放好位置之后才有 `data-placed`，位置的过渡写在 `.fo-dock[data-placed]` 上，工具栏就不会从屏幕顶部飞进来。除了往下拖时的位移，默认样式没有动画。按钮排 `.fo-dock-items` 在左、右还有内容时分别有 `data-before`、`data-after`；往下拖的距离是 `.fo-dock-bar` 上的 `--fo-pull`。
@@ -625,6 +626,7 @@ createEditor("#editor", {
 - `touchZoom` 只管编辑器内部，页面其他按钮由宿主处理，例如 `html { touch-action: manipulation }`；其他输入框的字号不小于 16px，iOS 才不会放大页面。
 - iPhone 默认开启“智能标点”，会把连续两个 `-` 变成破折号；空行里输入 `---` 照样变成分割线。
 - iOS 键盘上方系统自带的那一条（上一个 / 下一个 / 完成）网页去不掉，工具栏显示在它上面。
+- 版本历史盖住整个编辑器，要让返回键先关掉它，用 `versions` 的 `onOpen(close)` 和 `onClose()`，见“版本历史”。
 
 ### 主题与语言
 
@@ -716,13 +718,208 @@ await editor.sync?.flush(); // 例如发布前，确认改动都到了服务端
 ```
 
 - **怎么同步**：停止输入约 1 秒后只推送改过的块；编辑器获得焦点、页面重新可见时和每 30 秒拉取别人改过的块（`pullInterval` 可改，`0` 关闭轮询，宿主有自己的推送通知时调用 `editor.sync.pull()`）。远程修改不算撤销步骤，撤销只撤自己的改动。
-- **冲突**：两边改了同一块时默认保留两个版本，本地的版本作为新块插在服务端版本后面；一边删了另一边改了时保留改过的一边。用 `resolve(conflict)` 按块返回 `"both"`、`"mine"`、`"theirs"`，`onConflict(conflicts)` 在处理后收到结果。
+- **冲突**：两边改了同一块时默认保留两个版本，本地的版本作为新块插在服务端版本后面；一边删了另一边改了时保留改过的一边。用 `resolve(conflict, { mine, base })` 按块决定：返回 `"both"`、`"mine"`、`"theirs"`，或者返回一个合并好的块（`id` 不变），用它代替两边。`mine` 是本地的块，本地已删除时没有；`base` 是两边改动之前的块，要打开 `keepBase` 才有，它会多存一份上次同步的正文，适合小文档。`onConflict(conflicts)` 在处理后收到结果，合并的那些 `resolution` 是 `"merged"`。
 - **离线**：断网时照常编辑，状态栏显示“离线”，恢复后自动推送。设置了 `storageKey` 时，上次同步的状态存在 IndexedDB，刷新页面后仍能算出哪些块没推送。
-- **首次同步**：本地从没同步过而服务端已有这篇文档时，默认用服务端的内容替换本地；`initial: "merge"` 保留本地的块。
+- **首次同步**：本地从没同步过而服务端已有这篇文档时，默认用服务端的内容替换本地；`initial: "merge"` 保留本地的块，同一个块两边内容不同时按冲突处理。
+- **自己保存文档**：没有用 `storageKey`、由宿主保存文档时，传 `persist: () => Promise<void>`，在里面把当前文档存好。每次拉取、推送之后都会调用，编辑器等它完成才记下同步进度。顺序反过来，应用中途被关掉时，记下的进度会比存好的文档新，下次打开就会把别人的改动当成被这里撤销了。同步进度存在 `kv` 里，不传时有 `storageKey` 用 IndexedDB，否则只在内存里。
+- **先看再收**：`accept(changes, { reset, exists, cursor })` 在应用服务端的改动之前调用并等待，抛出错误时文档保持原样，会话变成离线，稍后重试。`reset` 表示 `changes` 是整篇文档，`exists` 为 `false` 表示服务端没有（或不再有）这篇文档，`cursor` 是收下之后的位置。适合在服务端的文档可能被清空、还原时先核对。`changes` 的类型 `RemoteChange` 也从 `@yumg/yueditor/sync` 导出。
+- **先存一份再处理冲突**：`beforeSettle(conflicts, blocks)` 在处理冲突之前调用并等待，`blocks` 是整篇文档现在的样子。`resolve` 要放弃本地的版本时，可以先在这里另存一份。等待期间又改过的块这次不处理，下次推送再说；抛出错误时文档不变，稍后重试。所以同一个冲突可能来好几次。
+- **换掉发给服务端的内容**：`codec` 是 `{ seal(block, docId), open(block, docId, near?) }`，块推送之前经过 `seal`，收到之后经过 `open`；编辑器和上面这些回调看到的都是原来的块。`near` 是这个块在本地现在的样子。现成的一个是[端到端加密](#端到端加密)。服务端版本不经过 `codec`，不要和 `versions: true` 一起用。
+- **分批推送**：改动超过服务端的上限（`info` 里的 `maxPushBytes`、`maxChangesPerPush`）时自动分几次推。每一批各自生效，别的设备可能先看到一部分。
+- **状态**：`editor.sync.pending` 为 `true` 表示还没有对齐：有改动等着推送或拉取，或者正在传；断网、出错时也是 `true`。只读用户的改动不推送，不算在内。`editor.sync.cursor` 是不透明的字符串，服务端的文档变了它就会变，只能用来比较是否相同。
+- **出错**：`editor.sync.error` 是最近的错误。`HttpError`（也从 `@yumg/yueditor/sync` 导出，带 `status` 和 `code`）表示服务端回答了但不接受，状态是 `"error"`，其中 5xx 和 409 会自动重试；其他错误当作断网，状态是 `"offline"`，过一会儿自动重试。上面的回调抛出的错误也算断网；重试没有用时，给错误对象加上 `permanent: true`，状态就是 `"error"`，不再自动重试。推送被拒之后，单是拉取成功不会变回 `"synced"`，要等下一次推送成功。
 - **权限**：服务端只给读权限时不推送，只拉取。鉴权由宿主后端决定，客户端用 `headers` 带上凭证。
 - **版本历史**：默认存在浏览器里。服务端开了版本时传 `versions: true`，历史面板改为读写服务端的版本，几台设备看到同一份历史；保存版本前先推送未同步的改动，恢复仍是编辑器里的一个撤销步骤，随后照常同步。
 
-服务端的接入方式、接口和冲突规则见 `@yumg/yueditor-server` 的 README 和[设计文档](https://github.com/yumengjh/editor-start/blob/main/docs/design/2026-12-10-server-core.md)。
+服务端的接入方式、接口和冲突规则见 `@yumg/yueditor-server` 的 README 和[设计文档](https://github.com/yumengjh/editor-start/blob/main/docs/design/2026-12-10-server-core.md)。后端是 Rust 时用 [Rust 版](https://github.com/yumengjh/editor-start/blob/main/packages/server-rs/README.md)，协议相同，还没有服务端版本，多了加密同步要用的大文件接口。
+
+### 同步整个应用
+
+`createHttpSync` 只同步打开着的那一篇。笔记这类应用要让每台设备都有全部内容时，用 `createLibrarySync`：所有条目（笔记、文件夹……）和它们的正文在后台同步，不需要打开编辑器。服务端就是上面那个，不用加接口。
+
+```ts
+import { createEditor } from "@yumg/yueditor";
+import { createLibrarySync } from "@yumg/yueditor/sync";
+
+const library = createLibrarySync({
+	url: "/api/yueditor",
+	headers: () => ({ authorization: `Bearer ${getToken()}` }),
+	state: syncState, // 同步自己要记住的东西，存在应用的数据库里
+	host: {
+		items: () => [
+			...folders.map(({ id, name }) => ({ id, type: "folder", props: { name } })),
+			// 有正文的条目才写 version：正文在这里改过，它就要变
+			...notes.map(({ id, folder, updatedAt, revision }) => ({
+				id,
+				type: "note",
+				props: { folder, updatedAt },
+				version: revision,
+			})),
+		],
+		put: (item, blocks) => saveItem(item, blocks),
+		remove: (ids) => removeItems(ids),
+		read: (id) => readBlocks(id),
+		save: (id) => saveOpenNote(id),
+	},
+	onStatus: (status, error) => showStatus(status, error),
+});
+
+library.changed(); // 应用自己改了条目或正文之后调用
+await library.sync(); // 立即同步一次，例如下拉刷新；没有完成时 reject
+
+// 打开一篇：先调用 open()，再读正文
+const opened = library.open(note.id);
+const blocks = (await readBlocks(note.id)) ?? [];
+const editor = createEditor("#editor", { defaultBlocks: blocks, sync: opened.sync });
+
+// 关掉它
+editor.destroy();
+opened.close();
+```
+
+| `host` 的方法 | 要做什么 |
+| --- | --- |
+| `items()` | 立即返回现在的全部条目，从内存里取。`props` 里不用写能从正文算出来的东西 |
+| `put(item, blocks?)` | 别处新增或改了条目，给了 `blocks` 时连正文一起。**函数返回时 `items()` 里就要是新的**，返回的 Promise 等保存好再完成 |
+| `remove(ids)` | 别处删掉了这些条目，连同正文删除。要求和 `put` 一样 |
+| `read(id)` | 读出一篇正文，没有时返回 `null` |
+| `save(id)` | 可选。这篇正开着，立即把编辑器里写的存好，和上面的 `persist` 是同一个用途 |
+| `conflict(id, blocks, changed)` | 可选，配合 `conflicts: "copy"`，见下面 |
+
+`put`、`remove`、`save` 保存失败时要 reject：同步会停下，重新创建后再继续，因为接着记进度就和实际存的对不上了。这时**不要把 `put` 过的条目从 `items()` 里收回**：它会被当成在这里删掉或改回去的，服务端和别的设备也跟着变。
+
+`state` 是 `{ get, set, delete }` 三个异步方法，按键存取，按调用的先后生效。值里有 `Map` 和 `Set`，要用 IndexedDB 这类能存结构化克隆的地方，不能转成 JSON。每个服务端、每个用户各用一份，最好和条目放在同一个数据库里，要丢就一起丢。
+
+- **打开着的文档**：从 `open(id)` 到 `close()`，别处的改动直接进编辑器，不经过 `host.put`，所以要先 `open` 再读正文，否则中间到的改动会漏掉。`opened.sync` 每次渲染传同一个对象。
+- **频率**：没有变化时，检查一次只有一个请求。间隔、推送延迟用 `pullInterval`、`pushDelay` 设置，含义和 `createHttpSync` 相同。
+- **两边都改了**：`props` 逐个字段合并，只有一边改过的字段取那一边；同一个字段两边都改时，默认取 `updatedAt` 较晚的一边，用 `mineWins(mine, theirs)` 可以换成别的规则。正文按块合并，同一块两边都改时两个都保留。
+- **合并一个字段**：字段是列表这类能合起来的值时，用 `combine(name, base, mine, theirs)` 返回合并后的值，`base` 是两边改动之前的。返回 `undefined` 的字段照旧由 `mineWins` 决定留哪一边，所以只写要合并的字段就行。
+- **留冲突副本**：`conflicts: "copy"` 时，同一块两边都改了，不把两个都留在这篇里。先调用 `host.conflict(id, blocks, changed)`，由应用把 `blocks`（这里的整篇）另存成一个新条目，然后冲突的块取服务端的，只有一边改过的块照常合并。`changed` 是两边都改过的那几块在这里的样子。存不下就 reject，这篇先不动，稍后再来。这篇正开着时可能连着来几次，可以接着写进上一个副本。一边删了、另一边改了时仍然保留改过的，不留副本；没有写 `host.conflict` 时和默认的 `"merge"` 一样。
+- **几类东西分开同步**：同一个服务端上可以有几个 `createLibrarySync`，用 `name` 区分，例如笔记用默认的，贴纸用 `"stickers"`。停掉其中一个，不会被当成把那一类全删了。它们可以共用 `state`。`name` 就是服务端那篇索引文档的名字，默认 `"index"`，不能用 `"vault"`；一个条目不能从一类换到另一类。
+- **删除**：在一边删掉的条目，别处也会删掉，正文在服务端清空。一边删了、另一边同时改过（正文或属性）时，条目和全部正文都留下，在删掉它的设备上重新出现。
+- **服务端丢了数据**：离开太久，或者服务端的数据丢了，不会因为那边没有就删掉这里的，而是重新合并、补上去。
+- **服务端还原了备份**：之后每台设备都要清空 `state`，重新创建 `createLibrarySync`。不这样做，这里的东西也不会消失，但有的设备发现不了服务端变过，会一直和别处不一样，也不报错。从头同步时，备份之后改过的块新旧都会留下，可能有好几份，备份之后删掉的条目会回来。
+- **第一次同步**：服务端和本地都有内容时合并，不会用一边盖掉另一边。
+- **中断**：断网时照常使用，恢复后自动补上。应用随时可能被系统结束，所以总是先存好内容再记下进度，下次启动接着做。
+- **一篇被拒绝**：例如某个块超过大小上限，只有这一篇停下，`status` 是 `"error"`，其他的照常同步。这篇再有改动，或者调用 `sync()` 时重试。`read`、`conflict` 和 `codec` 抛出的错误带 `permanent: true` 时也只停那一篇；不带时当作断网，全部先停下，稍后再试。
+
+限制：
+
+- 条目 `id` 不超过 128 个字符，`type` 不超过 64 个，`props` 是 JSON，没有的字段不要写。
+- 服务端的文档名里没有用户：索引在每个用户那里都叫 `index`，正文的名字以条目 `id` 开头。**多个用户共用一个服务端时，要由服务端按用户分开**：Rust 版实现 `HttpHost::document`；TypeScript 核心在把请求交给处理器之前改写地址里的 `docId`。
+- 只同步条目和块。图片、附件如果存在别处，块里只有地址，文件要由应用自己传。
+
+### 端到端加密
+
+`createHttpSync` 和 `createLibrarySync` 都可以加密：内容在设备上封好再发出去，服务端拿不到密码和密钥。
+
+```ts
+import {
+	createLibrarySync,
+	createVault,
+	createVaultCodec,
+	hasVault,
+	openVault,
+	VaultError,
+} from "@yumg/yueditor/sync";
+
+const server = {
+	url: "/api/yueditor",
+	headers: () => ({ authorization: `Bearer ${getToken()}` }),
+};
+
+// 第一次连接：服务端已经有密码就用它打开，没有就设一个
+async function connect(password: string) {
+	const open = (await hasVault(server)) ? openVault : createVault;
+	try {
+		await saveKeys(await open(server, password)); // 存进 IndexedDB，以后不用再输密码
+	} catch (error) {
+		if (error instanceof VaultError) showProblem(error.code);
+		else throw error;
+	}
+}
+
+const library = createLibrarySync({
+	...server,
+	codec: createVaultCodec({ ...server, keys }), // keys 是 saveKeys 存下的那份
+	state: syncState,
+	host,
+});
+```
+
+| 函数 | 作用 |
+| --- | --- |
+| `hasVault(server)` | 这个用户在服务端设过密码没有 |
+| `createVault(server, password)` | 设密码，返回密钥 |
+| `openVault(server, password)` | 用密码取回同一份密钥 |
+| `changeVaultPassword(server, password, next)` | 换密码。内容不用重传，已经连接的设备不受影响，下次重新连接时才要新密码 |
+| `createVaultCodec({ ...server, keys })` | 传给 `codec`。`server` 和别处一样，是 `url`、`headers` 和可选的 `fetch` |
+
+| `VaultError` 的 `code` | 含义 |
+| --- | --- |
+| `password` | 密码不对 |
+| `missing` | 服务端还没有密码（`openVault`、`changeVaultPassword`） |
+| `exists` | 另一台设备抢先设了密码，改用 `openVault`；换密码时表示别处刚刚换过 |
+| `damaged` | 收到的内容打不开：用别的密钥封的、没有加密、被换了位置，或者浏览器太旧 |
+
+- **忘了密码，服务端的内容就打不开了**，没有别的办法找回，设密码时要告诉用户。设备上的内容不加密，不受影响：换一个空的服务端用户，可以重新传一遍。
+- **密码要长**：服务端的管理员可以离线猜密码。编辑器不检查长度，最好由应用随机生成一个，让用户抄下来。
+- **密钥**有两个，都是不能导出的 `CryptoKey`：可以存进 IndexedDB，不能转成 JSON，也读不出内容。换密码不换密钥，所以怀疑密钥或旧密码泄露时，换密码不够，要换一个空的用户重新传。
+- **服务端要有大文件接口**，现在只有 [Rust 版](https://github.com/yumengjh/editor-start/blob/main/packages/server-rs/README.md#大文件)有。连接之前先看 `GET /docs/index/info` 的回答里 `features.blobs` 是不是 `true`：没有时，短的内容照样能同步，带图片的和很长的块会失败。
+- **从空的开始**：服务端已经有没加密的内容时会报 `damaged`，不会混着用。给已有的应用打开加密，要换一个空的用户，`state` 也用新的一份。
+- **环境**：页面要在 HTTPS 或 `localhost` 上。内容会先压缩，需要 Chrome 80、Safari 16.4、Firefox 113 或更新的版本。
+- **大文件**：块里超过 32K 个字符的字符串（图片、附件的 data URL）单独存放，特别长的块也是。同一张图片在服务端只存一份；只改了图片的宽度时，不会重新传，也不会重新下载。`uploadImage` 传到别处的图片，加密的只是地址，文件本身没有加密。服务端丢了文件时，错误是 `code` 为 `"blob-missing"` 的 `HttpError`；`"storage"` 表示服务端接的 S3 出了问题。
+
+服务端仍然看得到：有多少篇文档、每篇有几块和它们的顺序、每块大约多大、什么时候改的、哪些块用了同一个大文件，还有文档和块的编号。条目的 `id` 也在里面，所以要用随机的，不要带上标题。服务端可以不给新内容，或者给回旧的，但不能伪造内容，也不能把一块换到别处。做法见[设计文档](https://github.com/yumengjh/editor-start/blob/main/docs/design/2026-12-24-encrypted-sync.md)。
+
+### 同步版本历史
+
+内容加密，或者服务端没有版本功能时，用 `createVersionSync` 把存在本地的版本同步到别的设备。版本总是加密的，密钥就是上一节的 `keys`。一次只同步一篇文档，没有人看的历史不会下载。
+
+```ts
+import { createEditor, type VersionChanges, type VersionEvent } from "@yumg/yueditor";
+import { createVersionSync } from "@yumg/yueditor/sync";
+
+// 告诉打开着的历史面板：版本变了
+let tell: ((event: VersionEvent) => void) | undefined;
+const changes: VersionChanges = (listener) => {
+	tell = listener;
+	return () => {
+		tell = undefined;
+	};
+};
+
+const versionSync = createVersionSync({
+	...server,
+	keys,
+	store, // 和编辑器的 versions.store 是同一个数据库
+	state: syncState, // 可以和 createLibrarySync 共用
+	read: (docId) => readBlocks(docId),
+	onChange: (docId, event) => {
+		if (docId === note.id) tell?.(event);
+	},
+});
+
+createEditor("#editor", {
+	defaultBlocks: blocks,
+	versions: {
+		store,
+		docId: note.id,
+		changes,
+		onOpen: () => void versionSync.sync(note.id).catch(showError),
+	},
+});
+
+await versionSync.erase(removed.id); // 这篇文档彻底删除了
+```
+
+- **`sync(docId)`** 两边都同步：推送这里的，取回别处的。在这里存了、改了、删了版本之后调用，打开历史面板时也调用，新到的版本通过 `changes` 直接出现在面板里。
+- **怎么知道存了新版本**：给编辑器的 `store` 包一层，`mode` 是 `"readwrite"` 的事务完成后，记下这篇要同步。传给 `createVersionSync` 的要用没有包过的，否则它写入取回的版本，又会引起下一次同步。
+- **`erase(docId)`** 清空服务端的版本，在文档彻底删除后调用，要先从 `store` 里删掉它的版本。别的设备下次同步这篇时，它们的版本也会删掉。
+- **删除会传到别处**，自动清理掉的旧版本也一样。所以 `store` 和 `state` 要放在同一个数据库里，要丢就一起丢：只丢了 `store`，会被当成把版本全删了。
+- **`read(docId)`** 返回文档现在的正文，可以不写。旧版本里的图片多半现在还在用，有了它就不用再下载一遍。
+- 名称、备注和“保留”分别合并，同一项两边都改过时，取后同步的那台设备的。
+- `sync()`、`erase()` 失败时 reject，不会自动重试，什么时候再试由应用决定。同一篇的几次调用排队进行。不用时调用 `destroy()`。
 
 ### 服务端渲染与加载状态
 
@@ -845,7 +1042,9 @@ const { html } = renderToHtml({ markdown }, { shell: true, scroller: "window" })
 **同步**
 
 - 同步用 `crypto.subtle` 计算块的哈希，只能在安全上下文里用：HTTPS，或 `localhost`。用局域网 IP 的 http 地址打开时同步不可用。
-- 没传 `versions: true` 时版本历史只在这台浏览器里，另一台设备看不到。传了之后历史面板需要连上服务端才能用，离线时打不开版本。
+- 没传 `versions: true` 时版本历史只在这台浏览器里，另一台设备看不到。传了之后历史面板需要连上服务端才能用，离线时打不开版本。要离线也能看，或者内容加密时，用 `createVersionSync`，见“同步版本历史”。
+- 加密同步的密码忘了就找不回来，服务端的内容也打不开了。
+- 自己保存文档的应用要传 `persist`，用 `createLibrarySync` 时实现 `save`，否则中途被关掉时可能把别人的改动撤销。
 
 **按需加载**
 
@@ -911,9 +1110,10 @@ createEditor(el, {
 - **自动版本**：停止编辑 5 分钟后保存；一直在编辑时，每 30 分钟保存一次；页面隐藏时（比如切换标签页）也保存。内容和最新的版本相同时不重复保存。
 - **安全点**：以下操作之后，立即把操作之前的文档存成一个版本：整篇替换（`setMarkdown`、`setBlocks`、受控 `value` 的外部变化、导入、新建文档）、一次改动超过 200 个块（比如删除或粘贴一大段，源码模式里的一次修改也算）、恢复版本。
 - **存储**：设置了 `storageKey` 时存在 IndexedDB（按 `storageKey` 分库），刷新后还在；不设置时只存在内存里，关闭页面就没有了。块按内容去重，只保存改动过的部分。手动版本、命名过的版本和标记为保留的版本一直保留；其余自动版本一天之内的全部保留，更早的每小时（一周内）、每天（30 天内）、每周各留最新的一个。
+- **存进自己的数据库**：默认每个 `storageKey` 一个 IndexedDB 数据库。文档很多的应用可以把版本都放进一个自己的存储，见下面。
 - **历史面板**：版本按天分组，新的在前；连续的（未命名、未保留的）自动版本折叠在一起。可以保存当前文档（可命名），按名称和备注搜索，按“全部 / 已命名 / 自动 / 已保留”筛选。每个版本（自动版本也一样）都可以命名、写备注、保留（不会被自动清理）、导出为 Markdown、设为对比基准、删除；“多选”可以一次删除多个版本。给自动版本命名后，它和手动版本一样一直保留。
 - **对比**：默认把选中的版本和当前文档对比，也可以和上一个版本对比；把另一个版本“设为对比基准”后，对比这两个版本（旧的在左），“交换左右”对调两边。有两种布局，按编辑器记住上次的选择（存在 `localStorage`，键为 `<storageKey>:versions:prefs`）：
-  - **双栏**：左边是旧的一边，右边是新的一边，两栏顶部写着版本名和时间，按块逐行对齐、一起滚动。新增的块左边留空、右边标 `+`，删除的块右边留空、左边标 `−`，修改的块两边都标 `~`（左边标出删掉的文字，右边标出新加的文字），移动的块两边标 `↕` 并写出移到 / 移自第几块。宽度不到 900px 时自动改成单栏并提示。
+  - **双栏**：左边是旧的一边，右边是新的一边，两栏顶部写着版本名和时间，按块逐行对齐、一起滚动。新增的块左边留空、右边标 `+`，删除的块右边留空、左边标 `−`，修改的块两边都标 `~`（左边标出删掉的文字，右边标出新加的文字），移动的块两边标 `↕` 并写出移到 / 移自第几块。宽度不到 900px 时自动改成单栏，这时点“双栏”会说明宽度不够。
   - **单栏**：新增的块标绿、`+`，删除的块标红并加删除线、`−`，修改的块标 `~` 并在行内标出增删。
   - 两种布局里，属性变化（标题级别、待办勾选、代码语言等）显示为标签，表格标出变化的单元格；连续未变化的块折叠成一行，可以展开；勾选“仅看改动”则完全隐藏未变化的块。用“上一处 / 下一处”或 `Alt/⌥+↑/↓` 在改动之间跳转。
 - **恢复**：“恢复此版本”把整篇文档恢复成这个版本，算一个撤销步骤，撤销一次就回到恢复之前。和当前文档对比时，每个改动的块上还有“恢复此块”：放回删掉的块，把修改过的块恢复原样，删掉新加的块，把移动过的块放回原处。
@@ -927,6 +1127,32 @@ const markdown = await editor.exportVersion(version.id);
 await editor.restoreVersion(version.id);
 await editor.deleteVersion(versions[versions.length - 1].id);
 ```
+
+### 存进自己的数据库
+
+```ts
+import { createEditor, type KVStore } from "@yumg/yueditor";
+
+const store: KVStore = openMyStore(); // 整个应用用同一个
+
+createEditor("#editor", {
+	defaultBlocks: note.blocks,
+	versions: {
+		store,
+		docId: note.id, // 不写时用 storageKey
+		onOpen: (close) => pushBack(close), // 历史面板打开了：返回键先调用 close
+		onClose: () => popBack(), // 面板关了，不管是怎么关的
+	},
+});
+```
+
+- 一个 `store` 可以存所有文档的版本，相同的块只存一份。每篇文档的 `docId` 要不同，`docId` 和 `storageKey` 都不写的文档会混在一起。
+- `KVStore` 只有一个方法 `transaction(stores, mode, run)`：在一个事务里读写 `catalog`、`versions`、`nodes`、`blocks` 四张键值表，`run` 出错时全部撤回。`@yumg/yueditor/versions` 里的 `MemoryKV` 是存在内存里的实现，可以参考。
+- 每次渲染传同一个 `store` 对象，换了对象会重新连接。编辑器卸载时不会关闭它。
+- 不打开编辑器也能列出、删除版本，用 `@yumg/yueditor/versions` 的 `StoredVersionStore`。删除文档时，它的版本要由应用删除。
+- 同步时传了 `versions: true`，版本在服务端，`store` 不起作用。
+- 除了编辑器，还有别的东西在写这个 `store` 时（比如[同步版本历史](#同步版本历史)），用 `changes: (listener) => 取消` 把新增、改动、删除的版本告诉编辑器，打开着的历史面板会跟着变。每次渲染传同一个函数。
+- `onOpen`、`onClose` 和存在哪里无关，可以单独用。`close()` 先关历史面板里开着的菜单、输入框和“多选”，没有这些时才关面板，返回值说明面板是否关了。
 
 ## 自定义
 
@@ -1089,6 +1315,8 @@ createEditor(el, {
 内置顶栏项：`logo` `title` `mode` `undo` `redo` `toolbar` `outline` `focus` `file` `history` `settings` `help` `theme`。
 
 内置工具栏项：`insert` `undo` `redo` `painter` `clearFormat` `blockType` `fontSize` `bold` `italic` `underline` `strike` `code` `color` `highlight` `align` `bulleted` `numbered` `indent` `outdent` `lineHeight` `todo` `link` `quote` `callout` `codeBlock` `table` `image` `attachment` `emoji` `divider`，`"|"` 为分隔线。
+
+工具栏放不下所有按钮时可以横向滑动；用鼠标时，指针停在工具栏上，滚轮就是横向滑动。
 
 ### Markdown 里的样式
 

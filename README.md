@@ -4,10 +4,11 @@
 
 在线演示：<https://yueditor.yumg.cn/>（英文版在 `/en`；`?bench=100000` 载入一篇 10 万块的生成文档）；画板在 `/board`
 
-仓库分为五部分：
+仓库分为七部分：
 
 - **`packages/folio/`**：编辑器本身，以 [`@yumg/yueditor`](https://www.npmjs.com/package/@yumg/yueditor) 发布到 npm，不依赖 TanStack、i18next 或 Tailwind。它提供原生挂载 API `createEditor()`、React 组件 `<FolioEditor />`、不含 UI 的核心 `@yumg/yueditor/core`，不依赖 React 的模块化入口 `@yumg/yueditor/modular`，以及只读渲染器 `@yumg/yueditor/render`（另有 `render-react`、`render-vue`、`render-server`）。用法、配置项和自定义方式见 [packages/folio/README.md](packages/folio/README.md)。
 - **`packages/server/`**：文档服务核心 `@yumg/yueditor-server`，给编辑器提供增量同步、冲突检测、服务端版本与恢复。它不是一个后端应用，而是一组嵌进宿主后端的函数：Web 标准的 `Request → Response` 处理器，可挂到 Hono、Express 等框架上，存储可用内存、SQLite（`node:sqlite`）或 PostgreSQL，鉴权由宿主决定。接入方式见 [packages/server/README.md](packages/server/README.md)。
+- **`packages/server-rs/`**：同一个文档服务核心的 Rust 实现 `yueditor-server`（尚未发布到 crates.io），协议和 SQLite 的表与上面相同，给 Rust 后端和内存小的服务器用。路由接在 axum 上，也可以不用 axum；还能存大文件（服务器的目录或 S3），端到端加密的同步要用它；还没有服务端版本和 PostgreSQL。见 [packages/server-rs/README.md](packages/server-rs/README.md)。
 - **`packages/board/`**：无限画布画板 `@yumg/yueboard`（尚未发布到 npm），风格类似 iOS 的无边记：手写、便笺、形状、连线、文本和图片。零依赖，可以单独使用（原生、React、Vue、CDN），也可以作为一个块放进编辑器。用法见 [packages/board/README.md](packages/board/README.md)。
 - **`packages/float-glass/`**：主题包“浮岛” `@yumg/float-glass`（尚未发布到 npm），从笔记应用[鱼忘](https://github.com/yumengjh/yuwang)抽出来的整套界面：毛玻璃浮岛、细线条图标、从按钮里长出来的面板。给编辑器换外观，也能单独用来做应用界面（CSS、图标、React 组件）。见 [packages/float-glass/README.md](packages/float-glass/README.md)。
 - **`packages/emoji/`**：可选的安卓 emoji 字体 `@yumg/yueditor-emoji`（尚未发布到 npm），让各种设备上的 emoji 看起来一样，用到哪些才下载哪些。见 [packages/emoji/README.md](packages/emoji/README.md)。
@@ -39,7 +40,7 @@
 
 接入前建议看一遍包文档的[注意事项](packages/folio/README.md#注意事项)：样式导入、整目录部署、服务端渲染、受控主题、`storageKey` 唯一、图片上传和服务端清洗。
 
-需要多设备同步时，编辑器的 `sync` 选项接上服务核心（客户端在 `@yumg/yueditor/sync` 子路径，不同步的页面不下载）：只推送改过的块，只拉取别人改过的块，断网照常编辑、恢复后补推，两边改了同一块时默认两个版本都保留；传 `versions: true` 后版本历史也存在服务端。见包文档的[同步到服务端](packages/folio/README.md#同步到服务端)和[服务核心设计](docs/design/2026-12-10-server-core.md)。
+需要多设备同步时，编辑器的 `sync` 选项接上服务核心（客户端在 `@yumg/yueditor/sync` 子路径，不同步的页面不下载）：只推送改过的块，只拉取别人改过的块，断网照常编辑、恢复后补推，两边改了同一块时默认两个版本都保留；传 `versions: true` 后版本历史也存在服务端。见包文档的[同步到服务端](packages/folio/README.md#同步到服务端)和[服务核心设计](docs/design/2026-12-10-server-core.md)。笔记这类应用要把所有文档都同步到每台设备时，用同一个子路径里的 `createLibrarySync`，不需要打开编辑器，见[同步整个应用](packages/folio/README.md#同步整个应用)。内容可以先在设备上加密，服务端看不到，版本历史也能加密同步，见[端到端加密](packages/folio/README.md#端到端加密)；这时服务端要用 Rust 版。
 
 原生 JavaScript、Vue、React 三种接入方式的完整示例（评论区、公告编辑、文档编辑与按需加载记录、主题和语言切换）在相邻的演示项目 `yueditor-examples` 里；同一项目的 `server/` 是 Hono + SQLite 参考服务，`sync.html` 用两个编辑器模拟两台设备演示同步、冲突和服务端版本。
 
@@ -67,9 +68,9 @@ pnpm dev                 # http://localhost:3000
 | 块操作 | `/` 斜杠菜单、`+` 插入、拖动手柄排序、块菜单（转换类型 / 复制块 / 复制为 Markdown / 移动 / 删除，选中多块时一起生效）；选整块：点手柄、`Esc`、从正文左右的空白处拖，用 `⇧` + 点击或 `⇧ ↑↓` 扩选 |
 | 跨块选区 | 在文字上拖过块边界、`⇧` + 方向键越过块首尾、`⇧` + 点击另一个块，都得到字符级的跨块选区；删除、回车、输入（含输入法）、复制剪切粘贴、加粗等格式作用于整段选区，可一步撤销；按 `Esc` 或点其中任一块的手柄，变成整块选中占到的所有块 |
 | 超大文档 | 超过 300 块自动只渲染视口附近的块（`virtualize` 配置），光标、输入法、选区端点和菜单所在的块始终保留；大纲跳转、拖动、键盘移动可跨越未渲染的部分；`Ctrl/⌘ + F` 在全文查找，包括未渲染的块；源码与双栏模式超过 1000 块时改用只渲染视口附近行的 CodeMirror 编辑器（`virtualSource` 配置），预览超过 300 块时分段渲染（`virtualPreview` 配置），10 万块时三种模式都能流畅编辑和滚动 |
-| 版本历史 | 停止编辑 5 分钟、连续编辑每 30 分钟、页面隐藏时自动存版本，整篇替换或一次改动超过 200 块之前先存一个安全点；也可在历史面板手动保存命名版本（`Ctrl/⌘ + Alt + ⇧ + H` 打开）；对比分双栏对照与单栏两种布局，`+` `−` `~` 标出增删改，块内标出字词差异，可只看改动；任意两个版本互相对比；重命名、备注、星标保留、删除与批量删除、筛选搜索、导出 Markdown；整篇或单块恢复。块按内容去重，版本只多存变化的块；自动版本按时间逐级稀疏保留 |
+| 版本历史 | 停止编辑 5 分钟、连续编辑每 30 分钟、页面隐藏时自动存版本，整篇替换或一次改动超过 200 块之前先存一个安全点；也可在历史面板手动保存命名版本（`Ctrl/⌘ + Alt + ⇧ + H` 打开）；对比分双栏对照与单栏两种布局，`+` `−` `~` 标出增删改，块内标出字词差异，可只看改动；任意两个版本互相对比；重命名、备注、星标保留、删除与批量删除、筛选搜索、导出 Markdown；整篇或单块恢复。块按内容去重，版本只多存变化的块；宿主可以把所有文档的版本存进自己的数据库；自动版本按时间逐级稀疏保留 |
 | 源码模式 | 在源码里修改时，没改到的块保留原来的 id，版本对比和撤销不会错位 |
-| 同步（可选） | 接入文档服务核心后按块增量同步：停止输入约 1 秒后推送改动的块，获得焦点、页面可见时和每 30 秒拉取；离线编辑与刷新不丢；按块检测冲突（改同一块、改与删），默认保留两个版本；远程修改不进撤销栈；状态栏显示同步状态；版本历史可存在服务端，几台设备共享 |
+| 同步（可选） | 接入文档服务核心后按块增量同步：停止输入约 1 秒后推送改动的块，获得焦点、页面可见时和每 30 秒拉取；离线编辑与刷新不丢；按块检测冲突（改同一块、改与删），默认保留两个版本；远程修改不进撤销栈；状态栏显示同步状态；版本历史可存在服务端，几台设备共享；也可以同步一个应用的全部文档，不只是打开着的那一篇；可以端到端加密（服务端用 Rust 版） |
 | 图片与附件 | 粘贴、拖入、选择文件或填自己的地址，可一次多个；存放方式由宿主的 `uploadImage` / `uploadFile` 决定，显示上传状态，失败可重试；图片可调宽度、对齐、替代文字，可更换、看大图、下载，工具栏可配置；存进文档的大图先压缩 |
 | 表情 | 工具栏或 `/` 菜单打开，中英文搜索、最近使用，可换成自己的列表，也可以统一用安卓的样式（`emojiFont`），读者在“显示设置”里能换回系统的 |
 | 贴纸（可选） | 接上自己的贴纸包（`stickers`）后，表情面板里多出“贴纸”：独占一行，或自由摆放在文字上面、下面，可缩放、旋转、翻转；添加时可以裁剪、抠图、压缩，GIF 保留动画；自动抠图可以接系统能力或自己的服务（`cutout`） |
@@ -92,7 +93,7 @@ packages/folio/src/
 ├── store/          EditorStore（状态、撤销栈、按块缓存的 Markdown、订阅）、编辑命令、IndexedDB 自动保存
 ├── source/         源码修改与块的对齐（保留未改动块的 id）
 ├── versions/       版本：块内容哈希、分页清单、块级 diff、自动保存策略、保留与清理、存储、恢复
-├── sync/           同步客户端（@yumg/yueditor/sync）：createHttpSync、离线基准、冲突处理、服务端版本
+├── sync/           同步客户端（@yumg/yueditor/sync）：createHttpSync、离线基准、冲突处理、服务端版本；createLibrarySync：同步应用的全部文档；端到端加密、大文件、createVersionSync：同步版本历史
 ├── i18n/           内置中英文案、翻译函数
 ├── blocks/         内置块：schemas.ts（纯逻辑）+ 视图（TextBlock、CodeBlock、TableBlock…）+ 斜杠菜单项
 ├── dom/            光标偏移、粘贴（paste.ts 选用剪贴板格式，pasteHtml.ts、pasteText.ts 转换成块）
@@ -117,6 +118,15 @@ packages/server/src/
 ├── versions.ts     服务端版本：复用编辑器的版本存储，存储接口是 KVStore
 ├── order.ts cursor.ts validate.ts  排序键、游标、请求校验
 └── storage/        存储：内存、SQL（SQLite / PostgreSQL）、node:sqlite 执行器、一致性测试套件
+
+packages/server-rs/
+├── src/core.rs     ServerCore：推送、拉取、冲突判断、清理
+├── src/http.rs     axum 路由（feature `axum`）
+├── src/blobs/      大文件：上传、下载、清理，存在目录或 S3（feature `s3`）
+├── src/validate.rs canonical.rs order.rs cursor.rs  请求校验、块哈希、排序键、游标，结果与 TypeScript 核心一致
+├── src/storage/    存储接口 DocStore，内存与 SQLite（feature `sqlite`）
+├── examples/serve.rs  试用和对照测试用的小服务
+└── conformance.test.ts  把同样的请求发给两个核心，比较回答
 
 packages/board/src/
 ├── index.ts        入口：createBoard、openBoard、数据与导出
@@ -181,6 +191,7 @@ defineBlock(boardBlock());
 | `cd packages/server && pnpm build` | 构建服务核心包（ESM 与类型声明；先构建编辑器包，类型声明要用它的） |
 | `cd packages/board && pnpm build` | 构建画板包（ESM、CDN IIFE、样式和类型声明） |
 | `cd packages/float-glass && pnpm build` | 构建主题包（ESM、样式和类型声明） |
+| `cd packages/server-rs && cargo test` | Rust 服务核心的单元测试；先 `cargo build --release --example serve`，`pnpm test` 就会连同与 TypeScript 核心的对照测试一起跑，否则跳过 |
 | `pnpm typecheck` | TypeScript 检查 |
 | `pnpm check` | Biome 检查（格式化可用 `pnpm biome check --write`） |
 | `pnpm test:e2e` | Playwright（需先 `pnpm exec playwright install chromium`），含 ESM 分包、CDN 单文件和慢网下载失败检查。默认测编辑器自带的外观，`E2E_SKIN=float-glass` 用浮岛再测一遍 |
@@ -203,7 +214,8 @@ defineBlock(boardBlock());
 
 ## 设计文档
 
-- [文档服务核心（Server Core）](docs/design/2026-12-10-server-core.md)：定位与边界、`blocks/v1` 模型、增量同步与冲突表、服务端版本与恢复、策略与鉴权、存储接口、客户端、以后怎么接 CRDT
+- [文档服务核心（Server Core）](docs/design/2026-12-10-server-core.md)：定位与边界、`blocks/v1` 模型、增量同步与冲突表、服务端版本与恢复、策略与鉴权、存储接口、客户端、以后怎么接 CRDT；Rust 实现，以及不打开编辑器时怎么同步整个应用
+- [加密、大文件和同步的选项](docs/design/2026-12-24-encrypted-sync.md)：服务端能看到什么、密钥、块怎么封、大文件接口 `blobs/v1`、版本历史和贴纸怎么同步、冲突副本
 - [分包、按需加载与加载失败的处理](docs/design/2026-12-10-code-splitting.md)：拆成哪些文件、什么时候下载、哪些能配置、网络慢和下载失败时的界面、编辑器本身的加载与服务端渲染、模块化入口、检查方法
 - [移动端键盘工具栏与原生 app 接入](docs/design/2026-12-23-mobile-keyboard-toolbar.md)：网页版的布局、按钮顺序与键盘处理（已实现），原生工具栏的接口与消息协议（设计）
 - [表情的样式、贴纸与图片裁剪](docs/design/2026-12-23-emoji-and-stickers.md)：表情字体的格式、按需下载的分组和各系统的差别；贴纸的数据、操作和面板接口；裁剪、抠图、压缩的做法。
@@ -225,4 +237,6 @@ defineBlock(boardBlock());
 - 不接服务核心时，数据只保存在当前浏览器（IndexedDB），同一文档在多个标签页同时编辑时以最后保存的为准。
 - 同步是单人多设备的块级同步，不是多人实时协作：别人的改动要等拉取才看到（最慢 30 秒，没有 WebSocket 推送），同一块两边都改时保留两个版本而不是逐字合并。
 - 同步需要安全上下文（HTTPS 或 `localhost`），因为块哈希用 `crypto.subtle`。
+- Rust 版服务核心没有服务端版本历史，也没有 PostgreSQL 存储；TypeScript 版没有大文件接口，不能用来做端到端加密的同步。
+- 端到端加密的同步需要 Chrome 80、Safari 16.4、Firefox 113 或更新的版本；忘了密码，服务端的内容就打不开了。
 - 服务核心的 PostgreSQL 存储只验证了生成的 SQL，没有连真实数据库测试；同步在 Safari 上没有验证。

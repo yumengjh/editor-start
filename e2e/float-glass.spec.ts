@@ -71,6 +71,26 @@ const islands = (page: Page) =>
 			}),
 	);
 
+test("where the tools do not fit, the wheel slides them", async ({ page }) => {
+	await page.setViewportSize({ width: 760, height: 700 });
+	await open(page);
+	const last = tools(page).getByRole("button").last();
+	const end = async () => {
+		const [a, b] = [await box(last), await box(tools(page))];
+		return a.x + a.width - (b.x + b.width);
+	};
+	expect(await end()).toBeGreaterThan(0);
+	await tools(page).hover();
+	await page.mouse.wheel(0, 2000);
+	await expect.poll(end).toBeLessThanOrEqual(0);
+	// Over the text the wheel is the text's
+	await scroller(page).hover();
+	await page.mouse.wheel(0, 300);
+	await expect
+		.poll(() => scroller(page).evaluate((el) => el.scrollTop))
+		.toBeGreaterThan(0);
+});
+
 async function expectApart(page: Page, width: number) {
 	const all = await islands(page);
 	for (const [i, a] of all.entries()) {

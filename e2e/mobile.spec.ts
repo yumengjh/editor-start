@@ -133,6 +133,40 @@ test("the toolbar sits on the keyboard and the text stays above it", async ({
 	).toBe("");
 });
 
+test("the toolbar is as wide as the screen, or as the editor beside a list", async ({
+	page,
+}) => {
+	await open(page, "一行");
+	const dock = page.locator(".fo-dock");
+	await rich(page).tap();
+	await expect(bar(page)).toBeVisible();
+	const { width = 0 } = page.viewportSize() ?? {};
+	expect(await dock.boundingBox()).toMatchObject({ x: 0, width });
+
+	// A tablet, with something of its own at the left
+	await page.setViewportSize({ width: 1024, height: 768 });
+	await page.addStyleTag({ content: "#a { margin-left: 360px }" });
+	await keyboard(page, KEYBOARD);
+	await expect
+		.poll(() => dock.boundingBox())
+		.toMatchObject({ x: 360, width: 1024 - 360 });
+	const strip = await bar(page).boundingBox();
+	expect(strip?.x).toBeGreaterThanOrEqual(360);
+	expect((strip?.x ?? 0) + (strip?.width ?? 0)).toBeLessThanOrEqual(1024);
+
+	// Its panels grow out of it, and stay inside as well
+	await button(page, "插入").tap();
+	const panel = await page.locator(".fo-dock-panel").first().boundingBox();
+	expect(panel?.x).toBeGreaterThanOrEqual(360);
+
+	// Margins of a page are not something of their own
+	await page.addStyleTag({ content: "#a { margin: 0 40px }" });
+	await keyboard(page, 0);
+	await expect
+		.poll(() => dock.boundingBox())
+		.toMatchObject({ x: 0, width: 1024 });
+});
+
 /** One finger along the points, as a phone's screen reports it. */
 async function drag(page: Page, points: [number, number][]) {
 	const cdp = await page.context().newCDPSession(page);

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createServerCore } from "../../../server/src/core";
 import { createFetchHandler } from "../../../server/src/fetch";
 import { createMemoryStorage } from "../../../server/src/storage/memory";
@@ -10,6 +10,7 @@ import {
 	type HttpSyncOptions,
 	type SyncConflict,
 } from "./http";
+import { HttpError } from "./request";
 
 const p = (id: string, text = id): Block => ({
 	id,
@@ -17,15 +18,17 @@ const p = (id: string, text = id): Block => ({
 	props: {},
 	content: [{ text }],
 });
-const text = (store: EditorStore) =>
-	store.state.blocks.map((b) => b.content?.[0]?.text ?? "").join(" | ");
+const textOf = (doc: { blocks: readonly Block[] } | null) =>
+	doc?.blocks.map((b) => b.content?.[0]?.text ?? "").join(" | ");
+const text = (store: EditorStore) => textOf(store.state);
 const edit = (store: EditorStore, id: string, value: string) =>
 	store.update(id, () => p(id, value));
 
-function server() {
+function server(policy = {}) {
 	const core = createServerCore<undefined>({
 		storage: createMemoryStorage(),
 		authorize: () => true,
+		policy,
 	});
 	const handle = createFetchHandler(core, { prefix: "/api" });
 	let online = true;
@@ -76,6 +79,137 @@ describe("http sync", () => {
 		await b.session.flush();
 		expect((await srv.core.getDocument("doc"))?.blocks.length).toBe(2);
 		a.session.destroy();
+		b.session.destroy();
+	});
+
+	it("is not synced when a pull or a push was refused, whatever comes after", async () => {
+		const srv = server();
+		let refuse = "";
+		const fetch: typeof globalThis.fetch = (input, init) => {
+			if (init?.method === refuse) throw new HttpError(401, "key", "No key");
+			return srv.fetch(input, init);
+		};
+		const { store, session } = client(srv, [p("a", "one")], { fetch });
+		await session.flush();
+
+		refuse = "GET";
+		await session.pull();
+		await expect(session.flush()).rejects.toThrow("No key");
+		expect(session.status).toBe("error");
+
+		refuse = "POST";
+		edit(store, "a", "two");
+		await expect(session.flush()).rejects.toThrow("No key");
+		await session.pull();
+		expect(session.status).toBe("error");
+		expect(session.error).toMatchObject({ status: 401 });
+
+		refuse = "";
+		await session.flush();
+		expect(session.status).toBe("synced");
+		expect(textOf(await srv.core.getDocument("doc"))).toBe("two");
+		session.destroy();
+	});
+
+	it("settles when the answer to a push was lost", async () => {
+		const srv = server();
+		const kv = new MemoryKV();
+		const before = [p("a", "one"), p("b", "two")];
+		const a = client(srv, before, { kv });
+		await a.session.flush();
+		a.session.destroy();
+
+		let pushes = 0;
+		const fetch: typeof globalThis.fetch = async (input, init) => {
+			const response = await srv.fetch(input, init);
+			if (init?.method !== "POST") return response;
+			if (++pushes > 5) throw new HttpError(400, "bad-request", "Too many");
+			if (pushes === 1) throw new TypeError("Connection lost");
+			return response;
+		};
+		const b = client(srv, before, { kv, fetch });
+		edit(b.store, "b", "two, edited");
+		await expect(b.session.flush()).rejects.toThrow("Connection lost");
+		await b.session.flush();
+		expect(b.session.status).toBe("synced");
+		expect(pushes).toBe(2);
+		expect(textOf(await srv.core.getDocument("doc"))).toBe("one | two, edited");
+		b.session.destroy();
+	});
+
+	it("gets all that others changed when a push is told to pull", async () => {
+		const srv = server({ maxPullLimit: 3 });
+		const ids = Array.from({ length: 10 }, (_, i) => `p${i}`);
+		const a = client(
+			srv,
+			ids.map((id) => p(id)),
+		);
+		await a.session.flush();
+		const b = client(srv, []);
+		await b.session.pull();
+		for (const id of ids.slice(0, 6)) edit(a.store, id, `${id} by a`);
+		await a.session.flush();
+		edit(b.store, "p9", "p9 by b");
+		await b.session.flush();
+		await a.session.pull();
+		expect(text(b.store)).toContain("p5 by a | p6");
+		expect(text(b.store)).toBe(text(a.store));
+		a.session.destroy();
+		b.session.destroy();
+	});
+
+	it("keeps what is written while changes are being applied", async () => {
+		const srv = server();
+		const kv = new MemoryKV();
+		const before = [p("a", "one"), p("b", "two")];
+		const a = client(srv, before, { kv });
+		await a.session.flush();
+		a.session.destroy();
+		const b = client(srv, []);
+		await b.session.pull();
+		edit(b.store, "a", "one by b");
+		await b.session.flush();
+
+		const c = client(srv, before, { kv });
+		// The first hash is made when the change from b is there: it has to know
+		// which blocks were edited here.
+		const digest = vi.spyOn(crypto.subtle, "digest");
+		digest.mockImplementationOnce((...args) => {
+			edit(c.store, "a", "one by c");
+			return crypto.subtle.digest(...args);
+		});
+		await c.session.flush();
+		digest.mockRestore();
+		expect(text(c.store)).toBe("one by b | one by c | two");
+		c.session.destroy();
+		b.session.destroy();
+	});
+
+	it("changes nothing once it is destroyed", async () => {
+		const srv = server();
+		const kv = new MemoryKV();
+		let ends = false;
+		const a = client(srv, [p("a", "one"), p("b", "two")], {
+			kv,
+			// The answer is there, and not applied yet.
+			accept: () => {
+				if (ends) a.session.destroy();
+			},
+		});
+		await a.session.flush();
+		const b = client(srv, []);
+		await b.session.pull();
+		edit(b.store, "b", "two by b");
+		await b.session.flush();
+
+		ends = true;
+		await a.session.pull();
+		expect(text(a.store)).toBe("one | two");
+		// Later it gets the change; it does not undo it.
+		const again = client(srv, a.store.state.blocks, { kv });
+		await again.session.flush();
+		expect(text(again.store)).toBe("one | two by b");
+		again.session.destroy();
 		b.session.destroy();
 	});
 

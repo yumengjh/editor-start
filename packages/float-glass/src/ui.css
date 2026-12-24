@@ -369,6 +369,13 @@
 .ui-item:is(:active:not(:disabled), :focus-visible) {
 	background: var(--ui-press);
 }
+/* A mouse needs less than a finger. */
+@media (pointer: fine) {
+	.ui-item {
+		min-height: 36px;
+		font-size: 14px;
+	}
+}
 
 /* A form in a popover. */
 .ui-panel {
@@ -540,6 +547,9 @@
 .ui-toast[data-open="true"] {
 	transform: none;
 	opacity: 1;
+}
+/* Only its button: a tap beside it is meant for what lies below. */
+.ui-toast[data-open="true"] button {
 	pointer-events: auto;
 }
 .ui-toast button {
@@ -568,6 +578,16 @@
 }
 .ui-scroll::-webkit-scrollbar {
 	display: none;
+}
+/* A mouse may have nothing else to scroll with. */
+@media (pointer: fine) {
+	.ui-scroll {
+		scrollbar-width: thin;
+		scrollbar-color: var(--ui-press) transparent;
+	}
+	.ui-scroll::-webkit-scrollbar {
+		display: block;
+	}
 }
 .ui-scroll > * {
 	max-width: 640px;
@@ -664,6 +684,16 @@
 }
 .ui-card button.ui-row {
 	background: var(--ui-card);
+}
+@media (hover: hover) {
+	/* Not stronger than what follows: pressed, or open, is still seen. */
+	.ui-card button.ui-row:hover:where(:not(:disabled)) {
+		background: linear-gradient(var(--ui-fill), var(--ui-fill)), var(--ui-card);
+	}
+}
+/* Open beside the list, on a wide page. */
+.ui-card button.ui-row[aria-current="true"] {
+	background: linear-gradient(var(--ui-tint), var(--ui-tint)), var(--ui-card);
 }
 .ui-card button.ui-row:active {
 	background: linear-gradient(var(--ui-press), var(--ui-press)), var(--ui-card);

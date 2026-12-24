@@ -48,15 +48,7 @@ export class RemoteVersionStore implements VersionBackend {
 		path: string,
 		body?: unknown,
 	): Promise<T> {
-		const fetcher =
-			this.options.fetch ?? ((...args) => globalThis.fetch(...args));
-		return requestJson<T>(
-			this.options,
-			fetcher,
-			method,
-			`versions${path}`,
-			body,
-		);
+		return requestJson<T>(this.options, method, `versions${path}`, body);
 	}
 
 	async list(

@@ -30,6 +30,11 @@ export type VersionEvent =
 	| { type: "updated"; version: VersionInfo }
 	| { type: "removed"; id: string };
 
+/** Calls the listener for each; returns what ends it. */
+export type VersionChanges = (
+	listener: (event: VersionEvent) => void,
+) => () => void;
+
 export interface VersionControllerOptions {
 	store: EditorStore;
 	/** Separates documents that share a version database. */
@@ -40,6 +45,8 @@ export interface VersionControllerOptions {
 	backend?: VersionBackend;
 	/** Automatic versions and safe points. Default true. */
 	auto?: boolean;
+	/** Tells of versions that something else added, changed or removed. */
+	changes?: VersionChanges;
 	/** Timers and time, for tests. */
 	clock?: AutoVersionClock;
 }
@@ -110,6 +117,7 @@ export function createVersionController({
 	kv,
 	backend,
 	auto = true,
+	changes,
 	clock = systemClock,
 }: VersionControllerOptions): VersionController {
 	const listeners = new Set<(event: VersionEvent) => void>();
@@ -132,6 +140,10 @@ export function createVersionController({
 	const comparer = new VersionComparer(versions, getVersion);
 	let disposed = false;
 	let cancelGc: (() => void) | null = null;
+	const offOthers = changes?.((event) => {
+		if (event.type === "removed") comparer.forget(event.id);
+		emit(event);
+	});
 
 	function collectLater() {
 		cancelGc?.();
@@ -393,6 +405,7 @@ export function createVersionController({
 			if (disposed) return;
 			disposed = true;
 			offChanges();
+			offOthers?.();
 			runner?.dispose();
 			queued.length = 0;
 			finishDrain?.();

@@ -26,6 +26,14 @@ export const icons = {
 	pin: '<path d="M12 15v5.5M8.3 3.8h7.4M9.4 3.8v5.4L6.9 12.4a1.6 1.6 0 0 0 1.3 2.6h7.6a1.6 1.6 0 0 0 1.3-2.6l-2.5-3.2V3.8"/>',
 	unpin:
 		'<path d="M12 15v5.5M8.6 3.8h7.1M14.6 3.8v5.4l2.5 3.2a1.6 1.6 0 0 1 .2 1.6M9.4 8.6v.6l-2.5 3.2A1.6 1.6 0 0 0 8.2 15h7.3M4.5 4.5l15 15"/>',
+	/** With other devices. Two arrows: one alone is "restore". */
+	sync: '<path d="M19.6 10.4A8 8 0 0 0 5.4 7.5"/><path d="M4.9 3.6v4.3h4.3"/><path d="M4.4 13.6a8 8 0 0 0 14.2 2.9"/><path d="M19.1 20.4v-4.3h-4.3"/>',
+	copy: '<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="3"/><path d="M15.5 5.7A2 2 0 0 0 13.5 4H7a3 3 0 0 0-3 3v6.5a2 2 0 0 0 1.7 2"/>',
+	/** Earlier versions; going back to one is "restore". */
+	history:
+		'<path d="M4.3 5v4.6h4.6"/><path d="M4.8 9.6A8 8 0 1 1 4 13"/><path d="M12 8.2V12l2.8 1.9"/>',
+	/** To read only. */
+	read: '<path d="M3 12c1.9-3.8 5.1-5.8 9-5.8s7.1 2 9 5.8c-1.9 3.8-5.1 5.8-9 5.8S4.9 15.8 3 12z"/><circle cx="12" cy="12" r="2.6"/>',
 	restore: '<path d="M4.3 5v4.6h4.6"/><path d="M4.8 9.6A8 8 0 1 1 4 13"/>',
 	share:
 		'<path d="M12 14.5V3.8M8.2 7.3 12 3.5l3.8 3.8M8 10.5H7a2 2 0 0 0-2 2V18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5.5a2 2 0 0 0-2-2h-1"/>',

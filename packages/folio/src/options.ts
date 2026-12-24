@@ -7,13 +7,19 @@ import type { EditorChange, EditorStore, Settings } from "./store/store";
 import type { SyncProvider, SyncSession, SyncStatus } from "./sync/http";
 import type { Typography } from "./typography";
 import type { ImageCompression } from "./ui/fileData";
+import type { VersionChanges } from "./versions/integration/controller";
+import type { KVStore } from "./versions/store/kv";
 import type { VirtualSwitch } from "./virtualConfig";
 
 export type { Skin, SkinDefaults } from "./skin";
 export type { Typography, TypographyOptions } from "./typography";
-
 export type { ImageCompression } from "./ui/fileData";
 export type { IconName } from "./ui/icons";
+export type {
+	VersionChanges,
+	VersionEvent,
+} from "./versions/integration/controller";
+export type { KVStore, KVTransaction } from "./versions/store/kv";
 export type {
 	PreloadTiming,
 	VirtualOptions,
@@ -451,6 +457,37 @@ export interface StickerOptions {
 
 export const ALL_MODES: ViewMode[] = ["wysiwyg", "split", "source", "preview"];
 
+/** `versions` in detail. */
+export interface VersionsOptions {
+	/** Automatic versions and safe points. Default true. */
+	auto?: boolean;
+	/**
+	 * Where versions are kept, instead of a database of the browser's for each
+	 * `storageKey`. One store can hold the versions of all documents; blocks
+	 * that are the same are stored once. Pass the same object on every render.
+	 * `@yumg/yueditor/versions` has a store in memory, and
+	 * `StoredVersionStore` to list and remove versions without an editor. Not
+	 * used when `sync` keeps the versions on a server.
+	 */
+	store?: KVStore;
+	/** Which document of the `store` this is. Default: `storageKey`. */
+	docId?: string;
+	/**
+	 * Tells of versions of this document that something else put into the
+	 * `store` or took out of it, such as a sync: an open history shows it. Pass
+	 * the same function on every render. Returns what ends it.
+	 */
+	changes?: VersionChanges;
+	/**
+	 * The history opened, over the whole editor. `close` is for the back button
+	 * of a phone, for example: a menu that is open in it, or the choice of
+	 * several versions, closes first. Returns whether the history closed.
+	 */
+	onOpen?(close: () => boolean): void;
+	/** The history closed, in any way. */
+	onClose?(): void;
+}
+
 export interface FolioOptions {
 	/* ------------------------------- content ------------------------------- */
 	/** Initial Markdown. */
@@ -633,9 +670,10 @@ export interface FolioOptions {
 	 * replaced as a whole or in bulk; you can also save, name, compare and
 	 * restore them. Kept in IndexedDB under `storageKey`, otherwise in memory
 	 * until the page closes. Default true; `{ auto: false }` keeps only the
-	 * versions you save yourself.
+	 * versions you save yourself, and `{ store, docId }` keeps them in a
+	 * database of yours.
 	 */
-	versions?: boolean | { auto?: boolean };
+	versions?: boolean | VersionsOptions;
 	/**
 	 * Sync the document with a server, e.g.
 	 * `sync: createHttpSync({ url: "/api/yueditor", docId: "post-42" })`.
