@@ -1,74 +1,51 @@
-import { type ComponentType, memo, useLayoutEffect, useRef } from "react";
 import {
-	type BlockTap,
-	type BlockViewProps,
 	registerBlockView,
+	registerLook,
 	registerSlashItem,
-	type SlashItem,
+	registerTextBlock,
 } from "./blocks/registry";
-import { toFencedJson } from "./markdown";
-import { escapeHtml } from "./model/inline";
-import { type BlockSchema, registerSchema } from "./model/schema";
-import type { Block, BlockProps } from "./model/types";
-import type { FolioAPI, IconSource } from "./options";
-import { IconSlot } from "./ui/CustomButton";
-import { useRuntime } from "./ui/context";
-import type { IconComponent } from "./ui/icons";
+import { extendSchema, registerSchema } from "./model/schema";
+import type { BlockProps } from "./model/types";
+import {
+	type BlockDefinition,
+	type BlockExtension,
+	type FolioPlugin,
+	installPlugin,
+	schemaOf,
+} from "./plugin";
+import { domView, lookOf } from "./ui/domView";
+import { iconOf } from "./ui/iconOf";
 
-/** What a framework-free block renderer receives. */
-export interface DomBlockContext<P extends BlockProps = BlockProps> {
-	block: Block<P>;
-	readOnly: boolean;
-	editor: FolioAPI;
-	/** Merge new props into the block (undoable). */
-	update(props: Partial<P>): void;
-	/** Select this block (e.g. on click) so it can be moved / deleted. */
-	select(): void;
-}
+/** Everything about a type but how it is written. */
+function registerView<P extends BlockProps>(def: BlockDefinition<P>) {
+	const { type, tap } = def;
+	if (def.component) registerBlockView(type, def.component, { tap });
+	else if (def.render)
+		registerBlockView(
+			type,
+			domView(def.render, {
+				className: "fo-custom-block",
+				"data-select-on-click": "",
+			}),
+			{ tap },
+		);
+	if (def.schema?.content) registerTextBlock(type, {});
+	if (def.slots || def.components || def.className || def.placeholder)
+		registerLook(type, lookOf(def));
 
-/** Returned by a DOM renderer to receive updates and clean up. */
-export interface DomBlockInstance<P extends BlockProps = BlockProps> {
-	update?(ctx: DomBlockContext<P>): void;
-	destroy?(): void;
-}
-
-export interface BlockDefinition<P extends BlockProps = BlockProps> {
-	/** Unique type name, e.g. "video" (letters, digits and "-"). */
-	type: string;
-	/** Default props of a new block. */
-	defaults?: () => P;
-	/**
-	 * Markdown / HTML conversion and editing behaviour. Everything is
-	 * optional: without `toMarkdown` the block round-trips losslessly as a
-	 * ```block:<type> JSON fence.
-	 */
-	schema?: Partial<Omit<BlockSchema<P>, "type" | "defaults">>;
-	/** Render with React… */
-	component?: ComponentType<BlockViewProps<P>>;
-	/** …or with plain DOM: fill `el`, optionally return update / destroy. */
-	render?(
-		el: HTMLElement,
-		ctx: DomBlockContext<P>,
-	): DomBlockInstance<P> | undefined;
-	/**
-	 * What a finger's tap does. `"select"` (default): the first tap selects the
-	 * block, so that it can be moved and deleted on a phone; the next ones reach
-	 * its content. `"content"`: every tap does. Leave room beside the controls
-	 * then, or call `ctx.select()`; the block cannot be selected otherwise.
-	 */
-	tap?: BlockTap;
-	/** Entry in the "/" menu; false to hide it. */
-	slash?:
-		| false
-		| {
-				/** Message key or literal text. */
-				label: string;
-				icon?: IconSource;
-				keywords?: string[];
-				group?: SlashItem["group"];
-				hint?: string;
-				props?: Partial<P>;
-		  };
+	if (def.slash === false) return;
+	const slash = def.slash ?? { label: type };
+	registerSlashItem({
+		id: type,
+		label: slash.label,
+		icon: iconOf(slash.icon),
+		keywords: slash.keywords ?? [type],
+		group: slash.group ?? "advanced",
+		type,
+		props: slash.props as BlockProps | undefined,
+		hint: slash.hint,
+		turnInto: slash.turnInto,
+	});
 }
 
 /**
@@ -89,98 +66,39 @@ export interface BlockDefinition<P extends BlockProps = BlockProps> {
 export function defineBlock<P extends BlockProps = BlockProps>(
 	def: BlockDefinition<P>,
 ) {
-	const schema: BlockSchema<P> = {
-		content: false,
-		toMarkdown: (block) => toFencedJson(block),
-		toHtml: (block) => `<div data-block="${escapeHtml(block.type)}"></div>`,
-		plainText: () => "",
-		...def.schema,
-		type: def.type,
-		defaults: def.defaults ?? (() => ({}) as P),
+	registerSchema(schemaOf(def));
+	registerView(def);
+}
+
+/**
+ * Change a block type that exists, built-in or not, in every editor of the
+ * page: what it keeps in Markdown, and what is drawn around it. Returns a
+ * function that takes the change back.
+ *
+ * ```ts
+ * extendBlock("todo", {
+ *   slots: { end: (el, { block }) => { el.textContent = block.props.owner ?? ""; } },
+ * });
+ * ```
+ */
+export function extendBlock<P extends BlockProps = BlockProps>(
+	type: string,
+	extension: BlockExtension<P>,
+): () => void {
+	const offSchema = extendSchema(type, extension);
+	const offLook = registerLook(type, lookOf(extension));
+	return () => {
+		offSchema();
+		offLook();
 	};
-	registerSchema(schema);
-
-	const { tap } = def;
-	if (def.component) registerBlockView(def.type, def.component, { tap });
-	else if (def.render)
-		registerBlockView(def.type, domBlockView(def.render), { tap });
-
-	if (def.slash !== false) {
-		const slash = def.slash ?? { label: def.type };
-		const icon = slash.icon;
-		registerSlashItem({
-			id: def.type,
-			label: slash.label,
-			icon: (typeof icon === "function"
-				? icon
-				: iconComponent(icon)) as IconComponent,
-			keywords: slash.keywords ?? [def.type],
-			group: slash.group ?? "advanced",
-			type: def.type,
-			props: slash.props as BlockProps | undefined,
-			hint: slash.hint,
-		});
-	}
 }
 
-function iconComponent(icon: IconSource | undefined) {
-	const Icon = ({ size = 16 }: { size?: number }) =>
-		icon === undefined ? (
-			<svg
-				width={size}
-				height={size}
-				viewBox="0 0 24 24"
-				fill="none"
-				stroke="currentColor"
-				strokeWidth={1.7}
-				aria-hidden="true"
-			>
-				<rect x="4" y="4" width="16" height="16" rx="3" />
-			</svg>
-		) : (
-			<span style={{ display: "inline-flex", width: size, height: size }}>
-				<IconSlot icon={icon} />
-			</span>
-		);
-	return Icon;
-}
+const seen = new WeakSet<FolioPlugin>();
 
-/** Wrap a DOM render function as a block view. */
-function domBlockView<P extends BlockProps>(
-	render: NonNullable<BlockDefinition<P>["render"]>,
-): ComponentType<BlockViewProps<P>> {
-	function DomBlock({ block, readOnly }: BlockViewProps<P>) {
-		const { store, api } = useRuntime();
-		const el = useRef<HTMLDivElement>(null);
-		const instance = useRef<DomBlockInstance<P> | null>(null);
-		const ctx = (): DomBlockContext<P> => ({
-			block,
-			readOnly,
-			editor: api,
-			update: (props) =>
-				store.updateProps(block.id, props as Record<string, unknown>),
-			select: () => store.select([block.id]),
-		});
-		const latest = useRef(ctx);
-		latest.current = ctx;
-
-		useLayoutEffect(() => {
-			const host = el.current;
-			if (!host) return;
-			instance.current = render(host, latest.current()) ?? null;
-			return () => {
-				instance.current?.destroy?.();
-				instance.current = null;
-				host.replaceChildren();
-			};
-		}, []);
-
-		// biome-ignore lint/correctness/useExhaustiveDependencies: re-run on block / readOnly changes; the context is read from a ref
-		useLayoutEffect(() => {
-			instance.current?.update?.(latest.current());
-		}, [block, readOnly]);
-
-		return <div ref={el} className="fo-custom-block" data-select-on-click="" />;
-	}
-	return memo(DomBlock) as unknown as ComponentType<BlockViewProps<P>>;
+/** Before a document is read: the plugin's types, for the whole page. */
+export function installWithViews(plugin: FolioPlugin) {
+	installPlugin(plugin);
+	if (seen.has(plugin)) return;
+	seen.add(plugin);
+	for (const def of plugin.blocks ?? []) registerView(def);
 }

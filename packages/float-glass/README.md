@@ -113,7 +113,7 @@ function Notes() {
 | `Menu` `Popover` `Confirm` | 交给 `show()` 打开。位置由 `from(按钮)` 或 `at(x, y)` 决定；确认框用 `show(<Confirm … />, { modal: true })`。菜单里能打勾的项写 `checked`，没打勾时写 `false`，读屏软件才知道它是开关 |
 | `Segments` | 几个里面选一个 |
 | `SwipeRow` | 列表行：左滑出操作，右滑直接执行一个，长按或右键出菜单。宽屏上内容开在列表旁边时，给打开的那一行加 `current` |
-| `toast()` | 顶部的提示条，可以带一个“撤销” |
+| `toast()` | 顶部的提示条，可以带一个“撤销”。返回 `{ open, close() }`：还在不在、提前收走；要改内容就再调用一次，重新计时 |
 
 弹层默认由 `UiProvider` 保管。想让返回键先关掉弹层的应用，自己传 `overlays={{ overlay, show, close }}`，把它们接到浏览器的历史记录上，鱼忘的 `src/App.tsx` 和 `src/app/router.ts` 就是这样做的。`show` 和 `close` 要一直是同一个函数。
 

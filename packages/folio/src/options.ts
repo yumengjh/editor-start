@@ -1,10 +1,16 @@
 import type { ReactNode } from "react";
 import type { CodeBlockOptions } from "./code/info";
 import type { DeepPartial, Messages, Translate } from "./i18n";
-import type { Block, BlockProps, ViewMode } from "./model/types";
+import type { Block, BlockProps, Run, ViewMode } from "./model/types";
+import type { FolioPlugin } from "./plugin";
 import type { Skin } from "./skin";
 import type { EditorSelection } from "./store/selection";
-import type { EditorChange, EditorStore, Settings } from "./store/store";
+import type {
+	CommitOptions,
+	EditorChange,
+	EditorStore,
+	Settings,
+} from "./store/store";
 import type { SyncProvider, SyncSession, SyncStatus } from "./sync/http";
 import type { Typography } from "./typography";
 import type { ImageCompression } from "./ui/fileData";
@@ -36,7 +42,7 @@ export type Theme = "light" | "dark" | "auto";
  */
 export type IconSource = string | ReactNode;
 
-/** A button you add to the header or the formatting toolbar. */
+/** A button you add to the header or a toolbar. */
 export interface CustomItem {
 	key: string;
 	/** Tooltip / accessible name. A message key or literal text. */
@@ -44,11 +50,18 @@ export interface CustomItem {
 	icon?: IconSource;
 	/** Optional text shown next to the icon. */
 	label?: string;
-	onClick(editor: FolioAPI, event: MouseEvent): void;
+	onClick?(editor: FolioAPI, event: MouseEvent): void;
+	/** Name of a plugin's panel that it opens, and closes when that is open. */
+	panel?: string;
 	/** Highlighted state, re-evaluated on every editor update. */
 	active?(editor: FolioAPI): boolean;
 	disabled?(editor: FolioAPI): boolean;
+	/** False: it is not there now, such as away from the blocks it is for. */
+	visible?(editor: FolioAPI): boolean;
 }
+
+/** The `key` of a plugin's button, to put it where you want it in a list. */
+export type PluginItemName = string & {};
 
 /** Built-in formatting-toolbar items; "|" draws a separator. */
 export type ToolbarItemName =
@@ -83,7 +96,7 @@ export type ToolbarItemName =
 	| "undo"
 	| "redo"
 	| "|";
-export type ToolbarItem = ToolbarItemName | CustomItem;
+export type ToolbarItem = ToolbarItemName | CustomItem | PluginItemName;
 
 /** Built-in header items; "|" draws a separator, "spacer" pushes the rest right. */
 export type HeaderItemName =
@@ -102,7 +115,7 @@ export type HeaderItemName =
 	| "theme"
 	| "|"
 	| "spacer";
-export type HeaderItem = HeaderItemName | CustomItem;
+export type HeaderItem = HeaderItemName | CustomItem | PluginItemName;
 
 export const DEFAULT_TOOLBAR: ToolbarItem[] = [
 	"insert",
@@ -170,7 +183,7 @@ export type ImageToolbarItemName =
 	| "download"
 	| "|";
 /** A button you add to the image toolbar; `onClick` also gets the image's block. */
-export interface CustomImageItem extends Omit<CustomItem, "onClick"> {
+export interface CustomImageItem extends Omit<CustomItem, "onClick" | "panel"> {
 	onClick(editor: FolioAPI, event: MouseEvent, block: Block): void;
 }
 export type ImageToolbarItem = ImageToolbarItemName | CustomImageItem;
@@ -260,7 +273,10 @@ export type KeyboardToolbarItemName =
 	/** Opens the kinds of block to turn the current or selected blocks into. */
 	| "turnInto"
 	| "delete";
-export type KeyboardToolbarItem = KeyboardToolbarItemName | CustomItem;
+export type KeyboardToolbarItem =
+	| KeyboardToolbarItemName
+	| CustomItem
+	| PluginItemName;
 export type KeyboardToolbarItems = Record<
 	KeyboardToolbarContext,
 	KeyboardToolbarItem[]
@@ -745,6 +761,12 @@ export interface FolioOptions {
 	emojis?: boolean | EmojiGroup[];
 	/** The user's stickers, a second part of the emoji panel. Default: none. */
 	stickers?: StickerOptions;
+	/**
+	 * What features of their own add: block types and changes to them, buttons,
+	 * panels, "/" items, shortcuts, input rules, texts. Create the objects once,
+	 * outside of rendering; the list may change while the editor is open.
+	 */
+	plugins?: readonly FolioPlugin[];
 	/** Confirmation for destructive file actions. Default: window.confirm. */
 	confirm?(message: string): boolean | Promise<boolean>;
 }
@@ -773,6 +795,28 @@ export interface FolioVersion {
 	characters: number;
 }
 
+/** What `updateBlocks` changes; what is left out stays. */
+export interface BlockChange {
+	/** Another type. The text stays where the new type has text. */
+	type?: string;
+	/** Merged into the props; `undefined` takes one away. */
+	props?: BlockProps;
+	/** The text. */
+	content?: Run[];
+}
+
+export interface OpenPanelOptions {
+	/**
+	 * What it opens next to. On a phone, while the keyboard toolbar is there, it
+	 * opens with the toolbar instead. Default: the first block it is about.
+	 */
+	anchor?: Element;
+	/** The blocks it is about. Default: those at the caret or selected, always. */
+	blockIds?: string[];
+	/** Handed to the panel as it is. */
+	data?: unknown;
+}
+
 /** Imperative handle of an editor instance. */
 export interface FolioAPI {
 	readonly store: EditorStore;
@@ -781,6 +825,8 @@ export interface FolioAPI {
 	/** The sync session when the `sync` option is set: status, `pull()`, `flush()`. */
 	readonly sync: SyncSession | null;
 	readonly t: Translate;
+	/** The `locale` option, to write dates and numbers by. */
+	readonly locale: string;
 
 	/** The document as Markdown, generated on demand and cached until the next change. */
 	getMarkdown(): string;
@@ -807,6 +853,35 @@ export interface FolioAPI {
 	focus(position?: "start" | "end"): void;
 	undo(): void;
 	redo(): void;
+	getBlock(id: string): Block | undefined;
+	/** The selected blocks, or the one with the caret, or that had it last. */
+	getTargets(): Block[];
+	/**
+	 * Change blocks in one undo step. With a function, what it returns for each
+	 * (null: nothing). The caret and the keyboard stay as they are.
+	 */
+	updateBlocks(
+		ids: readonly string[],
+		change: BlockChange | ((block: Block) => BlockChange | null),
+		options?: CommitOptions,
+	): void;
+	/** Bring a block into view, and out of hiding. */
+	scrollToBlock(id: string): void;
+	isReadOnly(): boolean;
+	/** Open a panel of a plugin, by its name. */
+	openPanel(name: string, options?: OpenPanelOptions): void;
+	/** Close whichever panel of a plugin is open. */
+	closePanel(): void;
+	/**
+	 * Leave blocks out of the editor's view, such as what is folded. They stay in
+	 * the document, its Markdown and the preview, and the caret steps over them.
+	 * Each `owner` (a plugin's name) has its own list; a new one replaces it.
+	 */
+	setHidden(owner: string, ids: Iterable<string>): void;
+	/** Not shown now. The block with the caret always is. */
+	isHidden(id: string): boolean;
+	/** Have slots and buttons look again, after a change outside the document. */
+	refresh(): void;
 	/** Insert a block after the current one (or at the end). */
 	insertBlock(type: string, props?: BlockProps): void;
 	/** Convert the current / selected blocks; toggles back to text. */

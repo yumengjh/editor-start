@@ -8,6 +8,8 @@ import { useEditor, useRuntime } from "./context";
 import { Dropdown, keepFocus, MenuItem } from "./Dropdown";
 import { type Anchor, buttonAnchor } from "./floating";
 import { type IconComponent, Icons } from "./icons";
+import { placeItems } from "./plugins/place";
+import { useButtons } from "./plugins/useButtons";
 import {
 	AlignSelect,
 	ColorControl,
@@ -44,8 +46,9 @@ export const BLOCK_BUTTONS: Record<
 	codeBlock: { type: "code", Icon: Icons.Code, label: "blocks.code" },
 };
 
-export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
+export function FormatToolbar({ items: listed }: { items: ToolbarItem[] }) {
 	const runtime = useRuntime();
+	const items = placeItems(listed, useButtons(), (button) => button.in.toolbar);
 	const { store, t, mac } = runtime;
 	const canUndo = useEditor((s) => s.canUndo);
 	const canRedo = useEditor((s) => s.canRedo);
@@ -136,9 +139,11 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 					<InsertMenu
 						disabled={readOnly}
 						onPick={(it, anchor) =>
-							it.action
-								? runtime.emoji.current?.(anchor)
-								: insert(it.type, it.props, it.id)
+							it.run
+								? it.run(runtime.api)
+								: it.action
+									? runtime.emoji.current?.(anchor)
+									: insert(it.type, it.props, it.id)
 						}
 					/>
 				);

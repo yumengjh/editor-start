@@ -53,6 +53,7 @@ export {
 	allSchemas,
 	type BlockSchema,
 	createBlock,
+	extendSchema,
 	getSchema,
 	hasContent,
 	indentOf,
@@ -61,9 +62,30 @@ export {
 	newId,
 	type ParseContext,
 	registerSchema,
+	type SchemaExtension,
 	type SerializeContext,
 } from "./model/schema";
 export * from "./model/types";
+export {
+	type BlockDefinition,
+	type BlockExtension,
+	type BlockLook,
+	type DomBlockContext,
+	type DomBlockInstance,
+	type DomRender,
+	type DomSlot,
+	definePlugin,
+	type FolioPlugin,
+	type InputRule,
+	installPlugin,
+	type KeyCommand,
+	type PanelContext,
+	type Place,
+	type PluginButton,
+	type PluginPanel,
+	type PluginSlashItem,
+	type SlotName,
+} from "./plugin";
 export * as commands from "./store/commands";
 export type { DocStats, OutlineItem } from "./store/derived";
 export { createStorage, type Storage } from "./store/persist";

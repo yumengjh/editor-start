@@ -193,6 +193,68 @@ test("the box and the line through a finished to-do go by the size of the text",
 	);
 });
 
+test("the next to-do goes on in the size of the text, also what is composed", async ({
+	page,
+	context,
+}) => {
+	await open(page);
+	const field = paragraph(page).first();
+	await field.click();
+	await field.evaluate((el) => {
+		const data = new DataTransfer();
+		data.setData("text/plain", '- [ ] <span style="font-size: 28px">one</span>\n- [ ] x');
+		el.dispatchEvent(
+			new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+		);
+	});
+	const one = page.locator(".fo-tb-todo.sized", { hasText: "one" });
+	await one.locator("[data-rich]").click();
+	await page.keyboard.press("Enter");
+	const next = page.locator(".fo-tb-todo:focus-within");
+	const height = async () => (await box(next.locator(".fo-todo-box"))).height;
+	const size = () =>
+		next.locator("[data-rich]").evaluate((el) => {
+			const text = el.querySelector("span") ?? el;
+			return getComputedStyle(text).fontSize;
+		});
+	/** The middle of the box from the top of the line, in one go: the page may be scrolling. */
+	const middle = () =>
+		next.evaluate((el) => {
+			const [mark, line] = [".fo-todo-box", "[data-rich]"].map((part) =>
+				(el.querySelector(part) as Element).getBoundingClientRect(),
+			);
+			return mark.top + mark.height / 2 - line.top;
+		});
+	// Before anything is written, and it does not jump when it is.
+	await expect(next.locator("[data-rich]")).toHaveText("");
+	expect(await height()).toBeCloseTo(28, 0);
+	expect(await size()).toBe("28px");
+	const empty = await middle();
+	const cdp = await context.newCDPSession(page);
+	await cdp.send("Input.imeSetComposition", { text: "er", selectionStart: 2, selectionEnd: 2 });
+	expect(await height()).toBeCloseTo(28, 0);
+	await cdp.send("Input.insertText", { text: "二" });
+	await expect(next.locator("[data-rich] span")).toHaveText("二");
+	expect(await size()).toBe("28px");
+	expect(Math.abs((await middle()) - empty)).toBeLessThan(1.5);
+
+	// Typed, then all of it deleted and written again.
+	await page.keyboard.press("Enter");
+	await page.keyboard.type("3");
+	await expect(next.locator("[data-rich] span")).toHaveText("3");
+	await page.keyboard.press("Backspace");
+	await page.keyboard.type("4");
+	expect(await size()).toBe("28px");
+
+	// Enter on an empty one ends the list, and the size with it.
+	await page.keyboard.press("Enter");
+	await page.keyboard.press("Enter");
+	await page.keyboard.type("after");
+	const after = paragraph(page).filter({ hasText: "after" });
+	await expect(after).toHaveText("after");
+	await expect(after.locator("span")).toHaveCount(0);
+});
+
 test("where the tools do not fit, the wheel slides them", async ({ page }) => {
 	await page.setViewportSize({ width: 760, height: 700 });
 	await open(page);

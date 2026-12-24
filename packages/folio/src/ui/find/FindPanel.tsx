@@ -49,6 +49,9 @@ export default function FindPanel({
 		if (nextIndex >= 0) current = nextIndex;
 	}
 	const active = matches[current];
+	const hidden = useEditor((s) =>
+		Boolean(active && s.hidden.has(active.block.id)),
+	);
 
 	const move = (direction: number) => {
 		if (!matches.length) return;
@@ -64,6 +67,8 @@ export default function FindPanel({
 	useLayoutEffect(() => {
 		const workspace = root.current?.querySelector(":scope > .fo-workspace");
 		if (!workspace || !active) return;
+		// Shown first, and looked for once it is there.
+		if (hidden) return store.reveal(active.block.id);
 		const getScroller = () =>
 			workspace.querySelector<HTMLElement>(".fo-editor-scroller");
 		const watch = (scroller: HTMLElement) => {
@@ -97,7 +102,7 @@ export default function FindPanel({
 			observer.disconnect();
 			dispose?.();
 		};
-	}, [active, panel, root, store]);
+	}, [active, hidden, panel, root, store]);
 
 	return (
 		<search ref={panel} className="fo-find" aria-label={t("find.title")}>

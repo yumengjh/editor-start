@@ -99,6 +99,10 @@ export interface EditorState {
 	canRedo: boolean;
 	/** Bumps on every document change. */
 	revision: number;
+	/** Blocks that are in the document and not shown, see `setHidden`. */
+	hidden: ReadonlySet<string>;
+	/** Bumps when what plugins show may have changed without the document. */
+	refreshes: number;
 }
 
 /**
@@ -188,6 +192,8 @@ type BlockScroller = (
 	afterAlign?: () => void,
 ) => boolean;
 
+const NONE: ReadonlySet<string> = new Set();
+
 const COALESCE_MS = 900;
 /** How long `joinNext` waits for the commit it joins. */
 const JOIN_MS = 60_000;
@@ -223,8 +229,15 @@ export class EditorStore {
 	private readonly documentIndex: DocumentIndex;
 	private blockScroller: BlockScroller | null = null;
 	private projection: Projection | null = null;
+	private hiddenBy = new Map<string, ReadonlySet<string>>();
 	private sourceSync?: SourceSync;
 	private sourceDraftListeners = new Set<() => void>();
+	/**
+	 * By block: the size that text begins with while there is none. The next
+	 * item of a list goes on in the size of the one before. Not in the document,
+	 * which keeps sizes with the text that has them.
+	 */
+	readonly startSizes = new Map<string, string>();
 	/** The caret, or where it was last: undo puts it back there. */
 	caret: FocusTarget | null = null;
 
@@ -241,6 +254,8 @@ export class EditorStore {
 			canUndo: false,
 			canRedo: false,
 			revision: 0,
+			hidden: NONE,
+			refreshes: 0,
 		};
 	}
 
@@ -353,6 +368,54 @@ export class EditorStore {
 
 	isActive(id: string): boolean {
 		return this.state.activeId === id;
+	}
+
+	/* ------------------------------- hidden ------------------------------- */
+
+	/**
+	 * Leave blocks out of the block editor, such as what is folded or done. They
+	 * stay in the document, in its Markdown and in the preview. Each `owner` has
+	 * a list of its own; giving a new one replaces it, an empty one ends it.
+	 */
+	setHidden(owner: string, ids: Iterable<string>) {
+		const own = new Set(ids);
+		const before = this.hiddenBy.get(owner) ?? NONE;
+		if (own.size === before.size && [...own].every((id) => before.has(id)))
+			return;
+		if (own.size) this.hiddenBy.set(owner, own);
+		else this.hiddenBy.delete(owner);
+		const lists = [...this.hiddenBy.values()];
+		this.set({
+			hidden:
+				lists.length < 2
+					? (lists[0] ?? NONE)
+					: new Set(lists.flatMap((list) => [...list])),
+		});
+	}
+
+	/** Not shown now. What is being written in stays until the caret leaves it. */
+	isHidden(id: string | undefined): boolean {
+		return (
+			id !== undefined &&
+			this.state.hidden.has(id) &&
+			this.state.activeId !== id
+		);
+	}
+
+	/** Show one block again, such as a match of a search, until its owner says otherwise. */
+	reveal(id: string) {
+		if (!this.state.hidden.has(id)) return;
+		for (const [owner, ids] of [...this.hiddenBy])
+			if (ids.has(id))
+				this.setHidden(
+					owner,
+					[...ids].filter((each) => each !== id),
+				);
+	}
+
+	/** Have plugins look again: something they show changed outside the document. */
+	refresh() {
+		this.set({ refreshes: this.state.refreshes + 1 });
 	}
 
 	/* ----------------------------- markdown ------------------------------- */
@@ -1078,6 +1141,7 @@ export class EditorStore {
 
 	/** Focus a block now if it is mounted, otherwise after the next render. */
 	focus(blockId: string, position: FocusPosition) {
+		this.reveal(blockId);
 		const handler = this.focusHandlers.get(blockId);
 		if (handler) {
 			this.pendingFocus = null;

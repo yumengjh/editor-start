@@ -32,10 +32,17 @@ import {
 	type ToolbarItem,
 	type VersionsOptions,
 } from "./options";
+import type { FolioPlugin } from "./plugin";
 import { enhanceHtml } from "./render/enhance";
 import { type Skin, withSkin } from "./skin";
 import { prepareStickers } from "./stickers";
-import { focusEnd, insertBlock, setBlocksType } from "./store/commands";
+import {
+	focusEnd,
+	insertBlock,
+	setBlocksType,
+	targetBlockIds,
+	updateBlocks,
+} from "./store/commands";
 import { connectHost, type HostConnection, type SaveState } from "./store/host";
 import { createStorage, type Storage } from "./store/persist";
 import { whenIdle } from "./store/schedule";
@@ -73,6 +80,11 @@ import { InlineToolbar } from "./ui/InlineToolbar";
 import { Icons, SkinIcons } from "./ui/icons";
 import { useKeyboardToolbar } from "./ui/keyboard/useKeyboardToolbar";
 import { LazyBoundary } from "./ui/LazyPart";
+import { gather } from "./ui/plugins/extras";
+import { PluginHost } from "./ui/plugins/PluginHost";
+import { PanelController } from "./ui/plugins/panels";
+import { placeItems } from "./ui/plugins/place";
+import { useButtons } from "./ui/plugins/useButtons";
 import { richControllers } from "./ui/RichText";
 import { SlashMenu } from "./ui/SlashMenu";
 import { StickerToolbar } from "./ui/StickerToolbar";
@@ -105,6 +117,8 @@ export interface FolioEditorProps extends FolioOptions {
 const isMac = () =>
 	typeof navigator !== "undefined" &&
 	/Mac|iPhone|iPad/.test(navigator.platform);
+const sameItems = (a: readonly unknown[], b: readonly unknown[]) =>
+	a.length === b.length && a.every((item, i) => item === b[i]);
 const keyOf = (value: unknown) =>
 	value === undefined ? "" : JSON.stringify(value);
 
@@ -294,6 +308,14 @@ function EditorRoot({
 }: EditorRootProps & { storage?: Storage | null; draft?: Draft }) {
 	const propsRef = useRef(props);
 	propsRef.current = props;
+	/* ------------------------------ plugins ------------------------------- */
+	// Before the document is read: what they add to Markdown is known then.
+	const pluginsRef = useRef<readonly FolioPlugin[]>([]);
+	if (!sameItems(pluginsRef.current, props.plugins ?? []))
+		pluginsRef.current = props.plugins ?? [];
+	const plugins = pluginsRef.current;
+	const extras = useMemo(() => gather(plugins), [plugins]);
+
 	const instanceId = useId().replace(/[^\w-]/g, "");
 
 	/* ------------------------------- store -------------------------------- */
@@ -353,10 +375,11 @@ function EditorRoot({
 		const translator = createTranslator({
 			locale: props.locale,
 			messages: props.messages,
+			plugins,
 			translate: (key, vars) => propsRef.current.translate?.(key, vars),
 		});
 		return translator;
-	}, [props.locale, messagesKey]);
+	}, [props.locale, messagesKey, plugins]);
 
 	/* ------------------------------ runtime ------------------------------- */
 	const rootRef = useRef<HTMLDivElement | null>(null);
@@ -407,6 +430,7 @@ function EditorRoot({
 			placeholder: props.placeholder,
 			attachments: Boolean(props.attachments ?? true),
 			emojis: Boolean(props.emojis ?? true) || Boolean(props.stickers),
+			pluginItems: extras.slash,
 			keyboardToolbar: keyboardBar.enabled,
 			dropImport: props.dropImport !== false,
 			codeBlock: {
@@ -427,6 +451,7 @@ function EditorRoot({
 			props.placeholder,
 			Boolean(props.attachments ?? true),
 			Boolean(props.emojis ?? true) || Boolean(props.stickers),
+			extras,
 			keyboardBar.enabled,
 			props.dropImport,
 			props.codeBlock?.wrap,
@@ -455,6 +480,7 @@ function EditorRoot({
 	);
 	useEffect(() => () => uploads.dispose(), [uploads]);
 
+	const [panels] = useState(() => new PanelController(store));
 	const [help, setHelp] = useState(false);
 	const openFind = useRef<(() => void) | null>(null);
 	const fileInput = useRef<HTMLInputElement>(null);
@@ -500,6 +526,9 @@ function EditorRoot({
 			get t() {
 				return tRef.current;
 			},
+			get locale() {
+				return propsRef.current.locale ?? "en";
+			},
 			getMarkdown: () => store.getMarkdown(),
 			setMarkdown: (markdown, o) =>
 				handle.setBlocks(parseMarkdown(markdown), o),
@@ -524,6 +553,24 @@ function EditorRoot({
 			},
 			undo: () => store.undo(),
 			redo: () => store.redo(),
+			getBlock: (id) => store.get(id),
+			getTargets: () =>
+				targetBlockIds(store)
+					.map((id) => store.get(id))
+					.filter((block): block is Block => block !== undefined),
+			updateBlocks: (ids, change, options) =>
+				updateBlocks(store, ids, change, options),
+			scrollToBlock: (id) => {
+				store.reveal(id);
+				store.scrollToBlock(id, "center");
+			},
+			isReadOnly: () => Boolean(propsRef.current.readOnly),
+			openPanel: (name, options = {}) =>
+				panels.open(name, options, rootRef.current),
+			closePanel: panels.close,
+			setHidden: (owner, ids) => store.setHidden(owner, ids),
+			isHidden: (id) => store.isHidden(id),
+			refresh: () => store.refresh(),
 			insertBlock: (type, blockProps) => insertBlock(store, type, blockProps),
 			setBlockType: (type, blockProps) =>
 				setBlocksType(store, type, blockProps),
@@ -623,6 +670,8 @@ function EditorRoot({
 			api,
 			t,
 			options: viewOptions,
+			extras,
+			panels,
 			root: rootRef,
 			layer,
 			slash,
@@ -654,6 +703,8 @@ function EditorRoot({
 			api,
 			t,
 			viewOptions,
+			extras,
+			panels,
 			layer,
 			slash,
 			uploads,
@@ -830,6 +881,17 @@ function EditorRoot({
 						uploads.insertAfter(null, files);
 				}}
 			>
+				<input
+					ref={fileInput}
+					type="file"
+					accept=".md,.markdown,.txt,text/markdown,text/plain"
+					hidden
+					onChange={(e) => {
+						void importFile(e.target.files?.[0]);
+						e.target.value = "";
+					}}
+				/>
+				<PluginHost sibling={fileInput} />
 				{headerItems.length ? (
 					<Header
 						items={headerItems}
@@ -882,16 +944,6 @@ function EditorRoot({
 				{dragFile ? (
 					<div className="fo-drop-overlay">{t("file.drop")}</div>
 				) : null}
-				<input
-					ref={fileInput}
-					type="file"
-					accept=".md,.markdown,.txt,text/markdown,text/plain"
-					hidden
-					onChange={(e) => {
-						void importFile(e.target.files?.[0]);
-						e.target.value = "";
-					}}
-				/>
 				<Find opener={openFind} shortcut={props.shortcuts !== false} />
 			</Frame>
 		</RuntimeContext.Provider>
@@ -1056,7 +1108,9 @@ function Header(props: {
 		return store.getTitle() || t("untitled");
 	});
 	const mod = mac ? "⌘" : "Ctrl+";
-	const groups = splitGroups(props.items);
+	const groups = splitGroups(
+		placeItems(props.items, useButtons(), (button) => button.in.header),
+	);
 
 	const toggle = (
 		key: "toolbar" | "outline" | "focusMode",

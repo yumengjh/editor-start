@@ -10,6 +10,7 @@
 - **`packages/server/`**：文档服务核心 `@yumg/yueditor-server`，给编辑器提供增量同步、冲突检测、服务端版本与恢复。它不是一个后端应用，而是一组嵌进宿主后端的函数：Web 标准的 `Request → Response` 处理器，可挂到 Hono、Express 等框架上，存储可用内存、SQLite（`node:sqlite`）或 PostgreSQL，鉴权由宿主决定。接入方式见 [packages/server/README.md](packages/server/README.md)。
 - **`packages/server-rs/`**：同一个文档服务核心的 Rust 实现 `yueditor-server`（尚未发布到 crates.io），协议和 SQLite 的表与上面相同，给 Rust 后端和内存小的服务器用。路由接在 axum 上，也可以不用 axum；还能存大文件（服务器的目录或 S3），端到端加密的同步要用它；还没有服务端版本和 PostgreSQL。见 [packages/server-rs/README.md](packages/server-rs/README.md)。
 - **`packages/board/`**：无限画布画板 `@yumg/yueboard`（尚未发布到 npm），风格类似 iOS 的无边记：手写、便笺、形状、连线、文本和图片。零依赖，可以单独使用（原生、React、Vue、CDN），也可以作为一个块放进编辑器。用法见 [packages/board/README.md](packages/board/README.md)。
+- **`packages/todo/`**：待办插件 `@yumg/yuetodo`（尚未发布到 npm），给编辑器的待办加上日期、重要、步骤进度和收起已完成，还能从文档里取出所有待办。零依赖，只用公开的插件接口。见 [packages/todo/README.md](packages/todo/README.md)。
 - **`packages/float-glass/`**：主题包“浮岛” `@yumg/float-glass`（尚未发布到 npm），从笔记应用[鱼忘](https://github.com/yumengjh/yuwang)抽出来的整套界面：毛玻璃浮岛、细线条图标、从按钮里长出来的面板。给编辑器换外观，也能单独用来做应用界面（CSS、图标、React 组件）。见 [packages/float-glass/README.md](packages/float-glass/README.md)。
 - **`packages/emoji/`**：可选的安卓 emoji 字体 `@yumg/yueditor-emoji`（尚未发布到 npm），让各种设备上的 emoji 看起来一样，用到哪些才下载哪些。见 [packages/emoji/README.md](packages/emoji/README.md)。
 - **`src/`**：基于 TanStack Start 模板的演示站。它像普通项目一样通过 `@folio/editor/react` 引入编辑器（`src/components/EditorPage.tsx`；`@folio/editor` 是指向 `packages/folio/src` 的别名），并负责路由、SEO、页面主题和语言切换。中文站点在 `/`，英文站点在 `/en`；文档自动保存在浏览器的 IndexedDB。`/board` 是单独使用的画板（`src/routes/board.tsx`），编辑器的 `/` 菜单里也有画板。整站有两种外观：浮岛和编辑器自带的，顶栏右边的调色板按钮切换，选择记在浏览器里（`src/lib/skin.ts`，第一次打开用哪种是里面的 `FIRST_SKIN`）；网址加 `?skin=float-glass` 或 `?skin=default` 可以临时指定。
@@ -61,7 +62,7 @@ pnpm dev                 # http://localhost:3000
 | --- | --- |
 | 模式 | 所见即所得、双栏对照（源码 ⇄ 渲染，滚动与光标双向同步）、源码（高亮 + 行号）、预览；`Ctrl/⌘ + ⇧ + 1–4` 切换 |
 | 块类型 | 正文、标题 1–6、无序 / 有序 / 待办列表（可嵌套）、引用、提示框（4 种）、代码块（选语言、GitHub 配色的语法高亮、自动换行、行号、行高亮、折叠、一键复制）、表格（合并单元格、单元格背景色、表头底色和外边框可选）、图片、附件、分割线 |
-| 行内格式 | 粗体、斜体、下划线、删除线、行内代码、链接、文字颜色、背景色、字号；选中文字出现浮动工具栏 |
+| 行内格式 | 粗体、斜体、下划线、删除线、行内代码、链接、文字颜色、背景色、字号（列表和待办换行后沿用）；选中文字出现浮动工具栏 |
 | 工具栏 | 顶部固定工具栏：块类型、行内格式、列表 / 引用、插入表格 / 图片 / 附件 / 表情 / 分割线；源码模式下插入 Markdown 语法；项目可配置、可加自定义按钮 |
 | 手机 | 键盘上方的工具栏跟着光标变化（正文、选中文字、列表、表格、代码、图片），插入、文字样式、表格和表情面板代替键盘显示，按钮可配置；点按钮、点输入框不会放大页面（`touchZoom` 配置）；把系统选择手柄拖出一个块即可跨块精确选字，点“选择块”扩展为占到的所有整块，也可以拖圆点增减，再一起移动、转换、复制或删除；拖单元格角上的圆点选中多个单元格；适配手机键盘的回车、退格、组合输入和 iPhone 智能标点 |
 | Markdown 快捷输入 | 行首 `# ` `- ` `1. ` `[] ` `> ` `!> `，回车触发 ```` ``` ````，空行里输入 `---` 直接变成分割线；行内 `**粗体**` `*斜体*` `` `代码` `` `~~删除~~` |
@@ -74,6 +75,8 @@ pnpm dev                 # http://localhost:3000
 | 图片与附件 | 粘贴、拖入、选择文件或填自己的地址，可一次多个；存放方式由宿主的 `uploadImage` / `uploadFile` 决定，显示上传状态，失败可重试；图片可调宽度、对齐、替代文字，可更换、看大图、下载，工具栏可配置；存进文档的大图先压缩 |
 | 表情 | 工具栏或 `/` 菜单打开，中英文搜索、最近使用，可换成自己的列表，也可以统一用安卓的样式（`emojiFont`），读者在“显示设置”里能换回系统的 |
 | 贴纸（可选） | 接上自己的贴纸包（`stickers`）后，表情面板里多出“贴纸”：独占一行，或自由摆放在文字上面、下面，可缩放、旋转、翻转；添加时可以裁剪、抠图、压缩，GIF 保留动画；自动抠图可以接系统能力或自己的服务（`cutout`） |
+| 待办（可选） | 装上待办插件后，待办可以设日期、标重要、看步骤进度，收起已完成的；Markdown 用 Obsidian Tasks 的写法 |
+| 插件 | 一个对象里写好新的块、对已有块的改动、按钮、面板、`/` 菜单项、快捷键、输入规则和文案，交给 `plugins` 选项 |
 | 剪贴板 | 选中块复制为 Markdown + HTML；从网页、AI 对话（ChatGPT、Claude 等）、Word、Excel、VS Code 和手机 app 粘贴，标题、列表、代码块（含语言）、表格、引用、图片和行内格式都保留；手机上只有纯文本时也按行分段，识别 `•` 列表；表格粘进单元格会往右往下填；粘贴图片和其他文件；粘贴链接到选区即生成链接。细节见 [packages/folio/README.md](packages/folio/README.md) 的“粘贴”一节 |
 | 按需加载 | 版本历史、虚拟滚动、源码与双栏视图、查找面板、表情面板、制作贴纸的页面第一次用到时才下载，键盘工具栏只在触屏设备上下载，首次下载约 158 KB（gzip，不含 React）；下载慢时显示提示，失败可以重试；服务端渲染时只输出占位 |
 | 其他 | 自动保存（IndexedDB，每个块一条记录，只写改动的块）、撤销 / 重做（连续输入合并为一步）、大纲、字数 / 字符 / 阅读时间统计、专注模式、打字机滚动、宽屏、衬线字体、导入 `.md`（支持拖入）、导出 Markdown / HTML |
@@ -102,13 +105,15 @@ packages/folio/src/
 │   ├── selection/  跨块选区：模型、输入接管、绘制
 │   ├── find/       全文查找
 │   ├── versions/   历史面板与对比视图（entry.tsx 在主包，面板按需下载）
+│   ├── plugins/    插件：收集各项、面板、快捷键、按钮位置
 │   ├── keyboard/   手机键盘工具栏：场景与按钮、面板、键盘高度（按需下载）
 │   ├── LazyPart.tsx 按需下载部分的加载提示、失败提示与重试
 │   └── lazyImport.ts 下载失败后可重试的 import()
 ├── modular/ features/  模块化入口：DOM 编辑底座与按子路径导入的功能、界面
 ├── FolioEditor.tsx 组件：配置解析、顶栏、存储、快捷键、实例方法
 ├── vanilla.tsx     createEditor()
-├── define.tsx      defineBlock()：自定义块（React 组件或纯 DOM 渲染函数）
+├── plugin.ts       插件的类型与 installPlugin()（不含 React）
+├── define.tsx      defineBlock()、extendBlock()：自定义块与扩展已有的块（React 组件或纯 DOM）
 ├── options.ts      配置项与 API 类型
 └── style.css       全部样式（作用域内的变量与 reset）
 
@@ -127,6 +132,14 @@ packages/server-rs/
 ├── src/storage/    存储接口 DocStore，内存与 SQLite（feature `sqlite`）
 ├── examples/serve.rs  试用和对照测试用的小服务
 └── conformance.test.ts  把同样的请求发给两个核心，比较回答
+
+packages/todo/src/
+├── plugin.ts       todoPlugin()：插件对象，状态按编辑器分开
+├── tasks.ts dates.ts  入口 /tasks：从块里取出待办、分组、日期计算
+├── markdown.ts     `📅 2026-12-30 ⏫` 的读写
+├── finished.ts     哪些已完成的待办可以收起
+├── panel.ts        日期面板
+└── style.css       全部样式（`yt-` 前缀）
 
 packages/board/src/
 ├── index.ts        入口：createBoard、openBoard、数据与导出
@@ -176,7 +189,16 @@ import "@yumg/yueboard/style.css";
 defineBlock(boardBlock());
 ```
 
-视图也可以是 React 组件；不提供 `toMarkdown` 时，块以 ```` ```block:<type> ```` 加 JSON 的形式无损保存在 Markdown 中。详见包文档。
+给已有的块加字段和外观，或者还要加按钮、面板、快捷键，写成插件，待办插件就是这样：
+
+```ts
+import { todoPlugin } from "@yumg/yuetodo";
+import "@yumg/yuetodo/style.css";
+
+createEditor(el, { plugins: [todoPlugin()] });
+```
+
+视图也可以是 React 组件；不提供 `toMarkdown` 时，块以 ```` ```block:<type> ```` 加 JSON 的形式无损保存在 Markdown 中。接口的完整说明见[包文档的“插件”](packages/folio/README.md#插件)。
 
 ## 命令
 
@@ -190,6 +212,7 @@ defineBlock(boardBlock());
 | `cd packages/folio && pnpm build` | 构建编辑器包（按需分包 ESM、单文件 ESM、CDN IIFE/UMD、样式和类型声明） |
 | `cd packages/server && pnpm build` | 构建服务核心包（ESM 与类型声明；先构建编辑器包，类型声明要用它的） |
 | `cd packages/board && pnpm build` | 构建画板包（ESM、CDN IIFE、样式和类型声明） |
+| `cd packages/todo && pnpm build` | 构建待办插件（ESM、样式和类型声明） |
 | `cd packages/float-glass && pnpm build` | 构建主题包（ESM、样式和类型声明） |
 | `cd packages/server-rs && cargo test` | Rust 服务核心的单元测试；先 `cargo build --release --example serve`，`pnpm test` 就会连同与 TypeScript 核心的对照测试一起跑，否则跳过 |
 | `pnpm typecheck` | TypeScript 检查 |
@@ -220,6 +243,7 @@ defineBlock(boardBlock());
 - [移动端键盘工具栏与原生 app 接入](docs/design/2026-12-23-mobile-keyboard-toolbar.md)：网页版的布局、按钮顺序与键盘处理（已实现），原生工具栏的接口与消息协议（设计）
 - [表情的样式、贴纸与图片裁剪](docs/design/2026-12-23-emoji-and-stickers.md)：表情字体的格式、按需下载的分组和各系统的差别；贴纸的数据、操作和面板接口；裁剪、抠图、压缩的做法。
 - [画板（Yueboard）](docs/design/2026-12-23-board.md)：为什么是独立的包、绘制与笔迹的存法、在文档里全屏编辑、有意没做的部分
+- [插件接口与待办插件](docs/design/2026-12-24-plugins.md)：为什么给已有的块加内容而不是另做一种、哪些整页生效、插槽和面板怎么摆放、隐藏块的规则、没有采用的做法
 - [浮岛主题包与外观接口](docs/design/2026-12-24-float-glass-theme.md)：为什么加 `skin` 选项、哪些没有采用、样式怎么组织
 - [浮岛毛玻璃（Float Glass）UI 设计规范](docs/design/float-glass-ui.md)：画板的界面风格，给其他项目和 agent 复用：令牌、组件、弹层、动效、图标、检查清单，以及画板全部功能与细节
 - [超大文档编辑设计](docs/design/2026-12-08-large-doc-collab-design.md)：块模型、虚拟滚动、版本与块级 diff、跨块选区与输入法；协作部分只是预留

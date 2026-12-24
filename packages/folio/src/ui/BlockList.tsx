@@ -8,7 +8,7 @@ import {
 	useState,
 } from "react";
 import { readCaret } from "../dom/caret";
-import { isMarkdownFile, readClipboard } from "../dom/paste";
+import { isMarkdownFile, type PastePayload, readClipboard } from "../dom/paste";
 import { caretRect } from "../dom/selection";
 import { createBlock, hasContent, newId } from "../model/schema";
 import {
@@ -26,6 +26,7 @@ import { BlockView } from "./BlockView";
 import { startBlockDrag } from "./blockDrag";
 import { useEditor, useRuntime } from "./context";
 import { LoadNotice } from "./LazyPart";
+import { transformPasted } from "./plugins/extras";
 import { TextSelectionController } from "./selection/controller";
 import { stickerBehind } from "./stickers";
 import { TouchSelection } from "./TouchSelection";
@@ -55,8 +56,13 @@ interface Props {
 }
 
 export function BlockList(props: Props) {
-	const { store, options, uploads } = useRuntime();
+	const { store, options, uploads, api, extras } = useRuntime();
 	const readOnly = props.readOnly ?? options.readOnly;
+	/** What is about to be pasted, as the plugins want it. */
+	const paste = useCallback(
+		(payload: PastePayload | null) => transformPasted(extras, payload, api),
+		[extras, api],
+	);
 	const blocks = useEditor((s) => s.blocks);
 	const selection = useEditor((s) => s.selection);
 	const blockSelection = selection?.kind === "blocks";
@@ -579,7 +585,9 @@ export function BlockList(props: Props) {
 		} else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
 			e.preventDefault();
 			const up = e.key === "ArrowUp";
-			const next = blocksNow[up ? first - 1 : last + 1];
+			let at = up ? first - 1 : last + 1;
+			while (store.isHidden(blocksNow[at]?.id)) at += up ? -1 : 1;
+			const next = blocksNow[at];
 			if (next) {
 				// Shift grows the range on the side it moves to.
 				if (e.shiftKey)
@@ -625,7 +633,7 @@ export function BlockList(props: Props) {
 			if (e.defaultPrevented) return;
 			if (!owns() || !e.clipboardData || readOnly) return;
 			e.preventDefault();
-			const payload = readClipboard(e.clipboardData);
+			const payload = paste(readClipboard(e.clipboardData));
 			const range = store.blockRange();
 			if (!payload || !range) return;
 			const files = uploads.prepare(
@@ -662,7 +670,7 @@ export function BlockList(props: Props) {
 			document.removeEventListener("cut", onCut);
 			document.removeEventListener("paste", onPaste);
 		};
-	}, [store, uploads, readOnly]);
+	}, [store, uploads, readOnly, paste]);
 
 	const onDrop = (e: React.DragEvent<HTMLDivElement>) => {
 		if (e.defaultPrevented) return;
@@ -719,6 +727,7 @@ export function BlockList(props: Props) {
 				ordinal={ordinals.get(blocks, index)}
 				readOnly={readOnly}
 				sourceCursor={props.sourceCursor === block.id}
+				live
 				onHandleDown={onHandleDown}
 			/>
 		);

@@ -69,7 +69,7 @@ const GROUPS: SlashItem["group"][] = ["basic", "list", "advanced", "media"];
 
 export function SlashMenu() {
 	const runtime = useRuntime();
-	const { store, t, layer, emoji } = runtime;
+	const { store, t, layer, emoji, api } = runtime;
 	const { options } = runtime;
 	const slashController = runtime.slash;
 	const slash = useEditor((s) => s.slash);
@@ -100,7 +100,7 @@ export function SlashMenu() {
 		(i: number) => {
 			const item = items[i];
 			const current = store.state.slash;
-			if (item?.action && current) {
+			if ((item?.action || item?.run) && current) {
 				const runs = store.get(current.blockId)?.content;
 				store.setSlash(null);
 				if (!runs) return;
@@ -113,11 +113,12 @@ export function SlashMenu() {
 					}),
 					{ focus: { blockId, position: from } },
 				);
-				emoji.current?.(current.rect, { blockId, offset: from });
+				if (item.run) item.run(api);
+				else emoji.current?.(current.rect, { blockId, offset: from });
 			} else if (item && current) applySlashItem(store, current, item);
 			else store.setSlash(null);
 		},
-		[items, store, emoji],
+		[items, store, emoji, api],
 	);
 
 	useEffect(() => {

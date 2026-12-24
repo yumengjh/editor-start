@@ -6,9 +6,11 @@ import {
 	setOffsets,
 } from "../dom/selection";
 import type { MarkKey } from "../model/types";
+import { CustomButton } from "./CustomButton";
 import { owns, type Runtime, useRuntime } from "./context";
 import { type Anchor, floatingPortal, useFloating } from "./floating";
 import { Icons } from "./icons";
+import { useButtons } from "./plugins/useButtons";
 import { type RichController, richControllers } from "./RichText";
 
 interface ToolbarState {
@@ -152,6 +154,7 @@ export function InlineToolbar() {
 		setTimeout(refresh, 0);
 	};
 
+	const buttons = useButtons().filter((button) => button.in.inline);
 	const shown = linking ?? state;
 	const pos = useFloating(ref, shown?.anchor ?? null, {
 		placement: "above",
@@ -235,6 +238,9 @@ export function InlineToolbar() {
 					>
 						<Icons.Link size={16} />
 					</button>
+					{buttons.map((button) => (
+						<CustomButton key={button.key} item={button} keepFocus />
+					))}
 				</>
 			) : null}
 		</div>,

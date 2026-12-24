@@ -17,11 +17,13 @@ import { useTranslation } from "react-i18next";
 import { parseBenchParams } from "../../packages/folio/bench/params";
 import "../../packages/board/src/style.css";
 import "../../packages/emoji/style.css";
+import "../../packages/todo/src/style.css";
 import {
 	type BoardBlockProps,
 	boardBlock,
 } from "../../packages/board/src/block";
 import type { BenchParams } from "../../packages/folio/bench/types";
+import { todoPlugin } from "../../packages/todo/src/index";
 import { localizePath } from "../i18n/routing";
 import { changeSkin, otherSkin, SKIN_ICON, useSkin } from "../lib/skin";
 import { getResolvedTheme } from "../lib/theme";
@@ -31,6 +33,9 @@ import { sampleMarkdown } from "./sample";
 
 // "/" → board: a separate package, added the way any host adds a block.
 defineBlock<BoardBlockProps>(boardBlock({ label: "blocks.board" }));
+
+// Dates, stars and steps for to-dos: a plugin, for this editor only.
+const PLUGINS = [todoPlugin()];
 
 const GLOBE = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>`;
 
@@ -223,6 +228,7 @@ export function EditorPage() {
 				readOnly={readOnly}
 				emojiFont={bench ? undefined : emojiFont}
 				stickers={stickers}
+				plugins={PLUGINS}
 				storageKey={bench ? undefined : "folio"}
 				header={header}
 				toolbarPlacement="top"

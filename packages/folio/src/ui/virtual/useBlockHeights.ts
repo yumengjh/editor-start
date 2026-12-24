@@ -129,7 +129,9 @@ export function useBlockHeights(
 			.createElement("canvas")
 			.getContext("2d");
 		const estimate = (block: Block) =>
-			floats(block) ? 0 : Math.max(1, estimator.estimate(traitsOf(block)));
+			floats(block) || store.isHidden(block.id)
+				? 0
+				: Math.max(1, estimator.estimate(traitsOf(block)));
 		const unregister = store.setHeightEstimator(estimate);
 		let layoutKey: string | undefined;
 		let availableWidth = 0;
@@ -154,7 +156,7 @@ export function useBlockHeights(
 			for (const block of store.state.blocks) {
 				const metrics = initial ? null : tree.metricsOf(block.id);
 				const height =
-					metrics?.measured && !floats(block)
+					metrics?.measured && metrics.height > 0 && !floats(block)
 						? Math.max(1, convert(traitsOf(block), metrics.height))
 						: estimate(block);
 				tree.setMetrics(block.id, { height, measured: false });
@@ -183,6 +185,32 @@ export function useBlockHeights(
 		if (font) refresh.current?.();
 	}, [font]);
 
+	// What is hidden takes no room, also where it is not mounted; what comes
+	// back gets an estimate until it is.
+	useLayoutEffect(() => {
+		if (!enabled || !runtime) return;
+		let before = store.state.hidden;
+		const off = store.subscribe((changed) => {
+			if (!changed.has("hidden")) return;
+			const { hidden } = store.state;
+			const estimator = estimatorOf(runtime);
+			const tree = store.blockTree;
+			for (const id of new Set([...before, ...hidden])) {
+				const block = store.get(id);
+				if (!block || before.has(id) === hidden.has(id)) continue;
+				const height = store.isHidden(id)
+					? 0
+					: Math.max(1, estimator.estimate(runtime.traitsOf(block)));
+				tree.setMetrics(id, { height, measured: false });
+			}
+			before = hidden;
+			setLayoutRevision((revision) => revision + 1);
+		});
+		return () => {
+			off();
+		};
+	}, [enabled, runtime, estimatorOf, store]);
+
 	return useCallback(
 		(measurements: readonly Measurement[]) => {
 			// Measurements come from the virtual list, so the runtime is loaded.
@@ -193,11 +221,12 @@ export function useBlockHeights(
 			for (const { key, height } of measurements) {
 				if (typeof key !== "string" || !Number.isFinite(height)) continue;
 				const block = store.get(key);
-				if (!block || (height <= 0 && !floats(block))) continue;
+				const flat = block && (floats(block) || store.isHidden(key));
+				if (!block || (height <= 0 && !flat)) continue;
 				const previous = tree.metricsOf(key);
 				if (previous.measured && Math.abs(previous.height - height) < 0.5)
 					continue;
-				if (!floats(block)) estimator.learn(traitsOf(block), height);
+				if (!flat) estimator.learn(traitsOf(block), height);
 				tree.setMetrics(key, { height, measured: true });
 			}
 		},

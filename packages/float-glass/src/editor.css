@@ -2014,7 +2014,7 @@
 }
 /* These change the text: its line stays in view between them and the top. */
 .folio-layer[data-skin="float-glass"]
-.fo-dock-popover:not([data-panel="insert"]) {
+.fo-dock-popover:not([data-panel="insert"], [data-panel^="plugin:"]) {
 	max-height: max(
 		200px,
 		calc(var(--fo-room, 60vh) - var(--ui-safe-top) - 124px)

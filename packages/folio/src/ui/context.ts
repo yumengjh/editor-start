@@ -6,6 +6,7 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
+import type { SlashItem } from "../blocks/registry";
 import type { CodeBlockOptions } from "../code/info";
 import type { Translate } from "../i18n";
 import type { FolioAPI, StickerOptions } from "../options";
@@ -14,6 +15,8 @@ import type { EditorState, EditorStore } from "../store/store";
 import { createWatcher, type StateWatcher } from "../store/watch";
 import type { ResolvedVirtual } from "../virtualConfig";
 import type { Anchor } from "./floating";
+import type { Extras } from "./plugins/extras";
+import type { PanelController } from "./plugins/panels";
 import type { Uploads } from "./uploads";
 
 /** Imperative bridge so the focused text block can drive the open slash menu. */
@@ -37,6 +40,8 @@ export interface ViewOptions {
 	placeholder?: string | false;
 	attachments: boolean;
 	emojis: boolean;
+	/** "/" items of plugins, after the registered ones. */
+	pluginItems: readonly SlashItem[];
 	/** The toolbar above the phone keyboard is on. */
 	keyboardToolbar: boolean;
 	/** Dropped Markdown files replace the document instead of being attached. */
@@ -69,6 +74,10 @@ export interface Runtime {
 	api: FolioAPI;
 	t: Translate;
 	options: ViewOptions;
+	/** What this editor's plugins add. */
+	extras: Extras;
+	/** Which of the plugins' panels is open. */
+	panels: PanelController;
 	/** The editor's root element. */
 	root: { current: HTMLElement | null };
 	/** Container for menus and popovers (carries the theme variables). */

@@ -1,3 +1,4 @@
+import { textOf } from "./inline";
 import { floats } from "./sticker";
 import type { Block, BlockProps, Run } from "./types";
 
@@ -58,10 +59,115 @@ export interface MarkdownBlockParser {
 	interruptsParagraph?: boolean;
 }
 
+/**
+ * Changes to a block type that exists already, such as a date on every to-do.
+ * Each function gets what the type itself would do and returns what to do
+ * instead. Blocks are values: return a new one, never change the given one.
+ */
+export interface SchemaExtension<P extends BlockProps = BlockProps> {
+	/** Props a new block of this type has besides its own. */
+	defaults?(): Partial<P>;
+	/** `markdown`: what the type writes. For a list item only its text. */
+	toMarkdown?(markdown: string, block: Block<P>, ctx: SerializeContext): string;
+	/**
+	 * A block just read from Markdown, to take back out of its text what
+	 * `toMarkdown` put there. It may be asked twice about the same block.
+	 */
+	fromMarkdown?(block: Block<P>): Block<P>;
+	/** `html`: what the type writes. For a list item what is inside the `<li>`. */
+	toHtml?(html: string, block: Block<P>, ctx: SerializeContext): string;
+	/** `text`: what the type counts as its text, for searching and counting. */
+	plainText?(text: string, block: Block<P>): string;
+	/**
+	 * Enter made `created` out of the end of `from`. Returns the props it should
+	 * have; without this only its own defaults, level and alignment.
+	 */
+	split?(created: Block<P>, from: Block<P>): Partial<P>;
+}
+
+/** The types as they were registered, and what was added to them since. */
+const originals = new Map<string, BlockSchema>();
+const extensions = new Map<string, SchemaExtension[]>();
+/** The two together: what everyone asks for. */
 const schemas = new Map<string, BlockSchema>();
 
+const extensionsOf = (type: string) => [
+	...(extensions.get(type) ?? []),
+	...(extensions.get("*") ?? []),
+];
+
+function extended(schema: BlockSchema): BlockSchema {
+	const added = extensionsOf(schema.type);
+	if (!added.length) return schema;
+	const text = (block: Block) =>
+		schema.plainText ? schema.plainText(block) : textOf(block.content);
+	return {
+		...schema,
+		defaults: () =>
+			Object.assign(schema.defaults(), ...added.map((e) => e.defaults?.())),
+		toMarkdown: (block, ctx) =>
+			added.reduce(
+				(markdown, e) => e.toMarkdown?.(markdown, block, ctx) ?? markdown,
+				schema.toMarkdown(block, ctx),
+			),
+		toHtml: (block, ctx) =>
+			added.reduce(
+				(html, e) => e.toHtml?.(html, block, ctx) ?? html,
+				schema.toHtml(block, ctx),
+			),
+		plainText: (block) =>
+			added.reduce((all, e) => e.plainText?.(all, block) ?? all, text(block)),
+	};
+}
+
+function refresh(type: string) {
+	// A new object: texts cached for the old one are made again.
+	for (const [name, schema] of originals)
+		if (type === "*" || type === name) schemas.set(name, extended(schema));
+}
+
 export function registerSchema<P extends BlockProps>(schema: BlockSchema<P>) {
-	schemas.set(schema.type, schema as unknown as BlockSchema);
+	originals.set(schema.type, schema as unknown as BlockSchema);
+	refresh(schema.type);
+}
+
+/**
+ * Change how a registered type (or with `"*"` every type) is written, read and
+ * split, without replacing it. The type may also be registered later. Returns
+ * a function that takes the change back.
+ */
+export function extendSchema<P extends BlockProps = BlockProps>(
+	type: string,
+	extension: SchemaExtension<P>,
+): () => void {
+	const added = extension as unknown as SchemaExtension;
+	extensions.set(type, [...(extensions.get(type) ?? []), added]);
+	refresh(type);
+	return () => {
+		const rest = (extensions.get(type) ?? []).filter((e) => e !== added);
+		if (rest.length) extensions.set(type, rest);
+		else extensions.delete(type);
+		refresh(type);
+	};
+}
+
+/** What the extensions make of a block just read from Markdown. */
+export function readExtended(block: Block): Block {
+	let next = block;
+	for (const e of extensionsOf(block.type))
+		next = e.fromMarkdown?.(next) ?? next;
+	return next === block ? block : { ...next, id: block.id };
+}
+
+/** The block that Enter made, with the props the extensions want on it. */
+export function splitExtended(created: Block, from: Block): Block {
+	if (created.type !== from.type) return created;
+	let next = created;
+	for (const e of extensionsOf(created.type)) {
+		const props = e.split?.(next, from);
+		if (props) next = { ...next, props: { ...next.props, ...props } };
+	}
+	return next;
 }
 
 export function getSchema(type: string): BlockSchema | undefined {

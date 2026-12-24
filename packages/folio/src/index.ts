@@ -6,12 +6,7 @@
  */
 export type { BlockTap } from "./blocks/registry";
 export * from "./core";
-export {
-	type BlockDefinition,
-	type DomBlockContext,
-	type DomBlockInstance,
-	defineBlock,
-} from "./define";
+export { defineBlock, extendBlock } from "./define";
 export * from "./options";
 export { type PrepareStickersOptions, prepareStickers } from "./stickers";
 export { createEditor, type FolioInstance } from "./vanilla";

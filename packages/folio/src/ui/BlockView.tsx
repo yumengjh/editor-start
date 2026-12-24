@@ -10,7 +10,14 @@ import { TextBlock } from "../blocks/TextBlock";
 import { hasContent, indentOf } from "../model/schema";
 import { floats } from "../model/sticker";
 import type { Block } from "../model/types";
-import { useIsActive, useIsSelected, useRuntime, useStore } from "./context";
+import {
+	useEditor,
+	useIsActive,
+	useIsSelected,
+	useRuntime,
+	useStore,
+} from "./context";
+import { useLooks } from "./domView";
 import { Icons } from "./icons";
 
 /** Fields one types in, as opposed to checkboxes and sliders. */
@@ -64,6 +71,8 @@ interface BlockViewProps {
 	ordinal: number;
 	readOnly: boolean;
 	sourceCursor?: boolean;
+	/** In the editor itself: it may be hidden, and rows of plugins follow it. */
+	live?: boolean;
 	onHandleDown(e: ReactPointerEvent, id: string): void;
 }
 
@@ -73,12 +82,17 @@ function BlockViewImpl({
 	ordinal,
 	readOnly,
 	sourceCursor,
+	live = false,
 	onHandleDown,
 }: BlockViewProps) {
 	const { t, options } = useRuntime();
 	// Per-block subscriptions: a selection or focus change re-renders only the blocks it affects.
 	const selected = useIsSelected(block.id);
 	const active = useIsActive(block.id);
+	const hidden = useEditor(
+		(s) => s.hidden.has(block.id) && live && s.activeId !== block.id,
+	);
+	const { looks, slot } = useLooks(block.type);
 	const Custom = getBlockView(block.type);
 	const text = hasContent(block);
 	const indent = indentOf(block);
@@ -92,6 +106,14 @@ function BlockViewImpl({
 					...(align ? { textAlign: align } : {}),
 				} as React.CSSProperties)
 			: undefined;
+
+	const slotProps = { block, index, ordinal, readOnly };
+	if (hidden)
+		return (
+			<div className="fo-blk" data-block-id={block.id} data-hidden="">
+				{slot("after", slotProps)}
+			</div>
+		);
 
 	const tap = text || readOnly || !Custom ? undefined : getBlockTap(block.type);
 
@@ -122,9 +144,10 @@ function BlockViewImpl({
 		);
 	}
 
+	const extra = looks.map((look) => look.className?.(block)).filter(Boolean);
 	return (
 		<div
-			className={`fo-blk fo-blk-${block.type}${selected ? " selected" : ""}${active ? " active" : ""}${sourceCursor ? " fo-source-cursor" : ""}`}
+			className={`fo-blk fo-blk-${block.type}${selected ? " selected" : ""}${active ? " active" : ""}${sourceCursor ? " fo-source-cursor" : ""}${extra.length ? ` ${extra.join(" ")}` : ""}`}
 			data-block-id={block.id}
 			data-lh={lineHeight ? "" : undefined}
 			data-floats={floats(block) ? "" : undefined}
@@ -150,6 +173,8 @@ function BlockViewImpl({
 			) : (
 				<div className="fo-blk-body">{body}</div>
 			)}
+			{text ? null : slot("below", slotProps)}
+			{live ? slot("after", slotProps) : null}
 		</div>
 	);
 }

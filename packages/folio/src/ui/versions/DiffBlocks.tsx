@@ -23,6 +23,7 @@ import {
 } from "../../versions/inlineDiff";
 import { BlockView } from "../BlockView";
 import { useT } from "../context";
+import { useLooks } from "../domView";
 
 const TRAILING_BREAK = /<br data-trailing="">$/;
 
@@ -193,10 +194,13 @@ function TextDiff({
 }: Omit<DiffProps, "before"> & { diff: BlockDiff; side: DiffSide }) {
 	const deco = getDecoration(after.type) ?? {};
 	const Prefix = deco.Prefix;
+	const { looks, slot } = useLooks(after.type);
+	const slotProps = { block: after, index, ordinal, readOnly: true };
+	const extra = looks.map((look) => look.className?.(after) ?? "").join(" ");
 	const html = useMemo(() => inlineDiffHtml(diff.content, side), [diff, side]);
 	return (
 		<div
-			className={`fo-blk fo-blk-${after.type}`}
+			className={`fo-blk fo-blk-${after.type} ${extra}`}
 			data-lh={Number(after.props.lineHeight) ? "" : undefined}
 			style={blockStyle(after)}
 		>
@@ -204,15 +208,16 @@ function TextDiff({
 				<div
 					className={`fo-tb fo-tb-${after.type} ${deco.className?.(after) ?? ""}`}
 				>
-					{Prefix ? (
-						<Prefix block={after} index={index} ordinal={ordinal} readOnly />
-					) : null}
+					{slot("prefix", slotProps) ??
+						(Prefix ? <Prefix {...slotProps} /> : null)}
 					<div
 						className="fo-rich"
 						contentEditable={false}
 						// biome-ignore lint/security/noDangerouslySetInnerHtml: built from escaped runs (runsToHtml)
 						dangerouslySetInnerHTML={{ __html: html }}
 					/>
+					{slot("end", slotProps)}
+					{slot("below", slotProps)}
 				</div>
 			</div>
 		</div>

@@ -1,0 +1,306 @@
+import type { ComponentType } from "react";
+import type { BlockTap, BlockViewProps, SlashItem } from "./blocks/registry";
+import { toFencedJson } from "./markdown";
+import { escapeHtml } from "./model/inline";
+import {
+	type BlockSchema,
+	extendSchema,
+	registerSchema,
+	type SchemaExtension,
+} from "./model/schema";
+import type { Block, BlockProps } from "./model/types";
+import type {
+	CustomItem,
+	FolioAPI,
+	IconSource,
+	KeyboardToolbarContext,
+} from "./options";
+import type { EditorChange } from "./store/store";
+
+/* ------------------------------------------------------------------ */
+/* Drawing                                                             */
+/* ------------------------------------------------------------------ */
+
+/** What a framework-free block renderer receives. */
+export interface DomBlockContext<P extends BlockProps = BlockProps> {
+	block: Block<P>;
+	readOnly: boolean;
+	editor: FolioAPI;
+	/** Merge new props into the block (undoable). */
+	update(props: Partial<P>): void;
+	/** Select this block (e.g. on click) so it can be moved / deleted. */
+	select(): void;
+	/** Open a plugin's panel for this block, next to `anchor`. */
+	openPanel(name: string, anchor?: Element, data?: unknown): void;
+}
+
+/** Returned by a DOM renderer to receive updates and clean up. */
+export interface DomBlockInstance<P extends BlockProps = BlockProps> {
+	update?(ctx: DomBlockContext<P>): void;
+	destroy?(): void;
+}
+
+/** Fill `el`; what is returned hears about changes. */
+export type DomRender<P extends BlockProps = BlockProps> = (
+	el: HTMLElement,
+	ctx: DomBlockContext<P>,
+	// biome-ignore lint/suspicious/noConfusingVoidType: a renderer may return nothing
+) => DomBlockInstance<P> | undefined | void;
+
+/**
+ * A slot in plain DOM. It is drawn again when its block changes. One that also
+ * shows something else (the blocks below it, a setting of the plugin) says so
+ * with `watch`: it is drawn again when that returns another value, compared
+ * with `Object.is`. `watch` runs after every change of the document and after
+ * `editor.refresh()`, so return a string or a number and keep it quick.
+ */
+export type DomSlot<P extends BlockProps = BlockProps> =
+	| DomRender<P>
+	| {
+			render: DomRender<P>;
+			watch(editor: FolioAPI, block: Block<P>): unknown;
+	  };
+
+/**
+ * Places around a block that others can fill:
+ * - `prefix`: before the text, instead of the type's own marker (text blocks);
+ * - `end`: after the text, on its first line (text blocks);
+ * - `below`: under the block, in line with its text;
+ * - `after`: a row of its own after the block, which stays when the block is
+ *   hidden.
+ */
+export type SlotName = "prefix" | "end" | "below" | "after";
+
+/** How a type looks besides, or instead of, what it draws itself. */
+export interface BlockLook<P extends BlockProps = BlockProps> {
+	/** Extra class names on the block, for styles of your own. */
+	className?(block: Block<P>): string;
+	/** Hint in an empty text block: text or a message key. */
+	placeholder?(block: Block<P>): string;
+	/** Slots in plain DOM… */
+	slots?: Partial<Record<SlotName, DomSlot<P>>>;
+	/** …or as React components, which may use the hooks of `/react`. */
+	components?: Partial<Record<SlotName, ComponentType<BlockViewProps<P>>>>;
+}
+
+/** Changes to a block type that exists: how it is written, and how it looks. */
+export interface BlockExtension<P extends BlockProps = BlockProps>
+	extends SchemaExtension<P>,
+		BlockLook<P> {}
+
+/* ------------------------------------------------------------------ */
+/* A new type                                                          */
+/* ------------------------------------------------------------------ */
+
+export interface BlockDefinition<P extends BlockProps = BlockProps>
+	extends BlockLook<P> {
+	/** Unique type name, e.g. "video" (letters, digits and "-"). */
+	type: string;
+	/** Default props of a new block. */
+	defaults?: () => P;
+	/**
+	 * Markdown / HTML conversion and editing behaviour. Everything is
+	 * optional: without `toMarkdown` the block round-trips losslessly as a
+	 * ```block:<type> JSON fence. With `content: true` it is a text block: the
+	 * editor draws the text, and `slots`, `className` and `placeholder` the rest.
+	 */
+	schema?: Partial<Omit<BlockSchema<P>, "type" | "defaults">>;
+	/** Render with React… */
+	component?: ComponentType<BlockViewProps<P>>;
+	/** …or with plain DOM: fill `el`, optionally return update / destroy. */
+	render?: DomRender<P>;
+	/**
+	 * What a finger's tap does. `"select"` (default): the first tap selects the
+	 * block, so that it can be moved and deleted on a phone; the next ones reach
+	 * its content. `"content"`: every tap does. Leave room beside the controls
+	 * then, or call `ctx.select()`; the block cannot be selected otherwise.
+	 */
+	tap?: BlockTap;
+	/** Entry in the "/" menu; false to hide it. */
+	slash?:
+		| false
+		| {
+				/** Message key or literal text. */
+				label: string;
+				icon?: IconSource;
+				keywords?: string[];
+				group?: SlashItem["group"];
+				hint?: string;
+				props?: Partial<P>;
+				/** Text can be turned into it: for text blocks. */
+				turnInto?: boolean;
+		  };
+}
+
+/** The schema a definition stands for, with what it leaves out. */
+export function schemaOf<P extends BlockProps>(
+	def: BlockDefinition<P>,
+): BlockSchema<P> {
+	const text = def.schema?.content === true;
+	return {
+		content: false,
+		toMarkdown: (block) => toFencedJson(block),
+		toHtml: (block, ctx) =>
+			`<div data-block="${escapeHtml(block.type)}">${text ? ctx.inlineHtml(block.content) : ""}</div>`,
+		...(text ? null : { plainText: () => "" }),
+		...def.schema,
+		type: def.type,
+		defaults: def.defaults ?? (() => ({}) as P),
+	};
+}
+
+/* ------------------------------------------------------------------ */
+/* Plugins                                                             */
+/* ------------------------------------------------------------------ */
+
+/** Where among the other items; without either, or when it is not there, last. */
+export interface Place {
+	/** Name of a built-in item, or `key` of another button. */
+	before?: string;
+	after?: string;
+}
+
+/** A button of a plugin. Its `key` can also be used in the host's own lists. */
+export interface PluginButton extends CustomItem {
+	/** Every place it is offered in. */
+	in: {
+		/**
+		 * The toolbar above the phone keyboard. Without `contexts`: in text, on
+		 * selected text, in lists and for selected blocks.
+		 */
+		keyboard?: boolean | (Place & { contexts?: KeyboardToolbarContext[] });
+		/** The formatting toolbar. */
+		toolbar?: boolean | Place;
+		/** The top bar. */
+		header?: boolean | Place;
+		/** The floating toolbar over selected text. */
+		inline?: boolean;
+		/** The menu of the handle beside a block. */
+		menu?: boolean;
+	};
+}
+
+/** An entry in the "/" menu and the "+" panel that is not a block type. */
+export interface PluginSlashItem {
+	id: string;
+	/** Message key or literal text. */
+	label: string;
+	icon?: IconSource;
+	keywords?: string[];
+	group?: SlashItem["group"];
+	hint?: string;
+	/** The "/…" that was typed is gone, and the caret is where it was. */
+	run(editor: FolioAPI): void;
+}
+
+/** What a panel is given, anew whenever the document or the caret moves on. */
+export interface PanelContext {
+	editor: FolioAPI;
+	/** What it is about: the blocks it was opened for, or those at the caret. */
+	blocks: Block[];
+	/** Whatever `openPanel` was given. */
+	data: unknown;
+	/** Close it; on a phone the keyboard comes back. */
+	close(): void;
+}
+
+/**
+ * A small window that opens from a button. On a phone, while the keyboard is
+ * up, it is one of the keyboard toolbar's panels; elsewhere it floats next to
+ * its button. The caret stays where it is as long as the panel has no field.
+ */
+export interface PluginPanel {
+	/** For screen readers: a message key or literal text. */
+	title: string;
+	/** Fill `el`… */
+	render?(
+		el: HTMLElement,
+		ctx: PanelContext,
+		// biome-ignore lint/suspicious/noConfusingVoidType: a renderer may return nothing
+	): { update?(ctx: PanelContext): void; destroy?(): void } | undefined | void;
+	/** …or draw it with React. */
+	component?: ComponentType<PanelContext>;
+}
+
+/** Something typed that turns into something else, as "- " turns into a list. */
+export interface InputRule {
+	/** Looked for right before the caret, at the end of what was typed. */
+	match: RegExp;
+	/** Block types it works in. Default: all with text. */
+	types?: string[];
+	/**
+	 * What becomes of it: the match is replaced by `text` (default: nothing) and
+	 * the block gets `type` and `props`. Null: nothing happens. Undoing brings
+	 * back what was typed.
+	 */
+	apply(
+		match: RegExpMatchArray,
+		block: Block,
+	): { type?: string; props?: BlockProps; text?: string } | null;
+}
+
+/** Return false to let the key do what it does otherwise. */
+export type KeyCommand = (
+	editor: FolioAPI,
+	event: KeyboardEvent,
+	// biome-ignore lint/suspicious/noConfusingVoidType: most commands return nothing
+) => boolean | void;
+
+/**
+ * Everything one feature adds to an editor, in one object: pass it in the
+ * `plugins` option. Create it once, outside of rendering; the same object can
+ * serve several editors, and keeps what belongs to one of them in `setup`.
+ */
+export interface FolioPlugin {
+	/** Unique, e.g. "todo". */
+	name: string;
+	/**
+	 * New types, as for `defineBlock`. How types are written and read is the
+	 * same for the whole page, because a document must mean the same everywhere.
+	 */
+	// biome-ignore lint/suspicious/noExplicitAny: each type has its own props
+	blocks?: BlockDefinition<any>[];
+	/** Changes to types that exist, by name; "*" for all of them. */
+	// biome-ignore lint/suspicious/noExplicitAny: each type has its own props
+	extend?: Record<string, BlockExtension<any>>;
+	/**
+	 * Its texts by language, e.g. `{ en: { todo: { today: "Today" } } }`, used as
+	 * `t("todo.today")`. The host's `messages` and `translate` go first.
+	 */
+	messages?: Record<string, Record<string, unknown>>;
+	buttons?: PluginButton[];
+	/** Opened by a button's `panel`, by `editor.openPanel` or from a slot. */
+	panels?: Record<string, PluginPanel>;
+	slash?: PluginSlashItem[];
+	inputRules?: InputRule[];
+	/**
+	 * Shortcuts, e.g. `"Mod-Shift-d"`; `Mod` is ⌘ on Apple's devices and Ctrl
+	 * elsewhere. They go before the editor's own. With a `label` (message key or
+	 * text) the shortcut is listed in the help.
+	 */
+	keys?: Record<string, KeyCommand | { label: string; run: KeyCommand }>;
+	/** Blocks about to be pasted. Return them, changed or not. */
+	transformPasted?(blocks: Block[], editor: FolioAPI): Block[];
+	/** After every change of the document. */
+	onChange?(change: EditorChange, editor: FolioAPI): void;
+	/** Once for each editor, before it is first seen. Return how to clean up. */
+	// biome-ignore lint/suspicious/noConfusingVoidType: a plugin may have nothing to clean up
+	setup?(editor: FolioAPI): (() => void) | undefined | void;
+}
+
+/** Only for its types: returns the plugin as it is. */
+export const definePlugin = (plugin: FolioPlugin): FolioPlugin => plugin;
+
+const installed = new WeakSet<FolioPlugin>();
+
+/**
+ * Teach this page a plugin's block types without an editor, to convert or
+ * render documents that have them. Editors do it with their own `plugins`.
+ */
+export function installPlugin(plugin: FolioPlugin) {
+	if (installed.has(plugin)) return;
+	installed.add(plugin);
+	for (const def of plugin.blocks ?? []) registerSchema(schemaOf(def));
+	for (const [type, extension] of Object.entries(plugin.extend ?? {}))
+		extendSchema(type, extension);
+}

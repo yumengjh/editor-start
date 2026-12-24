@@ -257,6 +257,12 @@ export function leadingSize(runs?: Run[]): string | undefined {
 	return size && SAFE_CSS_VALUE.test(size) ? size : undefined;
 }
 
+/** The size chosen for the text that ends at `offset`; at the start, for what follows. */
+export function sizeAt(runs: Run[], offset: number): string | undefined {
+	const size = marksAt(runs, offset)?.size;
+	return size && SAFE_CSS_VALUE.test(size) ? size : undefined;
+}
+
 /** Read the style marks back from a CSS declaration list. */
 export function parseStyleCss(
 	css: string,

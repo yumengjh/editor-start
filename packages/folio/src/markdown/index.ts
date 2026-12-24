@@ -8,6 +8,7 @@ import {
 	listOrdinals,
 	type MarkdownBlockParser,
 	type ParseContext,
+	readExtended,
 	type SerializeContext,
 } from "../model/schema";
 import type { Block } from "../model/types";
@@ -210,7 +211,7 @@ export function parseWithMap(markdown: string): {
 			}
 		});
 	}
-	return { blocks, ranges };
+	return { blocks: blocks.map(readExtended), ranges };
 }
 
 /* ------------------------------------------------------------------ */

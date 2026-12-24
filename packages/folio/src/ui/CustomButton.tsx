@@ -1,4 +1,4 @@
-import { isValidElement, type ReactNode } from "react";
+import { isValidElement, type ReactNode, useSyncExternalStore } from "react";
 import type { CustomItem, IconSource } from "../options";
 import { useEditor, useRuntime } from "./context";
 
@@ -32,15 +32,27 @@ export function IconSlot({
 export function CustomButton({
 	item,
 	keepFocus = false,
+	expanded,
+	onPanel,
 }: {
 	item: CustomItem;
 	keepFocus?: boolean;
+	/** For a button with a panel that is shown by who draws the button. */
+	expanded?: boolean;
+	onPanel?(name: string): void;
 }) {
-	const { api, t } = useRuntime();
+	const { api, panels, t } = useRuntime();
 	// Re-evaluate active / disabled whenever the editor state changes.
 	useEditor((s) => s);
+	const floating = useSyncExternalStore(
+		panels.subscribe,
+		() => panels.floating?.name,
+		() => undefined,
+	);
+	if (item.visible?.(api) === false) return null;
 	const title = t(item.title);
 	const active = item.active?.(api) ?? false;
+	const { panel } = item;
 	return (
 		<button
 			type="button"
@@ -48,9 +60,17 @@ export function CustomButton({
 			title={title}
 			aria-label={title}
 			aria-pressed={item.active ? active : undefined}
+			aria-haspopup={panel ? "dialog" : undefined}
+			aria-expanded={panel ? (expanded ?? floating === panel) : undefined}
 			disabled={item.disabled?.(api) ?? false}
 			onMouseDown={keepFocus ? (e) => e.preventDefault() : undefined}
-			onClick={(e) => item.onClick(api, e.nativeEvent)}
+			onClick={(e) => {
+				item.onClick?.(api, e.nativeEvent);
+				if (!panel) return;
+				if (onPanel) onPanel(panel);
+				// `detail` is 0 for a press with the keyboard.
+				else panels.open(panel, { anchor: e.currentTarget, focus: !e.detail });
+			}}
 		>
 			<IconSlot icon={item.icon} />
 			{item.label ? (

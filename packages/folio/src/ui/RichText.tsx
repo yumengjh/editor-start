@@ -120,6 +120,8 @@ export interface ChangeInfo {
 
 interface RichTextProps {
 	value: Run[];
+	/** Without any text: the size of what is typed first. */
+	startSize?: string;
 	onChange(runs: Run[], info: ChangeInfo): void;
 	onKeyDown?(e: KeyboardEvent<HTMLDivElement>, api: RichApi): void;
 	/** Enter pressed without modifiers (also mobile "insertParagraph"). */
@@ -202,6 +204,11 @@ function RichTextImpl(props: RichTextProps) {
 	const pendingMarks = useRef<Marks | null>(null);
 	const propsRef = useRef(props);
 	propsRef.current = props;
+	/** The marks for text typed at the caret, unless others were chosen. */
+	const marksToType = useCallback((runs: Run[], offset: number) => {
+		const size = propsRef.current.startSize;
+		return size && !lengthOf(runs) ? { size } : typingMarksAt(runs, offset);
+	}, []);
 
 	const render = useCallback((runs: Run[]) => {
 		const el = ref.current;
@@ -312,8 +319,6 @@ function RichTextImpl(props: RichTextProps) {
 					);
 				render(next);
 				if (document.activeElement === el) setOffsets(el, at);
-				emit(next, { caret: at, inputType: "insertCompositionText" });
-				return;
 			}
 			if (grew && TRIGGERS.includes(last)) sync("insertText", last);
 			else sync("insertCompositionText");
@@ -332,7 +337,7 @@ function RichTextImpl(props: RichTextProps) {
 				: "";
 		const at = Math.min(start.from, lengthOf(external));
 		const next = composed
-			? insertText(external, at, composed, typingMarksAt(external, at))
+			? insertText(external, at, composed, marksToType(external, at))
 			: external;
 		render(next);
 		if (document.activeElement === el) setOffsets(el, at + composed.length);
@@ -343,7 +348,7 @@ function RichTextImpl(props: RichTextProps) {
 				inputType: "insertCompositionText",
 				data: composed,
 			});
-	}, [emit, render, sync]);
+	}, [emit, render, sync, marksToType]);
 
 	// Sync external value changes into the DOM. Never while composing:
 	// repainting the composing block restarts the composition. The new value
@@ -384,8 +389,7 @@ function RichTextImpl(props: RichTextProps) {
 			const runs = lastRuns.current ?? [];
 			if (!sel) return;
 			if (sel.start === sel.end) {
-				const base =
-					pendingMarks.current ?? typingMarksAt(runs, sel.start) ?? {};
+				const base = pendingMarks.current ?? marksToType(runs, sel.start) ?? {};
 				const next = { ...base };
 				if (next[key]) delete next[key];
 				else next[key] = true;
@@ -398,7 +402,7 @@ function RichTextImpl(props: RichTextProps) {
 				sel.end,
 			);
 		},
-		[api, runtime],
+		[api, runtime, marksToType],
 	);
 
 	const setLink = useCallback(
@@ -470,7 +474,7 @@ function RichTextImpl(props: RichTextProps) {
 			const runs = lastRuns.current ?? [];
 			if (sel.start === sel.end) {
 				const base = {
-					...(pendingMarks.current ?? typingMarksAt(runs, sel.start) ?? {}),
+					...(pendingMarks.current ?? marksToType(runs, sel.start) ?? {}),
 				};
 				if (value) base[key] = value;
 				else delete base[key];
@@ -483,7 +487,7 @@ function RichTextImpl(props: RichTextProps) {
 				sel.end,
 			);
 		},
-		[api, runtime],
+		[api, runtime, marksToType],
 	);
 
 	/** Paste clipboard content at the selection (also used after a cross-block deletion). */
@@ -511,7 +515,7 @@ function RichTextImpl(props: RichTextProps) {
 					deleteRange(runs, sel.start, sel.end),
 					sel.start,
 					text,
-					typingMarksAt(runs, sel.start),
+					marksToType(runs, sel.start),
 				);
 				a.apply(next, sel.start + text.length);
 				return;
@@ -529,7 +533,7 @@ function RichTextImpl(props: RichTextProps) {
 				a.apply(next, sel.start + lengthOf(inserted));
 			}
 		},
-		[api],
+		[api, marksToType],
 	);
 
 	// Native listeners: beforeinput gives us inputType + preventDefault.
@@ -562,7 +566,7 @@ function RichTextImpl(props: RichTextProps) {
 				const marks =
 					pendingMarks.current ??
 					(sel.start === sel.end
-						? typingMarksAt(runs, sel.start)
+						? marksToType(runs, sel.start)
 						: marksAt(runs, sel.start + 1));
 				pendingMarks.current = null;
 				api().apply(
@@ -597,7 +601,11 @@ function RichTextImpl(props: RichTextProps) {
 							: rangeHasMark(runs, s, e, key);
 				}
 				const at =
-					(e > s ? sliceRuns(runs, s, e)[0]?.marks : marksAt(runs, s)) ?? {};
+					(e > s
+						? sliceRuns(runs, s, e)[0]?.marks
+						: lengthOf(runs)
+							? marksAt(runs, s)
+							: marksToType(runs, s)) ?? {};
 				const style: Partial<Record<StyleMark, string>> = {};
 				for (const key of STYLE_MARKS) {
 					const value = (pendingMarks.current ?? at)[key];
@@ -671,7 +679,7 @@ function RichTextImpl(props: RichTextProps) {
 					if (!propsRef.current.multiline) return;
 					const sel = getOffsets(el);
 					if (!sel) return;
-					const marks = typingMarksAt(runs, sel.start);
+					const marks = marksToType(runs, sel.start);
 					api().apply(
 						insertText(
 							deleteRange(runs, sel.start, sel.end),
@@ -708,7 +716,7 @@ function RichTextImpl(props: RichTextProps) {
 					const wanted =
 						pendingMarks.current ??
 						(sel.start === sel.end
-							? typingMarksAt(runs, sel.start)
+							? marksToType(runs, sel.start)
 							: marksAt(runs, sel.start + 1));
 					const actual = domMarksAt(el);
 					if (sel.start === sel.end && actual && marksEqual(actual, wanted))
@@ -743,7 +751,10 @@ function RichTextImpl(props: RichTextProps) {
 				pre,
 				from: sel?.start ?? pre.length,
 				to: sel?.end ?? pre.length,
-				marks: pendingMarks.current,
+				marks:
+					pendingMarks.current ??
+					// The browser gives the text the marks of what is next to it.
+					(pre ? null : (marksToType([], 0) ?? null)),
 			};
 		};
 		let timer = 0;
@@ -782,6 +793,7 @@ function RichTextImpl(props: RichTextProps) {
 		setStyle,
 		flushComposition,
 		pastePayload,
+		marksToType,
 		runtime,
 	]);
 
@@ -887,6 +899,7 @@ function RichTextImpl(props: RichTextProps) {
 			ref={ref}
 			className={props.className ? `fo-rich ${props.className}` : "fo-rich"}
 			contentEditable={!props.readOnly}
+			style={props.startSize ? { fontSize: props.startSize } : undefined}
 			suppressContentEditableWarning
 			spellCheck
 			role={props.role ?? "textbox"}

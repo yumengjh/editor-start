@@ -9,6 +9,7 @@
 - **同一页面可以放多个编辑器**：状态、菜单、快捷键、文案都按实例隔离。
 - **内置中英文案和浅色、深色主题**，可以运行中切换，文案可以逐条覆盖或接入你自己的 i18n。
 - **整套外观可以换**：图标、菜单、工具栏和动画由 `skin` 选项替换，现成的有[浮岛](../float-glass/README.md)。
+- **可以写插件**：给已有的块加字段和外观、加新的块、按钮、面板、快捷键，写成一个对象交给 `plugins`，见[插件](#插件)。
 - **核心不依赖框架**：`@yumg/yueditor/core` 只有文档模型、Markdown 转换、状态和撤销栈，可以在 Node 或 Worker 里使用。
 
 包里另有一套**模块化入口**（`@yumg/yueditor/modular`），是不依赖 React 的最小 contentEditable 编辑器，见文末“模块化入口”。
@@ -304,6 +305,7 @@ export const FolioEditor = defineComponent({
 | `uploadFile(file)` | 存放附件，返回地址 | 转为 data URL |
 | `emojis` | 表情面板：`true` / `false` / 自己的分组 | `true` |
 | `stickers` | 表情面板里的贴纸，由你提供（见“贴纸”） | 没有 |
+| `plugins` | 插件：新的块、对已有块的改动、按钮、面板、快捷键等（见“插件”）。对象只创建一次；打开之后可以增减 | — |
 | `confirm(message)` | 新建、导入前的确认，可返回 Promise | `window.confirm` |
 | `sync` / `onSyncStatus` | 与文档服务核心同步（见“同步到服务端”）；挂载时读取，换一个对象会重新连接 / 同步状态变化回调 | — |
 | `versions` | 版本历史（见下文“版本历史”）：`true` / `false` / `{ auto, store, docId, changes, onOpen, onClose }`。`auto: false` 不自动保存，只保留手动保存的版本；`store` 和 `docId` 把版本存进自己的数据库；`changes` 告诉编辑器别处改了哪些版本；`onOpen(close)` / `onClose()` 用来接返回键。`false` 时不下载版本相关的代码 | `true` |
@@ -1135,6 +1137,13 @@ React 中通过 `ref` 获取，原生用法由 `createEditor` 返回（另有 `u
 | `focus("start" \| "end")`、`undo()`、`redo()` | 编辑 |
 | `insertBlock(type, props?)`、`setBlockType(type, props?)`、`toggleMark("bold")` | 和工具栏按钮相同的操作；`toggleMark` 接受 `bold` `italic` `underline` `strike` `code` |
 | `download("md" \| "html")`、`openImport()`、`openHelp()` | 文件与帮助 |
+| `getBlock(id)`、`getTargets()` | 按 id 取一个块；选中的块，没有选中时是光标所在（或刚离开）的块 |
+| `updateBlocks(ids, change)` | 修改几个块，算一个撤销步骤，光标和键盘不动。`change` 是 `{ type?, props?, content? }`，props 是合并，`undefined` 去掉一项；也可以是函数，收到每个块，返回它的改动或 `null` |
+| `scrollToBlock(id)` | 滚动到一个块，隐藏着的先显示出来 |
+| `openPanel(name, { anchor?, blockIds?, data? })`、`closePanel()` | 打开 / 关闭插件的面板（见“插件”） |
+| `setHidden(owner, ids)`、`isHidden(id)` | 不显示一些块，文档不变（见“隐藏块”） |
+| `refresh()` | 文档以外的东西变了，让插槽和按钮重新算一次 |
+| `isReadOnly()`、`locale`、`t(key, vars?)` | 是否只读、语言、翻译 |
 | `openFind()` | 打开查找面板，和 Ctrl/⌘F 相同，焦点进入输入框。手机没有快捷键，宿主可以放一个自己的按钮。只在所见即所得和分栏模式下有效；`shortcuts: false` 时也能用 |
 | `selectAll()` | 选中整篇的所有块，和连按两次 `Ctrl/⌘ + A` 相同；键盘会收起，手机上工具栏换成复制、删除等。只在所见即所得和分栏模式下有效，只读时不起作用 |
 | `saveVersion(name?)`、`listVersions()`、`openHistory()`、`restoreVersion(id)` | 版本历史：保存版本（可命名）、列出版本（新的在前）、打开历史面板、恢复版本（算一个撤销步骤；文档已经和这个版本相同时返回 `false`）。关闭了版本历史时，异步方法都会 reject |
@@ -1390,6 +1399,8 @@ createEditor(el, {
 
 内置工具栏项：`insert` `undo` `redo` `painter` `clearFormat` `blockType` `fontSize` `bold` `italic` `underline` `strike` `code` `color` `highlight` `align` `bulleted` `numbered` `indent` `outdent` `lineHeight` `todo` `link` `quote` `callout` `codeBlock` `table` `image` `attachment` `emoji` `divider`，`"|"` 为分隔线。
 
+自定义按钮还可以有 `visible(editor)`（返回 `false` 时不出现）和 `panel`（打开插件的面板）。插件的按钮用它的 `key` 写进列表，就放在那个位置（见“插件”的“按钮”）。
+
 工具栏放不下所有按钮时可以横向滑动；用鼠标时，指针停在工具栏上，滚轮就是横向滑动。
 
 ### Markdown 里的样式
@@ -1399,6 +1410,7 @@ Markdown 没有下划线、颜色、字号、对齐的语法，Folio 用在其�
 - 下划线：`<u>文字</u>`（快捷键 `Ctrl/⌘ + U`）
 - 文字颜色 / 背景色 / 字号：`<span style="color: #245bdb; background-color: #ffd00059; font-size: 19px">文字</span>`
   待办的勾选框和文字一样大：跟着正文字号，开头的文字单独选了字号就跟那个字号
+  列表和待办里按回车，新的一条沿用光标处的字号，还没打字时光标和勾选框就已经是那么大；空的一条没有文字可以带字号，所以不会保存，重新打开后是正文字号
 - 图片宽度 / 对齐：`<img src="a.png" alt="说明" width="50%">`，靠左或靠右时外面加 `<p align="right">`；没有调整过的图片仍是 `![说明](a.png)`，单独设置的图片说明写在标题里：`![替代文字](a.png "说明")`
 - 表格的合并、单元格背景色、表头底色和外边框：写在表格下面的一行 `<!-- table: … -->` 注释里（见“表格”）。
 - 代码块的换行、行号、折叠和行高亮：写在 ```` ``` ```` 的语言后面，` ```ts showLineNumbers wrap collapsed {1,3-5} `，不认识的渲染器会忽略
@@ -1439,7 +1451,21 @@ defineBlock<{ src: string }>({
 
 直接用 `registerBlockView(type, View, { tap })` 注册时规则相同。
 
-Markdown 转换：不写 `schema.toMarkdown` 时，块会以 ```` ```block:video ```` 加 JSON 的形式无损保存；需要自定义语法时，提供 `schema.toMarkdown`、`schema.toHtml` 和 `schema.parsers`。含行内文本的块设 `schema.content: true`，再用 `registerTextBlock` 复用富文本编辑器。
+Markdown 转换：不写 `schema.toMarkdown` 时，块会以 ```` ```block:video ```` 加 JSON 的形式无损保存；需要自定义语法时，提供 `schema.toMarkdown`、`schema.toHtml` 和 `schema.parsers`。
+
+**含文字的块**设 `schema.content: true`，不用写 `render`：文字由编辑器画，输入法、格式、跨块选择都和内置的块一样。外观用 `className`、`placeholder` 和[插槽](#插槽)：
+
+```ts
+defineBlock({
+	type: "aside",
+	schema: { content: true, toMarkdown: (block, ctx) => `~ ${ctx.inline(block.content)}` },
+	className: () => "my-aside",
+	placeholder: () => "旁注",
+	slash: { label: "旁注", turnInto: true }, // turnInto：别的文本块可以转换成它
+});
+```
+
+不写 `toMarkdown` 时，文字和格式也会无损保存在 JSON 里。只想改内置的块，见[扩展已有的块](#扩展已有的块)；除了块还要加按钮、面板时，写成[插件](#插件)。
 
 现成的例子：画板 [`@yumg/yueboard`](../board/README.md)（尚未发布到 npm）用 `defineBlock(boardBlock())` 就能加进来，文档里显示静态图，点开后全屏手写、贴便笺、画流程图。
 
@@ -1460,6 +1486,222 @@ store.getOutline();   // 标题列表；没有标题变化时返回同一个数�
 - 位置的类型是 `FocusPosition`：文字偏移、`"start"` / `"end"`、一段 `{ start, end }`，表格里是 `{ cell: [行, 列], start, end }`。`store.focus(blockId, position)` 用的也是它。
 - 选中整块时撤销或重做，仍然选中整块：先恢复那次改动之前选中的，它们已经不在时保持现在选中的，都不在才取消。跨块的文字选区会取消。
 - `commands.duplicateBlocks(store, ids, select = true)` 在下方复制这些块并选中副本；`select` 传 `false` 时不动光标和选区。
+
+## 插件
+
+插件是一个普通对象，把一个功能要加的东西写在一起：新的块、对已有块的改动、按钮、面板、`/` 菜单项、快捷键、输入规则、文案。交给 `plugins` 选项就生效，原生和 React 用法相同：
+
+```ts
+import { createEditor, definePlugin, type FolioAPI } from "@yumg/yueditor";
+
+const review = definePlugin({
+	name: "review",
+	messages: { zh: { review: { mark: "待确认" } }, en: { review: { mark: "To review" } } },
+	// 给已有的正文块加一个标记：写进 Markdown、读回来、画出来
+	extend: {
+		paragraph: {
+			toMarkdown: (markdown, block) => (block.props.review ? `${markdown} (?)` : markdown),
+			fromMarkdown: (block) => {
+				const runs = block.content ?? [];
+				const last = runs[runs.length - 1];
+				if (!last?.text.endsWith(" (?)")) return block;
+				const content = [...runs.slice(0, -1), { ...last, text: last.text.slice(0, -4) }];
+				return { ...block, content, props: { ...block.props, review: true } };
+			},
+			className: (block) => (block.props.review ? "is-review" : ""),
+		},
+	},
+	buttons: [
+		{
+			key: "review",
+			title: "review.mark",
+			icon: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="8"/></svg>',
+			active: (editor) => editor.getTargets().some((block) => block.props.review),
+			onClick: toggle,
+			in: { toolbar: { after: "link" }, keyboard: { after: "bold" }, menu: true },
+		},
+	],
+	keys: { "Mod-Shift-r": { label: "review.mark", run: toggle } },
+});
+
+function toggle(editor: FolioAPI) {
+	const on = editor.getTargets().every((block) => block.props.review);
+	editor.updateBlocks(
+		editor.getTargets().map((block) => block.id),
+		{ props: { review: on ? undefined : true } }, // undefined 去掉这一项
+	);
+}
+
+createEditor("#editor", { plugins: [review] });
+```
+
+现成的例子：待办插件 [`@yumg/yuetodo`](../todo/README.md)（日期、重要、步骤、收起已完成）只用了这里的接口，源码可以照着写。为什么这样设计见[设计文档](../../docs/design/2026-12-24-plugins.md)。
+
+**插件对象只创建一次**，放在模块里，不要写在组件里面：编辑器按对象本身判断插件有没有换过，每次渲染都是新对象的话，会不断卸载再重装。外面的数组可以每次新建；`plugins` 可以在打开之后增减。
+
+### 一个插件能有什么
+
+| 字段 | 作用 | 说明 |
+| --- | --- | --- |
+| `name` | 名字 | 必填，不能和别的插件相同 |
+| `blocks` | 新的块类型 | 每一项和 `defineBlock` 的参数相同（见[自定义块](#自定义块)） |
+| `extend` | 改已有的块类型 | 见[扩展已有的块](#扩展已有的块)；键是类型名，`"*"` 表示所有类型 |
+| `messages` | 各语言的文案 | `{ zh: { … }, en: { … } }`，用 `t("分组.键")` 读取；宿主的 `messages`、`translate` 优先，没有当前语言时用英文 |
+| `buttons` | 按钮 | 见[按钮](#按钮) |
+| `panels` | 面板 | 见[面板](#面板) |
+| `slash` | 做一件事的 `/` 菜单项 | `{ id, label, icon, keywords, group, hint, run(editor) }`，也在手机的“＋”面板里。执行时打的 `/…` 已经去掉，光标在原处。插入块的菜单项不写在这里，由块自己的 `slash` 提供 |
+| `inputRules` | 打字时的转换 | 见[输入规则](#输入规则与粘贴) |
+| `keys` | 快捷键 | 见[快捷键](#快捷键) |
+| `transformPasted(blocks, editor)` | 改将要粘贴的块 | 见[输入规则与粘贴](#输入规则与粘贴) |
+| `onChange(change, editor)` | 每次修改文档后 | 参数和 `onChange` 选项相同 |
+| `setup(editor)` | 每个编辑器一次 | 在第一次显示之前执行，这时 `editor.root` 已经有了；返回的函数在卸载、插件被移除时执行。计时器、事件监听写在这里 |
+
+**哪些是整页的，哪些是这个编辑器的**：`blocks` 和 `extend` 里关于 Markdown、HTML 的部分对整个页面生效，也不会随插件移除而撤销，因为同一份文档在哪里读都应该是一个意思。其余的（外观、按钮、面板、快捷键……）只属于用了这个插件的编辑器。
+
+页面上没有编辑器、只是转换或渲染文档时（服务端、只读页面），用 `installPlugin(plugin)` 登记它的块类型，从 `@yumg/yueditor/core` 引入，不依赖 DOM。
+
+一个插件对象可以给几个编辑器用。要给每个编辑器各存一份状态时，用 `WeakMap`，键用 `editor.store`：`createEditor` 返回给宿主的对象和插件收到的 `editor` 不是同一个，`store` 是同一个。
+
+### 扩展已有的块
+
+`extend` 里每个类型可以写下面这些，全都可以省略。不用插件、只想在整页改一种块时，直接调用 `extendBlock(type, { … })`，返回撤销它的函数；只改数据不改外观用 `extendSchema(type, { … })`（在 `core` 里）。类型可以在扩展之后才定义。
+
+| 字段 | 作用 |
+| --- | --- |
+| `defaults()` | 新建这种块时多出来的 props |
+| `toMarkdown(markdown, block, ctx)` | 收到它原来写出的 Markdown，返回改过的。列表项收到的是一项的文字，不含前面的 `- ` |
+| `fromMarkdown(block)` | 刚从 Markdown 读出来的块；把 `toMarkdown` 写进去的取回来。返回新的块，不要改原来的 |
+| `toHtml(html, block, ctx)` | 导出 HTML、预览和复制时用 |
+| `plainText(text, block)` | 算作它的文字的内容，用于字数和标题 |
+| `split(created, from)` | 在末尾按回车时新的一块要带上哪些 props。不写时只继承级别和对齐，**不会**带上插件自己的 props |
+| `className(block)` | 加在整块上的类名 |
+| `placeholder(block)` | 空的文本块里的提示：文案的键或文字 |
+| `slots` / `components` | 画在块周围的内容，见下 |
+
+几个扩展改同一种块时，按登记的顺序接着改：后一个收到前一个的结果。
+
+#### 插槽
+
+| 插槽 | 位置 |
+| --- | --- |
+| `prefix` | 文字前面，代替原来的圆点、数字、勾选框（文本块） |
+| `end` | 文字后面，和第一行同一行（文本块） |
+| `below` | 块的下面，左边和文字对齐 |
+| `after` | 块后面单独一行；块被隐藏时它还在，适合放“还有 3 项”这类按钮 |
+
+`slots` 用纯 DOM，写法和自定义块的 `render` 一样；`components` 用 React 组件，收到 `{ block, index, ordinal, readOnly }`。没有内容的插槽不占地方。
+
+```ts
+import { type DomBlockContext, extendBlock } from "@yumg/yueditor";
+
+extendBlock("todo", {
+	slots: {
+		below: {
+			render(el, ctx) {
+				const draw = ({ block, editor }: DomBlockContext) => {
+					const next = editor.getBlocks()[editor.store.indexOf(block.id) + 1];
+					el.textContent = next ? "" : "最后一项";
+				};
+				draw(ctx);
+				return { update: draw }; // 也可以返回 destroy()
+			},
+			// 除了自己的块，还用到了别的：返回值变了就重画
+			watch: (editor, block) => editor.getBlocks().at(-1)?.id === block.id,
+		},
+	},
+});
+```
+
+- 块自己变化、只读状态变化时总会重画。用到别的块、插件自己的设置时才需要 `watch`；它在每次修改后都会执行，要快，返回字符串、数字或布尔值。
+- 文档以外的东西变了（设置、日期），调用 `editor.refresh()`，所有 `watch` 和按钮会重新算一次。
+- `ctx` 是 `{ block, readOnly, editor, update(props), select(), openPanel(name, anchor?, data?) }`。
+- 在插槽里按下按钮不会让正文失去光标，手机键盘不会收起。插槽里放输入框时可以正常打字。
+- 列表项的 `below` 对齐到文字左边，靠的是 CSS 变量 `--fo-lead`（标记占的宽度）；自己换了 `prefix` 的宽度时，把它也改掉。
+
+### 按钮
+
+和 `toolbar`、`header` 里的自定义按钮（`CustomItem`）相同，多一个 `in` 说明出现在哪里：
+
+| `in` 的字段 | 位置 | 取值 |
+| --- | --- | --- |
+| `keyboard` | 手机键盘工具栏 | `true`，或 `{ before?, after?, contexts? }`。`contexts` 不写时是 `text`、`selection`、`list`、`block` |
+| `toolbar` | 格式工具栏 | `true`，或 `{ before?, after? }` |
+| `header` | 顶栏 | `true`，或 `{ before?, after? }` |
+| `inline` | 选中文字时的浮动工具栏 | `true` |
+| `menu` | 手柄菜单 | `true`，菜单里显示 `label`，没有时显示 `title` |
+
+`before`、`after` 写内置项的名字或别的按钮的 `key`；没写、或那一项不在时放在最后。
+
+| 按钮的字段 | 说明 |
+| --- | --- |
+| `key` `title` `icon` `label` | 标识、提示文字（文案的键或文字）、图标、显示在图标旁边的字 |
+| `onClick(editor, event)` | 点按 |
+| `panel` | 点按时打开的面板名；再点一次关闭。可以和 `onClick` 同时有 |
+| `active(editor)` `disabled(editor)` | 高亮、不可用；编辑器状态变化时重新计算 |
+| `visible(editor)` | 返回 `false` 时不出现，例如光标不在相应的块里 |
+
+**宿主决定顺序**：在 `toolbar`、`header` 或 `keyboardToolbar` 的列表里直接写按钮的 `key`，它就出现在那个位置，不再看插件写的 `in`：
+
+```ts
+createEditor(el, {
+	plugins: [todoPlugin()],
+	keyboardToolbar: { list: ["todo", "todoDue", "todoImportant", "format", "undo", "redo"] },
+});
+```
+
+### 面板
+
+从按钮打开的小窗口。`panels: { 名字: { title, render } }`，`render(el, ctx)` 用纯 DOM，返回 `{ update?(ctx), destroy?() }`；或者写 `component`，用 React 组件，props 就是 `ctx`。
+
+| `ctx` | 说明 |
+| --- | --- |
+| `blocks` | 它要改的块：打开时指定的，没指定就是光标所在或选中的，光标移动后跟着变 |
+| `data` | `openPanel` 传来的内容 |
+| `editor`、`close()` | 实例方法、关闭 |
+
+编辑器决定它出现在哪里，插件不用管：
+
+- **手机键盘工具栏在的时候**，和“插入”“文字样式”一样是工具栏的面板：按 `keyboardPanels` 顶替键盘或浮在工具栏上方，从按钮处长出来，关闭后键盘回来。选中整块时没有键盘，同样可用。
+- **其他时候**浮在按钮或 `anchor` 旁边。点外面、按 `Esc` 或再点按钮关闭；用键盘打开时，焦点进入面板，关闭后回到按钮。
+
+面板里的按钮不会让正文失去光标。面板里要放输入框的话，手机上只在 `keyboardPanels: "popover"` 时合适；顶替键盘的面板会被自己叫出来的键盘盖住，所以尽量只用按钮。样式写在自己的类名下，颜色用 `--fo-*` 变量，外层的 `.fo-plugin-panel[data-panel="名字"]` 可以用来定宽度。
+
+从别处打开：`editor.openPanel(name, { anchor?, blockIds?, data? })`，或插槽里的 `ctx.openPanel(name, anchor)`，后者自动带上所在的块。
+
+### 输入规则与粘贴
+
+```ts
+inputRules: [
+	{ match: /\(c\)/, apply: () => ({ text: "©" }) },
+	// 行首“!! ”变成危险提示框
+	{ match: /^!! /, types: ["paragraph"], apply: () => ({ type: "callout", props: { variant: "danger" } }) },
+],
+```
+
+每次打字后，看光标前的文字是不是以 `match` 结尾，不用自己写 `$`。`apply(match, block)` 返回 `{ text?, type?, props? }`：匹配到的文字换成 `text`（不写就删掉），块换成 `type`、`props`；返回 `null` 什么都不做。用输入法打的字在上屏之后检查，撤销一次回到打的原文。规则在内置的 `# `、`- ` 之前执行，`markdownShortcuts: false` 时也有效。
+
+`transformPasted(blocks, editor)` 收到粘贴内容转换成的块，返回要插入的块。粘贴一行普通文字、网址和文件时不经过它。
+
+### 快捷键
+
+```ts
+keys: {
+	"Mod-Shift-r": { label: "review.mark", run: toggle }, // 有 label 就列在快捷键帮助里
+	"Alt-ArrowRight": (editor, event) => (canGo(editor) ? go(editor) : false),
+}
+```
+
+修饰键有 `Mod`（苹果设备是 ⌘，其他是 Ctrl）、`Ctrl`、`Meta`、`Alt`、`Shift`，用 `-` 连接，最后是 `KeyboardEvent.key` 的名字，不分大小写。必须和按下的修饰键完全一致。它们在编辑器自己的快捷键之前执行，所以可以替换内置的；返回 `false` 表示这次不处理，交回给编辑器。输入法组字时和只读时不执行。
+
+### 隐藏块
+
+`editor.setHidden(owner, ids)` 让一些块不显示，用来做折叠、过滤：
+
+- 块仍在文档里，Markdown、预览、导出、字数都不变，也不产生撤销步骤。
+- 光标所在的块总是显示，离开后才隐藏。上下键越过隐藏的块，上移、下移也越过它们。
+- 查找到隐藏的块、撤销后光标要回到那里时，会先显示出来。
+- 每个 `owner`（用插件的名字）各有一份名单，再次调用是替换；传空数组全部恢复。插件被移除时自动清空。
+- 跨过隐藏块选中文字再删除，中间隐藏的也会删掉，可以撤销。
 
 ## 构建
 

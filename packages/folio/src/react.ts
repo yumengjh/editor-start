@@ -13,12 +13,7 @@ export {
 	type TextBlockDecoration,
 } from "./blocks/registry";
 export * from "./core";
-export {
-	type BlockDefinition,
-	type DomBlockContext,
-	type DomBlockInstance,
-	defineBlock,
-} from "./define";
+export { defineBlock, extendBlock } from "./define";
 export { FolioEditor, type FolioEditorProps } from "./FolioEditor";
 export * from "./options";
 export { type PrepareStickersOptions, prepareStickers } from "./stickers";

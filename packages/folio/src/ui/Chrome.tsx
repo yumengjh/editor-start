@@ -23,6 +23,7 @@ import {
 	useFloating,
 } from "./floating";
 import { type IconComponent, Icons } from "./icons";
+import { keyLabel } from "./plugins/keys";
 import { preloadSourceViews } from "./sourceViewLoader";
 import { preloadVirtualPreview } from "./Views";
 import { hasVersions } from "./versions/host";
@@ -481,10 +482,13 @@ export function StatusBar({
 /* ------------------------------------------------------------------ */
 
 export function ShortcutsDialog({ onClose }: { onClose(): void }) {
-	const { t, layer, mac, store } = useRuntime();
+	const { t, layer, mac, store, extras } = useRuntime();
 	const ref = useRef<HTMLDivElement>(null);
 	useDismiss(ref, onClose);
 	const mod = mac ? "⌘" : "Ctrl";
+	const added = extras.shortcuts.flatMap(({ keys, label }) =>
+		label ? [[keyLabel(keys, mac), label] as [string, string]] : [],
+	);
 	const alt = mac ? "⌥" : "Alt";
 	const groups: Array<[string, Array<[string, string]>]> = [
 		[
@@ -533,6 +537,7 @@ export function ShortcutsDialog({ onClose }: { onClose(): void }) {
 					? [[`${mod} ${alt} ⇧ H`, "versions.title"] as [string, string]]
 					: []),
 				[`${mod} /`, "help.title"],
+				...added,
 			],
 		],
 	];

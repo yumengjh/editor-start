@@ -26,6 +26,7 @@ import {
 	moveGroup,
 	setBlocksType,
 	splitBlock,
+	startSizeOf,
 	turnInto,
 } from "./commands";
 import { type EditorChange, type EditorState, EditorStore } from "./store";
@@ -58,6 +59,27 @@ describe("editing commands", () => {
 			"bulleted",
 			"paragraph",
 		]);
+	});
+
+	it("goes on in the size of the text where a list item is ended", () => {
+		const big = '<span style="font-size: 24px">big</span>';
+		const s = make(`- [ ] small ${big}\n`);
+		const sizeOf = (i: number) => startSizeOf(s, s.state.blocks[i]);
+		splitBlock(s, s.state.blocks[0].id, 9, 9);
+		expect(sizeOf(1)).toBe("24px");
+		// Not while there is text, which has its own.
+		expect(sizeOf(0)).toBeUndefined();
+		// Nor once the list is left.
+		splitBlock(s, s.state.blocks[1].id, 0, 0);
+		expect(s.state.blocks[1].type).toBe("paragraph");
+		expect(sizeOf(1)).toBeUndefined();
+
+		// The line opened above goes by the text below it.
+		splitBlock(s, s.state.blocks[0].id, 0, 0);
+		expect(sizeOf(0)).toBeUndefined();
+		const other = make(`- ${big}\n`);
+		splitBlock(other, other.state.blocks[0].id, 0, 0);
+		expect(startSizeOf(other, other.state.blocks[0])).toBe("24px");
 	});
 
 	it("headings split into a paragraph", () => {

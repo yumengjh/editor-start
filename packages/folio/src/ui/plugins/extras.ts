@@ -1,0 +1,188 @@
+import {
+	type BlockLook,
+	getLooks,
+	type SlashItem,
+} from "../../blocks/registry";
+import { installWithViews } from "../../define";
+import type { PastePayload } from "../../dom/paste";
+import { deleteRange, insertText, marksAt, textOf } from "../../model/inline";
+import type { Block, Run } from "../../model/types";
+import type { FolioAPI } from "../../options";
+import type {
+	FolioPlugin,
+	InputRule,
+	KeyCommand,
+	PluginButton,
+	PluginPanel,
+} from "../../plugin";
+import { convertBlock } from "../../store/commands";
+import type { EditorStore } from "../../store/store";
+import { lookOf } from "../domView";
+import { iconOf } from "../iconOf";
+import { matchesKey } from "./keys";
+
+interface Shortcut {
+	keys: string;
+	label?: string;
+	run: KeyCommand;
+}
+
+/** What the plugins of one editor add to it. */
+export interface Extras {
+	plugins: readonly FolioPlugin[];
+	looks(type: string): readonly BlockLook[];
+	buttons: readonly PluginButton[];
+	panels: ReadonlyMap<string, PluginPanel>;
+	slash: readonly SlashItem[];
+	rules: readonly InputRule[];
+	shortcuts: readonly Shortcut[];
+}
+
+/** One plugin's looks and items: made once, so that nothing is mounted anew. */
+interface Prepared {
+	looks: ReadonlyMap<string, BlockLook>;
+	slash: readonly SlashItem[];
+}
+const prepared = new WeakMap<FolioPlugin, Prepared>();
+
+function prepare(plugin: FolioPlugin): Prepared {
+	installWithViews(plugin);
+	let made = prepared.get(plugin);
+	if (!made) {
+		made = {
+			looks: new Map(
+				Object.entries(plugin.extend ?? {}).map(([type, extension]) => [
+					type,
+					lookOf(extension),
+				]),
+			),
+			slash: (plugin.slash ?? []).map((item) => ({
+				id: item.id,
+				label: item.label,
+				icon: iconOf(item.icon),
+				keywords: item.keywords ?? [item.id],
+				group: item.group ?? "advanced",
+				hint: item.hint,
+				type: "",
+				run: item.run,
+			})),
+		};
+		prepared.set(plugin, made);
+	}
+	return made;
+}
+
+const NONE: readonly BlockLook[] = [];
+
+export function gather(plugins: readonly FolioPlugin[]): Extras {
+	const all = plugins.map(prepare);
+	const own = new Map<string, readonly BlockLook[]>();
+	const ofPlugins = (type: string) => {
+		let looks = own.get(type);
+		if (!looks) {
+			looks = all.flatMap(
+				({ looks }) =>
+					[looks.get(type), looks.get("*")].filter(Boolean) as BlockLook[],
+			);
+			own.set(type, looks);
+		}
+		return looks;
+	};
+	return {
+		plugins,
+		looks(type) {
+			const page = [...getLooks(type), ...getLooks("*")];
+			const mine = ofPlugins(type);
+			return page.length ? [...page, ...mine] : mine.length ? mine : NONE;
+		},
+		buttons: plugins.flatMap((plugin) => plugin.buttons ?? []),
+		panels: new Map(
+			plugins.flatMap((plugin) => Object.entries(plugin.panels ?? {})),
+		),
+		slash: all.flatMap(({ slash }) => slash),
+		rules: plugins.flatMap((plugin) => plugin.inputRules ?? []),
+		shortcuts: plugins.flatMap((plugin) =>
+			Object.entries(plugin.keys ?? {}).map(([keys, command]) =>
+				typeof command === "function"
+					? { keys, run: command }
+					: { keys, ...command },
+			),
+		),
+	};
+}
+
+/** Run the plugins' shortcut for this key, if there is one that takes it. */
+export function runShortcut(
+	extras: Extras,
+	event: KeyboardEvent,
+	editor: FolioAPI,
+	mac: boolean,
+) {
+	if (event.isComposing || event.keyCode === 229) return false;
+	for (const { keys, run } of extras.shortcuts)
+		if (matchesKey(keys, event, mac) && run(editor, event) !== false)
+			return true;
+	return false;
+}
+
+const endings = new WeakMap<RegExp, RegExp>();
+
+/** The expression, only where it ends with the text. */
+function atEnd(match: RegExp) {
+	let ending = endings.get(match);
+	if (!ending) {
+		ending = new RegExp(
+			`(?:${match.source})$`,
+			match.flags.replace(/[gmy]/g, ""),
+		);
+		endings.set(match, ending);
+	}
+	return ending;
+}
+
+/** Turn what was just typed into something else; whether a rule did. */
+export function applyRules(
+	rules: readonly InputRule[],
+	store: EditorStore,
+	block: Block,
+	runs: Run[],
+	caret: number,
+) {
+	const before = textOf(runs).slice(0, caret);
+	for (const rule of rules) {
+		if (rule.types && !rule.types.includes(block.type)) continue;
+		const match = before.match(atEnd(rule.match));
+		if (match?.index === undefined || !match[0]) continue;
+		const result = rule.apply(match, block);
+		if (!result) continue;
+		const { text = "", type = block.type, props } = result;
+		const from = match.index;
+		const marks = marksAt(runs, from);
+		const rest = deleteRange(runs, from, caret);
+		const content = text ? insertText(rest, from, text, marks) : rest;
+		const next =
+			type === block.type
+				? { ...block, content, props: { ...block.props, ...props } }
+				: convertBlock({ ...block, content }, type, props);
+		if (!next) continue;
+		store.update(block.id, () => next, {
+			focus: { blockId: block.id, position: from + text.length },
+		});
+		return true;
+	}
+	return false;
+}
+
+/** What is about to be pasted, as the plugins want it. */
+export function transformPasted<T extends PastePayload | null>(
+	extras: Extras,
+	payload: T,
+	editor: FolioAPI,
+): T {
+	if (payload?.kind !== "blocks") return payload;
+	const blocks = extras.plugins.reduce(
+		(all, plugin) => plugin.transformPasted?.(all, editor) ?? all,
+		payload.blocks,
+	);
+	return blocks === payload.blocks ? payload : { ...payload, blocks };
+}

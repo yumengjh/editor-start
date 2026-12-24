@@ -4,6 +4,7 @@ import {
 	concatRuns,
 	deleteRange,
 	lengthOf,
+	sizeAt,
 	sliceRuns,
 	textOf,
 } from "../model/inline";
@@ -13,10 +14,12 @@ import {
 	hasContent,
 	indentOf,
 	newId,
+	splitExtended,
 } from "../model/schema";
 import { floats } from "../model/sticker";
 import type { Block, BlockProps, FocusPosition, Run } from "../model/types";
-import type { EditorStore } from "./store";
+import type { BlockChange } from "../options";
+import type { CommitOptions, EditorStore } from "./store";
 
 export const BLOCKS_MIME = "application/x-folio-blocks";
 
@@ -167,6 +170,13 @@ export function insertBlock(
 	return created.id;
 }
 
+/** The size text begins with in an empty list item, where one goes on from another. */
+export function startSizeOf(store: EditorStore, block: Block) {
+	return getSchema(block.type)?.continueOnEnter && !lengthOf(block.content)
+		? store.startSizes.get(block.id)
+		: undefined;
+}
+
 /** Enter: split a text block at the selection. */
 export function splitBlock(
 	store: EditorStore,
@@ -188,6 +198,11 @@ export function splitBlock(
 
 	const before = sliceRuns(runs, 0, start);
 	const after = sliceRuns(runs, end);
+	const size = len ? sizeAt(runs, start) : startSizeOf(store, block);
+	/** The next item is written in the same size, though it has no text yet. */
+	const goOn = (item: Block) => {
+		if (schema?.continueOnEnter && size) store.startSizes.set(item.id, size);
+	};
 
 	// Caret at the very start of a non-empty block: open a line above.
 	if (start === 0 && end === 0 && len > 0) {
@@ -196,7 +211,8 @@ export function splitBlock(
 			schema?.continueOnEnter ? propsFor(block.type, block) : {},
 		);
 		if (block.type === "todo") above.props.checked = false;
-		store.splice(store.indexOf(id), 0, [above], {
+		goOn(above);
+		store.splice(store.indexOf(id), 0, [splitExtended(above, block)], {
 			focus: { blockId: id, position: "start" },
 		});
 		return;
@@ -206,8 +222,10 @@ export function splitBlock(
 	const created = createBlock(type, propsFor(type, block), after);
 	if (type === "todo") created.props.checked = false;
 	if (type === "numbered") delete created.props.start;
+	goOn(created);
 	const index = store.indexOf(id);
-	store.splice(index, 1, [{ ...block, content: before }, created], {
+	const next = splitExtended(created, block);
+	store.splice(index, 1, [{ ...block, content: before }, next], {
 		focus: { blockId: created.id, position: "start" },
 	});
 }
@@ -216,7 +234,8 @@ export function splitBlock(
 function neighbour(store: EditorStore, id: string, dir: -1 | 1) {
 	const { blocks } = store.state;
 	let index = store.indexOf(id) + dir;
-	while (floats(blocks[index])) index += dir;
+	while (floats(blocks[index]) || store.isHidden(blocks[index]?.id))
+		index += dir;
 	return blocks[index] as Block | undefined;
 }
 
@@ -378,10 +397,13 @@ export function moveBy(store: EditorStore, ids: string[], dir: -1 | 1) {
 	if (!indices.length) return;
 	const first = indices[0];
 	const last = indices[indices.length - 1];
-	if (dir < 0 && first === 0) return;
-	if (dir > 0 && last === store.state.blocks.length - 1) return;
+	const { blocks } = store.state;
+	// Past what is hidden, up to where something can be seen to change.
+	let next = dir < 0 ? first - 1 : last + 1;
+	while (store.isHidden(blocks[next]?.id)) next += dir;
+	if (!blocks[next]) return;
 	const caret = store.caret;
-	store.move(ids, dir < 0 ? first - 1 : last + 2, {
+	store.move(ids, dir < 0 ? next : next + 1, {
 		focus:
 			caret && ids.includes(caret.blockId) && !store.state.selection
 				? caret
@@ -511,6 +533,40 @@ export function setBlockStyle(
 	store.commit(blocks, {
 		focus: store.state.selection ? undefined : caret,
 	});
+}
+
+/** Change several blocks in one undo step; what stays the same is no change. */
+export function updateBlocks(
+	store: EditorStore,
+	ids: readonly string[],
+	change: BlockChange | ((block: Block) => BlockChange | null),
+	options: CommitOptions = {},
+) {
+	const wanted = new Set(ids);
+	let changed = false;
+	const blocks = store.state.blocks.map((block) => {
+		if (!wanted.has(block.id)) return block;
+		const patch = typeof change === "function" ? change(block) : change;
+		if (!patch) return block;
+		const { type = block.type, content } = patch;
+		const props = { ...patch.props };
+		const kept = content && block.content ? { ...block, content } : block;
+		const next = type === block.type ? kept : convertBlock(kept, type, props);
+		if (!next) return block;
+		const all = { ...next.props, ...props };
+		for (const key of Object.keys(props))
+			if (props[key] === undefined) delete all[key];
+		if (next === block && JSON.stringify(all) === JSON.stringify(block.props))
+			return block;
+		changed = true;
+		return { ...next, props: all };
+	});
+	if (!changed) return;
+	// The caret is asked for only where it is: a panel leaves the keyboard alone.
+	const { activeId } = store.state;
+	const caret =
+		activeId && store.caret?.blockId === activeId ? store.caret : undefined;
+	store.commit(blocks, { focus: caret, ...options });
 }
 
 /* ------------------------------------------------------------------ */

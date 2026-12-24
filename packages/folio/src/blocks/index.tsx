@@ -58,9 +58,13 @@ function NumberPrefix({ ordinal }: BlockViewProps) {
 	);
 }
 
-function TodoPrefix({ block, readOnly }: BlockViewProps) {
+function TodoPrefix({
+	block,
+	readOnly,
+	startSize,
+}: BlockViewProps & { startSize?: string }) {
 	const store = useStore();
-	const size = leadingSize(block.content);
+	const size = leadingSize(block.content) ?? startSize;
 	const t = useT();
 	const checked = Boolean(block.props.checked);
 	return (
@@ -123,8 +127,8 @@ registerTextBlock("numbered", {
 });
 registerTextBlock("todo", {
 	Prefix: TodoPrefix,
-	className: (b) =>
-		`${b.props.checked ? "done" : ""}${hasSizes(b.content) ? " sized" : ""}`,
+	className: (b, startSize) =>
+		`${b.props.checked ? "done" : ""}${startSize || hasSizes(b.content) ? " sized" : ""}`,
 	placeholder: () => "placeholder.todo",
 });
 registerTextBlock<{ variant: CalloutVariant }>("callout", {

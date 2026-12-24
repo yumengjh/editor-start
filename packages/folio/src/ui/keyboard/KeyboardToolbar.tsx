@@ -48,6 +48,13 @@ import { setDockTop } from "../floating";
 import { type IconComponent, Icons } from "../icons";
 import { LazyBoundary } from "../LazyPart";
 import { LineColorMenu } from "../LineColorMenu";
+import {
+	PanelContent,
+	type PanelDock,
+	type PanelRequest,
+} from "../plugins/panels";
+import { placeItems } from "../plugins/place";
+import { useButtons } from "../plugins/useButtons";
 import { richControllers, scrollCaretIntoView } from "../RichText";
 import {
 	type Align,
@@ -64,13 +71,34 @@ import type { KeyboardToolbarProps } from "./useKeyboardToolbar";
 import { keyboardViewport as viewport } from "./viewport";
 
 /** What stands in for the keyboard; "keys" waits for it to slide back in. */
-type Panel = "insert" | "format" | "table" | "emoji" | "turnInto" | "keys";
+type Panel =
+	| "insert"
+	| "format"
+	| "table"
+	| "emoji"
+	| "turnInto"
+	| "keys"
+	/** One of a plugin, by its name. */
+	| `plugin:${string}`;
+
+const isPlugin = (panel: Panel | null): panel is `plugin:${string}` =>
+	Boolean(panel?.startsWith("plugin:"));
+/** Panels that are also there for selected blocks, without a keyboard. */
+const forBlocks = (panel: Panel | null) =>
+	panel === "turnInto" || isPlugin(panel);
 
 /** Fields the toolbar works on (not captions, addresses or searches). */
 const FIELD =
 	".fo-blocks [data-rich], .fo-blocks .fo-code-area-input, .fo-md-source :is(textarea, [contenteditable])";
 const LISTS = ["bulleted", "numbered", "todo"];
 const HIGHLIGHT = "#ffd00059";
+/** Where a plugin's button is that does not say so. */
+const WHILE_WRITING: KeyboardToolbarContext[] = [
+	"text",
+	"selection",
+	"list",
+	"block",
+];
 /** Text styles are in the style panel. */
 const STYLES = ["paragraph", "h1", "h2", "h3"];
 const GROUPS: SlashItem["group"][] = ["media", "list", "advanced", "basic"];
@@ -118,7 +146,10 @@ export default function KeyboardToolbar({
 	pullDown,
 }: KeyboardToolbarProps) {
 	const runtime = useRuntime();
-	const { store, t, root, layer, keyboard, options } = runtime;
+	const { store, t, root, layer, keyboard, options, extras, panels } = runtime;
+	const pluginButtons = useButtons();
+	/** What the open panel of a plugin was asked for. */
+	const [request, setRequest] = useState<PanelRequest | null>(null);
 	const format = useFormat();
 	const mode = useEditor((s) => s.mode);
 	const blocksSelected = useEditor((s) => s.selection?.kind === "blocks");
@@ -176,7 +207,11 @@ export default function KeyboardToolbar({
 		const update = () => {
 			// It is coming back.
 			if (keyboard.held) return;
-			const on = Boolean(fieldOf(element));
+			// A field in a popover: it stays, with the keyboard, for its own text.
+			const over = dock.current?.querySelector(".fo-dock-popover[data-open]");
+			const on =
+				Boolean(fieldOf(element)) ||
+				Boolean(over?.contains(document.activeElement));
 			setFocused(on);
 			if (!on) setPanel(null);
 		};
@@ -280,7 +315,7 @@ export default function KeyboardToolbar({
 	);
 	// Selected blocks have no keyboard to come back to.
 	useEffect(() => {
-		if (!blocksSelected && panelRef.current === "turnInto") setPanel(null);
+		if (!blocksSelected && forBlocks(panelRef.current)) setPanel(null);
 	}, [blocksSelected]);
 	const showKeys = useCallback(() => {
 		// It never left.
@@ -288,6 +323,44 @@ export default function KeyboardToolbar({
 		setPanel("keys");
 		refocus(true);
 	}, [refocus]);
+
+	/** Open a panel that selected blocks have too, or close it again. */
+	const toggleFor = useCallback(
+		(next: Panel) => {
+			if (panelRef.current === next)
+				return store.blockRange() ? setPanel(null) : showKeys();
+			if (!store.blockRange()) return openPanel(next);
+			setFloats(popover);
+			setPanel(next);
+		},
+		[openPanel, showKeys, popover, store],
+	);
+
+	// While the toolbar is there, the plugins' panels are among its own.
+	useEffect(() => {
+		const own: PanelDock = {
+			open(next) {
+				if (!wantedRef.current || !extras.panels.has(next.name)) return false;
+				const same = (a?: string[], b?: string[]) => a?.join() === b?.join();
+				setRequest((now) =>
+					now?.name === next.name && same(now.blockIds, next.blockIds)
+						? now
+						: next,
+				);
+				toggleFor(`plugin:${next.name}`);
+				return true;
+			},
+			close() {
+				if (!isPlugin(panelRef.current)) return;
+				if (store.blockRange()) setPanel(null);
+				else showKeys();
+			},
+		};
+		panels.dock = own;
+		return () => {
+			if (panels.dock === own) panels.dock = null;
+		};
+	}, [panels, extras, toggleFor, showKeys, store]);
 
 	// The "/" menu's emoji item opens the panel here.
 	const opener = runtime.emoji;
@@ -531,9 +604,15 @@ export default function KeyboardToolbar({
 						: LISTS.includes(type)
 							? "list"
 							: "text";
-	const list =
+	const list = placeItems(
 		(typeof items === "object" ? items[context] : undefined) ??
-		DEFAULT_KEYBOARD_TOOLBAR[context];
+			DEFAULT_KEYBOARD_TOOLBAR[context],
+		pluginButtons,
+		({ in: { keyboard: place } }) => {
+			const own = typeof place === "object" ? place.contexts : undefined;
+			return (own ?? WHILE_WRITING).includes(context) && place;
+		},
+	);
 
 	const table = () => {
 		const el = fieldOf(root.current)?.closest(".fo-table-block");
@@ -576,6 +655,7 @@ export default function KeyboardToolbar({
 	const insert = (item: SlashItem) => {
 		if (item.action) return openPanel("emoji");
 		showKeys();
+		if (item.run) return item.run(runtime.api);
 		format.insert(item.type, item.props, item.id);
 	};
 	const copyMarkdown = () => {
@@ -874,14 +954,7 @@ export default function KeyboardToolbar({
 				return [
 					Icons.TurnInto,
 					t("menu.turnInto"),
-					() => {
-						if (panel === "turnInto")
-							blocksSelected ? setPanel(null) : showKeys();
-						else if (blocksSelected) {
-							setFloats(popover);
-							setPanel("turnInto");
-						} else openPanel("turnInto");
-					},
+					() => toggleFor("turnInto"),
 					{
 						expanded: panel === "turnInto",
 						disabled: !convertibleIds(store, targetBlockIds(store)).length,
@@ -895,7 +968,15 @@ export default function KeyboardToolbar({
 	};
 
 	const renderItem = (item: KeyboardToolbarItem) => {
-		if (typeof item === "object") return <CustomButton item={item} keepFocus />;
+		if (typeof item === "object")
+			return (
+				<CustomButton
+					item={item}
+					keepFocus
+					expanded={panel === `plugin:${item.panel}`}
+					onPanel={(name) => panels.open(name, {})}
+				/>
+			);
 		if (item === "lineColor") {
 			const now = code();
 			return now ? (
@@ -908,7 +989,7 @@ export default function KeyboardToolbar({
 				/>
 			) : null;
 		}
-		const found = action(item);
+		const found = action(item as KeyboardToolbarItemName);
 		if (!found) return null;
 		const [Icon, label, run, state] = found;
 		return (
@@ -925,10 +1006,31 @@ export default function KeyboardToolbar({
 		!floats &&
 		panel !== null &&
 		panel !== "keys" &&
-		!(panel === "turnInto" && blocksSelected);
+		!(forBlocks(panel) && blocksSelected);
+
+	const pluginPanel = (name: `plugin:${string}`) => {
+		const id = name.slice("plugin:".length);
+		const found = extras.panels.get(id);
+		return found ? (
+			<div
+				className="fo-plugin-panel"
+				data-panel={id}
+				role="dialog"
+				aria-label={t(found.title)}
+			>
+				<PanelContent
+					panel={found}
+					request={request?.name === id ? request : {}}
+					close={panels.close}
+				/>
+			</div>
+		) : null;
+	};
 
 	const panelContent = (name: Panel) =>
-		name === "insert" ? (
+		isPlugin(name) ? (
+			pluginPanel(name)
+		) : name === "insert" ? (
 			<div className="fo-dock-grid">
 				{inserts.map((item) => {
 					const Icon = item.icon;
@@ -1016,7 +1118,7 @@ export default function KeyboardToolbar({
 			))}
 			{panel && !floats ? (
 				<div
-					className={`fo-dock-panel${panel === "turnInto" && blocksSelected ? " fit" : ""}`}
+					className={`fo-dock-panel${forBlocks(panel) && blocksSelected ? " fit" : ""}`}
 				>
 					{panelContent(panel)}
 				</div>

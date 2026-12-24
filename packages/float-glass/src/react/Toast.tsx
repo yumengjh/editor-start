@@ -8,9 +8,22 @@ interface Message {
 }
 const message = createStore<Message | null>(null);
 
-/** Say something for a moment, with one thing to do about it if need be. */
+/**
+ * Say something for a moment, with one thing to do about it if need be.
+ * Returns whether it is still there, and how to take it away: to add to what it
+ * says, say it again.
+ */
 export function toast(text: string, action?: Message["action"]) {
-	message.set({ text, action });
+	const mine: Message = { text, action };
+	message.set(mine);
+	return {
+		get open() {
+			return message.get() === mine;
+		},
+		close() {
+			if (message.get() === mine) message.set(null);
+		},
+	};
 }
 
 /** Draws the messages. Once, after the pages. */

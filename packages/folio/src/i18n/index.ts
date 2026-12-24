@@ -49,6 +49,8 @@ export interface TranslatorOptions {
 	locale?: string;
 	/** Overrides merged over the locale's built-in table (any subset of keys). */
 	messages?: DeepPartial<Messages> | Record<string, unknown>;
+	/** Their `messages` come after the ones above and before the built-in ones. */
+	plugins?: readonly { messages?: Record<string, Record<string, unknown>> }[];
 	/**
 	 * Full control: called first for every key; return `undefined` to use the
 	 * built-in text. Lets hosts plug in i18next, FormatJS, etc.
@@ -59,21 +61,40 @@ export interface TranslatorOptions {
 	) => string | undefined;
 }
 
+/** The plugins' tables for one language, whatever case its name is in. */
+const tablesFor = (plugins: TranslatorOptions["plugins"], language: string) =>
+	(plugins ?? []).flatMap(({ messages = {} }) =>
+		Object.keys(messages)
+			.filter((name) => name.toLowerCase() === language)
+			.map((name) => messages[name]),
+	);
+
 /**
  * Build the translator used by the editor. Resolution order: `translate()`,
- * `messages`, the locale table, English, then the key itself (so custom
- * blocks can pass literal labels instead of keys).
+ * `messages`, the plugins and then the built-in table in this language, the
+ * same in English, then the key itself (so custom blocks can pass literal
+ * labels instead of keys).
  */
 export function createTranslator(options: TranslatorOptions = {}): Translate {
-	const table = locales[resolveLocale(options.locale)];
+	const { plugins } = options;
+	const locale = (options.locale ?? "en").toLowerCase();
+	const base = locale.split(/[-_]/)[0];
+	const tables: unknown[] = [
+		options.messages,
+		...tablesFor(plugins, locale),
+		...(base === locale ? [] : tablesFor(plugins, base)),
+	];
+	const builtIn = resolveLocale(locale);
+	// Another language's table, or English for one that has none.
+	if (builtIn !== "en") tables.push(locales[builtIn]);
+	tables.push(...tablesFor(plugins, "en"), locales[builtIn], en);
 	return (key, vars) => {
 		const custom = options.translate?.(key, vars);
 		if (custom !== undefined) return custom;
-		const text =
-			lookup(options.messages, key) ??
-			lookup(table, key) ??
-			lookup(en, key) ??
-			key;
-		return interpolate(text, vars);
+		for (const table of tables) {
+			const text = lookup(table, key);
+			if (text !== undefined) return interpolate(text, vars);
+		}
+		return interpolate(key, vars);
 	};
 }

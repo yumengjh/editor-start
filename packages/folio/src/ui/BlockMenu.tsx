@@ -12,9 +12,11 @@ import {
 	setBlocksType,
 	turnInto,
 } from "../store/commands";
+import { IconSlot } from "./CustomButton";
 import { useRuntime } from "./context";
 import { floatingPortal, useDismiss, useFloating } from "./floating";
 import { Icons } from "./icons";
+import { useButtons } from "./plugins/useButtons";
 
 const GROUPS: SlashItem["group"][] = ["basic", "list", "advanced", "media"];
 
@@ -25,7 +27,8 @@ interface Props {
 }
 
 export function BlockMenu({ id, rect, onClose }: Props) {
-	const { store, t, layer, options } = useRuntime();
+	const { store, t, layer, options, api, panels, root } = useRuntime();
+	const buttons = useButtons().filter((button) => button.in.menu);
 	const ref = useRef<HTMLDivElement>(null);
 	useDismiss(ref, onClose);
 	const [view, setView] = useState<"main" | "add">("main");
@@ -57,7 +60,7 @@ export function BlockMenu({ id, rect, onClose }: Props) {
 
 	if (view === "add") {
 		const all = offeredSlashItems(options)
-			.filter((i) => !i.action)
+			.filter((i) => !i.action && !i.run)
 			.sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group));
 		return floatingPortal(
 			ref,
@@ -151,6 +154,30 @@ export function BlockMenu({ id, rect, onClose }: Props) {
 					<div className="fo-menu-sep" />
 				</>
 			) : null}
+			{buttons.map((button) => (
+				<MenuButton
+					key={button.key}
+					icon={<IconSlot icon={button.icon} />}
+					label={t(button.label ?? button.title)}
+					on={button.active?.(api)}
+					disabled={button.disabled?.(api)}
+					onClick={(e) =>
+						run(() => {
+							button.onClick?.(api, e);
+							if (button.panel)
+								panels.open(button.panel, {
+									blockIds: ids,
+									focus: !e.detail,
+									anchor:
+										root.current?.querySelector(
+											`.fo-blk[data-block-id="${CSS.escape(id)}"] > .fo-blk-gutter`,
+										) ?? undefined,
+								});
+						})
+					}
+				/>
+			))}
+			{buttons.length ? <div className="fo-menu-sep" /> : null}
 			<MenuButton
 				icon={<Icons.Copy size={16} />}
 				label={t("menu.duplicate")}
@@ -206,14 +233,17 @@ function MenuButton(props: {
 	label: string;
 	kbd?: string;
 	danger?: boolean;
-	onClick(): void;
+	on?: boolean;
+	disabled?: boolean;
+	onClick(event: MouseEvent): void;
 }) {
 	return (
 		<button
 			type="button"
 			role="menuitem"
-			className={`fo-menu-item${props.danger ? " danger" : ""}`}
-			onClick={props.onClick}
+			className={`fo-menu-item${props.danger ? " danger" : ""}${props.on ? " on" : ""}`}
+			disabled={props.disabled}
+			onClick={(e) => props.onClick(e.nativeEvent)}
 		>
 			<span className="fo-menu-icon">{props.icon}</span>
 			<span className="fo-menu-label">{props.label}</span>

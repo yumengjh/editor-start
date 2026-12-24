@@ -799,6 +799,30 @@
 	position: relative;
 	min-width: 0;
 }
+/* Out of view, see setHidden(). What a plugin puts after it is still there. */
+.fo-blk[data-hidden] {
+	margin: 0;
+	padding-left: 0;
+}
+/* What plugins put around a block. It takes no room while it is empty. */
+.fo-slot {
+	flex: none;
+	min-width: 0;
+	user-select: none;
+	-webkit-user-select: none;
+}
+.fo-slot:is([data-slot="below"], [data-slot="after"]) {
+	flex-basis: 100%;
+	color: var(--fo-text-3);
+	line-height: 1.4;
+}
+/* Not the slot itself: --fo-lead is in the text's em. */
+.fo-slot:is([data-slot="below"], [data-slot="after"]) > * {
+	font-size: 0.8125rem;
+}
+.fo-tb > .fo-slot[data-slot="below"] {
+	padding-left: var(--fo-lead, 0);
+}
 .fo-blk-gutter {
 	position: absolute;
 	top: var(--gutter-top);
@@ -892,7 +916,16 @@ body.fo-dragging-blocks * {
 
 .fo-tb {
 	display: flex;
+	/* For the slot below; the text is as wide as what is left of its line. */
+	flex-wrap: wrap;
 	align-items: flex-start;
+}
+/* The room the marker takes: the slot below the text starts where it does. */
+:is(.fo-tb-bulleted, .fo-tb-numbered) {
+	--fo-lead: 1.6em;
+}
+.fo-tb-todo {
+	--fo-lead: 1.8em;
 }
 .fo-rich {
 	position: relative;
@@ -1855,7 +1888,7 @@ button.fo-code-lang[aria-expanded="true"] {
 		opacity 0.2s;
 }
 /* These change the text at the caret: leave room for that line. */
-.fo-dock-popover:not([data-panel="insert"]) {
+.fo-dock-popover:not([data-panel="insert"], [data-panel^="plugin:"]) {
 	max-height: min(
 		calc(var(--fo-room, 60vh) - var(--fo-safe-top) - 88px),
 		340px

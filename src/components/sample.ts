@@ -32,7 +32,9 @@ Folio 是一个基于**块**的 Markdown 编辑器。每一段、每个列表项
 
 - [x] 块文档架构
 - [x] Markdown 双向转换
-- [ ] 写下你的第一篇文档
+- [ ] 写下你的第一篇文档 ⏫
+  - [x] 光标放在待办里，用工具栏上的日历和星标设置日期、标为重要
+  - [ ] 按 \`Tab\` 把待办缩进成上一项的步骤，上一项会显示完成了几步
 
 ## 代码与表格
 
@@ -84,7 +86,9 @@ Folio is a **block-based** Markdown editor. Every paragraph, list item and table
 
 - [x] Block document model
 - [x] Two-way Markdown conversion
-- [ ] Write your first document
+- [ ] Write your first document ⏫
+  - [x] With the caret in a to-do, set its date and star it with the calendar and the star in the toolbar
+  - [ ] Press \`Tab\` to make a to-do a step of the one above, which then counts its steps
 
 ## Code and tables
 

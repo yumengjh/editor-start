@@ -19,9 +19,12 @@ import {
 	insertBlocksAt,
 	moveBy,
 	splitBlock,
+	startSizeOf,
 	turnInto,
 } from "../store/commands";
 import { useEditor, useRuntime } from "../ui/context";
+import { useLooks } from "../ui/domView";
+import { applyRules, transformPasted } from "../ui/plugins/extras";
 import {
 	type ChangeInfo,
 	type RichApi,
@@ -74,7 +77,7 @@ const HEADING_KEYS = ["0", "1", "2", "3", "4", "5", "6"];
 function TextBlockImpl(props: BlockViewProps) {
 	const { block, readOnly } = props;
 	const runtime = useRuntime();
-	const { store, t, options, uploads } = runtime;
+	const { store, t, options, uploads, api: editor, extras } = runtime;
 	const slashController = runtime.slash;
 	const handle = useRef<RichTextHandle>(null);
 	const deco = getDecoration(block.type) ?? {};
@@ -157,6 +160,14 @@ function TextBlockImpl(props: BlockViewProps) {
 				}
 			}
 
+			// What plugins make of it, also of what a phone's keyboard composed
+			if (
+				extras.rules.length &&
+				/^insert(?:Composition)?Text$/.test(info.inputType ?? "") &&
+				applyRules(extras.rules, store, current, runs, caret)
+			)
+				return;
+
 			// Block-level Markdown prefixes
 			if (
 				options.markdownShortcuts &&
@@ -191,7 +202,7 @@ function TextBlockImpl(props: BlockViewProps) {
 				}
 			}
 		},
-		[store, id, options],
+		[store, id, options, extras],
 	);
 
 	const onChange = useCallback(
@@ -397,15 +408,20 @@ function TextBlockImpl(props: BlockViewProps) {
 				return true;
 			}
 			if (payload.kind === "blocks") {
-				const only = payload.blocks[0];
-				if (payload.blocks.length === 1 && only.type === "paragraph")
+				const wanted = transformPasted(extras, payload, editor);
+				const [only] = wanted.blocks;
+				if (
+					wanted === payload &&
+					wanted.blocks.length === 1 &&
+					only.type === "paragraph"
+				)
 					return false;
-				insertBlocksAt(store, id, sel.start, sel.end, payload.blocks);
+				insertBlocksAt(store, id, sel.start, sel.end, wanted.blocks);
 				return true;
 			}
 			return false;
 		},
-		[store, id, uploads],
+		[store, id, uploads, extras, editor],
 	);
 
 	const onFocus = useCallback(() => {
@@ -420,15 +436,23 @@ function TextBlockImpl(props: BlockViewProps) {
 	}, [store, id]);
 
 	const Prefix = deco.Prefix;
+	const startSize = startSizeOf(store, block);
 	const aria = deco.role?.(block) ?? {};
+	const { looks, slot } = useLooks(block.type);
+	const hint = looks.reduce(
+		(all, look) => look.placeholder?.(block) ?? all,
+		deco.placeholder?.(block),
+	);
 	return (
 		<div
-			className={`fo-tb fo-tb-${block.type} ${deco.className?.(block) ?? ""}`}
+			className={`fo-tb fo-tb-${block.type} ${deco.className?.(block, startSize) ?? ""}`}
 		>
-			{Prefix ? <Prefix {...props} /> : null}
+			{slot("prefix", props) ??
+				(Prefix ? <Prefix {...props} startSize={startSize} /> : null)}
 			<RichText
 				handle={handle}
 				value={block.content ?? []}
+				startSize={startSize}
 				onChange={onChange}
 				onEnter={onEnter}
 				onDeleteOut={onDeleteOut}
@@ -443,13 +467,13 @@ function TextBlockImpl(props: BlockViewProps) {
 						? undefined
 						: block.type === "paragraph" && options.placeholder !== undefined
 							? options.placeholder
-							: deco.placeholder
-								? t(deco.placeholder(block))
-								: undefined
+							: hint && t(hint)
 				}
 				role={aria.role}
 				ariaLevel={aria.level}
 			/>
+			{slot("end", props)}
+			{slot("below", props)}
 		</div>
 	);
 }
