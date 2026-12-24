@@ -512,7 +512,42 @@
 	scale: 0.95;
 }
 
-.ui-overlay[data-closing] .ui-confirm {
+/* Something to read, over everything. */
+.ui-sheet {
+	position: relative;
+	width: min(calc(100% - 24px), 720px);
+	max-height: calc(100% - 24px - var(--ui-safe-top) - var(--ui-safe-bottom));
+	overflow: auto;
+	overscroll-behavior: contain;
+	padding: 0 20px 20px;
+	outline: none;
+	animation:
+		ui-grow 0.38s var(--ui-spring),
+		ui-fade 0.18s;
+}
+.ui-sheet-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-right: -10px;
+	padding-top: 8px;
+}
+.ui-sheet-head strong {
+	font-size: 20px;
+	font-weight: var(--ui-strong);
+}
+/* A key, or what is typed. */
+.ui-key {
+	padding: 2px 8px;
+	border-radius: 8px;
+	background: var(--ui-fill);
+	color: var(--ui-soft);
+	font: inherit;
+	font-size: 13px;
+	white-space: nowrap;
+}
+
+.ui-overlay[data-closing] :is(.ui-confirm, .ui-sheet) {
 	transform: scale(0.92);
 	opacity: 0;
 	transition:

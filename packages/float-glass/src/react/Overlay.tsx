@@ -9,6 +9,7 @@ import {
 } from "react";
 import { drawIcon, Icon, type IconSource } from "./Icon";
 import { inert } from "./inert";
+import { IconButton } from "./Screen";
 import { useOverlays, useUi } from "./UiProvider";
 
 /**
@@ -318,5 +319,50 @@ export function Confirm(props: {
 				</button>
 			</div>
 		</form>
+	);
+}
+
+/* -------------------------------- sheet ------------------------------- */
+
+/**
+ * Something to read in the middle of the window, such as a list of shortcuts:
+ * it scrolls, and goes with Escape or a press beside it. To be given to
+ * `show()`, with `{ modal: true }`.
+ */
+export function Sheet(props: { title: string; children?: ReactNode }) {
+	const { close, labels } = useUi();
+	const root = useRef<HTMLDivElement>(null);
+	const back = useRef(
+		typeof document === "undefined" ? null : document.activeElement,
+	);
+	useEffect(() => {
+		const before = back.current;
+		// Itself, not its button: arrow keys scroll it, and no ring is drawn.
+		root.current?.focus({ preventScroll: true });
+		return () => {
+			if (before instanceof HTMLElement && before.isConnected)
+				before.focus({ preventScroll: true });
+		};
+	}, []);
+	return (
+		<div
+			ref={root}
+			className="ui-glass ui-sheet"
+			role="dialog"
+			aria-modal="true"
+			aria-label={props.title}
+			tabIndex={-1}
+			onKeyDown={(e) => {
+				if (e.key !== "Escape") return;
+				e.stopPropagation();
+				close();
+			}}
+		>
+			<div className="ui-sheet-head">
+				<strong>{props.title}</strong>
+				<IconButton icon="close" label={labels.close} onClick={() => close()} />
+			</div>
+			{props.children}
+		</div>
 	);
 }

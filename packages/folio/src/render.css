@@ -431,7 +431,7 @@
 	border: 1px solid var(--fo-border);
 	border-radius: 10px;
 	background: var(--fo-code-block-bg);
-	font-size: 0.84rem;
+	font-size: var(--fo-code-size, 0.84rem);
 	line-height: 1.65;
 	tab-size: 2;
 }

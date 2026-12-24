@@ -3,6 +3,7 @@ import {
 	type ReactNode,
 	type PointerEvent as ReactPointerEvent,
 	useLayoutEffect,
+	useRef,
 	useState,
 } from "react";
 import { type BlockTap, getBlockTap, getBlockView } from "../blocks/registry";
@@ -18,6 +19,7 @@ import {
 	useStore,
 } from "./context";
 import { useLooks } from "./domView";
+import { hasSizes, placeHandle } from "./handle";
 import { Icons } from "./icons";
 
 /** Fields one types in, as opposed to checkboxes and sliders. */
@@ -107,6 +109,16 @@ function BlockViewImpl({
 				} as React.CSSProperties)
 			: undefined;
 
+	const handle = !readOnly && options.blockHandles;
+	const root = useRef<HTMLDivElement>(null);
+	useLayoutEffect(() => {
+		const el = root.current;
+		if (!el || !handle || !(selected || el.matches(":hover"))) return;
+		// Usually the style sheet has it right: many may be selected at once.
+		const gutter = el.firstElementChild as HTMLElement | null;
+		if (hasSizes(block) || gutter?.style.top) placeHandle(el);
+	}, [block, selected, handle]);
+
 	const slotProps = { block, index, ordinal, readOnly };
 	if (hidden)
 		return (
@@ -147,14 +159,22 @@ function BlockViewImpl({
 	const extra = looks.map((look) => look.className?.(block)).filter(Boolean);
 	return (
 		<div
+			ref={root}
 			className={`fo-blk fo-blk-${block.type}${selected ? " selected" : ""}${active ? " active" : ""}${sourceCursor ? " fo-source-cursor" : ""}${extra.length ? ` ${extra.join(" ")}` : ""}`}
 			data-block-id={block.id}
 			data-lh={lineHeight ? "" : undefined}
 			data-floats={floats(block) ? "" : undefined}
 			style={style}
+			onPointerEnter={
+				handle && text ? (e) => placeHandle(e.currentTarget) : undefined
+			}
 		>
-			{!readOnly && options.blockHandles && (
-				<div className="fo-blk-gutter" contentEditable={false}>
+			{handle && (
+				<div
+					className="fo-blk-gutter"
+					data-middle={text ? undefined : ""}
+					contentEditable={false}
+				>
 					<button
 						type="button"
 						className="fo-gutter-btn fo-grip"

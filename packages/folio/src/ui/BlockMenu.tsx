@@ -16,6 +16,7 @@ import { IconSlot } from "./CustomButton";
 import { useRuntime } from "./context";
 import { floatingPortal, useDismiss, useFloating } from "./floating";
 import { Icons } from "./icons";
+import { BackRow, KindRows } from "./Kinds";
 import { useButtons } from "./plugins/useButtons";
 
 const GROUPS: SlashItem["group"][] = ["basic", "list", "advanced", "media"];
@@ -32,8 +33,9 @@ export function BlockMenu({ id, rect, onClose }: Props) {
 	const ref = useRef<HTMLDivElement>(null);
 	useDismiss(ref, onClose);
 	const [view, setView] = useState<"main" | "add">("main");
+	const [parent, setParent] = useState<SlashItem | null>(null);
 	// A fresh anchor per view re-positions the menu when its height changes.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: view is the trigger
+	// biome-ignore lint/correctness/useExhaustiveDependencies: what it shows is the trigger
 	const anchor = useMemo(
 		() => ({
 			left: rect.right + 4,
@@ -41,7 +43,7 @@ export function BlockMenu({ id, rect, onClose }: Props) {
 			bottom: rect.top,
 			button: rect,
 		}),
-		[rect, view],
+		[rect, view, parent],
 	);
 	const pos = useFloating(ref, anchor, { offset: 0, beside: true });
 	const block = store.get(id);
@@ -62,6 +64,8 @@ export function BlockMenu({ id, rect, onClose }: Props) {
 		const all = offeredSlashItems(options)
 			.filter((i) => !i.action && !i.run)
 			.sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group));
+		const add = (item: SlashItem) =>
+			run(() => insertBelow(store, id, item.type, item.props));
 		return floatingPortal(
 			ref,
 			<div
@@ -72,18 +76,12 @@ export function BlockMenu({ id, rect, onClose }: Props) {
 					pos ? { left: pos.left, top: pos.top } : { visibility: "hidden" }
 				}
 			>
-				<button
-					type="button"
-					className="fo-menu-back"
-					onClick={() => setView("main")}
-				>
-					<Icons.ChevronRight
-						size={14}
-						style={{ transform: "rotate(180deg)" }}
-					/>
-					{t("menu.addBelow")}
-				</button>
-				{all.map((item, i) => {
+				{parent ? (
+					<KindRows item={parent} onBack={() => setParent(null)} onPick={add} />
+				) : (
+					<BackRow label={t("menu.addBelow")} onBack={() => setView("main")} />
+				)}
+				{(parent ? [] : all).map((item, i) => {
 					const Icon = item.icon;
 					return (
 						<Fragment key={item.id}>
@@ -96,9 +94,7 @@ export function BlockMenu({ id, rect, onClose }: Props) {
 								icon={<Icon size={16} />}
 								label={t(item.label)}
 								kbd={item.hint}
-								onClick={() =>
-									run(() => insertBelow(store, id, item.type, item.props))
-								}
+								onClick={() => (item.kinds ? setParent(item) : add(item))}
 							/>
 						</Fragment>
 					);

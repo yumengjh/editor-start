@@ -397,7 +397,10 @@ export function useFormat() {
 				insertSnippet(
 					ed,
 					SOURCE_SNIPPETS[id] ??
-						serializeMarkdown([createBlock(type, props)]).trimEnd(),
+						serializeMarkdown([createBlock(type, props)])
+							.trimEnd()
+							// The line to write on, behind its sign.
+							.replace(/^>$/m, "> "),
 				);
 			return;
 		}

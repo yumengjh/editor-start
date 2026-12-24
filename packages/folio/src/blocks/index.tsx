@@ -251,6 +251,13 @@ registerSlashItem({
 	group: "advanced",
 	type: "callout",
 	hint: "!>",
+	kinds: CALLOUT_VARIANTS.map((variant) => ({
+		id: variant,
+		label: `callout.${variant}`,
+		icon: CALLOUT_ICONS[variant],
+		props: { variant },
+		color: `var(--fo-callout-${variant}-fg)`,
+	})),
 	turnInto: true,
 });
 registerSlashItem({

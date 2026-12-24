@@ -488,6 +488,11 @@ export class EditorStore {
 		return this.documentIndex.getStats();
 	}
 
+	/** Words and characters of the blocks from `start` up to, without, `end`. */
+	countBlocks(start: number, end: number): Pick<DocStats, "words" | "chars"> {
+		return this.documentIndex.countRange(this.state.blocks, start, end);
+	}
+
 	/** First nonempty heading, or the first line of inline text. */
 	getTitle(): string {
 		return this.documentIndex.getTitle(this.state.blocks);

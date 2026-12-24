@@ -27,6 +27,21 @@ export function supportsHighlight(view: View | null): boolean {
 	);
 }
 
+/** Show a range as selected while the focus is elsewhere; returns what takes it away. */
+export function paintRange(range: Range): (() => void) | undefined {
+	const view = range.startContainer.ownerDocument?.defaultView as View | null;
+	if (!view || !supportsHighlight(view)) return;
+	const registry = view.CSS.highlights;
+	const highlight = registry.get(HIGHLIGHT_NAME) ?? new view.Highlight();
+	highlight.add(range);
+	registry.set(HIGHLIGHT_NAME, highlight);
+	return () => {
+		highlight.delete(range);
+		if (!highlight.size && registry.get(HIGHLIGHT_NAME) === highlight)
+			registry.delete(HIGHLIGHT_NAME);
+	};
+}
+
 export interface PaintSource {
 	blocks: readonly Block[];
 	range: OrderedTextRange | null;

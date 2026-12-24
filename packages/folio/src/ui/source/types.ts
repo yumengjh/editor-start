@@ -20,6 +20,8 @@ export interface SourceEditorProps {
 	scroller: RefObject<HTMLDivElement | null>;
 	/** Filled with the editor's geometry while it is mounted. */
 	geometry?: { current: SourceGeometry | null };
+	/** `geometry` is there; CodeMirror comes later than the view around it. */
+	onReady?(): void;
 	lineNumbers?: boolean;
 	/** Inclusive [from, to] line range to highlight (split-view cursor sync). */
 	activeLines?: [number, number] | null;

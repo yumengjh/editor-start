@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, useEffect, useRef } from "react";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { offeredSlashItems, type SlashItem } from "../blocks/registry";
 import { emptyTable } from "../blocks/schemas";
 import type { BlockProps } from "../model/types";
@@ -8,6 +8,7 @@ import { useEditor, useRuntime } from "./context";
 import { Dropdown, keepFocus, MenuItem } from "./Dropdown";
 import { type Anchor, buttonAnchor } from "./floating";
 import { type IconComponent, Icons } from "./icons";
+import { KindRows } from "./Kinds";
 import { placeItems } from "./plugins/place";
 import { useButtons } from "./plugins/useButtons";
 import {
@@ -486,31 +487,53 @@ function InsertMenu({
 				</button>
 			)}
 		>
-			{(close) =>
-				items.map((item, i) => {
-					const Icon = item.icon;
-					return (
-						<Fragment key={item.id}>
-							{item.group !== items[i - 1]?.group ? (
-								<div className="fo-menu-group">
-									{t(`slash.groups.${item.group}`)}
-								</div>
-							) : null}
-							<MenuItem
-								icon={<Icon size={16} />}
-								label={t(item.label)}
-								hint={item.hint ? <kbd>{item.hint}</kbd> : undefined}
-								onClick={() => {
-									close();
-									onPick(item, anchor.current);
-								}}
-							/>
-						</Fragment>
-					);
-				})
-			}
+			{(close, replaced) => (
+				<InsertRows
+					items={items}
+					replaced={replaced}
+					onPick={(item) => {
+						close();
+						onPick(item, anchor.current);
+					}}
+				/>
+			)}
 		</Dropdown>
 	);
+}
+
+function InsertRows({
+	items,
+	replaced,
+	onPick,
+}: {
+	items: SlashItem[];
+	replaced(): void;
+	onPick(item: SlashItem): void;
+}) {
+	const { t } = useRuntime();
+	const [parent, setParent] = useState<SlashItem | null>(null);
+	const show = (next: SlashItem | null) => {
+		setParent(next);
+		replaced();
+	};
+	if (parent)
+		return <KindRows item={parent} onBack={() => show(null)} onPick={onPick} />;
+	return items.map((item, i) => {
+		const Icon = item.icon;
+		return (
+			<Fragment key={item.id}>
+				{item.group !== items[i - 1]?.group ? (
+					<div className="fo-menu-group">{t(`slash.groups.${item.group}`)}</div>
+				) : null}
+				<MenuItem
+					icon={<Icon size={16} />}
+					label={t(item.label)}
+					hint={item.hint ? <kbd>{item.hint}</kbd> : undefined}
+					onClick={() => (item.kinds ? show(item) : onPick(item))}
+				/>
+			</Fragment>
+		);
+	});
 }
 
 function TypeSelect({

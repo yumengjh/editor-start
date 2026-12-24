@@ -14,6 +14,7 @@ export {
 } from "./blocks/registry";
 export * from "./core";
 export { defineBlock, extendBlock } from "./define";
+export { htmlToBlocks } from "./dom/pasteHtml";
 export { FolioEditor, type FolioEditorProps } from "./FolioEditor";
 export * from "./options";
 export { type PrepareStickersOptions, prepareStickers } from "./stickers";
@@ -28,3 +29,4 @@ export {
 } from "./ui/context";
 export { type IconComponent, Icons } from "./ui/icons";
 export { RichText } from "./ui/RichText";
+export { listShortcuts } from "./ui/shortcuts";

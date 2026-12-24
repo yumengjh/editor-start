@@ -70,6 +70,7 @@ const highlight = (v: string) => highlightMarkdown(v);
 export function TextareaSource({
 	scroller,
 	geometry,
+	onReady,
 	lineNumbers,
 	activeLines,
 	onCaretLine,
@@ -82,6 +83,8 @@ export function TextareaSource({
 	);
 	const textarea = useRef<HTMLTextAreaElement>(null);
 	const layer = useRef<HTMLDivElement>(null);
+	const ready = useRef(onReady);
+	ready.current = onReady;
 
 	useLayoutEffect(() => {
 		const input = textarea.current;
@@ -122,6 +125,7 @@ export function TextareaSource({
 				},
 			};
 		}
+		ready.current?.();
 		const offEditor = setSourceEditor(store, textareaEditor(input));
 		const offHandle = setViewHandle(store, "source", {
 			scrollToLine(line) {

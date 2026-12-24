@@ -42,6 +42,7 @@ export function isPrintable(e: KeyboardEvent) {
 export function isBlockShortcut(e: KeyboardEvent) {
 	const key = e.key.toLowerCase();
 	if (key === "d" || key === "enter") return true;
-	if (e.altKey && /^[0-6]$/.test(e.key)) return true;
+	if (e.altKey && (/^[0-6]$/.test(e.key) || /^Digit[0-6]$/.test(e.code)))
+		return true;
 	return e.shiftKey && /^Digit[789]$/.test(e.code);
 }

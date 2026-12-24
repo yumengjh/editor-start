@@ -7,6 +7,7 @@ import type { Block } from "../model/types";
 import type { EditorStore, SlashState } from "../store/store";
 import { useEditor, useRuntime } from "./context";
 import { floatingPortal, useDismiss, useFloating } from "./floating";
+import { BackRow, kindsOf } from "./Kinds";
 
 export function applySlashItem(
 	store: EditorStore,
@@ -74,32 +75,51 @@ export function SlashMenu() {
 	const slashController = runtime.slash;
 	const slash = useEditor((s) => s.slash);
 	const [index, setIndex] = useState(0);
+	/** Its kinds are to choose from now. */
+	const [parent, setParent] = useState<SlashItem | null>(null);
 	const ref = useRef<HTMLDivElement>(null);
 	const close = useCallback(() => store.setSlash(null), [store]);
 	useDismiss(ref, close, Boolean(slash));
 
 	const items = useMemo(() => {
+		if (parent) return kindsOf(parent);
 		const all = offeredSlashItems(options);
 		const q = (slash?.query ?? "").trim().toLowerCase();
 		const ordered = [...all].sort(
 			(a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group),
 		);
 		if (!q) return ordered;
-		return ordered.filter(
-			(item) =>
+		return ordered.flatMap((item) => {
+			// "/warning" is that one, without another question.
+			const kinds = kindsOf(item).filter(
+				(kind) =>
+					t(kind.label).toLowerCase().includes(q) ||
+					kind.id.slice(item.id.length + 1).startsWith(q),
+			);
+			const itself =
 				t(item.label).toLowerCase().includes(q) ||
 				item.id.includes(q) ||
-				item.keywords.some((k) => k.toLowerCase().includes(q)),
-		);
-	}, [slash?.query, t, options]);
+				(!kinds.length &&
+					item.keywords.some((k) => k.toLowerCase().includes(q)));
+			return itself ? [item, ...kinds] : kinds;
+		});
+	}, [slash?.query, t, options, parent]);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: reset the highlight when the query or block changes
-	useEffect(() => setIndex(0), [slash?.query, slash?.blockId]);
+	useEffect(() => {
+		setIndex(0);
+		setParent(null);
+	}, [slash?.query, slash?.blockId, slash?.from]);
 
 	const choose = useCallback(
 		(i: number) => {
 			const item = items[i];
 			const current = store.state.slash;
+			if (item?.kinds && current) {
+				setParent(item);
+				setIndex(0);
+				return;
+			}
 			if ((item?.action || item?.run) && current) {
 				const runs = store.get(current.blockId)?.content;
 				store.setSlash(null);
@@ -155,9 +175,11 @@ export function SlashMenu() {
 						left: slash.rect.left,
 						top: slash.rect.top,
 						bottom: slash.rect.bottom,
+						// Shorter now: it moves along where it opened above.
+						key: parent?.id,
 					}
 				: null,
-		[slash],
+		[slash, parent],
 	);
 	const pos = useFloating(ref, anchor);
 
@@ -173,11 +195,20 @@ export function SlashMenu() {
 			onMouseDown={(e) => e.preventDefault()}
 			role="listbox"
 		>
+			{parent ? (
+				<BackRow
+					label={t(parent.label)}
+					onBack={() => {
+						setParent(null);
+						setIndex(0);
+					}}
+				/>
+			) : null}
 			{items.length === 0 ? (
 				<div className="fo-menu-empty">{t("slash.empty")}</div>
 			) : null}
 			{items.map((item, i) => {
-				const header = !slash.query && item.group !== lastGroup;
+				const header = !parent && !slash.query && item.group !== lastGroup;
 				lastGroup = item.group;
 				const Icon = item.icon;
 				return (
@@ -197,7 +228,7 @@ export function SlashMenu() {
 							onKeyDown={() => {}}
 						>
 							<span className="fo-menu-icon">
-								<Icon size={17} />
+								<Icon size={17} style={{ color: item.color }} />
 							</span>
 							<span className="fo-menu-label">{t(item.label)}</span>
 							{item.hint ? (

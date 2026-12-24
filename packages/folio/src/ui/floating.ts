@@ -16,6 +16,8 @@ export interface Anchor {
 	width?: number;
 	/** The button it opens from: what a skin may let it grow out of. */
 	button?: Pick<DOMRect, "left" | "top" | "width" | "height">;
+	/** Of what is in it: with another one it is placed anew. */
+	key?: string;
 }
 
 /** Opens under the button, in line with its left side. */

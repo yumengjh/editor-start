@@ -43,6 +43,18 @@ export class DocumentIndex {
 		};
 	}
 
+	/** What the blocks from `start` up to `end` say together. */
+	countRange(blocks: Block[], start: number, end: number) {
+		let words = 0;
+		let chars = 0;
+		for (let i = start; i < end; i++) {
+			const count = this.count(blocks[i]);
+			words += count.words;
+			chars += count.chars;
+		}
+		return { words, chars };
+	}
+
 	private count(block: Block) {
 		let result = this.counts.get(block);
 		if (!result) {

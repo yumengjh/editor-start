@@ -31,6 +31,7 @@ import type { SourceEdit } from "../../source";
 import { useRuntime } from "../context";
 import { setViewHandle } from "../viewHandles";
 import { diffText } from "./diff";
+import { embeddedFolds } from "./folds";
 import { markdownHighlighter, setActiveLines } from "./highlighter";
 import { continueListOnEnter, indentOnEnter, shiftLines } from "./keys";
 import {
@@ -141,6 +142,7 @@ function toEdits(update: ViewUpdate): SourceEdit[] {
 export default function CmSource({
 	scroller,
 	geometry,
+	onReady,
 	lineNumbers: numbered,
 	activeLines,
 	onCaretLine,
@@ -150,6 +152,8 @@ export default function CmSource({
 	const viewRef = useRef<EditorView | null>(null);
 	const caret = useRef(onCaretLine);
 	caret.current = onCaretLine;
+	const ready = useRef(onReady);
+	ready.current = onReady;
 	const initialActive = useRef(activeLines);
 	const readOnly = Boolean(options.readOnly);
 	const placeholderText = t("source.placeholder");
@@ -286,6 +290,7 @@ export default function CmSource({
 			}),
 			placeholder(placeholderText),
 			markdownHighlighter,
+			embeddedFolds,
 			Prec.high(keymap.of(bindings)),
 			keymap.of(standardKeys),
 			EditorView.updateListener.of(onUpdate),
@@ -322,6 +327,9 @@ export default function CmSource({
 						.number - 1,
 			};
 		}
+		ready.current?.();
+		// The heights of its lines are a guess until it has measured them.
+		const measured = requestAnimationFrame(() => ready.current?.());
 		const offHandle = setViewHandle(store, "source", {
 			scrollToLine(line) {
 				view.dispatch({
@@ -362,6 +370,7 @@ export default function CmSource({
 		const offEditor = setSourceEditor(store, editor);
 
 		return () => {
+			cancelAnimationFrame(measured);
 			offSource();
 			offHandle();
 			offEditor();

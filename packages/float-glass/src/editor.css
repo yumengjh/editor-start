@@ -274,6 +274,8 @@
 }
 /* Text runs behind the islands, and the caret never stops under them. */
 .folio[data-skin="float-glass"] .fo-scroller {
+	--fo-room-top: var(--fg-top);
+	--fo-room-bottom: var(--fg-bottom);
 	scroll-padding: var(--fg-top) 0 var(--fg-bottom);
 	scrollbar-color: var(--ui-press) transparent;
 }
@@ -1677,6 +1679,11 @@
 		height: 40px;
 		font-size: 16px;
 	}
+	/* Its names are short, and the code it is for stays in view. */
+	:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-lang-menu {
+		width: 180px;
+		min-width: 0;
+	}
 }
 
 /* ------------------------------ sticker maker --------------------------- */
@@ -2027,6 +2034,11 @@
 }
 .folio-layer[data-skin="float-glass"] .fo-dock-popover::-webkit-scrollbar {
 	display: none;
+}
+/* Back to all that can be inserted, above the kinds of one of them. */
+.folio-layer[data-skin="float-glass"] .fo-dock .fo-menu-back {
+	width: auto;
+	margin: 8px 8px -6px;
 }
 .folio-layer[data-skin="float-glass"] .fo-dock-grid {
 	grid-template-columns: repeat(4, 1fr);

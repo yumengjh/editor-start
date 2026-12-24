@@ -35,6 +35,8 @@ export interface UiLabels {
 	back: string;
 	/** The harmless answer to a question. */
 	cancel: string;
+	/** Of a sheet. */
+	close: string;
 }
 
 /** What stays the same while things open and close. */
@@ -43,7 +45,7 @@ interface Ui extends Pick<Overlays, "show" | "close"> {
 	edgeSwipeBack: boolean;
 }
 
-const ENGLISH: UiLabels = { back: "Back", cancel: "Cancel" };
+const ENGLISH: UiLabels = { back: "Back", cancel: "Cancel", close: "Close" };
 const UiContext = createContext<Ui | null>(null);
 /** Apart, as only what is open itself follows it: a long list does not. */
 const OpenContext = createContext<Overlay | null>(null);
@@ -66,9 +68,15 @@ export function UiProvider(props: {
 	const { overlay, show, close } = props.overlays ?? own;
 	const back = labels?.back ?? ENGLISH.back;
 	const cancel = labels?.cancel ?? ENGLISH.cancel;
+	const shut = labels?.close ?? ENGLISH.close;
 	const ui = useMemo(
-		() => ({ show, close, labels: { back, cancel }, edgeSwipeBack }),
-		[show, close, back, cancel, edgeSwipeBack],
+		() => ({
+			show,
+			close,
+			labels: { back, cancel, close: shut },
+			edgeSwipeBack,
+		}),
+		[show, close, back, cancel, shut, edgeSwipeBack],
 	);
 	return (
 		<UiContext.Provider value={ui}>

@@ -31,6 +31,7 @@ import {
 	RichText,
 	type RichTextHandle,
 } from "../ui/RichText";
+import { centerCaret } from "../ui/typewriter";
 import { type BlockViewProps, getDecoration } from "./registry";
 
 /** Markdown prefixes that convert a block while typing, e.g. "## ". */
@@ -72,7 +73,13 @@ const PREFIX_RULES: Array<{
 	},
 ];
 
-const HEADING_KEYS = ["0", "1", "2", "3", "4", "5", "6"];
+/** ⌘⌥0–6. By the key: with ⌥ a Mac writes another character. */
+const headingKey = (e: KeyboardEvent) =>
+	/^Digit[0-6]$/.test(e.code)
+		? Number(e.code.slice(5))
+		: /^[0-6]$/.test(e.key)
+			? Number(e.key)
+			: null;
 
 function TextBlockImpl(props: BlockViewProps) {
 	const { block, readOnly } = props;
@@ -369,9 +376,9 @@ function TextBlockImpl(props: BlockViewProps) {
 				store.updateProps(id, { checked: !current.props.checked });
 				return;
 			}
-			if (mod && e.altKey && HEADING_KEYS.includes(e.key)) {
+			const level = mod && e.altKey ? headingKey(e) : null;
+			if (level !== null) {
 				e.preventDefault();
-				const level = Number(e.key);
 				turnInto(
 					store,
 					id,
@@ -476,16 +483,6 @@ function TextBlockImpl(props: BlockViewProps) {
 			{slot("below", props)}
 		</div>
 	);
-}
-
-function centerCaret(el?: HTMLElement | null) {
-	if (!el) return;
-	const scroller = el.closest<HTMLElement>("[data-scroller]");
-	const rect = caretRect(el);
-	if (!scroller || !rect) return;
-	const box = scroller.getBoundingClientRect();
-	const target = box.top + box.height * 0.42;
-	scroller.scrollTop += rect.top - target;
 }
 
 export const TextBlock = memo(TextBlockImpl);

@@ -13,6 +13,7 @@ export {
 	type MenuItem,
 	OverlayHost,
 	Popover,
+	Sheet,
 } from "./react/Overlay";
 export {
 	BottomBar,

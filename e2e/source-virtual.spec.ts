@@ -207,6 +207,24 @@ test("split view: scrolling and the caret stay in sync on both sides", async ({ 
 	await expect(left.locator(".cm-content")).toBeVisible();
 	await expect(left.locator(".cm-lineNumbers")).toHaveCount(0);
 
+	// It opens where the source was: at the end of what was put in.
+	const sectionAtTop = async (scroller: Locator, selector: string) =>
+		scroller.evaluate((el, sel) => {
+			const top = el.getBoundingClientRect().top;
+			const items = Array.from(el.querySelectorAll(sel));
+			const below = items.find(
+				(e) => e.getBoundingClientRect().bottom > top + 8 && e.textContent?.trim(),
+			);
+			return Number(below?.textContent?.match(/(?:Section |Paragraph )(\d+)/)?.[1] ?? -1);
+		}, selector);
+	await expect.poll(() => sectionAtTop(right, ".fo-blk")).toBeGreaterThan(54);
+	const [from, to] = [await sectionAtTop(left, ".cm-line"), await sectionAtTop(right, ".fo-blk")];
+	expect(Math.abs(from - to)).toBeLessThanOrEqual(1);
+	await left.hover();
+	await page.mouse.wheel(0, -100_000);
+	await expect.poll(() => scrollTop(left)).toBe(0);
+	await expect.poll(() => scrollTop(right)).toBe(0);
+
 	// Source caret → the matching block is marked on the right.
 	await left.locator(".cm-line", { hasText: "## Section 2" }).first().click();
 	await expect(right.locator(".fo-blk.fo-source-cursor")).toContainText("Section 2");
@@ -219,15 +237,6 @@ test("split view: scrolling and the caret stay in sync on both sides", async ({ 
 	await left.hover();
 	await page.mouse.wheel(0, 4000);
 	await expect.poll(() => scrollTop(right)).toBeGreaterThan(1500);
-	const sectionAtTop = async (scroller: Locator, selector: string) =>
-		scroller.evaluate((el, sel) => {
-			const top = el.getBoundingClientRect().top;
-			const items = Array.from(el.querySelectorAll(sel));
-			const below = items.find(
-				(e) => e.getBoundingClientRect().bottom > top + 8 && e.textContent?.trim(),
-			);
-			return Number(below?.textContent?.match(/(?:Section |Paragraph )(\d+)/)?.[1] ?? -1);
-		}, selector);
 	await page.waitForTimeout(300);
 	const leftSection = await sectionAtTop(left, ".cm-line");
 	const rightSection = await sectionAtTop(right, ".fo-blk");

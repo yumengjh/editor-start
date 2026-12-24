@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { useEditor, useStore } from "../context";
+import { readPreview, useKeptPlace } from "../place";
 import { setViewHandle } from "../viewHandles";
 import { elementPort } from "./scrollPort";
 import { SectionedView } from "./sectionedView";
@@ -53,6 +54,15 @@ export function VirtualPreview({
 	useLayoutEffect(() => {
 		view.current?.setBlocks(blocks);
 	}, [blocks]);
+
+	// Only some of it is there to measure: the block itself is what it can find.
+	useKeptPlace(
+		() => readPreview(store, scroller.current, article.current),
+		(place) => {
+			const block = place && store.state.blocks[place.index];
+			if (block) view.current?.scrollToBlock(block.id);
+		},
+	);
 
 	const { before, after } = overscan;
 	useLayoutEffect(() => {

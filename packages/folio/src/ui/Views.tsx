@@ -5,6 +5,13 @@ import { BlockList } from "./BlockList";
 import { useEditor, useRuntime } from "./context";
 import { LazyBoundary, lazyPart } from "./LazyPart";
 import { retryableImport } from "./lazyImport";
+import {
+	readBlocks,
+	readPreview,
+	showBlocks,
+	showPreview,
+	useKeptPlace,
+} from "./place";
 import { usePreviewEnhancer } from "./preview/usePreviewEnhancer";
 
 /* ------------------------------------------------------------------ */
@@ -12,8 +19,18 @@ import { usePreviewEnhancer } from "./preview/usePreviewEnhancer";
 /* ------------------------------------------------------------------ */
 
 export function WysiwygView() {
+	const { store } = useRuntime();
+	const scroller = useRef<HTMLDivElement>(null);
+	useKeptPlace(
+		() => readBlocks(store, scroller.current),
+		(place) => showBlocks(store, scroller.current, place),
+	);
 	return (
-		<div className="fo-scroller fo-editor-scroller" data-scroller="">
+		<div
+			ref={scroller}
+			className="fo-scroller fo-editor-scroller"
+			data-scroller=""
+		>
 			<div className="fo-page fo-page-write">
 				<BlockList />
 			</div>
@@ -72,8 +89,18 @@ function FullPreview() {
 	useLayoutEffect(() => {
 		if (ref.current) enhance(ref.current);
 	}, [html]);
+	const { store } = useRuntime();
+	const scroller = useRef<HTMLDivElement>(null);
+	useKeptPlace(
+		() => readPreview(store, scroller.current, ref.current),
+		(place) => showPreview(store, scroller.current, ref.current, place),
+	);
 	return (
-		<div className="fo-scroller fo-editor-scroller" data-scroller="">
+		<div
+			ref={scroller}
+			className="fo-scroller fo-editor-scroller"
+			data-scroller=""
+		>
 			<div className="fo-page">
 				<article
 					ref={ref}

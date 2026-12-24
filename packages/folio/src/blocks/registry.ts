@@ -97,6 +97,17 @@ export const getDecoration = (type: string) => decorations.get(type);
 /* Slash menu / "turn into" items                                      */
 /* ------------------------------------------------------------------ */
 
+/** One of several that an item can become, e.g. a tip or a warning. */
+export interface Kind {
+	id: string;
+	/** i18n key of the label. */
+	label: string;
+	icon: IconComponent;
+	props: BlockProps;
+	/** Of the icon. */
+	color?: string;
+}
+
 export interface SlashItem {
 	id: string;
 	/** i18n key of the label. */
@@ -114,6 +125,10 @@ export interface SlashItem {
 	render?: () => ReactNode;
 	/** Opens this instead of making a block; `type` is unused. */
 	action?: "emoji";
+	/** Picking it to insert asks which of these. */
+	kinds?: Kind[];
+	/** Of the icon. */
+	color?: string;
 	/** Does this instead; `type` is unused. */
 	run?: (editor: FolioAPI) => void;
 }

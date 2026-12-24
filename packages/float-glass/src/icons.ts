@@ -32,6 +32,14 @@ export const icons = {
 	/** Earlier versions; going back to one is "restore". */
 	history:
 		'<path d="M4.3 5v4.6h4.6"/><path d="M4.8 9.6A8 8 0 1 1 4 13"/><path d="M12 8.2V12l2.8 1.9"/>',
+	/** One paragraph, the others fade. */
+	focus:
+		'<path d="M4 9V6.5a2.5 2.5 0 0 1 2.5-2.5H9M15 4h2.5A2.5 2.5 0 0 1 20 6.5V9M20 15v2.5a2.5 2.5 0 0 1-2.5 2.5H15M9 20H6.5A2.5 2.5 0 0 1 4 17.5V15"/><path d="M8.5 12h7"/>',
+	keyboard:
+		'<rect x="3" y="6" width="18" height="12.5" rx="3"/><path d="M7 10.2h.01M10.3 10.2h.01M13.7 10.2h.01M17 10.2h.01M8.5 14.5h7"/>',
+	/** Bring files in; the other way is "share". */
+	import:
+		'<path d="M12 3.8v10.7M8.2 11 12 14.8 15.8 11"/><path d="M8 9.5H7a2 2 0 0 0-2 2V18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6.5a2 2 0 0 0-2-2h-1"/>',
 	/** To read only. */
 	read: '<path d="M3 12c1.9-3.8 5.1-5.8 9-5.8s7.1 2 9 5.8c-1.9 3.8-5.1 5.8-9 5.8S4.9 15.8 3 12z"/><circle cx="12" cy="12" r="2.6"/>',
 	restore: '<path d="M4.3 5v4.6h4.6"/><path d="M4.8 9.6A8 8 0 1 1 4 13"/>',

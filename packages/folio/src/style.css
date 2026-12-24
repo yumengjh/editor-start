@@ -790,7 +790,8 @@
 	position: relative;
 }
 .fo-blk {
-	--gutter-top: calc((var(--lh) * 1em - 1.5rem) / 2 + 3px);
+	/* In the text's em, where it is used: beside the middle of the first line. */
+	--gutter-top: calc((var(--line, var(--lh)) * 1em - 1.5rem) / 2 + 3px);
 	position: relative;
 	margin: 1px 0;
 	padding-left: calc(var(--indent, 0) * 1.65em);
@@ -831,6 +832,19 @@
 	gap: 1px;
 	opacity: 0;
 	transition: opacity 0.12s;
+}
+/* A block without text: in the middle of it, or of what is in view of it. */
+.fo-blk-gutter[data-middle] {
+	top: 0;
+	bottom: 0;
+	align-items: center;
+	pointer-events: none;
+}
+.fo-blk-gutter[data-middle] > .fo-grip {
+	position: sticky;
+	top: calc(var(--fo-room-top, 0px) + 8px);
+	bottom: calc(var(--fo-room-bottom, 0px) + 8px);
+	pointer-events: auto;
 }
 .fo-blk:hover > .fo-blk-gutter,
 .fo-blk.selected > .fo-blk-gutter {
@@ -985,23 +999,23 @@ body.fo-dragging-blocks * {
 	line-height: var(--lh);
 }
 .fo-blk-heading {
-	--gutter-top: calc((1.3em - 1.5rem) / 2 + 3px);
+	--line: 1.3;
 	margin-top: 1.1em;
+}
+.fo-blk-heading[data-lh] {
+	--line: var(--lh);
 }
 .fo-blk-heading:first-child {
 	margin-top: 0;
 }
 .fo-blk-heading:has(.h1) {
 	font-size: 1.95em;
-	--gutter-top: 0.45rem;
 }
 .fo-blk-heading:has(.h2) {
 	font-size: 1.5em;
-	--gutter-top: 0.25rem;
 }
 .fo-blk-heading:has(.h3) {
 	font-size: 1.22em;
-	--gutter-top: 0.15rem;
 }
 .fo-blk-heading:has(.h4),
 .fo-blk-heading:has(.h5),
@@ -1009,11 +1023,6 @@ body.fo-dragging-blocks * {
 	font-size: 1.05em;
 }
 .fo-blk-heading .fo-gutter-btn {
-	font-size: 16px;
-}
-.fo-blk-heading:has(.h1) .fo-blk-gutter,
-.fo-blk-heading:has(.h2) .fo-blk-gutter,
-.fo-blk-heading:has(.h3) .fo-blk-gutter {
 	font-size: 16px;
 }
 
@@ -1159,7 +1168,7 @@ body.fo-dragging-blocks * {
 	border-radius: 10px;
 	background: var(--fo-code-block-bg);
 	font-family: var(--fo-font-mono);
-	font-size: 0.84rem;
+	font-size: var(--fo-code-size, 0.84rem);
 }
 /* A row of its own, never over the code: what lies invisibly over the first
    line takes the taps meant for it. */
@@ -1245,7 +1254,7 @@ button.fo-code-lang[aria-expanded="true"] {
 	position: relative;
 	display: grid;
 	font-family: var(--fo-font-mono);
-	font-size: 0.84rem;
+	font-size: var(--fo-code-size, 0.84rem);
 	line-height: 1.65;
 	tab-size: 2;
 }
@@ -3007,6 +3016,18 @@ button.fo-code-lang[aria-expanded="true"] {
 	overscroll-behavior: contain;
 	scrollbar-width: thin;
 }
+/* Under a finger the rows are taller: fewer of them, or it would take half of a
+   phone. The last one is cut, which says that there are more. */
+@media (pointer: coarse) {
+	.fo-menu.fo-lang-menu {
+		width: 11rem;
+		min-width: 0;
+	}
+	.fo-lang-list {
+		flex-basis: 12rem;
+		height: 12rem;
+	}
+}
 .fo-lang-list .fo-menu-hint {
 	display: inline-flex;
 	color: var(--fo-primary);
@@ -3047,6 +3068,13 @@ button.fo-code-lang[aria-expanded="true"] {
 .fo-inline-toolbar .fo-sep {
 	height: 1rem;
 	margin: 0 2px;
+}
+/* A file kept inside the document: its size in the source, not its text. */
+.fo-source-fold {
+	padding: 0 0.4em;
+	border-radius: 0.4em;
+	background: var(--fo-hover);
+	color: var(--fo-text-3);
 }
 .fo-link-form {
 	display: flex;

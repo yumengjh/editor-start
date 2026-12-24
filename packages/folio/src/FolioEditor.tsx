@@ -36,6 +36,7 @@ import { watchOutline } from "./outline";
 import type { FolioPlugin } from "./plugin";
 import { enhanceHtml } from "./render/enhance";
 import { type Skin, withSkin } from "./skin";
+import { readStats, watchStats } from "./stats";
 import { prepareStickers } from "./stickers";
 import {
 	focusEnd,
@@ -89,11 +90,18 @@ import { useButtons } from "./ui/plugins/useButtons";
 import { richControllers } from "./ui/RichText";
 import { SlashMenu } from "./ui/SlashMenu";
 import { StickerToolbar } from "./ui/StickerToolbar";
+import { isMac, shortcutGroups } from "./ui/shortcuts";
 import { preloadSourceViews, SourceViews } from "./ui/sourceViewLoader";
+import { Typewriter } from "./ui/typewriter";
 import { type UploadKind, UploadNotice, Uploads } from "./ui/uploads";
 import { useTouchZoom } from "./ui/useTouchZoom";
 import { PreviewView, preloadVirtualPreview, WysiwygView } from "./ui/Views";
-import { HistoryButton, useVersionsHost, VersionsOverlay } from "./ui/versions";
+import {
+	HistoryButton,
+	hasVersions,
+	useVersionsHost,
+	VersionsOverlay,
+} from "./ui/versions";
 import {
 	preloadsNow,
 	resolveVirtual,
@@ -115,19 +123,16 @@ export interface FolioEditorProps extends FolioOptions {
 	immediate?: boolean;
 }
 
-const isMac = () =>
-	typeof navigator !== "undefined" &&
-	/Mac|iPhone|iPad/.test(navigator.platform);
 const sameItems = (a: readonly unknown[], b: readonly unknown[]) =>
 	a.length === b.length && a.every((item, i) => item === b[i]);
 const keyOf = (value: unknown) =>
 	value === undefined ? "" : JSON.stringify(value);
 
-function download(name: string, content: string, type: string) {
-	const url = URL.createObjectURL(new Blob([content], { type }));
+function download(file: File) {
+	const url = URL.createObjectURL(file);
 	const a = document.createElement("a");
 	a.href = url;
-	a.download = name;
+	a.download = file.name;
 	document.body.appendChild(a);
 	a.click();
 	a.remove();
@@ -316,6 +321,8 @@ function EditorRoot({
 		pluginsRef.current = props.plugins ?? [];
 	const plugins = pluginsRef.current;
 	const extras = useMemo(() => gather(plugins), [plugins]);
+	const extrasRef = useRef(extras);
+	extrasRef.current = extras;
 
 	const instanceId = useId().replace(/[^\w-]/g, "");
 
@@ -567,6 +574,9 @@ function EditorRoot({
 			},
 			subscribeOutline: (listener) =>
 				watchOutline(store, rootRef.current, listener),
+			getStats: () => readStats(store, rootRef.current),
+			subscribeStats: (listener) =>
+				watchStats(store, rootRef.current, listener),
 			isReadOnly: () => Boolean(propsRef.current.readOnly),
 			openPanel: (name, options = {}) =>
 				panels.open(name, options, rootRef.current),
@@ -593,28 +603,43 @@ function EditorRoot({
 				}
 				store.setSelection(selection);
 			},
-			download: (format) => {
-				if (format === "md") {
-					download(
-						fileName("md"),
-						store.getMarkdown(),
-						"text/markdown;charset=utf-8",
-					);
-					return;
-				}
+			getFile: (format) => {
+				if (format === "md")
+					return new File([store.getMarkdown()], fileName("md"), {
+						type: "text/markdown;charset=utf-8",
+					});
+				const { codeBlock, typography } = propsRef.current;
 				const body = enhanceHtml(serializeHtml(store.state.blocks), {
 					highlight: highlightCode,
-					codeBlock: propsRef.current.codeBlock,
+					codeBlock,
 					links: false,
 				});
 				const name = title().replace(/</g, "&lt;");
 				const lang =
 					rootRef.current?.closest("[lang]")?.getAttribute("lang") ?? "en";
-				const html = `<!DOCTYPE html>\n<html lang="${lang}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${name}</title>\n<style>${EXPORT_CSS}${exportTypography(withSpacing(props.typography, store.state.settings.spacing))}</style>\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
-				download(fileName("html"), html, "text/html;charset=utf-8");
+				const html = `<!DOCTYPE html>\n<html lang="${lang}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${name}</title>\n<style>${EXPORT_CSS}${exportTypography(withSpacing(typography, store.state.settings.spacing))}</style>\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
+				return new File([html], fileName("html"), {
+					type: "text/html;charset=utf-8",
+				});
 			},
+			download: (format) => download(handle.getFile(format)),
 			openImport: () => fileInput.current?.click(),
 			openHelp: () => setHelp(true),
+			getShortcuts: () => {
+				const { modes, onSave, shortcuts, slashMenu, markdownShortcuts } =
+					propsRef.current;
+				return shortcutGroups({
+					t: tRef.current,
+					mac: isMac(),
+					extras: extrasRef.current,
+					modes: modes?.length ? modes : ALL_MODES,
+					saves: Boolean(onSave || storage),
+					versions: hasVersions(store),
+					keys: shortcuts !== false,
+					slash: slashMenu !== false,
+					typing: markdownShortcuts !== false,
+				});
+			},
 			openFind: () => openFind.current?.(),
 			selectAll: () => {
 				const { mode } = store.state;
@@ -895,6 +920,7 @@ function EditorRoot({
 					}}
 				/>
 				<PluginHost sibling={fileInput} />
+				<Typewriter />
 				{headerItems.length ? (
 					<Header
 						items={headerItems}
@@ -937,7 +963,12 @@ function EditorRoot({
 				{!viewOptions.emojis || props.readOnly || keyboardBar.enabled ? null : (
 					<EmojiPicker groups={emojiGroups} stickers={props.stickers} />
 				)}
-				{help ? <ShortcutsDialog onClose={() => setHelp(false)} /> : null}
+				{help ? (
+					<ShortcutsDialog
+						groups={api.getShortcuts()}
+						onClose={() => setHelp(false)}
+					/>
+				) : null}
 				<VersionsOverlay
 					confirm={confirmAction}
 					shortcuts={props.shortcuts !== false}

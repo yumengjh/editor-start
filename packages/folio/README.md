@@ -565,7 +565,7 @@ let cut = try found.generateMaskedImage(ofInstances: found.allInstances, from: h
 
 顶上一行是语言菜单和五个按钮：行高亮、自动换行、行号、复制、折叠。它们不盖住代码。
 
-- **语言**：点左上角的名字打开菜单，列出 40 多种，可以搜索（`py`、`c++` 这类别名也认）。没有列出的名字可以直接输入使用，原样保存，按通用规则高亮。电脑上打开菜单就能打字，`↑` `↓` 选择，回车确定，`Esc` 回到代码；手机上打开菜单不会改变键盘的状态，点了搜索框才输入。
+- **语言**：点左上角的名字打开菜单，列出 40 多种，可以搜索（`py`、`c++` 这类别名也认）。没有列出的名字可以直接输入使用，原样保存，按通用规则高亮。电脑上打开菜单就能打字，`↑` `↓` 选择，回车确定，`Esc` 回到代码；手机上打开菜单不会改变键盘的状态，点了搜索框才输入，菜单也矮一些，让出下面的代码。
 - **自动换行、行号**：默认都关，长行左右滚动，行号不跟着滚走。每块单独记住，写在 Markdown 的语言后面；和默认值相同时不写。改一次是一步撤销。
 
   ````md
@@ -588,6 +588,7 @@ let cut = try found.generateMaskedImage(ofInstances: found.allInstances, from: h
 - **只读**：语言只显示名字，没有“行高亮”；换行、行号和折叠仍可以点，只影响当前的显示，不改文档。
 - **输入**：`Tab` / `Shift + Tab` 缩进，回车延续上一行的缩进；在一对括号中间回车，右括号单独占一行。输入法组字时的回车和 `Tab` 归输入法。
 - **颜色**用 GitHub 的浅色和深色配色，编辑、预览、源码模式、只读渲染器和导出的 HTML 是同一个高亮器。变量名以 `--fo-tk-` 开头（`keyword` `string` `number` `constant` `comment` `fn` `type` `tag` `regexp` `inserted` `deleted`），代码块折叠时有 `data-folded`（编辑器里在 `.fo-code-block` 上，只读页面在 `<pre>` 上）。底色是 `--fo-code-block-bg`，行高亮是 `--fo-line-yellow`、`-green`、`-red`、`-blue`、`-purple`，都可以覆盖。
+- **字号**用一个变量改：`.folio { --fo-code-size: 16px }`，默认 `0.84rem`，编辑、预览和只读页面一样；语言名和按钮不跟着变。
 - 高亮器是自带的小词法分析器，按语言区分注释、字符串、关键字等，不解析语法，少数写法的颜色会和 GitHub 不完全一样。
 
 为什么这样做，见[设计记录](../../docs/design/2026-12-24-code-block.md)。
@@ -637,6 +638,8 @@ let cut = try found.generateMaskedImage(ofInstances: found.allInstances, from: h
 - **没有文字的块**（图片、附件、分割线、还没放文件的图片和附件、自定义块）：点一下就选中整块（自定义块再点一次才操作里面的内容，见[自定义块](#自定义块)），工具栏换成上移、下移、复制块、删除等。附件选中后再点一次文件名才是改名（这时文件名下有虚线），右边的下载按钮照常下载；图片下方的说明文字点了直接编辑。表格和代码块里点的是文字，用工具栏的“选择块”选中整块；代码块也可以点顶上一行的空白处。
 - 点一下文字就退出选择。
 - iOS 拖动系统手柄时网页能收到触摸位置，安卓上可能收不到；收不到时用“选择块”。
+
+**插入提示框**：从 `/`、“＋”或手柄菜单的“在下方添加”里点“提示框”，菜单原位换成说明、技巧、警告、危险，再点一次才插入。`/警告`、`/tip` 这样写出名字的直接插入；行首输入 `!> ` 是说明。之后点它左边的图标可以换。
 
 **转换类型**：选中一块或多块后，电脑上用手柄菜单的“转换为”，手机上点工具栏的“转换为”，可以变成正文、一到三级标题、无序 / 有序 / 待办列表、引用、提示框或代码块（`slashItems` 里去掉的类型不出现）。
 
@@ -1133,10 +1136,13 @@ React 中通过 `ref` 获取，原生用法由 `createEditor` 返回（另有 `u
 | `getBlocks()` / `setBlocks(blocks)` | 读写块数组 |
 | `getHTML()` / `getTitle()` | 导出 HTML / 文档标题（第一个标题或第一行） |
 | `isUploading()` | 是否还有图片或附件没存完；发布前检查 |
-| `getMode()` / `setMode()`、`getTheme()` / `setTheme()`、`getSettings()` / `setSettings()` | 视图状态 |
+| `getMode()` / `setMode()`（换过去还在原来的地方）、`getTheme()` / `setTheme()`、`getSettings()` / `setSettings()` | 视图状态 |
 | `focus("start" \| "end")`、`undo()`、`redo()` | 编辑 |
 | `insertBlock(type, props?)`、`setBlockType(type, props?)`、`toggleMark("bold")` | 和工具栏按钮相同的操作；`toggleMark` 接受 `bold` `italic` `underline` `strike` `code` |
 | `download("md" \| "html")`、`openImport()`、`openHelp()` | 文件与帮助 |
+| `getFile("md" \| "html")` | 和 `download` 相同的文件（`File`），交给宿主自己分享或保存。手机 app 的网页里不能下载，用这个 |
+| `getShortcuts()` | 帮助里列出的快捷键，自己画快捷键列表用：`[{ id, title, items: [{ keys, label }] }]`，按当前语言和系统，只列出有效的，包含插件的。没有打开编辑器时，用同样的选项调用 `listShortcuts(options)` |
+| `getStats()`、`subscribeStats(listener)` | 自己画字数统计用。`{ words, chars, minutes, selected }`：`selected` 是选中部分的 `{ words, chars, blocks }`，没有选中时为 `null`；一个块里、跨块、整块、源码和预览里的选择都算。订阅时先调用一次，之后写字或改变选择时在空闲时调用；返回取消函数 |
 | `getBlock(id)`、`getTargets()` | 按 id 取一个块；选中的块，没有选中时是光标所在（或刚离开）的块 |
 | `updateBlocks(ids, change)` | 修改几个块，算一个撤销步骤，光标和键盘不动。`change` 是 `{ type?, props?, content? }`，props 是合并，`undefined` 去掉一项；也可以是函数，收到每个块，返回它的改动或 `null` |
 | `scrollToBlock(id, align?)` | 滚动到一个块，隐藏着的先显示出来。`"center"`（默认）停在中间，`"start"` 停在最上面 |

@@ -10,6 +10,7 @@ import { getSchema } from "../model/schema";
 import type { ViewMode } from "../model/types";
 import type { Theme } from "../options";
 import { type DocumentOutline, watchOutline } from "../outline";
+import { type TextStats, watchStats } from "../stats";
 import type { EditorStore, Settings } from "../store/store";
 import type { SyncStatus } from "../sync/http";
 import { type Typography, typographyAttributes } from "../typography";
@@ -23,10 +24,9 @@ import {
 	useFloating,
 } from "./floating";
 import { type IconComponent, Icons } from "./icons";
-import { keyLabel } from "./plugins/keys";
+import type { ShortcutGroup } from "./shortcuts";
 import { preloadSourceViews } from "./sourceViewLoader";
 import { preloadVirtualPreview } from "./Views";
-import { hasVersions } from "./versions/host";
 import { getViewHandle } from "./viewHandles";
 
 /* ------------------------------------------------------------------ */
@@ -282,7 +282,6 @@ export function SettingsPanel({
 /* Outline                                                             */
 /* ------------------------------------------------------------------ */
 
-const readStats = (store: EditorStore) => store.getStats();
 const readLineCount = (store: EditorStore) => store.getLineCount();
 const OUTLINE_GROUP_SIZE = 64;
 
@@ -403,7 +402,12 @@ export function StatusBar({
 	saved: "saved" | "saving" | "error" | null;
 	sync?: SyncStatus | null;
 }) {
-	const { store, t } = useRuntime();
+	const { store, t, root } = useRuntime();
+	const [stats, setStats] = useState<TextStats>(() => ({
+		...store.getStats(),
+		selected: null,
+	}));
+	useEffect(() => watchStats(store, root.current, setStats), [store, root]);
 	const selected = useEditor((s) =>
 		// Reads blocks too: blocks inserted inside the range change the count.
 		s.selection?.kind === "blocks" && s.blocks ? store.selectedCount() : 0,
@@ -417,7 +421,6 @@ export function StatusBar({
 		return getSchema(active.type) ? t(`blocks.${active.type}`) : active.type;
 	});
 	// Counting is cached per block and runs in idle time, at most twice a second.
-	const stats = useIdleValue(readStats);
 	const lines = useIdleValue(readLineCount);
 	return (
 		<footer className="fo-statusbar">
@@ -438,7 +441,14 @@ export function StatusBar({
 				<span>{typeLabel}</span>
 			) : null}
 			<span className="fo-grow" />
-			<span>{t("status.words", { count: stats.words })}</span>
+			<span>
+				{stats.selected?.words
+					? t("status.selectedWords", {
+							count: stats.selected.words,
+							all: stats.words,
+						})
+					: t("status.words", { count: stats.words })}
+			</span>
 			<span>{t("status.chars", { count: stats.chars })}</span>
 			<span className="fo-hide-sm">{t("status.lines", { count: lines })}</span>
 			<span className="fo-hide-sm">
@@ -452,66 +462,16 @@ export function StatusBar({
 /* Shortcut help                                                       */
 /* ------------------------------------------------------------------ */
 
-export function ShortcutsDialog({ onClose }: { onClose(): void }) {
-	const { t, layer, mac, store, extras } = useRuntime();
+export function ShortcutsDialog({
+	groups,
+	onClose,
+}: {
+	groups: ShortcutGroup[];
+	onClose(): void;
+}) {
+	const { t, layer } = useRuntime();
 	const ref = useRef<HTMLDivElement>(null);
 	useDismiss(ref, onClose);
-	const mod = mac ? "⌘" : "Ctrl";
-	const added = extras.shortcuts.flatMap(({ keys, label }) =>
-		label ? [[keyLabel(keys, mac), label] as [string, string]] : [],
-	);
-	const alt = mac ? "⌥" : "Alt";
-	const groups: Array<[string, Array<[string, string]>]> = [
-		[
-			"format",
-			[
-				[`${mod} B`, "format.bold"],
-				[`${mod} I`, "format.italic"],
-				[`${mod} U`, "format.underline"],
-				[`${mod} ⇧ X`, "format.strike"],
-				[`${mod} E`, "format.code"],
-				[`${mod} K`, "format.link"],
-			],
-		],
-		[
-			"blocks",
-			[
-				["/", "help.slash"],
-				[`${mod} ${alt} 1–3`, "help.heading"],
-				[`${mod} ${alt} 0`, "blocks.paragraph"],
-				[`${mod} ⇧ 7 / 8 / 9`, "help.lists"],
-				[`${mod} ↵`, "help.toggleTodo"],
-				["Tab / ⇧ Tab", "help.indent"],
-				["⇧ ↵", "help.lineBreak"],
-			],
-		],
-		[
-			"select",
-			[
-				["Esc", "help.selectBlock"],
-				["⇧ ↑ / ↓", "help.extend"],
-				[`⇧ ${t("help.click")}`, "help.extendTo"],
-				[`${mod} A`, "help.selectAll"],
-				[`${alt} ⇧ ↑ / ↓`, "help.move"],
-				[`${mod} D`, "menu.duplicate"],
-				["⌫", "menu.delete"],
-			],
-		],
-		[
-			"general",
-			[
-				[`${mod} Z`, "help.undo"],
-				[`${mod} ⇧ Z`, "help.redo"],
-				[`${mod} ⇧ 1–4`, "help.modes"],
-				[`${mod} S`, "help.save"],
-				...(hasVersions(store)
-					? [[`${mod} ${alt} ⇧ H`, "versions.title"] as [string, string]]
-					: []),
-				[`${mod} /`, "help.title"],
-				...added,
-			],
-		],
-	];
 	return floatingPortal(
 		ref,
 		<div className="fo-dialog-backdrop">
@@ -534,37 +494,28 @@ export function ShortcutsDialog({ onClose }: { onClose(): void }) {
 					</button>
 				</div>
 				<div className="fo-shortcut-grid">
-					{groups.map(([group, rows]) => (
-						<section key={group}>
-							<h3>{t(`help.groups.${group}`)}</h3>
-							{rows.map(([keys, label]) => (
-								<div key={label + keys} className="fo-shortcut-row">
-									<span>{t(label)}</span>
-									<kbd>{keys}</kbd>
-								</div>
-							))}
-						</section>
-					))}
-					<section className="fo-md-hints">
-						<h3>{t("help.groups.markdown")}</h3>
-						{[
-							"# ",
-							"## ",
-							"- ",
-							"1. ",
-							"[] ",
-							"> ",
-							"!> ",
-							"```",
-							"---",
-							"**text**",
-							"*text*",
-							"`code`",
-							"~~text~~",
-						].map((h) => (
-							<kbd key={h}>{h}</kbd>
-						))}
-					</section>
+					{groups.map(({ id, title, items }) =>
+						id === "markdown" ? (
+							<section key={id} className="fo-md-hints">
+								<h3>{title}</h3>
+								{items.map(({ keys, label }) => (
+									<kbd key={keys} title={label}>
+										{keys}
+									</kbd>
+								))}
+							</section>
+						) : (
+							<section key={id}>
+								<h3>{title}</h3>
+								{items.map(({ keys, label }) => (
+									<div key={label + keys} className="fo-shortcut-row">
+										<span>{label}</span>
+										<kbd>{keys}</kbd>
+									</div>
+								))}
+							</section>
+						),
+					)}
 				</div>
 			</div>
 		</div>,

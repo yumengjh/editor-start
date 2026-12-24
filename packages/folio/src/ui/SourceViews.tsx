@@ -18,6 +18,16 @@ import { BlockList } from "./BlockList";
 import { useEditor, useRuntime } from "./context";
 import { LazyBoundary, lazyPart } from "./LazyPart";
 import { retryableImport } from "./lazyImport";
+import {
+	type Place,
+	placeOf,
+	readBlocks,
+	readSource,
+	showBlocks,
+	showSource,
+	useKeptPlace,
+} from "./place";
+import { hasEmbedded } from "./source/embedded";
 import { TextareaSource } from "./source/TextareaSource";
 import type { SourceEditorProps, SourceGeometry } from "./source/types";
 import * as sourceCommands from "./sourceCommands";
@@ -45,6 +55,7 @@ interface SourceProps {
 	activeLines?: [number, number] | null;
 	onCaretLine?(line: number): void;
 	onScroll?(): void;
+	onReady?(): void;
 	lineNumbers?: boolean;
 }
 
@@ -54,21 +65,27 @@ function SourcePane({
 	activeLines,
 	onCaretLine,
 	onScroll,
+	onReady,
 	lineNumbers,
 }: SourceProps) {
 	const { store, options } = useRuntime();
 	const ownScroller = useRef<HTMLDivElement>(null);
 	const scroller = scrollerRef ?? ownScroller;
 	// Decided once per mount: the editor does not change while it is open.
-	const [virtual] = useState(() =>
-		isVirtual(options.virtualSource, store.state.blocks.length),
-	);
+	const [virtual] = useState(() => {
+		const { blocks } = store.state;
+		return (
+			isVirtual(options.virtualSource, blocks.length) ||
+			(options.virtualSource.mode === "auto" && hasEmbedded(blocks))
+		);
+	});
 	const props: SourceEditorProps = {
 		scroller,
 		geometry,
 		lineNumbers,
 		activeLines,
 		onCaretLine,
+		onReady,
 	};
 	return (
 		<div
@@ -96,7 +113,27 @@ function SourcePane({
 }
 
 function SourceView() {
-	return <SourcePane lineNumbers />;
+	const { store } = useRuntime();
+	const scroller = useRef<HTMLDivElement>(null);
+	const geometry = useRef<SourceGeometry | null>(null);
+	const last = useRef<Place>(null);
+	const show = (place: Place) => {
+		last.current = place;
+		showSource(store, scroller.current, geometry.current, place);
+	};
+	useKeptPlace(() => last.current, show);
+	return (
+		<SourcePane
+			lineNumbers
+			scrollerRef={scroller}
+			geometry={geometry}
+			onReady={() => show(placeOf(store))}
+			// The editor in it is gone before this view is asked for its place.
+			onScroll={() => {
+				last.current = readSource(store, scroller.current, geometry.current);
+			}}
+		/>
+	);
 }
 
 /* ------------------------------------------------------------------ */
@@ -226,9 +263,10 @@ function SplitView() {
 		[store],
 	);
 
-	// Editor caret → reveal the matching source lines.
+	// Editor caret → reveal the matching source lines. Not as it opens: both
+	// sides are where one was.
 	useLayoutEffect(() => {
-		if (!activeLines || driver.current === "left") return;
+		if (!activeLines || driver.current !== "right") return;
 		const L = left.current;
 		const g = geometry.current;
 		if (!L || !g || activeLines[0] >= g.lineCount()) return;
@@ -237,6 +275,14 @@ function SplitView() {
 			L.scrollTop = top - L.clientHeight / 3;
 		}
 	}, [activeLines]);
+
+	const place = () => {
+		if (driver.current) return;
+		showBlocks(store, right.current, placeOf(store));
+		if (sync) syncFromRight();
+		else showSource(store, left.current, geometry.current, placeOf(store));
+	};
+	useKeptPlace(() => readBlocks(store, right.current), place);
 
 	const claim = (side: "left" | "right") => () => {
 		driver.current = side;
@@ -257,6 +303,7 @@ function SplitView() {
 					activeLines={activeLines}
 					onCaretLine={onCaretLine}
 					onScroll={onLeftScroll}
+					onReady={place}
 				/>
 			</section>
 			<div className="fo-split-divider" />

@@ -8,10 +8,16 @@ import {
 import type { MarkKey } from "../model/types";
 import { CustomButton } from "./CustomButton";
 import { owns, type Runtime, useRuntime } from "./context";
-import { type Anchor, floatingPortal, useFloating } from "./floating";
+import {
+	type Anchor,
+	floatingPortal,
+	useDismiss,
+	useFloating,
+} from "./floating";
 import { Icons } from "./icons";
 import { useButtons } from "./plugins/useButtons";
 import { type RichController, richControllers } from "./RichText";
+import { paintRange } from "./selection/paint";
 
 interface ToolbarState {
 	el: HTMLElement;
@@ -141,17 +147,34 @@ export function InlineToolbar() {
 		};
 	}, [openLink, runtime]);
 
-	const applyLink = (value: string | null) => {
+	// The press goes on to where it was meant for: nothing to put back.
+	const leaveLink = useCallback(() => setLinking(null), []);
+	useDismiss(ref, leaveLink, Boolean(linking));
+
+	// With the caret in the field, the browser no longer shows what it is for.
+	useEffect(() => {
+		if (!linking) return;
+		const { el, offsets } = linking;
+		return paintRange(rangeForOffsets(el, offsets.start, offsets.end));
+	}, [linking]);
+
+	/** Back in the text, with the same part selected. */
+	const reselect = () => {
 		if (!linking) return;
 		const { el, offsets } = linking;
 		el.focus({ preventScroll: true });
 		setOffsets(el, offsets.start, offsets.end);
-		const controller = richControllers.get(el);
+		setLinking(null);
+		setTimeout(refresh, 0);
+	};
+
+	const applyLink = (value: string | null) => {
+		if (!linking) return;
+		reselect();
+		const controller = richControllers.get(linking.el);
 		let url = value?.trim() ?? "";
 		if (url && !/^([a-z][\w+.-]*:|#|\/|\.)/i.test(url)) url = `https://${url}`;
 		controller?.setLink(url || null);
-		setLinking(null);
-		setTimeout(refresh, 0);
 	};
 
 	const buttons = useButtons().filter((button) => button.in.inline);
@@ -189,10 +212,11 @@ export function InlineToolbar() {
 						placeholder={t("format.linkPlaceholder")}
 						onChange={(e) => setHref(e.target.value)}
 						onKeyDown={(e) => {
-							if (e.key === "Escape") {
-								e.preventDefault();
-								applyLink(linking ? (state?.link ?? null) : null);
-							}
+							if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
+							// Only the field closes, and the link stays as it was.
+							e.preventDefault();
+							e.stopPropagation();
+							reselect();
 						}}
 					/>
 					<button

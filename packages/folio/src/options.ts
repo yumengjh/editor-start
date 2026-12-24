@@ -5,6 +5,7 @@ import type { Block, BlockProps, Run, ViewMode } from "./model/types";
 import type { DocumentOutline } from "./outline";
 import type { FolioPlugin } from "./plugin";
 import type { Skin } from "./skin";
+import type { TextStats } from "./stats";
 import type { EditorSelection } from "./store/selection";
 import type {
 	CommitOptions,
@@ -15,6 +16,7 @@ import type {
 import type { SyncProvider, SyncSession, SyncStatus } from "./sync/http";
 import type { Typography } from "./typography";
 import type { ImageCompression } from "./ui/fileData";
+import type { ShortcutGroup } from "./ui/shortcuts";
 import type { VersionChanges } from "./versions/integration/controller";
 import type { KVStore } from "./versions/store/kv";
 import type { VirtualSwitch } from "./virtualConfig";
@@ -22,9 +24,11 @@ import type { VirtualSwitch } from "./virtualConfig";
 export type { CodeBlockOptions } from "./code/info";
 export type { DocumentOutline } from "./outline";
 export type { Skin, SkinDefaults } from "./skin";
+export type { SelectionStats, TextStats } from "./stats";
 export type { Typography, TypographyOptions } from "./typography";
 export type { ImageCompression } from "./ui/fileData";
 export type { IconName } from "./ui/icons";
+export type { ShortcutGroup } from "./ui/shortcuts";
 export type {
 	VersionChanges,
 	VersionEvent,
@@ -875,6 +879,13 @@ export interface FolioAPI {
 	 * `scrollToBlock(id, "start")`.
 	 */
 	subscribeOutline(listener: (outline: DocumentOutline) => void): () => void;
+	/** Words, characters and minutes to read, of all of it and of what is selected. */
+	getStats(): TextStats;
+	/**
+	 * For a counter of your own: the counts now and whenever they change, also
+	 * by selecting; returns an unsubscribe function.
+	 */
+	subscribeStats(listener: (stats: TextStats) => void): () => void;
 	isReadOnly(): boolean;
 	/** Open a panel of a plugin, by its name. */
 	openPanel(name: string, options?: OpenPanelOptions): void;
@@ -911,9 +922,13 @@ export interface FolioAPI {
 
 	/** Download the document as .md or .html. */
 	download(format: "md" | "html"): void;
+	/** The same file, for the host to share or save in its own way. */
+	getFile(format: "md" | "html"): File;
 	/** Open the file picker to import Markdown. */
 	openImport(): void;
 	openHelp(): void;
+	/** What the help lists, for a list of your own. */
+	getShortcuts(): ShortcutGroup[];
 	/**
 	 * Open the find panel, as Ctrl/⌘F does: for a button of your own, on phones
 	 * above all. Shown in the "wysiwyg" and "split" modes.

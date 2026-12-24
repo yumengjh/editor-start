@@ -46,6 +46,7 @@ import { EmojiPanel } from "../emoji/EmojiPicker";
 import { BLOCK_BUTTONS, MARKS } from "../FormatToolbar";
 import { setDockTop } from "../floating";
 import { type IconComponent, Icons } from "../icons";
+import { BackRow, kindsOf } from "../Kinds";
 import { LazyBoundary } from "../LazyPart";
 import { LineColorMenu } from "../LineColorMenu";
 import {
@@ -1031,24 +1032,7 @@ export default function KeyboardToolbar({
 		isPlugin(name) ? (
 			pluginPanel(name)
 		) : name === "insert" ? (
-			<div className="fo-dock-grid">
-				{inserts.map((item) => {
-					const Icon = item.icon;
-					return (
-						<button
-							key={item.id}
-							type="button"
-							onMouseDown={keepFocus}
-							onClick={() => insert(item)}
-						>
-							<span className="fo-dock-tile">
-								<Icon size={24} />
-							</span>
-							{t(item.label)}
-						</button>
-					);
-				})}
-			</div>
+			<InsertPanel items={inserts} onPick={insert} />
 		) : name === "turnInto" ? (
 			<TurnIntoPanel />
 		) : name === "format" ? (
@@ -1787,5 +1771,42 @@ function Chips({
 				))}
 			</div>
 		</div>
+	);
+}
+
+/** The tiles of what can be inserted; some ask which kind of it. */
+function InsertPanel({
+	items,
+	onPick,
+}: {
+	items: SlashItem[];
+	onPick(item: SlashItem): void;
+}) {
+	const { t } = useRuntime();
+	const [parent, setParent] = useState<SlashItem | null>(null);
+	return (
+		<>
+			{parent ? (
+				<BackRow label={t(parent.label)} onBack={() => setParent(null)} />
+			) : null}
+			<div className="fo-dock-grid">
+				{(parent ? kindsOf(parent) : items).map((item) => {
+					const Icon = item.icon;
+					return (
+						<button
+							key={item.id}
+							type="button"
+							onMouseDown={keepFocus}
+							onClick={() => (item.kinds ? setParent(item) : onPick(item))}
+						>
+							<span className="fo-dock-tile">
+								<Icon size={24} style={{ color: item.color }} />
+							</span>
+							{t(item.label)}
+						</button>
+					);
+				})}
+			</div>
+		</>
 	);
 }

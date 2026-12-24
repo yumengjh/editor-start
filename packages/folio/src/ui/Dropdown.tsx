@@ -34,7 +34,8 @@ export function Dropdown({
 	role = "menu",
 }: {
 	trigger(props: TriggerProps): ReactNode;
-	children(close: () => void): ReactNode;
+	/** `replaced`: what is in it is about to change its size. */
+	children(close: () => void, replaced: () => void): ReactNode;
 	className?: string;
 	role?: string;
 }) {
@@ -44,6 +45,10 @@ export function Dropdown({
 	const panel = useRef<HTMLDivElement>(null);
 	const close = useCallback(() => setAnchor(null), []);
 	useDismiss(panel, close, Boolean(anchor), btn);
+	const replaced = useCallback(
+		() => setAnchor((now) => (now ? { ...now } : null)),
+		[],
+	);
 	const pos = useFloating(panel, anchor, { offset: 6 });
 	const toggle = () => {
 		if (anchor) return close();
@@ -73,7 +78,7 @@ export function Dropdown({
 									e.preventDefault();
 							}}
 						>
-							{children(close)}
+							{children(close, replaced)}
 						</div>,
 						layer,
 					)
