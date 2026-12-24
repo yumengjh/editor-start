@@ -32,6 +32,7 @@ import {
 	type ToolbarItem,
 	type VersionsOptions,
 } from "./options";
+import { watchOutline } from "./outline";
 import type { FolioPlugin } from "./plugin";
 import { enhanceHtml } from "./render/enhance";
 import { type Skin, withSkin } from "./skin";
@@ -560,10 +561,12 @@ function EditorRoot({
 					.filter((block): block is Block => block !== undefined),
 			updateBlocks: (ids, change, options) =>
 				updateBlocks(store, ids, change, options),
-			scrollToBlock: (id) => {
+			scrollToBlock: (id, align = "center") => {
 				store.reveal(id);
-				store.scrollToBlock(id, "center");
+				store.scrollToBlock(id, align);
 			},
+			subscribeOutline: (listener) =>
+				watchOutline(store, rootRef.current, listener),
 			isReadOnly: () => Boolean(propsRef.current.readOnly),
 			openPanel: (name, options = {}) =>
 				panels.open(name, options, rootRef.current),

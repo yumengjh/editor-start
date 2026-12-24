@@ -560,3 +560,75 @@ test.describe("on a phone", () => {
 		expect(size).toBeGreaterThanOrEqual(34);
 	});
 });
+
+test("a host draws its own outline", async ({ page }) => {
+	const text = (n: number) =>
+		Array.from({ length: 12 }, (_, i) => `第 ${n} 节的第 ${i} 段`).join("\n\n");
+	await open(
+		page,
+		`# 标题\n\n## 一\n\n${text(1)}\n\n### 二\n\n${text(2)}\n\n## 三\n\n${text(3)}`,
+	);
+	await run(page, (w) => {
+		w.told = [];
+		w.off = w.a.subscribeOutline((outline: unknown) => w.told.push(outline));
+	});
+	const last = () =>
+		run(page, (w) => {
+			const { headings, current } = w.told.at(-1);
+			const at = headings.find((h: { id: string }) => h.id === current);
+			return {
+				all: headings.map(
+					(h: { level: number; text: string }) => `${h.level} ${h.text}`,
+				),
+				at: at?.text,
+			};
+		});
+	// Told at once.
+	expect(await last()).toEqual({
+		all: ["1 标题", "2 一", "3 二", "2 三"],
+		at: "标题",
+	});
+	await run(page, (w) => {
+		const { headings } = w.told[0];
+		w.a.scrollToBlock(headings[2].id, "start");
+	});
+	await expect.poll(async () => (await last()).at).toBe("二");
+	// It stops at the top, and the caret stays away.
+	const place = await page.evaluate(() => {
+		const box = (el: Element | null | undefined) =>
+			el?.getBoundingClientRect().top ?? Number.NaN;
+		const heading = [...document.querySelectorAll(".fo-blk-heading")].find(
+			(el) => el.textContent?.trim() === "二",
+		);
+		return box(heading) - box(document.querySelector(".fo-editor-scroller"));
+	});
+	// Scrolling is by whole pixels.
+	expect(place).toBeGreaterThan(-1);
+	expect(place).toBeLessThan(80);
+	expect(
+		await page.evaluate(
+			() => document.activeElement?.closest(".fo-blocks") ?? null,
+		),
+	).toBeNull();
+	// Another text of a heading, and not again for the text beneath.
+	await run(page, (w) =>
+		w.a.updateBlocks([w.told[0].headings[3].id], {
+			content: [{ text: "三改" }],
+		}),
+	);
+	await expect.poll(async () => (await last()).all[3]).toBe("2 三改");
+	const times = await run(page, (w) => w.told.length);
+	await run(page, (w) => {
+		w.a.updateBlocks([w.a.getBlocks().at(-1).id], {
+			content: [{ text: "别的" }],
+		});
+	});
+	await page.waitForTimeout(1200);
+	expect(await run(page, (w) => w.told.length)).toBe(times);
+	await run(page, (w) => {
+		w.off();
+		w.a.scrollToBlock(w.told[0].headings[0].id, "start");
+	});
+	await page.waitForTimeout(300);
+	expect(await run(page, (w) => w.told.length)).toBe(times);
+});

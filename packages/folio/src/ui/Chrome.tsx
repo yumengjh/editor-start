@@ -5,11 +5,11 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { blockIndexAtOffset } from "../dom/blockGeometry";
 import { ANDROID_EMOJI, emojiFontName } from "../emojiFont";
 import { getSchema } from "../model/schema";
 import type { ViewMode } from "../model/types";
 import type { Theme } from "../options";
+import { type DocumentOutline, watchOutline } from "../outline";
 import type { EditorStore, Settings } from "../store/store";
 import type { SyncStatus } from "../sync/http";
 import { type Typography, typographyAttributes } from "../typography";
@@ -282,7 +282,6 @@ export function SettingsPanel({
 /* Outline                                                             */
 /* ------------------------------------------------------------------ */
 
-const readOutline = (store: EditorStore) => store.getOutline();
 const readStats = (store: EditorStore) => store.getStats();
 const readLineCount = (store: EditorStore) => store.getLineCount();
 const OUTLINE_GROUP_SIZE = 64;
@@ -291,46 +290,18 @@ export function Outline() {
 	const { store, root } = useRuntime();
 	const mode = useEditor((s) => s.mode);
 	const t = useT();
-	const [current, setCurrent] = useState<string | null>(null);
-	// Updated in idle time; the array stays the same while no heading changes.
-	const headings = useIdleValue(readOutline);
+	const [{ headings, current }, setOutline] = useState<DocumentOutline>(() => ({
+		headings: store.getOutline(),
+		current: null,
+	}));
 	let min = 6;
 	for (const h of headings) if (h.level < min) min = h.level;
 
-	useEffect(() => {
-		if (mode !== "wysiwyg" || !headings.length) return;
-		const scroller = root.current?.querySelector<HTMLElement>(
-			".fo-editor-scroller",
-		);
-		if (!scroller) return;
-		let list: HTMLElement | null = null;
-		let frame: number | null = null;
-		const updateCurrent = () => {
-			frame = null;
-			if (!list?.isConnected)
-				list = scroller.querySelector<HTMLElement>(".fo-blocks");
-			if (!list) return;
-			const tree = store.blockTree;
-			const offset =
-				scroller.getBoundingClientRect().top +
-				80 -
-				list.getBoundingClientRect().top;
-			const index = blockIndexAtOffset(list, tree, offset);
-			const heading = tree.headingAt(
-				Math.max(0, tree.headingsBefore(index + 1) - 1),
-			);
-			setCurrent(heading < 0 ? null : tree.idAt(heading));
-		};
-		const onScroll = () => {
-			if (frame === null) frame = requestAnimationFrame(updateCurrent);
-		};
-		onScroll();
-		scroller.addEventListener("scroll", onScroll, { passive: true });
-		return () => {
-			scroller.removeEventListener("scroll", onScroll);
-			if (frame !== null) cancelAnimationFrame(frame);
-		};
-	}, [headings, mode, root, store]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: another mode has another scroller
+	useEffect(
+		() => watchOutline(store, root.current, setOutline),
+		[store, root, mode],
+	);
 
 	const go = (id: string) => {
 		const state = store.state;

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { CodeBlockOptions } from "./code/info";
 import type { DeepPartial, Messages, Translate } from "./i18n";
 import type { Block, BlockProps, Run, ViewMode } from "./model/types";
+import type { DocumentOutline } from "./outline";
 import type { FolioPlugin } from "./plugin";
 import type { Skin } from "./skin";
 import type { EditorSelection } from "./store/selection";
@@ -19,6 +20,7 @@ import type { KVStore } from "./versions/store/kv";
 import type { VirtualSwitch } from "./virtualConfig";
 
 export type { CodeBlockOptions } from "./code/info";
+export type { DocumentOutline } from "./outline";
 export type { Skin, SkinDefaults } from "./skin";
 export type { Typography, TypographyOptions } from "./typography";
 export type { ImageCompression } from "./ui/fileData";
@@ -865,8 +867,14 @@ export interface FolioAPI {
 		change: BlockChange | ((block: Block) => BlockChange | null),
 		options?: CommitOptions,
 	): void;
-	/** Bring a block into view, and out of hiding. */
-	scrollToBlock(id: string): void;
+	/** Bring a block into view, and out of hiding: to the middle, or the top. */
+	scrollToBlock(id: string, align?: "center" | "start"): void;
+	/**
+	 * For an outline of your own: the headings and which one is in view, now and
+	 * whenever that changes; returns an unsubscribe function. Go to one with
+	 * `scrollToBlock(id, "start")`.
+	 */
+	subscribeOutline(listener: (outline: DocumentOutline) => void): () => void;
 	isReadOnly(): boolean;
 	/** Open a panel of a plugin, by its name. */
 	openPanel(name: string, options?: OpenPanelOptions): void;

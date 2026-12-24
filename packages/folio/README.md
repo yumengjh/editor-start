@@ -1139,7 +1139,8 @@ React 中通过 `ref` 获取，原生用法由 `createEditor` 返回（另有 `u
 | `download("md" \| "html")`、`openImport()`、`openHelp()` | 文件与帮助 |
 | `getBlock(id)`、`getTargets()` | 按 id 取一个块；选中的块，没有选中时是光标所在（或刚离开）的块 |
 | `updateBlocks(ids, change)` | 修改几个块，算一个撤销步骤，光标和键盘不动。`change` 是 `{ type?, props?, content? }`，props 是合并，`undefined` 去掉一项；也可以是函数，收到每个块，返回它的改动或 `null` |
-| `scrollToBlock(id)` | 滚动到一个块，隐藏着的先显示出来 |
+| `scrollToBlock(id, align?)` | 滚动到一个块，隐藏着的先显示出来。`"center"`（默认）停在中间，`"start"` 停在最上面 |
+| `subscribeOutline(listener)` | 自己画目录用。`listener({ headings, current })`：所有标题（`id`、`level`、`text`）和正在看的是哪一个；订阅时先调用一次，之后标题改变、滚动到另一节时再调用；返回取消函数。跳过去用 `scrollToBlock(id, "start")` |
 | `openPanel(name, { anchor?, blockIds?, data? })`、`closePanel()` | 打开 / 关闭插件的面板（见“插件”） |
 | `setHidden(owner, ids)`、`isHidden(id)` | 不显示一些块，文档不变（见“隐藏块”） |
 | `refresh()` | 文档以外的东西变了，让插槽和按钮重新算一次 |
