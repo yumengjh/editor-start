@@ -56,6 +56,8 @@ export type FocusPosition =
 	| "end"
 	| number
 	| { start: number; end: number }
+	/** In a table. */
+	| { cell: [row: number, col: number]; start: number; end: number }
 	| { x: number; edge: "top" | "bottom" };
 
 export interface FocusTarget {

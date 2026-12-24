@@ -1186,10 +1186,27 @@ button.fo-code-lang[aria-expanded="true"] {
 		background-clip: padding-box;
 		font-size: 0.8125rem;
 	}
+	/* Room for a finger, and between them and the language still enough for one
+	   that selects the block. */
+	.fo-code-tools .fo-icon-btn {
+		min-width: 2.25rem;
+		height: 2.5rem;
+	}
+	.fo-code-tools {
+		margin-right: -0.35rem;
+	}
 }
 .fo-code-scroll {
 	overflow-x: auto;
 	overscroll-behavior-x: contain;
+}
+/* Folded while writing: the caret stays, and with it the phone's keyboard. */
+.fo-code-scroll[data-held] {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	opacity: 0;
+	pointer-events: none;
 }
 .fo-code-area {
 	position: relative;
@@ -1738,6 +1755,7 @@ button.fo-code-lang[aria-expanded="true"] {
 	padding-bottom: var(--fo-safe-bottom);
 }
 .fo-dock-bar {
+	position: relative;
 	display: flex;
 	align-items: center;
 	height: 48px;
@@ -1775,6 +1793,12 @@ button.fo-code-lang[aria-expanded="true"] {
 	);
 	-webkit-mask-image: var(--fade);
 	mask-image: var(--fade);
+}
+/* The buttons of before, on their way out: see Row in KeyboardToolbar. */
+.fo-dock-items[data-side] {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
 }
 .fo-dock-items[data-before] {
 	--before: 28px;
@@ -1890,6 +1914,12 @@ button.fo-code-lang[aria-expanded="true"] {
 	grid-template-columns: repeat(4, minmax(0, 1fr));
 	gap: 8px;
 }
+.fo-dock-types[data-columns="2"] {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.fo-dock-types[data-columns="3"] {
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+}
 .fo-dock-types button {
 	height: 44px;
 	padding: 0 4px;
@@ -1901,6 +1931,12 @@ button.fo-code-lang[aria-expanded="true"] {
 	font-size: 15px;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+.fo-dock-types button:disabled {
+	opacity: 0.4;
+}
+.fo-dock-types button.danger {
+	color: var(--fo-danger);
 }
 .fo-dock-types button.on {
 	background: var(--fo-primary);
@@ -2691,8 +2727,9 @@ button.fo-code-lang[aria-expanded="true"] {
 	border: 1.5px solid var(--fo-primary);
 	pointer-events: none;
 }
+/* Over the cell's own background, which stays in sight. */
 .fo-table-block .selected {
-	background: var(--fo-cell-sel);
+	background-image: linear-gradient(var(--fo-cell-sel), var(--fo-cell-sel));
 }
 .fo-table-block .selected::after {
 	border-width: 1px;
@@ -2741,6 +2778,47 @@ button.fo-code-lang[aria-expanded="true"] {
 .fo-menu.fo-table-ctx {
 	min-width: 12.5rem;
 	max-height: none;
+}
+/* Backgrounds for cells: in a menu of their own, and in the right-click menu. */
+.fo-menu.fo-cell-fill-menu {
+	min-width: 0;
+	padding: 0.5rem 0.2rem;
+}
+.fo-cell-fills {
+	padding: 0.15rem 0.45rem 0.35rem;
+}
+.fo-cell-fills-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding-bottom: 0.35rem;
+	color: var(--fo-text-2);
+	font-size: 0.8125rem;
+}
+.fo-cell-fills-head button {
+	padding: 0.1rem 0.35rem;
+	border: 0;
+	border-radius: 4px;
+	background: transparent;
+	color: var(--fo-text);
+	font-size: 0.75rem;
+}
+.fo-cell-fills-head button:hover:not(:disabled) {
+	background: var(--fo-hover);
+}
+.fo-cell-fills-head button:disabled {
+	opacity: 0.4;
+}
+.fo-cell-fills .fo-swatches {
+	grid-template-columns: repeat(9, 1.25rem);
+	justify-content: space-between;
+}
+.fo-cell-fills .fo-swatch {
+	width: 1.25rem;
+	height: 1.25rem;
+}
+.fo-menu.fo-table-options {
+	min-width: 11rem;
 }
 .fo-menu-row {
 	display: flex;
@@ -4945,6 +5023,11 @@ button.fo-code-lang[aria-expanded="true"] {
 		touch-action: none;
 		user-select: none;
 		-webkit-user-select: none;
+	}
+	/* No wider than the page's margin, or there is something to scroll to. */
+	.fo-table-block .fo-range-grip:not([hidden]) {
+		width: 36px;
+		margin: -22px -18px;
 	}
 	.fo-range-grip::after {
 		content: "";

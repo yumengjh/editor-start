@@ -3,6 +3,7 @@ import { cleanMarks } from "../code/marks";
 import { MARK_ORDER } from "../model/inline";
 import { createBlock, getSchema } from "../model/schema";
 import { stickerProps } from "../model/sticker";
+import { cleanLook, TABLE_OPTION_NAMES, type TableProps } from "../model/table";
 import type { Block, BlockProps, MarkKey, Run } from "../model/types";
 
 function isRun(value: unknown): value is Run {
@@ -74,6 +75,12 @@ export function readFencedBlock(
 			if (props.align !== undefined) {
 				if (!Array.isArray(props.align)) return null;
 				props.align = props.align.map(tableAlignment);
+			}
+			{
+				const look = cleanLook(props as TableProps);
+				for (const key of ["merges", "fills", ...TABLE_OPTION_NAMES])
+					delete props[key];
+				Object.assign(props, look);
 			}
 			break;
 		case "code":

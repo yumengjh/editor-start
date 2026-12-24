@@ -1,6 +1,7 @@
 import {
 	type KeyboardEvent,
 	memo,
+	type RefObject,
 	useCallback,
 	useLayoutEffect,
 	useMemo,
@@ -9,7 +10,13 @@ import {
 } from "react";
 import type { CodeBlockProps } from "../code/info";
 import { languageLabel } from "../code/languages";
-import { type LineMark, lineColors, moveMarks, setMark } from "../code/marks";
+import {
+	type LineColor,
+	type LineMark,
+	lineColors,
+	moveMarks,
+	setMark,
+} from "../code/marks";
 import { copyText } from "../dom/copyText";
 import { createBlock } from "../model/schema";
 import type { Block } from "../model/types";
@@ -35,6 +42,22 @@ function withMarks(block: Block, next: LineMark[], code = block.props.code) {
 	};
 }
 
+/** What the keyboard toolbar can do with a code block. */
+export interface CodeCommands {
+	field: RefObject<HTMLTextAreaElement | null>;
+	marks: readonly LineMark[];
+	setColor(from: number, to: number, color?: LineColor): void;
+	wrap: boolean;
+	lineNumbers: boolean;
+	toggle(key: "wrap" | "lineNumbers"): void;
+	copy(): void;
+	/** The lines it has, when none of them show. */
+	folded?: number;
+	fold(): void;
+}
+/** By the block's element. */
+export const codeCommands = new WeakMap<Element, () => CodeCommands>();
+
 function CodeBlockImpl({ block, readOnly }: BlockViewProps<CodeBlockProps>) {
 	const { store, t, options } = useRuntime();
 	const root = useRef<HTMLDivElement>(null);
@@ -46,7 +69,11 @@ function CodeBlockImpl({ block, readOnly }: BlockViewProps<CodeBlockProps>) {
 	const defaults = options.codeBlock;
 	// A reader's choice is theirs, the document stays as it is.
 	const [view, setView] = useState<
-		Partial<typeof defaults> & { collapsed?: boolean }
+		Partial<typeof defaults> & {
+			collapsed?: boolean;
+			/** Folded with the caret in it, which stays. */
+			held?: boolean;
+		}
 	>({});
 	const own = readOnly ? { ...block.props, ...view } : block.props;
 	const wrap = own.wrap ?? defaults.wrap;
@@ -64,12 +91,24 @@ function CodeBlockImpl({ block, readOnly }: BlockViewProps<CodeBlockProps>) {
 	// What the search opened stays open until the button is used.
 	const folded = view.collapsed ?? block.props.collapsed === true;
 	const fold = () => {
-		if (document.activeElement === ta.current) {
+		const editing = document.activeElement === ta.current;
+		// On a phone the keyboard and its toolbar would leave with the caret, and
+		// the button to unfold with them.
+		const held = editing && Boolean(options.keyboardToolbar);
+		if (editing && !held) {
 			ta.current?.blur();
 			store.select([id]);
 		}
+		if (held && !folded && ta.current) {
+			// Android hangs a handle under the caret, now over the next block. It
+			// goes when the caret is moved by a script.
+			const { selectionStart, selectionEnd, value } = ta.current;
+			const elsewhere = selectionStart === 0 ? value.length : 0;
+			ta.current.setSelectionRange(elsewhere, elsewhere);
+			ta.current.setSelectionRange(selectionStart, selectionEnd);
+		}
 		if (readOnly) return setView({ ...view, collapsed: !folded });
-		setView({});
+		setView(folded ? {} : { held });
 		store.update(id, (b) => {
 			const { collapsed: _, ...props } = b.props;
 			return { ...b, props: folded ? props : { ...props, collapsed: true } };
@@ -90,6 +129,13 @@ function CodeBlockImpl({ block, readOnly }: BlockViewProps<CodeBlockProps>) {
 				el.focus({ preventScroll: true });
 				const len = el.value.length;
 				let at = 0;
+				if (typeof position === "object" && "start" in position) {
+					el.setSelectionRange(
+						Math.min(position.start, len),
+						Math.min(position.end, len),
+					);
+					return true;
+				}
 				if (position === "end") at = len;
 				else if (typeof position === "number") at = Math.min(position, len);
 				else if (typeof position === "object" && "edge" in position) {
@@ -114,6 +160,19 @@ function CodeBlockImpl({ block, readOnly }: BlockViewProps<CodeBlockProps>) {
 
 	const onChange = (value: string) => {
 		const caret = ta.current?.selectionEnd ?? value.length;
+		// Nobody writes what does not show. Not a step to undo: that takes away
+		// what was written, and leaves the code in sight.
+		if (folded) {
+			setView({});
+			store.update(
+				id,
+				(b) => {
+					const { collapsed: _, ...props } = b.props;
+					return { ...b, props };
+				},
+				{ history: false },
+			);
+		}
 		store.update(
 			id,
 			(b) => withMarks(b, moveMarks(marks ?? [], code, value, caret), value),
@@ -155,11 +214,15 @@ function CodeBlockImpl({ block, readOnly }: BlockViewProps<CodeBlockProps>) {
 			return;
 		}
 		if (s === end && !e.shiftKey && !mod && !e.altKey) {
-			if (e.key === "ArrowUp" && !value.slice(0, s).includes("\n")) {
+			// Folded, it is one line.
+			if (
+				e.key === "ArrowUp" &&
+				(folded || !value.slice(0, s).includes("\n"))
+			) {
 				if (focusSibling(store, id, -1)) e.preventDefault();
 				return;
 			}
-			if (e.key === "ArrowDown" && !value.slice(s).includes("\n")) {
+			if (e.key === "ArrowDown" && (folded || !value.slice(s).includes("\n"))) {
 				e.preventDefault();
 				exitBelow();
 				return;
@@ -173,6 +236,40 @@ function CodeBlockImpl({ block, readOnly }: BlockViewProps<CodeBlockProps>) {
 		setCopied(true);
 		setTimeout(() => setCopied(false), 1200);
 	};
+
+	const setColor = (from: number, to: number, color?: LineColor) =>
+		store.update(id, (b) =>
+			withMarks(
+				b,
+				setMark((b.props.marks as LineMark[]) ?? [], from, to, color),
+			),
+		);
+	useLayoutEffect(() => {
+		const element = root.current;
+		if (!element || readOnly) return;
+		codeCommands.set(element, () => {
+			const now = (store.get(id)?.props ?? block.props) as CodeBlockProps;
+			const on = (key: "wrap" | "lineNumbers") => now[key] ?? defaults[key];
+			return {
+				field: ta,
+				marks: now.marks ?? [],
+				setColor,
+				wrap: on("wrap"),
+				lineNumbers: on("lineNumbers"),
+				toggle: (key) => show(key, !on(key)),
+				copy,
+				// The toolbar can ask before this is drawn again.
+				folded:
+					(view.collapsed ?? now.collapsed)
+						? now.code.split("\n").length
+						: undefined,
+				fold,
+			};
+		});
+		return () => {
+			codeCommands.delete(element);
+		};
+	});
 
 	const toggle = (
 		key: keyof typeof defaults,
@@ -227,11 +324,7 @@ function CodeBlockImpl({ block, readOnly }: BlockViewProps<CodeBlockProps>) {
 								<LineColorMenu
 									field={ta}
 									marks={marks ?? []}
-									onPick={(from, to, color) =>
-										store.update(id, (b) =>
-											withMarks(b, setMark(marks ?? [], from, to, color)),
-										)
-									}
+									onPick={setColor}
 								/>
 							)}
 							{toggle("wrap", wrap, Icons.Wrap, t("code.wrap"))}
@@ -270,8 +363,8 @@ function CodeBlockImpl({ block, readOnly }: BlockViewProps<CodeBlockProps>) {
 					</button>
 				</div>
 			</div>
-			{folded ? null : (
-				<div className="fo-code-scroll">
+			{folded && !view.held ? null : (
+				<div className="fo-code-scroll" data-held={folded || undefined}>
 					<CodeArea
 						value={code}
 						onChange={onChange}
@@ -284,7 +377,15 @@ function CodeBlockImpl({ block, readOnly }: BlockViewProps<CodeBlockProps>) {
 							store.setActive(id);
 							store.clearSelection();
 						}}
-						onBlur={() => store.state.activeId === id && store.setActive(null)}
+						onBlur={() => {
+							if (store.state.activeId === id) store.setActive(null);
+							if (!folded) return;
+							// A panel of the toolbar gives the focus back at once.
+							window.setTimeout(() => {
+								if (document.activeElement !== ta.current)
+									setView(({ held: _, ...now }) => now);
+							});
+						}}
 						placeholder={t("code.placeholder")}
 						ariaLabel={t("blocks.code")}
 					/>

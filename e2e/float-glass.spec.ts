@@ -634,6 +634,81 @@ test.describe("on a phone", () => {
 		await expect(text).toBeFocused();
 	});
 
+	test("other buttons slide in as those of before slide out", async ({
+		page,
+	}) => {
+		await open(page);
+		const text = paragraph(page).first();
+		const item = page.locator(".fo-blk-bulleted [data-rich]").first();
+		await text.tap();
+		await expect(page.locator(".fo-dock[data-open]")).toBeVisible();
+		const rows = page.locator(".fo-dock-items");
+		await expect(rows).toHaveCount(1);
+		/** Where the rows are in every frame, from the bar's left side. */
+		const record = () =>
+			page.evaluate(() => {
+				const frames: { side?: string; x: number }[][] = [];
+				const bar = document.querySelector(".fo-dock-bar") as HTMLElement;
+				const width = bar.clientWidth;
+				const end = performance.now() + 900;
+				const tick = () => {
+					frames.push(
+						[...bar.querySelectorAll<HTMLElement>(".fo-dock-items")].map(
+							(row) => ({
+								side: row.dataset.side,
+								x:
+									row.getBoundingClientRect().left -
+									bar.getBoundingClientRect().left,
+							}),
+						),
+					);
+					if (performance.now() < end) requestAnimationFrame(tick);
+				};
+				tick();
+				return new Promise<{ width: number; frames: typeof frames }>((done) =>
+					setTimeout(() => done({ width, frames }), 950),
+				);
+			});
+		for (const [target, side] of [
+			[item, "before"],
+			[text, "after"],
+		] as const) {
+			const seen = record();
+			await target.tap();
+			const { width, frames } = await seen;
+			const both = frames.filter((rows) => rows.length === 2);
+			expect(both.length).toBeGreaterThan(3);
+			for (const pair of both) {
+				const old = pair.find((row) => row.side);
+				const now = pair.find((row) => !row.side);
+				if (!old || !now) throw new Error("no two rows");
+				expect(old.side).toBe(side);
+				// One strip: nothing between them, nothing over the other.
+				expect(Math.abs(Math.abs(now.x - old.x) - width)).toBeLessThan(2);
+			}
+			// It begins where the old buttons were, and does not jump there.
+			expect(Math.abs(both[0].find((row) => row.side)?.x ?? 99)).toBeLessThan(
+				width / 3,
+			);
+			await expect(rows).toHaveCount(1);
+			await expect(target).toBeFocused();
+		}
+	});
+
+	test("with reduced motion the buttons are swapped at once", async ({
+		page,
+	}) => {
+		await page.emulateMedia({ reducedMotion: "reduce" });
+		await open(page);
+		await paragraph(page).first().tap();
+		await expect(page.locator(".fo-dock[data-open]")).toBeVisible();
+		await page.locator(".fo-blk-bulleted [data-rich]").first().tap();
+		await expect(
+			page.locator(".fo-dock-items:not([data-side])").getByRole("button").nth(1),
+		).toHaveAccessibleName("无序列表");
+		await expect(page.locator(".fo-dock-items")).toHaveCount(1);
+	});
+
 	test("find lies over the header, inside the screen", async ({ page }) => {
 		await open(page);
 		await paragraph(page).first().tap();

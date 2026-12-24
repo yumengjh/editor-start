@@ -19,10 +19,15 @@ export function LineColorMenu({
 	field,
 	marks,
 	onPick,
+	bar = false,
+	disabled,
 }: {
 	field: RefObject<HTMLTextAreaElement | null>;
 	marks: readonly LineMark[];
 	onPick(from: number, to: number, color?: LineColor): void;
+	/** In the keyboard toolbar, over which it opens; the keyboard stays. */
+	bar?: boolean;
+	disabled?: boolean;
 }) {
 	const { t } = useRuntime();
 	const label = t("code.highlight");
@@ -34,15 +39,16 @@ export function LineColorMenu({
 				<button
 					ref={ref}
 					type="button"
-					className={`fo-icon-btn sm${open ? " on" : ""}`}
+					className={`fo-icon-btn${bar ? "" : " sm"}${open ? " on" : ""}`}
 					aria-haspopup="dialog"
 					aria-expanded={open}
 					title={label}
 					aria-label={label}
+					disabled={disabled}
 					onMouseDown={keepFocus}
 					onClick={toggle}
 				>
-					<Icons.Highlight size={16} />
+					<Icons.Highlight size={bar ? 22 : 16} />
 				</button>
 			)}
 		>

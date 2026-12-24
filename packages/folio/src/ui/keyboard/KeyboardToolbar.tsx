@@ -7,13 +7,20 @@ import {
 	useLayoutEffect,
 	useRef,
 	useState,
+	useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
+import { codeCommands } from "../../blocks/CodeBlock";
 import { offeredSlashItems, type SlashItem } from "../../blocks/registry";
-import { type TableCommands, tableCommands } from "../../blocks/TableBlock";
+import {
+	type TableCommands,
+	tableChanges,
+	tableCommands,
+} from "../../blocks/TableBlock";
 import { copyText } from "../../dom/copyText";
 import { caretRect, getAnchorFocus, setAnchorFocus } from "../../dom/selection";
 import { serializeMarkdown } from "../../markdown";
+import { TABLE_OPTION_NAMES, tableOption } from "../../model/table";
 import {
 	DEFAULT_KEYBOARD_TOOLBAR,
 	type KeyboardToolbarContext,
@@ -40,6 +47,7 @@ import { BLOCK_BUTTONS, MARKS } from "../FormatToolbar";
 import { setDockTop } from "../floating";
 import { type IconComponent, Icons } from "../icons";
 import { LazyBoundary } from "../LazyPart";
+import { LineColorMenu } from "../LineColorMenu";
 import { richControllers, scrollCaretIntoView } from "../RichText";
 import {
 	type Align,
@@ -50,12 +58,13 @@ import {
 } from "../StyleControls";
 import { getSourceEditor } from "../source/registry";
 import { insertSticker } from "../stickers";
+import { CELL_FILLS } from "../TableMenus";
 import { DEFAULT_LINE_HEIGHT, type InlineMark, useFormat } from "../useFormat";
 import type { KeyboardToolbarProps } from "./useKeyboardToolbar";
 import { keyboardViewport as viewport } from "./viewport";
 
 /** What stands in for the keyboard; "keys" waits for it to slide back in. */
-type Panel = "insert" | "format" | "emoji" | "turnInto" | "keys";
+type Panel = "insert" | "format" | "table" | "emoji" | "turnInto" | "keys";
 
 /** Fields the toolbar works on (not captions, addresses or searches). */
 const FIELD =
@@ -124,7 +133,19 @@ export default function KeyboardToolbar({
 		const id = s.activeId;
 		return id ? s.blocks[store.indexOf(id)]?.props.align : undefined;
 	});
+	// Nor does what a code block shows of its lines.
+	useEditor((s) => {
+		const block = s.activeId && s.blocks[store.indexOf(s.activeId)];
+		if (!block || block.type !== "code") return undefined;
+		return `${block.props.wrap} ${block.props.lineNumbers} ${block.props.collapsed}`;
+	});
+	useEditor((s) => {
+		const block = s.activeId && s.blocks[store.indexOf(s.activeId)];
+		return block && block.type === "code" ? block.props.marks : undefined;
+	});
 	const [focused, setFocused] = useState(false);
+	const [copied, setCopied] = useState(false);
+	const lastCode = useRef<Element | null>(null);
 	const [panel, setPanel] = useState<Panel | null>(null);
 	const panelRef = useRef(panel);
 	panelRef.current = panel;
@@ -518,6 +539,16 @@ export default function KeyboardToolbar({
 		const el = fieldOf(root.current)?.closest(".fo-table-block");
 		return el ? tableCommands.get(el)?.() : undefined;
 	};
+	const code = () => {
+		const el = fieldOf(root.current)?.closest(".fo-code-block");
+		// The focus goes a moment before its buttons do: they stay as they are.
+		if (el) lastCode.current = el;
+		return lastCode.current
+			? codeCommands.get(lastCode.current)?.()
+			: undefined;
+	};
+	/** What acts on lines of code waits until they show. */
+	const folded = context === "code" && Boolean(code()?.folded);
 	const shiftIndent = (delta: 1 | -1) => {
 		const field = fieldOf(root.current);
 		if (context === "code" && field instanceof HTMLTextAreaElement)
@@ -688,9 +719,19 @@ export default function KeyboardToolbar({
 					{ disabled: !format.marksEnabled },
 				];
 			case "indent":
-				return [Icons.Indent, t("toolbar.indent"), () => shiftIndent(1)];
+				return [
+					Icons.Indent,
+					t("toolbar.indent"),
+					() => shiftIndent(1),
+					{ disabled: folded },
+				];
 			case "outdent":
-				return [Icons.Outdent, t("toolbar.outdent"), () => shiftIndent(-1)];
+				return [
+					Icons.Outdent,
+					t("toolbar.outdent"),
+					() => shiftIndent(-1),
+					{ disabled: folded },
+				];
 			case "image":
 				return [Icons.Image, t("blocks.image"), () => format.insert("image")];
 			case "attachment":
@@ -737,6 +778,41 @@ export default function KeyboardToolbar({
 				return [Icons.RowDelete, t("table.delRow"), () => table()?.removeRow()];
 			case "deleteColumn":
 				return [Icons.ColDelete, t("table.delCol"), () => table()?.removeCol()];
+			case "table":
+				return [
+					Icons.Table,
+					t("blocks.table"),
+					() => (panel === "table" ? showKeys() : openPanel("table")),
+					{ expanded: panel === "table" },
+				];
+			case "wrap":
+			case "lineNumbers":
+				return [
+					name === "wrap" ? Icons.Wrap : Icons.LineNumbers,
+					t(`code.${name}`),
+					() => code()?.toggle(name),
+					{ on: Boolean(code()?.[name]), disabled: !code() || folded },
+				];
+			case "copyCode":
+				return [
+					copied ? Icons.Check : Icons.Copy,
+					t("code.copy"),
+					() => {
+						code()?.copy();
+						setCopied(true);
+						window.setTimeout(() => setCopied(false), 1200);
+					},
+					{ disabled: !code() },
+				];
+			case "fold":
+				return [
+					folded ? Icons.ChevronDown : Icons.ChevronUp,
+					folded
+						? t("code.unfold", { count: code()?.folded ?? 0 })
+						: t("code.fold"),
+					() => code()?.fold(),
+					{ disabled: !code() },
+				];
 			case "deleteTable":
 				return [Icons.Trash, t("table.delTable"), () => table()?.removeTable()];
 			case "moveUp":
@@ -747,7 +823,8 @@ export default function KeyboardToolbar({
 				return [
 					Icons.Duplicate,
 					t("menu.duplicate"),
-					() => duplicateBlocks(store, targetBlockIds(store)),
+					// While writing, the caret and the keyboard stay.
+					() => duplicateBlocks(store, targetBlockIds(store), blocksSelected),
 				];
 			case "delete":
 				return [
@@ -819,6 +896,18 @@ export default function KeyboardToolbar({
 
 	const renderItem = (item: KeyboardToolbarItem) => {
 		if (typeof item === "object") return <CustomButton item={item} keepFocus />;
+		if (item === "lineColor") {
+			const now = code();
+			return now ? (
+				<LineColorMenu
+					bar
+					field={now.field}
+					marks={now.marks}
+					disabled={folded}
+					onPick={now.setColor}
+				/>
+			) : null;
+		}
 		const found = action(item);
 		if (!found) return null;
 		const [Icon, label, run, state] = found;
@@ -862,6 +951,8 @@ export default function KeyboardToolbar({
 			<TurnIntoPanel />
 		) : name === "format" ? (
 			<FormatPanel format={format} table={table()} />
+		) : name === "table" ? (
+			<TablePanel read={table} />
 		) : name === "emoji" ? (
 			<LazyBoundary part="emoji" kind="fill" onClose={showKeys}>
 				<EmojiPanel
@@ -950,26 +1041,18 @@ function Bar({
 	onPull?(): void;
 	children: ReactNode;
 }) {
-	const row = useRef<HTMLDivElement>(null);
 	const from = useRef<{ x: number; y: number } | null>(null);
-
-	// Styles let the buttons fade out where there are more.
-	const edges = useCallback(() => {
-		const el = row.current;
-		if (!el) return;
-		const left = el.scrollWidth - el.clientWidth - el.scrollLeft;
-		el.toggleAttribute("data-before", el.scrollLeft > 1);
-		el.toggleAttribute("data-after", left > 1);
-	}, []);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: a new context starts at its first button
-	useLayoutEffect(() => {
-		if (row.current) row.current.scrollLeft = 0;
-	}, [context]);
-	useLayoutEffect(edges);
-	useEffect(() => {
-		window.addEventListener("resize", edges);
-		return () => window.removeEventListener("resize", edges);
-	}, [edges]);
+	/** The buttons to draw: those of now, and those on their way out. */
+	const [rows, setRows] = useState([context]);
+	if (!rows.includes(context))
+		setRows([...rows, context].sort((a, b) => ORDER[a] - ORDER[b]));
+	const drawn = useRef<Partial<Record<KeyboardToolbarContext, ReactNode>>>({});
+	drawn.current[context] = children;
+	const gone = useCallback(
+		(row: KeyboardToolbarContext) =>
+			setRows((all) => all.filter((other) => other !== row)),
+		[],
+	);
 
 	const letGo = (e: ReactPointerEvent<HTMLElement>) => {
 		if (!from.current) return;
@@ -1007,11 +1090,117 @@ function Bar({
 			onPointerUp={letGo}
 			onPointerCancel={letGo}
 		>
-			<div ref={row} className="fo-dock-items" onScroll={edges}>
-				{children}
-			</div>
+			{rows.map((row) => (
+				<Row
+					key={row}
+					name={row}
+					side={
+						row === context
+							? undefined
+							: ORDER[row] < ORDER[context]
+								? "before"
+								: "after"
+					}
+					onGone={gone}
+				>
+					{drawn.current[row]}
+				</Row>
+			))}
 		</div>
 	);
+}
+
+/** From left to right, as if all were one long strip. Writing is at its start. */
+const ORDER: Record<KeyboardToolbarContext, number> = {
+	source: 0,
+	text: 1,
+	list: 2,
+	table: 3,
+	code: 4,
+	selection: 5,
+	block: 6,
+};
+
+/**
+ * The buttons of one context. When the context changes, a look with a
+ * transition on `.fo-dock-items` gets both rows for as long as that takes: the
+ * one that leaves has `data-side`, and the new one starts out with it. Without
+ * a transition they are swapped at once.
+ */
+function Row({
+	name,
+	side,
+	onGone,
+	children,
+}: {
+	name: KeyboardToolbarContext;
+	/** Which way it is out of sight; left out, these are the buttons of now. */
+	side?: "before" | "after";
+	onGone(name: KeyboardToolbarContext): void;
+	children: ReactNode;
+}) {
+	const ref = useRef<HTMLDivElement>(null);
+	const shown = useRef(false);
+	// Styles let the buttons fade out where there are more.
+	const edges = useCallback(() => {
+		const el = ref.current;
+		if (!el) return;
+		const left = el.scrollWidth - el.clientWidth - el.scrollLeft;
+		el.toggleAttribute("data-before", el.scrollLeft > 1);
+		el.toggleAttribute("data-after", left > 1);
+	}, []);
+	useLayoutEffect(edges);
+	useEffect(() => {
+		window.addEventListener("resize", edges);
+		return () => window.removeEventListener("resize", edges);
+	}, [edges]);
+
+	useLayoutEffect(() => {
+		const el = ref.current;
+		if (!el || side) return;
+		const other = el.parentElement?.querySelector<HTMLElement>(
+			":scope > [data-side]",
+		);
+		// The first row, or one that was still leaving: that turns around.
+		if (!other || shown.current) return;
+		if (!el.closest(".fo-dock")?.hasAttribute("data-open")) return;
+		// It has been measured where it ends: getting to its start is no motion.
+		el.style.transition = "none";
+		el.dataset.side = other.dataset.side === "before" ? "after" : "before";
+		el.getBoundingClientRect();
+		el.style.transition = "";
+		delete el.dataset.side;
+	}, [side]);
+	useLayoutEffect(() => {
+		const el = ref.current;
+		if (!el) return;
+		shown.current = true;
+		if (!side) return;
+		const seen = el.closest(".fo-dock")?.hasAttribute("data-open");
+		const ms = seen ? transitionMs(el) : 0;
+		if (ms < 1) return onGone(name);
+		const timer = window.setTimeout(() => onGone(name), ms + 40);
+		return () => window.clearTimeout(timer);
+	}, [side, name, onGone]);
+
+	return (
+		<div
+			ref={ref}
+			className="fo-dock-items"
+			data-side={side}
+			aria-hidden={side ? true : undefined}
+			onScroll={edges}
+		>
+			{children}
+		</div>
+	);
+}
+
+function transitionMs(el: Element) {
+	const { transitionDuration, transitionDelay } = getComputedStyle(el);
+	const longest = (list: string) =>
+		Math.max(...list.split(",").map((time) => Number.parseFloat(time) || 0));
+	return (longest(transitionDuration) + longest(transitionDelay)) * 1000;
 }
 
 /**
@@ -1039,7 +1228,11 @@ function Popover({
 		}
 		const place = () => {
 			const bar = dock.getBoundingClientRect();
-			const buttons = [...dock.querySelectorAll(".fo-dock-bar .fo-icon-btn")];
+			const buttons = [
+				...dock.querySelectorAll(
+					".fo-dock-items:not([data-side]) .fo-icon-btn",
+				),
+			];
 			const middle = (button?: Element) => {
 				const box = button?.getBoundingClientRect();
 				return box ? box.left + box.width / 2 - bar.left : 0;
@@ -1238,7 +1431,8 @@ function FormatPanel({
 	);
 	return (
 		<div className="fo-dock-format">
-			<div className="fo-dock-types">
+			{/* A table does not turn into any of these. */}
+			<div className="fo-dock-types" hidden={Boolean(table)}>
 				{format.typeItems.map((item) => (
 					<button
 						key={item.id}
@@ -1328,6 +1522,109 @@ function FormatPanel({
 						)
 					}
 				/>
+			)}
+		</div>
+	);
+}
+
+/** All there is to do with a table: the cells chosen, rows, columns, borders. */
+function TablePanel({ read }: { read(): TableCommands | undefined }) {
+	const { t } = useRuntime();
+	// Again once the table is drawn: what can be done next depends on it.
+	useSyncExternalStore(tableChanges.subscribe, tableChanges.read);
+	const table = read();
+	if (!table) return null;
+	type Choice = [
+		label: string,
+		run: (() => void) | undefined,
+		state?: { on?: boolean; danger?: boolean },
+	];
+	const row = (columns: number, choices: Choice[]) => (
+		<div className="fo-dock-types" data-columns={columns}>
+			{choices.map(([label, run, state]) => (
+				<button
+					key={label}
+					type="button"
+					className={
+						[state?.on && "on", state?.danger && "danger"]
+							.filter(Boolean)
+							.join(" ") || undefined
+					}
+					aria-pressed={state?.on}
+					disabled={!run}
+					onMouseDown={keepFocus}
+					onClick={run}
+				>
+					{label}
+				</button>
+			))}
+		</div>
+	);
+	return (
+		<div className="fo-dock-format fo-dock-table">
+			<div className="fo-dock-colors">
+				<span className="fo-dock-label">
+					{table.cells > 1
+						? t("table.fillCells", { n: table.cells })
+						: t("table.fill")}
+				</span>
+				<div>
+					{[undefined, ...CELL_FILLS].map((value) => (
+						<button
+							key={value ?? "none"}
+							type="button"
+							className={table.fill === value ? "on" : undefined}
+							aria-label={
+								value ? `${t("table.fill")} ${value}` : t("table.noFill")
+							}
+							aria-pressed={table.fill === value}
+							onMouseDown={keepFocus}
+							onClick={() => table.setFill(value)}
+						>
+							<i style={{ background: value }} />
+						</button>
+					))}
+				</div>
+			</div>
+			{table.cells > 1
+				? row(2, [
+						[t("table.merge"), table.merge],
+						[t("table.split"), table.split],
+						[t("table.copyCells"), table.copy],
+						[t("table.clearCells"), table.clear],
+					])
+				: row(3, [
+						[t("table.mergeRight"), table.mergeRight],
+						[t("table.mergeDown"), table.mergeDown],
+						[t("table.split"), table.split],
+					])}
+			{row(2, [
+				[t("table.rowAbove"), () => table.addRow(true)],
+				[t("table.rowBelow"), () => table.addRow()],
+				[t("table.colLeft"), () => table.addCol(true)],
+				[t("table.colRight"), () => table.addCol()],
+				[
+					table.rows > 1
+						? t("table.delRows", { n: table.rows })
+						: t("table.delRow"),
+					table.removeRow,
+					{ danger: true },
+				],
+				[
+					table.cols > 1
+						? t("table.delCols", { n: table.cols })
+						: t("table.delCol"),
+					table.removeCol,
+					{ danger: true },
+				],
+			])}
+			{row(
+				2,
+				TABLE_OPTION_NAMES.map((name) => [
+					t(`table.${name}`),
+					() => table.toggle(name),
+					{ on: tableOption(table.look, name) },
+				]),
 			)}
 		</div>
 	);

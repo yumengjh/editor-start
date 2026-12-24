@@ -605,8 +605,41 @@ test("buttons follow the caret, and style, undo and redo stay in place", async (
 
 	await page.locator(".fo-code-area-input").tap();
 	await expect
-		.poll(async () => (await names()).slice(0, 4))
-		.toEqual(["减少缩进", "增加缩进", "撤销", "重做"]);
+		.poll(async () => (await names()).slice(0, 5))
+		.toEqual(["减少缩进", "增加缩进", "行高亮", "撤销", "重做"]);
+});
+
+test("the toolbar stays with what one works on", async ({ page }) => {
+	await open(page, "一二三四\n\n五六\n\n七八");
+	// Text that was formatted is still selected after undo.
+	await caret(page, 0, 0, 2);
+	await button(page, "粗体").tap();
+	await button(page, "撤销").tap();
+	await expect
+		.poll(() => page.evaluate(() => getSelection()?.toString()))
+		.toBe("一二");
+
+	// A copy appears below; the caret, and the keyboard with it, stays.
+	await caret(page, 0, 2);
+	await button(page, "复制块").tap();
+	expect(await markdown(page)).toBe("一二三四\n\n一二三四\n\n五六\n\n七八\n");
+	await expect(page.locator(".fo-blk.selected")).toHaveCount(0);
+	await page.keyboard.type("x");
+	expect(await markdown(page)).toMatch(/^一二x三四\n\n一二三四\n/);
+	// Undo goes back to where the letter was, not beside it.
+	await button(page, "撤销").tap();
+	await page.keyboard.type("y");
+	expect(await markdown(page)).toMatch(/^一二y三四\n/);
+
+	// Whole blocks stay selected, or there is no toolbar to redo with.
+	await button(page, "选择块").tap();
+	await button(page, "下移").tap();
+	const moved = await markdown(page);
+	await button(page, "撤销").tap();
+	await expect(page.locator(".fo-blk.selected")).toHaveCount(1);
+	await button(page, "重做").tap();
+	expect(await markdown(page)).toBe(moved);
+	await expect(page.locator(".fo-blk.selected")).toHaveCount(1);
 });
 
 test("style and emoji panels act at the caret", async ({ page }) => {

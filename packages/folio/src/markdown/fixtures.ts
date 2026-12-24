@@ -134,6 +134,17 @@ export function randomBlock(r: Random, listIndent = -1): Block {
 	if (p < 0.88)
 		return createBlock("table", {
 			align: [null, "center"],
+			// Without a draw of its own, as for code.
+			...[
+				{},
+				{ headerRow: true, sideBorders: false },
+				{ merges: [{ row: 0, col: 0, rows: 1, cols: 2 }] },
+				{
+					headerColumn: true,
+					endBorders: false,
+					fills: [{ row: 1, col: 0, rows: 1, cols: 2, color: "#ffd00059" }],
+				},
+			][Math.floor(p * 1000) % 4],
 			rows: [
 				[randomRuns(r, 1), randomRuns(r, 1)],
 				[randomRuns(r, 1), randomRuns(r, 1)],

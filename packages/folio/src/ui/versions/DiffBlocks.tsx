@@ -1,9 +1,17 @@
 import { type CSSProperties, useMemo } from "react";
 import { getDecoration } from "../../blocks/registry";
+import { openBorders } from "../../blocks/schemas";
 import { cleanMarks, writeMarks } from "../../code/marks";
 import type { Translate } from "../../i18n";
 import { runsToHtml } from "../../model/inline";
 import { hasContent, indentOf } from "../../model/schema";
+import {
+	nameAreas,
+	TABLE_OPTIONS,
+	type TableOption,
+	type TableProps,
+	tableLayout,
+} from "../../model/table";
 import type { Block, Run } from "../../model/types";
 import { tableRows } from "../../versions/canonical";
 import {
@@ -120,12 +128,18 @@ function formatValue(value: unknown, t: Translate): string {
 		return t("versions.none");
 	if (typeof value === "boolean") return value ? "✓" : "✗";
 	const marks = cleanMarks(value);
+	const areas =
+		Array.isArray(value) &&
+		value.length > 0 &&
+		value.every((area) => Number.isInteger(area?.row));
 	const text =
 		typeof value === "string"
 			? value
-			: marks
-				? writeMarks(marks)
-				: JSON.stringify(value);
+			: areas
+				? nameAreas(value)
+				: marks
+					? writeMarks(marks)
+					: JSON.stringify(value);
 	return text.length > 40 ? `${text.slice(0, 39)}…` : text;
 }
 
@@ -146,9 +160,16 @@ export function propBadges(
 		if (change.key === "level" && after.type === "heading") continue;
 		const key = `versions.props.${change.key}`;
 		const label = t(key);
-		badges.push(
-			`${label === key ? change.key : label}: ${formatValue(change.before, t)} → ${formatValue(change.after, t)}`,
-		);
+		// A table says only what differs from the usual.
+		const usual =
+			after.type === "table"
+				? TABLE_OPTIONS[change.key as TableOption]
+				: undefined;
+		const name = label === key ? change.key : label;
+		const from = formatValue(change.before ?? usual, t);
+		const to = formatValue(change.after ?? usual, t);
+		// The same cells in another color.
+		badges.push(from === to ? name : `${name}: ${from} → ${to}`);
 	}
 	return badges;
 }
@@ -238,6 +259,8 @@ function TableDiffView({
 }) {
 	const beforeRows = tableRows(before) ?? [];
 	const afterRows = tableRows(after) ?? [];
+	const props = (side === "base" ? before : after).props as TableProps;
+	const layout = tableLayout(props);
 	const changes = new Map(
 		diff.cells.map((cell) => [`${cell.row}:${cell.column}`, cell]),
 	);
@@ -247,6 +270,7 @@ function TableDiffView({
 	for (let r = 0; r < rowCount; r++) {
 		const cells = [];
 		for (let c = 0; c < columnCount; c++) {
+			if (layout.covered(r, c)) continue;
 			const change = changes.get(`${r}:${c}`);
 			let html: string;
 			let className: string | undefined;
@@ -271,6 +295,13 @@ function TableDiffView({
 				<Cell
 					key={c}
 					className={className}
+					rowSpan={layout.span(r, c).rows}
+					colSpan={layout.span(r, c).cols}
+					data-shaded={layout.shaded(r, c) ? "" : undefined}
+					// What changed has the color that says so.
+					style={{
+						backgroundColor: className ? undefined : layout.fill(r, c),
+					}}
 					// biome-ignore lint/security/noDangerouslySetInnerHtml: built from escaped runs
 					dangerouslySetInnerHTML={{ __html: html }}
 				/>,
@@ -283,7 +314,7 @@ function TableDiffView({
 			<div className="fo-blk-body">
 				<div className="fo-table-block">
 					<div className="fo-table-scroll">
-						<table>
+						<table data-open={openBorders(props)}>
 							<tbody>{rows}</tbody>
 						</table>
 					</div>

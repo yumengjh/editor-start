@@ -139,7 +139,10 @@ export function EmojiPicker({
 							offset:
 								typeof caret.position === "number"
 									? caret.position
-									: Number.POSITIVE_INFINITY,
+									: typeof caret.position === "object" &&
+											"end" in caret.position
+										? caret.position.end
+										: Number.POSITIVE_INFINITY,
 						}
 					: undefined;
 			}

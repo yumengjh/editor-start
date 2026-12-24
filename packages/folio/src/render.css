@@ -334,8 +334,25 @@
 }
 .fo-table-block th,
 .fo-preview th {
-	background: var(--fo-bg-1);
-	font-weight: 600;
+	/* Not 600: the fonts of Android have none, and show it as plain text. */
+	font-weight: 700;
+}
+/* The first row or column, where the table asks for it: a gray that shows on
+   any page, also where a skin's page is as dark as the theme's surfaces. */
+.fo-table-block [data-shaded],
+.fo-preview [data-shaded] {
+	background-color: rgb(120 120 128 / 0.12);
+}
+/* Of borders that meet, `hidden` wins: the cells' own go too, merged or not. */
+.fo-table-block table[data-open~="ends"],
+.fo-preview table[data-open~="ends"] {
+	border-top-style: hidden;
+	border-bottom-style: hidden;
+}
+.fo-table-block table[data-open~="sides"],
+.fo-preview table[data-open~="sides"] {
+	border-left-style: hidden;
+	border-right-style: hidden;
 }
 
 /* preview */

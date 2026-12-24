@@ -69,8 +69,11 @@ const setMode = (page: Page, mode: string) =>
 const block = (page: Page) => page.locator(".fo-code-block").first();
 const field = (page: Page) => page.locator(".fo-code-area-input").first();
 const language = (page: Page) => page.locator("button.fo-code-lang").first();
+/** On the block, not in the keyboard toolbar. */
 const tool = (page: Page, name: string) =>
-	page.getByRole("button", { name, exact: true });
+	page
+		.locator("button:not(.fo-dock button)")
+		.and(page.getByRole("button", { name, exact: true }));
 const menu = (page: Page) => page.locator(".fo-lang-menu:not([data-leaving])");
 
 /**
@@ -354,8 +357,10 @@ for (const glass of [false, true]) {
 			expect(await markdown(page)).toContain("```ts blue={1}\n");
 
 			await tool(page, "折叠代码").tap();
-			await expect(field(page)).toHaveCount(0);
+			// The caret stays, out of sight, until it goes elsewhere.
+			await expect(page.locator(".fo-code-scroll")).toHaveCSS("opacity", "0");
 			await page.locator(".fo-rich", { hasText: "before" }).tap();
+			await expect(field(page)).toHaveCount(0);
 			await expect(page.locator(".fo-blk-code.selected")).toHaveCount(0);
 			const head = await page.locator(".fo-code-head").boundingBox();
 			if (!head) throw new Error("no head");
@@ -470,6 +475,89 @@ for (const glass of [false, true]) {
 			await context.close();
 		});
 
+		test("a phone: the toolbar has what is for code", async ({ browser }) => {
+			const { defaultBrowserType: _, ...phone } = devices["iPhone 13"];
+			const context = await browser.newContext(phone as BrowserContextOptions);
+			const page = await context.newPage();
+			await open(page, { glass, value: "```js\none\ntwo\nthree\n```\n" });
+			await field(page).tap();
+			await field(page).evaluate((el: HTMLTextAreaElement) =>
+				el.setSelectionRange(0, 5),
+			);
+			const bar = page.getByRole("toolbar", { name: "键盘工具栏" });
+			const press = (name: string) =>
+				bar.getByRole("button", { name, exact: true });
+			await press("行高亮").tap();
+			const colors = page.locator(".fo-line-colors:not([data-leaving])");
+			await expect(colors).toContainText("高亮第 1–2 行");
+			// Over the toolbar, not under it.
+			await expect
+				.poll(async () => {
+					const over = await colors.boundingBox();
+					const under = await bar.boundingBox();
+					return over && under && over.y + over.height - under.y;
+				})
+				.toBeLessThanOrEqual(1);
+			await colors.getByRole("button", { name: "绿色" }).tap();
+			await expect.poll(() => markdown(page)).toContain("```js ins={1-2}");
+			await expect(field(page)).toBeFocused();
+			await press("自动换行").tap();
+			await expect(press("自动换行")).toHaveAttribute("aria-pressed", "true");
+			await press("行号").tap();
+			await expect(press("行号")).toHaveAttribute("aria-pressed", "true");
+			await expect(field(page)).toBeFocused();
+			await expect
+				.poll(() => markdown(page))
+				.toContain("```js showLineNumbers wrap ins={1-2}");
+			// Room for a finger on the block's own buttons.
+			for (const box of await page
+				.locator(".fo-code-tools button")
+				.evaluateAll((all) =>
+					all.map((el) => {
+						const { width, height } = el.getBoundingClientRect();
+						return Math.min(width, height);
+					}),
+				))
+				expect(box).toBeGreaterThanOrEqual(36);
+
+			// Folded, everything stays where the finger left it, to unfold again.
+			await field(page).evaluate((el: HTMLTextAreaElement) =>
+				el.setSelectionRange(5, 5),
+			);
+			await press("折叠代码").tap();
+			await expect(block(page)).toHaveAttribute("data-folded", "true");
+			await expect(page.locator(".fo-blk-code.selected")).toHaveCount(0);
+			await expect(field(page)).toBeFocused();
+			await expect(press("行高亮")).toBeDisabled();
+			await expect(press("增加缩进")).toBeDisabled();
+			await press("展开 3 行").tap();
+			await expect(block(page)).not.toHaveAttribute("data-folded", "true");
+			await expect(field(page)).toBeFocused();
+			await expect(press("增加缩进")).toBeEnabled();
+			// What is written goes on in the same place, and shows.
+			await press("折叠代码").tap();
+			await expect(block(page)).toHaveAttribute("data-folded", "true");
+			await page.keyboard.type("X");
+			await expect(block(page)).not.toHaveAttribute("data-folded", "true");
+			await expect(field(page)).toHaveValue("one\ntXwo\nthree");
+			// Undo takes the letter away and leaves the caret there.
+			await press("撤销").tap();
+			await expect(field(page)).toHaveValue("one\ntwo\nthree");
+			await expect(block(page)).not.toHaveAttribute("data-folded", "true");
+			expect(
+				await field(page).evaluate(
+					(el: HTMLTextAreaElement) => el.selectionStart,
+				),
+			).toBe(5);
+			// A copy appears below, and the caret stays in this one.
+			await press("复制块").tap();
+			await expect(page.locator(".fo-code-area-input")).toHaveCount(2);
+			await expect(field(page)).toBeFocused();
+			await expect(page.locator(".fo-blk-code.selected")).toHaveCount(0);
+			await expect(press("行高亮")).toBeVisible();
+			await context.close();
+		});
+
 		test("a phone: nothing zooms, a finger finds code, block and buttons", async ({
 			browser,
 		}) => {
@@ -511,12 +599,16 @@ for (const glass of [false, true]) {
 			await expect(field(page)).toBeFocused();
 
 			// Between the buttons the block is selected, moved and deleted.
-			const head = await page.locator(".fo-code-head").boundingBox();
-			if (!head) throw new Error("no head");
+			const name = await language(page).boundingBox();
+			const tools = await page.locator(".fo-code-tools").boundingBox();
+			if (!name || !tools) throw new Error("no head");
+			const gap = [name.x + name.width, tools.x];
+			// A finger beside a button is taken for one on it.
+			expect(gap[1] - gap[0]).toBeGreaterThan(48);
 			const selectBlock = () =>
 				page.touchscreen.tap(
-					head.x + head.width / 2 - 20,
-					head.y + head.height / 2,
+					(gap[0] + gap[1]) / 2,
+					tools.y + tools.height / 2,
 				);
 			await selectBlock();
 			await expect(page.locator(".fo-blk-code.selected")).toHaveCount(1);

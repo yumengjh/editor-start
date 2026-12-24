@@ -247,7 +247,7 @@ test("web pages: tables and code with line numbers", async ({ page }) => {
 	await check(page, [
 		[
 			{ html: '<table><tr><th colspan="2">合并</th><th>c</th></tr><tr><td rowspan="2">1</td><td>2</td><td align="right">3</td></tr><tr><td>5</td><td>6</td></tr></table>' },
-			"| 合并 |   | c |\n| --- | --- | ---: |\n| 1 | 2 | 3 |\n|   | 5 | 6 |",
+			"| 合并 |   | c |\n| --- | --- | ---: |\n| 1 | 2 | 3 |\n|   | 5 | 6 |\n<!-- table: merge A1:B1 A2:A3 -->",
 		],
 		[
 			{ html: "<table><tr><td>a</td><td>b</td></tr><tr><td><p>一</p><p>二</p></td><td><ul><li>x</li><li>y</li></ul></td></tr></table>" },

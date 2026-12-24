@@ -116,6 +116,51 @@ describe("cross-block text selection", () => {
 	});
 });
 
+describe("undo and what was selected", () => {
+	it("keeps whole blocks selected, as they were before the change", () => {
+		const s = make("a\n\nb\n\nc\n");
+		const [a, b] = s.state.blocks;
+		s.select([a.id]);
+		s.move([a.id], 3);
+		s.select([b.id]);
+		s.undo();
+		expect(s.selectedIds()).toEqual([a.id]);
+		s.redo();
+		expect(s.selectedIds()).toEqual([b.id]);
+	});
+
+	it("lets go of blocks that are no longer there", () => {
+		const s = make("a\n");
+		const added = createBlock("paragraph", {}, [{ text: "b" }]);
+		s.insertAfter(null, [added]);
+		s.select([added.id]);
+		s.undo();
+		expect(s.state.selection).toBeNull();
+	});
+
+	it("redo leads to the change, not to where the caret has gone", () => {
+		const s = make("a\n\nb\n");
+		const [a, b] = s.state.blocks;
+		const seen: unknown[] = [];
+		for (const { id } of [a, b])
+			s.registerFocus(id, (position) => {
+				seen.push([id, position]);
+				return true;
+			});
+		s.caret = { blockId: a.id, position: 1 };
+		s.update(a.id, (x) => ({ ...x, content: [{ text: "ax" }] }));
+		s.caret = { blockId: b.id, position: 0 };
+		s.undo();
+		s.flushFocus();
+		s.redo();
+		s.flushFocus();
+		expect(seen).toEqual([
+			[a.id, 1],
+			[a.id, 1],
+		]);
+	});
+});
+
 describe("undo grouping", () => {
 	it("transact() makes several commits one undo step", () => {
 		const s = make("a\n\nb\n");

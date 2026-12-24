@@ -10,6 +10,7 @@ import {
 } from "../model/inline";
 import { imageCaption, imageWidth, nameFromUrl } from "../model/media";
 import { createBlock, indentOf, isListBlock } from "../model/schema";
+import type { CellArea } from "../model/table";
 import type { Block, Marks, Run } from "../model/types";
 import { BULLET, bulletDepth, cleanText } from "./pasteText";
 
@@ -755,6 +756,7 @@ class HtmlReader {
 		if (caption) this.node(caption, ctx);
 		const grid: Run[][][] = rows.map(() => []);
 		const align: Array<"center" | "right" | null> = [];
+		const merges: CellArea[] = [];
 		rows.forEach((row, r) => {
 			let c = 0;
 			for (const cell of row) {
@@ -765,6 +767,8 @@ class HtmlReader {
 				const height = span("rowspan", rows.length - r);
 				for (let y = 0; y < height; y++)
 					for (let x = 0; x < width; x++) grid[r + y][c + x] ??= [];
+				if (width * height > 1)
+					merges.push({ row: r, col: c, rows: height, cols: width });
 				const runs = blocksToRuns(new HtmlReader().read(cell));
 				grid[r][c] = r === 0 ? withoutFullBold(runs) : runs;
 				const side = styleOf(cell)?.textAlign || cell.getAttribute("align");
@@ -779,6 +783,7 @@ class HtmlReader {
 				Array.from({ length: columns }, (_, c) => row[c] ?? []),
 			),
 			align: Array.from({ length: columns }, (_, c) => align[c] ?? null),
+			...(merges.length && { merges }),
 		});
 	}
 

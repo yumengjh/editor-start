@@ -136,6 +136,7 @@ export interface EditorChange {
 interface Snapshot {
 	blocks: Block[];
 	focus: FocusTarget | null;
+	selection: EditorSelection | null;
 }
 
 export interface CommitOptions {
@@ -224,7 +225,7 @@ export class EditorStore {
 	private projection: Projection | null = null;
 	private sourceSync?: SourceSync;
 	private sourceDraftListeners = new Set<() => void>();
-	/** Most recent caret position reported by an editable block. */
+	/** The caret, or where it was last: undo puts it back there. */
 	caret: FocusTarget | null = null;
 
 	constructor(blocks: Block[], settings: Settings = defaultSettings) {
@@ -466,7 +467,7 @@ export class EditorStore {
 				now - last.at < (last.join ? JOIN_MS : COALESCE_MS);
 			const tx = this.transaction;
 			if (!merge && !tx?.saved) {
-				this.undoStack.push({ blocks: this.state.blocks, focus: this.caret });
+				this.undoStack.push(this.snapshot());
 				if (this.undoStack.length > HISTORY_LIMIT) this.undoStack.shift();
 			}
 			if (tx) tx.saved = true;
@@ -994,15 +995,28 @@ export class EditorStore {
 	undo() {
 		const snap = this.undoStack.pop();
 		if (!snap) return;
-		this.redoStack.push({ blocks: this.state.blocks, focus: this.caret });
+		this.redoStack.push(this.snapshot(snap));
 		this.restore(snap, "undo");
 	}
 
 	redo() {
 		const snap = this.redoStack.pop();
 		if (!snap) return;
-		this.undoStack.push({ blocks: this.state.blocks, focus: this.caret });
+		this.undoStack.push(this.snapshot(snap));
 		this.restore(snap, "redo");
+	}
+
+	/** `next` replaces what there is now: the way back leads to what changed. */
+	private snapshot(next?: Snapshot): Snapshot {
+		const { blocks, selection } = this.state;
+		let focus = this.caret;
+		if (next && focus) {
+			const index = this.indexOf(focus.blockId);
+			const span = changedSpan(blocks, next.blocks);
+			// The caret has gone elsewhere since.
+			if (index < span.start || index >= span.oldEnd) focus = next.focus;
+		}
+		return { blocks, focus, selection };
 	}
 
 	private restore(snap: Snapshot, origin: ChangeOrigin) {
@@ -1012,11 +1026,20 @@ export class EditorStore {
 		this.replaceProjection(snap.blocks, span, null, origin);
 		const focus =
 			snap.focus && this.blockTree.has(snap.focus.blockId) ? snap.focus : null;
-		this.pendingFocus = focus;
+		// With whole blocks selected it stays so: there was no caret to go to.
+		const isThere = (s: EditorSelection | null) =>
+			s?.kind === "blocks" &&
+			this.blockTree.has(s.anchor) &&
+			this.blockTree.has(s.focus);
+		const selection =
+			this.state.selection?.kind === "blocks"
+				? ([snap.selection, this.state.selection].find(isThere) ?? null)
+				: null;
+		this.pendingFocus = selection ? null : focus;
 		const revision = this.state.revision + 1;
 		this.set({
 			blocks: snap.blocks,
-			selection: null,
+			selection,
 			slash: null,
 			canUndo: this.undoStack.length > 0,
 			canRedo: this.redoStack.length > 0,

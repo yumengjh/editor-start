@@ -239,6 +239,14 @@ export type KeyboardToolbarItemName =
 	| "deleteRow"
 	| "deleteColumn"
 	| "deleteTable"
+	/** Opens the table's own panel: backgrounds, merging, rows, borders. */
+	| "table"
+	/** For the lines of code with the caret or the selection. */
+	| "lineColor"
+	| "wrap"
+	| "lineNumbers"
+	| "fold"
+	| "copyCode"
 	| "moveUp"
 	| "moveDown"
 	| "duplicate"
@@ -333,11 +341,12 @@ export const DEFAULT_KEYBOARD_TOOLBAR: KeyboardToolbarItems = {
 	table: [
 		"addRow",
 		"addColumn",
-		"bold",
+		"table",
 		"format",
 		"undo",
 		"redo",
 		"selectBlock",
+		"bold",
 		"selectAll",
 		"addRowAbove",
 		"addColumnLeft",
@@ -351,9 +360,14 @@ export const DEFAULT_KEYBOARD_TOOLBAR: KeyboardToolbarItems = {
 	code: [
 		"outdent",
 		"indent",
+		"lineColor",
 		"undo",
 		"redo",
 		"selectBlock",
+		"wrap",
+		"lineNumbers",
+		"copyCode",
+		"fold",
 		"selectAll",
 		"moveUp",
 		"moveDown",

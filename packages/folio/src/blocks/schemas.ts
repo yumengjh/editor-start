@@ -28,6 +28,14 @@ import {
 	stickerHtml,
 	stickerMarkdown,
 } from "../model/sticker";
+import {
+	cleanLook,
+	readLook,
+	type TableProps,
+	tableLayout,
+	tableOption,
+	writeLook,
+} from "../model/table";
 import type { Block, Run } from "../model/types";
 import {
 	type Align,
@@ -580,11 +588,7 @@ registerSchema<AttachmentProps>({
 /* Table                                                               */
 /* ------------------------------------------------------------------ */
 
-export interface TableProps {
-	[key: string]: unknown;
-	rows: Run[][][];
-	align: Align[];
-}
+export type { TableProps } from "../model/table";
 
 const SEPARATOR = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 
@@ -651,15 +655,24 @@ registerSchema<TableProps>({
 						ctx.parseInline((r[c] ?? "").replace(/<br\s*\/?>/gi, "\n")),
 					),
 				);
-				return {
-					blocks: [ctx.createBlock("table", { rows: cellRuns, align })],
-					next: i,
-				};
+				const props: TableProps = { rows: cellRuns, align };
+				const look = readLook(lines[i]);
+				if (look) {
+					Object.assign(props, cleanLook({ ...props, ...look }));
+					i++;
+				}
+				return { blocks: [ctx.createBlock("table", props)], next: i };
 			},
 		},
 	],
-	plainText: (b) =>
-		b.props.rows.map((r) => r.map((c) => textOf(c)).join(" ")).join(" "),
+	// Of the cells that show, as a search finds them on the page.
+	plainText: (b) => {
+		const { covered } = tableLayout(b.props);
+		return b.props.rows
+			.flatMap((row, r) => row.filter((_, c) => !covered(r, c)))
+			.map((cell) => textOf(cell))
+			.join(" ");
+	},
 	toMarkdown: (b, ctx) => {
 		const cell = (runs: Run[]) =>
 			ctx.inline(runs).replace(/\|/g, "\\|").replace(/\n/g, "<br>") || " ";
@@ -674,23 +687,54 @@ registerSchema<TableProps>({
 						: "---",
 		);
 		lines.splice(1, 0, `| ${sep.join(" | ")} |`);
+		const look = writeLook(b.props);
+		if (look) lines.push(look);
 		return lines.join("\n");
 	},
 	toHtml: (b, ctx) => {
-		const style = (c: number) => {
-			const align = tableAlignment(b.props.align?.[c]);
-			return align ? ` style="text-align:${align}"` : "";
+		const { props } = b;
+		const layout = tableLayout(props);
+		const row = (cells: Run[][], r: number) => {
+			const tag = r === 0 ? "th" : "td";
+			const html = cells.map((runs, c) => {
+				if (layout.covered(r, c)) return "";
+				const { rows, cols } = layout.span(r, c);
+				const align = tableAlignment(props.align?.[c]);
+				const fill = layout.fill(r, c);
+				const style = [
+					align && `text-align:${align}`,
+					fill && `background-color:${fill}`,
+				]
+					.filter(Boolean)
+					.join(";");
+				return `<${tag}${layout.shaded(r, c) ? " data-shaded" : ""}${
+					rows > 1 ? ` rowspan="${rows}"` : ""
+				}${cols > 1 ? ` colspan="${cols}"` : ""}${
+					style ? ` style="${style}"` : ""
+				}>${ctx.inlineHtml(runs)}</${tag}>`;
+			});
+			return `<tr>${html.join("")}</tr>`;
 		};
-		const [head, ...body] = b.props.rows;
-		return `<table><thead><tr>${(head ?? [])
-			.map((c, i) => `<th${style(i)}>${ctx.inlineHtml(c)}</th>`)
-			.join("")}</tr></thead><tbody>${body
-			.map(
-				(r) =>
-					`<tr>${r.map((c, i) => `<td${style(i)}>${ctx.inlineHtml(c)}</td>`).join("")}</tr>`,
-			)
-			.join("")}</tbody></table>`;
+		const [head = [], ...body] = props.rows;
+		const rest = body.map((cells, i) => row(cells, i + 1)).join("");
+		const open = openBorders(props);
+		// A cell cannot span from the head into the body: then it is all body.
+		const whole = layout.merges.some((area) => !area.row && area.rows > 1);
+		return `<table${open ? ` data-open="${open}"` : ""}>${
+			whole
+				? `<tbody>${row(head, 0)}${rest}</tbody>`
+				: `<thead>${row(head, 0)}</thead><tbody>${rest}</tbody>`
+		}</table>`;
 	},
 });
+
+/** The outer borders a table does not draw, for the stylesheet. */
+export const openBorders = (props: TableProps): string | undefined =>
+	[
+		!tableOption(props, "endBorders") && "ends",
+		!tableOption(props, "sideBorders") && "sides",
+	]
+		.filter(Boolean)
+		.join(" ") || undefined;
 
 export { createBlock };

@@ -1257,6 +1257,38 @@
 	margin: 10px -8px -8px;
 }
 
+/* Backgrounds for cells: smaller dots, for they share a menu. */
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-cell-fill-menu {
+	padding: 12px 6px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-cell-fills {
+	padding: 4px 10px 8px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-cell-fills-head {
+	padding-bottom: 9px;
+	color: var(--ui-soft);
+	font-size: 13px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-cell-fills-head button {
+	padding: 3px 8px;
+	border-radius: 9px;
+	color: var(--ui-ink);
+	font-size: 13px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-cell-fills .fo-swatches {
+	grid-template-columns: repeat(9, 20px);
+	gap: 8px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-cell-fills .fo-swatch {
+	width: 20px;
+	height: 20px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-cell-fills
+	button.fo-swatch::before {
+	inset: -4px;
+}
+
 /* The size of a table. */
 :is(.folio, .folio-layer)[data-skin="float-glass"] .fo-table-menu {
 	min-width: 0;
@@ -1876,6 +1908,7 @@
 	opacity: 0;
 }
 .folio-layer[data-skin="float-glass"] .fo-dock-bar {
+	overflow: hidden;
 	border-radius: 24px;
 }
 .folio-layer[data-skin="float-glass"]
@@ -1898,6 +1931,15 @@
 	height: 48px;
 	padding: 0 4px;
 	border-radius: 24px;
+	transition: transform 0.38s var(--ui-push);
+}
+/* Other buttons for another block: the strip slides on to them, as if all were
+   on one long strip. No spring: past its end there would be a gap. */
+.folio-layer[data-skin="float-glass"] .fo-dock-items[data-side="before"] {
+	transform: translateX(-100%);
+}
+.folio-layer[data-skin="float-glass"] .fo-dock-items[data-side="after"] {
+	transform: translateX(100%);
 }
 .folio-layer[data-skin="float-glass"] .fo-dock .fo-icon-btn {
 	color: var(--ui-ink);

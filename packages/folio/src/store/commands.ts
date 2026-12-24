@@ -350,7 +350,12 @@ export function deleteSelectedBlocks(store: EditorStore) {
 	store.clearSelection();
 }
 
-export function duplicateBlocks(store: EditorStore, ids: string[]) {
+/** With `select` off the caret stays where it is, as while writing on a phone. */
+export function duplicateBlocks(
+	store: EditorStore,
+	ids: string[],
+	select = true,
+) {
 	if (!ids.length) return;
 	const set = new Set(ids);
 	const copies: Block[] = [];
@@ -365,7 +370,7 @@ export function duplicateBlocks(store: EditorStore, ids: string[]) {
 		if (i === last) for (const copy of copies) blocks.push(copy);
 	}
 	store.commit(blocks);
-	store.select(copies.map((c) => c.id));
+	if (select) store.select(copies.map((c) => c.id));
 }
 
 export function moveBy(store: EditorStore, ids: string[], dir: -1 | 1) {

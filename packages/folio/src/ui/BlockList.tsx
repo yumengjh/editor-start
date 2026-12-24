@@ -7,6 +7,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { readCaret } from "../dom/caret";
 import { isMarkdownFile, readClipboard } from "../dom/paste";
 import { caretRect } from "../dom/selection";
 import { createBlock, hasContent, newId } from "../model/schema";
@@ -205,6 +206,20 @@ export function BlockList(props: Props) {
 			readOnly: () => readOnly,
 		});
 	}, [textSelection, blockAt, readOnly]);
+
+	// Undo returns to where a change was made, also one made with a button.
+	useEffect(() => {
+		if (readOnly) return;
+		const onSelection = () => {
+			const field = document.activeElement;
+			if (!field || !root.current?.contains(field)) return;
+			if (store.state.selection) return;
+			const caret = readCaret(field);
+			if (caret) store.caret = caret;
+		};
+		document.addEventListener("selectionchange", onSelection);
+		return () => document.removeEventListener("selectionchange", onSelection);
+	}, [store, readOnly]);
 
 	/* ------------------------- mouse range selection ------------------------- */
 

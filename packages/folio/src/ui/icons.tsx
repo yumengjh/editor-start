@@ -568,6 +568,32 @@ export const Icons = {
 		</>,
 		"Outdent",
 	),
+	MergeCells: make(
+		<>
+			<rect x="3" y="5" width="18" height="14" rx="2" />
+			<path d="M6 12h4M8.4 10l2 2-2 2M18 12h-4M15.6 10l-2 2 2 2" />
+		</>,
+		"MergeCells",
+	),
+	SplitCells: make(
+		<>
+			<rect x="3" y="5" width="18" height="14" rx="2" />
+			<path d="M12 5v14M9.5 12H6M7.6 10l-2 2 2 2M14.5 12H18M16.4 10l2 2-2 2" />
+		</>,
+		"SplitCells",
+	),
+	CellFill: make(
+		<path d="m18.5 11-7.8-7.8L2.6 11.3a1.6 1.6 0 0 0 0 2.3l5.2 5.2a1.6 1.6 0 0 0 2.3 0L18.5 11ZM5.4 2.6l3.4 3.4M2.4 12.8h14.3M21.8 19.6a1.8 1.8 0 1 1-3.6 0c0-1.5 1.5-2.2 1.8-3.7.3 1.5 1.8 2.2 1.8 3.7Z" />,
+		"CellFill",
+	),
+	TableOptions: make(
+		<>
+			<path d="M20.5 7.5H11M13 16.5H3.5" />
+			<circle cx="7" cy="7.5" r="2.8" />
+			<circle cx="17" cy="16.5" r="2.8" />
+		</>,
+		"TableOptions",
+	),
 	RowAbove: make(
 		<>
 			<rect x="4" y="10.5" width="16" height="9" rx="1.5" />

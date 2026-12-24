@@ -5,6 +5,7 @@ import {
 	useCallback,
 	useEffect,
 	useLayoutEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
@@ -12,8 +13,25 @@ import type { PastePayload } from "../dom/paste";
 import { caretOnFirstLine, caretOnLastLine } from "../dom/selection";
 import { lengthOf, textOf } from "../model/inline";
 import { createBlock } from "../model/schema";
+import {
+	type CellBox,
+	commonFill,
+	countCells,
+	fillCells,
+	insertColumn,
+	insertRow,
+	mergeCells,
+	pasteCells,
+	removeColumns,
+	splitCells,
+	type TableOption,
+	tableLayout,
+	toggleTableOption,
+	removeRows as withoutRows,
+} from "../model/table";
 import type { Run } from "../model/types";
 import { focusSibling } from "../store/commands";
+import { CellGrips } from "../ui/CellGrips";
 import { useRuntime, useStore, useT } from "../ui/context";
 import { keepFocus, MenuItem } from "../ui/Dropdown";
 import {
@@ -29,8 +47,9 @@ import {
 	RichText,
 	type RichTextHandle,
 } from "../ui/RichText";
+import { CellFillMenu, CellFills, TableOptionsMenu } from "../ui/TableMenus";
 import type { BlockViewProps } from "./registry";
-import type { Align, TableProps } from "./schemas";
+import { type Align, openBorders, type TableProps } from "./schemas";
 
 type Pos = [number, number];
 /** A rectangular cell range: anchor cell and focus cell. */
@@ -39,7 +58,7 @@ interface Range {
 	b: Pos;
 }
 
-const box = (r: Range) => ({
+const box = (r: Range): CellBox => ({
 	r0: Math.min(r.a[0], r.b[0]),
 	r1: Math.max(r.a[0], r.b[0]),
 	c0: Math.min(r.a[1], r.b[1]),
@@ -47,11 +66,10 @@ const box = (r: Range) => ({
 });
 const single = (r: Range | null) =>
 	!r || (r.a[0] === r.b[0] && r.a[1] === r.b[1]);
-const inBox = (r: Range | null, row: number, col: number) => {
-	if (!r || single(r)) return false;
-	const b = box(r);
-	return row >= b.r0 && row <= b.r1 && col >= b.c0 && col <= b.c1;
-};
+const within = (b: CellBox | null, row: number, col: number) =>
+	Boolean(b && row >= b.r0 && row <= b.r1 && col >= b.c0 && col <= b.c1);
+const sameBox = (a: CellBox, b: CellBox) =>
+	a.r0 === b.r0 && a.r1 === b.r1 && a.c0 === b.c0 && a.c1 === b.c1;
 const cellAt = (el: EventTarget | null): Pos | null => {
 	const td = (el as HTMLElement | null)?.closest?.<HTMLElement>("[data-cell]");
 	if (!td?.dataset.cell) return null;
@@ -70,9 +88,43 @@ export interface TableCommands {
 	removeRow(): void;
 	removeCol(): void;
 	removeTable(): void;
+	/** How many cells show in what was chosen, and its rows and columns. */
+	cells: number;
+	rows: number;
+	cols: number;
+	copy(): void;
+	clear(): void;
+	/** One cell out of several that are chosen. */
+	merge?(): void;
+	/** The background of the active cell. */
+	fill: string | undefined;
+	setFill(color: string | undefined): void;
+	/** One cell out of the active one and its neighbour; undefined at the edge. */
+	mergeRight?(): void;
+	mergeDown?(): void;
+	/** Only in a merged cell. */
+	split?(): void;
+	look: TableProps;
+	toggle(option: TableOption): void;
 }
 /** By the table's element. */
 export const tableCommands = new WeakMap<Element, () => TableCommands>();
+/** Tells that a table was drawn with other cells chosen or another look. */
+export const tableChanges = (() => {
+	const listeners = new Set<() => void>();
+	let version = 0;
+	return {
+		subscribe: (listener: () => void) => {
+			listeners.add(listener);
+			return () => void listeners.delete(listener);
+		},
+		read: () => version,
+		tell: () => {
+			version++;
+			for (const listener of listeners) listener();
+		},
+	};
+})();
 
 interface CellProps {
 	runs: Run[];
@@ -80,6 +132,10 @@ interface CellProps {
 	col: number;
 	header: boolean;
 	align: Align;
+	rowSpan: number;
+	colSpan: number;
+	fill: string | undefined;
+	shaded: boolean;
 	selected: boolean;
 	readOnly: boolean;
 	register(row: number, col: number, h: RichTextHandle | null): void;
@@ -106,7 +162,14 @@ const Cell = memo(function Cell(p: CellProps) {
 		<Tag
 			data-cell={`${row}:${col}`}
 			className={p.selected ? "selected" : undefined}
-			style={p.align ? { textAlign: p.align } : undefined}
+			data-shaded={p.shaded ? "" : undefined}
+			rowSpan={p.rowSpan}
+			colSpan={p.colSpan}
+			style={
+				p.align || p.fill
+					? { textAlign: p.align ?? undefined, backgroundColor: p.fill }
+					: undefined
+			}
 		>
 			<RichText
 				handle={setHandle}
@@ -123,6 +186,8 @@ const Cell = memo(function Cell(p: CellProps) {
 	);
 });
 
+type CellFocus = "start" | "end" | { start: number; end: number };
+
 function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 	const store = useStore();
 	const t = useT();
@@ -135,10 +200,12 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 	const [active, setActive] = useState<Pos | null>(null);
 	const [range, setRange] = useState<Range | null>(null);
 	const [menu, setMenu] = useState<Anchor | null>(null);
-	const pending = useRef<[number, number, "start" | "end"] | null>(null);
+	const pending = useRef<[number, number, CellFocus] | null>(null);
 	const drag = useRef<Pos | null>(null);
 	const rangeRef = useRef(range);
 	rangeRef.current = range;
+	const layout = useMemo(() => tableLayout(block.props), [block.props]);
+	const selected = range && !single(range) ? layout.grow(box(range)) : null;
 
 	const register = useCallback(
 		(r: number, c: number, h: RichTextHandle | null) => {
@@ -149,12 +216,16 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 	);
 
 	const focusCell = useCallback(
-		(r: number, c: number, pos: "start" | "end" = "end") => {
+		(row: number, col: number, pos: CellFocus = "end") => {
+			const current = store.get(id)?.props as TableProps | undefined;
+			if (!current) return;
+			// Under a merged cell that one is meant.
+			const [r, c] = tableLayout(current).at(row, col);
 			const h = handles.current.get(`${r}:${c}`);
 			if (h) h.focus(pos);
 			else pending.current = [r, c, pos];
 		},
-		[],
+		[store, id],
 	);
 
 	useLayoutEffect(() => {
@@ -174,7 +245,14 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 					(typeof position === "object" &&
 						"edge" in position &&
 						position.edge === "bottom");
-				if (last) focusCell(current.rows.length - 1, 0, "end");
+				if (typeof position === "object" && "cell" in position) {
+					const { cell, start, end } = position;
+					focusCell(
+						Math.min(cell[0], current.rows.length - 1),
+						Math.min(cell[1], current.rows[0].length - 1),
+						{ start, end },
+					);
+				} else if (last) focusCell(current.rows.length - 1, 0, "end");
 				else focusCell(0, 0, "start");
 				return true;
 			}),
@@ -197,7 +275,10 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 				{ rows: next },
 				{ coalesce: `cell:${id}:${r}:${c}` },
 			);
-			store.caret = { blockId: id, position: info.caret };
+			store.caret = {
+				blockId: id,
+				position: { cell: [r, c], start: info.caret, end: info.caret },
+			};
 		},
 		[store, id],
 	);
@@ -214,24 +295,10 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 			const [pasted] = payload.blocks;
 			const current = store.get(id)?.props as TableProps | undefined;
 			if (pasted.type !== "table" || !current) return false;
-			const cells = pasted.props.rows as Run[][][];
-			const height = Math.max(current.rows.length, r + cells.length);
-			const width = Math.max(
-				current.align.length,
-				c + Math.max(...cells.map((row) => row.length)),
+			store.updateProps(
+				id,
+				pasteCells(current, r, c, pasted.props as TableProps),
 			);
-			store.updateProps(id, {
-				rows: Array.from({ length: height }, (_, y) =>
-					Array.from(
-						{ length: width },
-						(_, x) => cells[y - r]?.[x - c] ?? current.rows[y]?.[x] ?? [],
-					),
-				),
-				align: Array.from(
-					{ length: width },
-					(_, x) => current.align[x] ?? null,
-				),
-			});
 			return true;
 		},
 		[store, id, uploads],
@@ -242,7 +309,7 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 	/** The rows/cols the next command applies to: the range, else the active cell. */
 	const targetBox = () => {
 		const r = rangeRef.current ?? (active ? { a: active, b: active } : null);
-		return r ? box(r) : null;
+		return r ? layout.grow(box(r)) : null;
 	};
 
 	const clearRange = useCallback(() => setRange(null), []);
@@ -258,28 +325,13 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 	/* ------------------------------- commands -------------------------------- */
 
 	const addRow = (at: number) => {
-		const p = props();
-		const next = [...p.rows];
-		next.splice(
-			at,
-			0,
-			Array.from({ length: p.align.length }, () => []),
-		);
-		setRows(next);
+		store.updateProps(id, insertRow(props(), at));
 		clearRange();
 		focusCell(at, active?.[1] ?? 0, "start");
 	};
 
 	const addCol = (at: number) => {
-		const p = props();
-		const next = p.rows.map((row) => {
-			const copy = [...row];
-			copy.splice(at, 0, []);
-			return copy;
-		});
-		const nextAlign = [...p.align];
-		nextAlign.splice(at, 0, null);
-		setRows(next, nextAlign);
+		store.updateProps(id, insertColumn(props(), at));
 		clearRange();
 		focusCell(active?.[0] ?? 0, at, "start");
 	};
@@ -288,7 +340,7 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 		const p = props();
 		clearRange();
 		if (r1 - r0 + 1 >= p.rows.length) return removeTable();
-		setRows(p.rows.filter((_, i) => i < r0 || i > r1));
+		store.updateProps(id, withoutRows(p, r0, r1));
 		focusCell(Math.max(0, r0 - 1), active?.[1] ?? 0);
 	};
 
@@ -296,11 +348,7 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 		const p = props();
 		clearRange();
 		if (c1 - c0 + 1 >= p.align.length) return removeTable();
-		const keep = (_: unknown, i: number) => i < c0 || i > c1;
-		setRows(
-			p.rows.map((row) => row.filter(keep)),
-			p.align.filter(keep),
-		);
+		store.updateProps(id, removeColumns(p, c0, c1));
 		focusCell(active?.[0] ?? 0, Math.max(0, c0 - 1));
 	};
 
@@ -321,6 +369,22 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 		);
 	};
 
+	/** After its cells were merged or split the caret is in the first. */
+	const reshape = (b: CellBox, change: Partial<TableProps>) => {
+		store.updateProps(id, change);
+		clearRange();
+		setActive([b.r0, b.c0]);
+		// Once it has its new text, or the caret is behind the old one.
+		pending.current = [b.r0, b.c0, "end"];
+	};
+	const merge = (b: CellBox) =>
+		reshape(tableLayout(props()).grow(b), mergeCells(props(), b));
+	const split = (b: CellBox) => reshape(b, splitCells(props(), b));
+	const setFill = (b: CellBox, color: string | undefined) =>
+		store.updateProps(id, fillCells(props(), b, color));
+	const toggleOption = (name: TableOption) =>
+		store.updateProps(id, toggleTableOption(props(), name));
+
 	const clearCells = (b = targetBox()) => {
 		if (!b) return;
 		const p = props();
@@ -332,6 +396,25 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 			),
 		);
 	};
+
+	const selectedRef = useRef(selected);
+	selectedRef.current = selected;
+	const clearRef = useRef(clearCells);
+	clearRef.current = clearCells;
+	// Phone keyboards may tell of what they do only here. Deleting empties the
+	// chosen cells; anything else is typed where the caret is.
+	useEffect(() => {
+		const element = wrap.current;
+		const onInput = (e: InputEvent) => {
+			if (!selectedRef.current) return;
+			if (!e.inputType.startsWith("delete")) return setRange(null);
+			e.preventDefault();
+			e.stopPropagation();
+			clearRef.current(selectedRef.current);
+		};
+		element?.addEventListener("beforeinput", onInput, true);
+		return () => element?.removeEventListener("beforeinput", onInput, true);
+	}, []);
 
 	/** Copy the range as tab-separated text (pastes into spreadsheets). */
 	const copyCells = (b = targetBox()) => {
@@ -354,8 +437,7 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 		const pos = cellAt(e.target);
 		if (!pos) return;
 		// Right-click inside the range keeps it (and the focus) for the menu.
-		if (e.button === 2 && inBox(rangeRef.current, pos[0], pos[1]))
-			e.preventDefault();
+		if (e.button === 2 && within(selected, pos[0], pos[1])) e.preventDefault();
 		if (e.button !== 0) return;
 		if (e.shiftKey && active) {
 			e.preventDefault();
@@ -397,7 +479,7 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 		const pos = cellAt(e.target);
 		if (!pos) return;
 		e.preventDefault();
-		if (!inBox(rangeRef.current, pos[0], pos[1])) {
+		if (!within(selected, pos[0], pos[1])) {
 			setRange(null);
 			if (!active || active[0] !== pos[0] || active[1] !== pos[1]) {
 				setActive(pos);
@@ -437,11 +519,15 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 				ArrowLeft: [0, -1],
 				ArrowRight: [0, 1],
 			}[e.key as "ArrowUp"] ?? [0, 0];
-			const b: Pos = [
-				Math.max(0, Math.min(p.rows.length - 1, r.b[0] + dr)),
-				Math.max(0, Math.min(p.align.length - 1, r.b[1] + dc)),
-			];
-			showRange({ a: r.a, b });
+			const before = layout.grow(box(r));
+			let [row, col] = r.b;
+			// Out of a merged cell in one step.
+			do {
+				row += dr;
+				col += dc;
+				if (!p.rows[row] || col < 0 || col >= p.align.length) return;
+			} while (sameBox(layout.grow(box({ a: r.a, b: [row, col] })), before));
+			showRange({ a: r.a, b: [row, col] });
 		} else if (e.key.startsWith("Arrow")) {
 			e.preventDefault();
 			setRange(null);
@@ -455,11 +541,28 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 	// biome-ignore lint/correctness/useExhaustiveDependencies: exitBelow only reads the store, which is stable
 	const onKey = useCallback(
 		(r: number, c: number, e: KeyboardEvent<HTMLDivElement>, api: RichApi) => {
+			// Chosen by a finger, with the caret still in one of them.
+			if (selectedRef.current) {
+				if (e.key === "Backspace" || e.key === "Delete") {
+					e.preventDefault();
+					clearRef.current(selectedRef.current);
+					return;
+				}
+				if (e.key === "Escape") {
+					e.preventDefault();
+					setRange(null);
+					return;
+				}
+			}
 			const p = store.get(id)?.props as TableProps;
 			const rowsN = p.rows.length;
 			const colsN = p.align.length;
 			const sel = api.offsets();
 			const len = lengthOf(api.runs());
+			const { covered, span } = tableLayout(p);
+			// The next cell down and to the right is behind all of a merged one.
+			const below = r + span(r, c).rows;
+			const right = c + span(r, c).cols;
 			// Shift+Arrow at the cell edge starts a cell range.
 			if (e.shiftKey && e.key.startsWith("Arrow") && sel) {
 				const atStart = sel.start === 0 && sel.end === 0;
@@ -478,8 +581,8 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 					(dr > 0 && caretOnLastLine(api.el) && atEnd) ||
 					(dc < 0 && atStart) ||
 					(dc > 0 && atEnd);
-				const nr = r + dr;
-				const nc = c + dc;
+				const nr = dr > 0 ? below : r + dr;
+				const nc = dc > 0 ? right : c + dc;
 				if (edge && nr >= 0 && nr < rowsN && nc >= 0 && nc < colsN) {
 					e.preventDefault();
 					showRange({ a: [r, c], b: [nr, nc] });
@@ -489,23 +592,20 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 			if (e.key === "Tab") {
 				e.preventDefault();
 				let nr = r;
-				let nc = c + (e.shiftKey ? -1 : 1);
-				if (nc >= colsN) {
-					nc = 0;
-					nr++;
-				}
-				if (nc < 0) {
-					nc = colsN - 1;
-					nr--;
-				}
+				let nc = c;
+				do {
+					nc += e.shiftKey ? -1 : 1;
+					if (nc >= colsN) {
+						nc = 0;
+						nr++;
+					}
+					if (nc < 0) {
+						nc = colsN - 1;
+						nr--;
+					}
+				} while (nr >= 0 && nr < rowsN && covered(nr, nc));
 				if (nr < 0) return;
-				if (nr >= rowsN) {
-					const next = [
-						...p.rows,
-						Array.from({ length: colsN }, () => [] as Run[]),
-					];
-					store.updateProps(id, { rows: next });
-				}
+				if (nr >= rowsN) store.updateProps(id, insertRow(p, rowsN));
 				focusCell(nr, nc, "end");
 				return;
 			}
@@ -522,7 +622,7 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 			}
 			if (e.key === "ArrowDown" && !e.shiftKey && caretOnLastLine(api.el)) {
 				e.preventDefault();
-				if (r + 1 < rowsN) focusCell(r + 1, c, "end");
+				if (below < rowsN) focusCell(below, c, "end");
 				else exitBelow();
 				return;
 			}
@@ -544,10 +644,10 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 				sel &&
 				sel.start === len &&
 				sel.end === len &&
-				c + 1 < colsN
+				right < colsN
 			) {
 				e.preventDefault();
-				focusCell(r, c + 1, "start");
+				focusCell(r, right, "start");
 				return;
 			}
 			// Select-all inside a cell, then again for the whole table.
@@ -584,8 +684,9 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 	// biome-ignore lint/correctness/useExhaustiveDependencies: exitBelow only reads the store, which is stable
 	const onEnter = useCallback(
 		(r: number, c: number) => {
-			const { rows } = store.get(id)?.props as TableProps;
-			if (r + 1 < rows.length) focusCell(r + 1, c, "end");
+			const p = store.get(id)?.props as TableProps;
+			const below = r + tableLayout(p).span(r, c).rows;
+			if (below < p.rows.length) focusCell(below, c, "end");
 			else exitBelow();
 		},
 		[store, id, focusCell],
@@ -604,6 +705,12 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 	const nRows = b ? b.r1 - b.r0 + 1 : 1;
 	const nCols = b ? b.c1 - b.c0 + 1 : 1;
 	const colAlign = b ? align[b.c0] : null;
+	const fill = b ? commonFill(layout, b) : undefined;
+	// One cell, merged or not, has nothing to be merged with.
+	const spanned = b ? layout.span(b.r0, b.c0) : { rows: 1, cols: 1 };
+	const canMerge = spanned.rows !== nRows || spanned.cols !== nCols;
+	const canSplit =
+		b !== null && layout.merges.some((area) => within(b, area.row, area.col));
 	const showTools =
 		!readOnly &&
 		!options.keyboardToolbar &&
@@ -611,19 +718,52 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 	useLayoutEffect(() => {
 		const element = wrap.current;
 		if (!element || !b) return;
-		tableCommands.set(element, () => ({
-			addRow: (above) => addRow(above ? b.r0 : b.r1 + 1),
-			addCol: (left) => addCol(left ? b.c0 : b.c1 + 1),
-			align: (value) => setAlign(b.c0, b.c1, value),
-			current: props().align[b.c0] ?? null,
-			removeRow: () => removeRows(b.r0, b.r1),
-			removeCol: () => removeCols(b.c0, b.c1),
-			removeTable,
-		}));
+		const at = box(
+			range ?? { a: active ?? [b.r0, b.c0], b: active ?? [b.r0, b.c0] },
+		);
+		// The toolbar can ask before this has drawn the last change: from the
+		// table as it is now, not as it was drawn.
+		tableCommands.set(element, () => {
+			const p = props();
+			const now = tableLayout(p);
+			const b = now.grow(at);
+			return {
+				addRow: (above) => addRow(above ? b.r0 : b.r1 + 1),
+				addCol: (left) => addCol(left ? b.c0 : b.c1 + 1),
+				align: (value) => setAlign(b.c0, b.c1, value),
+				current: p.align[b.c0] ?? null,
+				removeRow: () => removeRows(b.r0, b.r1),
+				removeCol: () => removeCols(b.c0, b.c1),
+				removeTable,
+				cells: countCells(now, b),
+				rows: b.r1 - b.r0 + 1,
+				cols: b.c1 - b.c0 + 1,
+				copy: () => copyCells(b),
+				clear: () => clearCells(b),
+				merge: countCells(now, b) > 1 ? () => merge(b) : undefined,
+				fill: commonFill(now, b),
+				setFill: (color) => setFill(b, color),
+				mergeRight:
+					b.c1 + 1 < p.align.length
+						? () => merge({ ...b, c1: b.c1 + 1 })
+						: undefined,
+				mergeDown:
+					b.r1 + 1 < p.rows.length
+						? () => merge({ ...b, r1: b.r1 + 1 })
+						: undefined,
+				split: now.merges.some((area) => within(b, area.row, area.col))
+					? () => split(b)
+					: undefined,
+				look: p,
+				toggle: toggleOption,
+			};
+		});
 		return () => {
 			tableCommands.delete(element);
 		};
 	});
+	// biome-ignore lint/correctness/useExhaustiveDependencies: told after what the commands read has changed
+	useLayoutEffect(() => tableChanges.tell(), [block.props, range, active]);
 
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: keyboard is handled by the cell editors and onRangeKey
@@ -640,8 +780,17 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 			onBlur={(e) => {
 				if (e.currentTarget.contains(e.relatedTarget as Node)) return;
 				if (menu) return;
-				setActive(null);
-				setRange(null);
+				const leave = () => {
+					setActive(null);
+					setRange(null);
+				};
+				if (!options.keyboardToolbar) return leave();
+				// Its panels take the keyboard away by giving the cell the focus
+				// again: what is chosen stays.
+				const element = e.currentTarget;
+				window.setTimeout(() => {
+					if (!element.contains(document.activeElement)) leave();
+				});
 			}}
 		>
 			{showTools && b ? (
@@ -681,6 +830,22 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 						</ToolBtn>
 					))}
 					<span className="fo-sep" />
+					<CellFillMenu current={fill} onPick={(color) => setFill(b, color)} />
+					{canSplit && !canMerge ? (
+						<ToolBtn label={t("table.split")} onClick={() => split(b)}>
+							<Icons.SplitCells size={16} />
+						</ToolBtn>
+					) : (
+						<ToolBtn
+							label={t("table.merge")}
+							disabled={!canMerge}
+							onClick={() => merge(b)}
+						>
+							<Icons.MergeCells size={16} />
+						</ToolBtn>
+					)}
+					<TableOptionsMenu look={block.props} onToggle={toggleOption} />
+					<span className="fo-sep" />
 					<ToolBtn
 						label={
 							nRows > 1 ? t("table.delRows", { n: nRows }) : t("table.delRow")
@@ -702,31 +867,64 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 					</ToolBtn>
 				</div>
 			) : null}
+			{b && !readOnly ? (
+				<CellGrips
+					wrap={wrap}
+					box={b}
+					several={canMerge}
+					cornerOf={layout.at}
+					onDrag={(anchor, to) => {
+						const now = rangeRef.current;
+						if (
+							now &&
+							String(now.a) === String(anchor) &&
+							String(now.b) === String(to)
+						)
+							return;
+						setRange({ a: anchor, b: to });
+					}}
+					onEnd={() => {
+						const now = rangeRef.current;
+						if (!now) return;
+						const chosen = layout.grow(box(now));
+						// The caret is in one of the cells, where typing goes on.
+						if (!active || !within(chosen, active[0], active[1]))
+							focusCell(chosen.r0, chosen.c0);
+						if (single(now)) setRange(null);
+					}}
+				/>
+			) : null}
 			<div className="fo-table-scroll">
-				<table>
+				<table data-open={openBorders(block.props)}>
 					<tbody>
 						{rows.map((row, r) => (
 							// biome-ignore lint/suspicious/noArrayIndexKey: rows are positional
 							<tr key={r} className={r === 0 ? "head" : undefined}>
-								{row.map((cell, c) => (
-									<Cell
-										// biome-ignore lint/suspicious/noArrayIndexKey: cells are positional
-										key={c}
-										runs={cell}
-										row={r}
-										col={c}
-										header={r === 0}
-										align={align[c] ?? null}
-										selected={inBox(range, r, c)}
-										readOnly={readOnly}
-										register={register}
-										onChange={onChange}
-										onKey={onKey}
-										onEnter={onEnter}
-										onPaste={onPaste}
-										onFocus={onCellFocus}
-									/>
-								))}
+								{row.map((cell, c) =>
+									layout.covered(r, c) ? null : (
+										<Cell
+											// biome-ignore lint/suspicious/noArrayIndexKey: cells are positional
+											key={c}
+											runs={cell}
+											row={r}
+											col={c}
+											header={r === 0}
+											align={align[c] ?? null}
+											rowSpan={layout.span(r, c).rows}
+											colSpan={layout.span(r, c).cols}
+											fill={layout.fill(r, c)}
+											shaded={layout.shaded(r, c)}
+											selected={within(selected, r, c)}
+											readOnly={readOnly}
+											register={register}
+											onChange={onChange}
+											onKey={onKey}
+											onEnter={onEnter}
+											onPaste={onPaste}
+											onFocus={onCellFocus}
+										/>
+									),
+								)}
 							</tr>
 						))}
 					</tbody>
@@ -754,6 +952,24 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 								icon={<Icons.Eraser size={16} />}
 								label={t("table.clearCells")}
 								onClick={close(() => clearCells(b))}
+							/>
+							{canMerge ? (
+								<MenuItem
+									icon={<Icons.MergeCells size={16} />}
+									label={t("table.merge")}
+									onClick={close(() => merge(b), false)}
+								/>
+							) : null}
+							{canSplit ? (
+								<MenuItem
+									icon={<Icons.SplitCells size={16} />}
+									label={t("table.split")}
+									onClick={close(() => split(b), false)}
+								/>
+							) : null}
+							<CellFills
+								current={fill}
+								onPick={(color) => close(() => setFill(b, color))()}
 							/>
 							<div className="fo-menu-sep" />
 							<MenuItem
@@ -847,12 +1063,14 @@ function ToolBtn(props: {
 	label: string;
 	on?: boolean;
 	danger?: boolean;
+	disabled?: boolean;
 	onClick(): void;
 	children: ReactNode;
 }) {
 	return (
 		<button
 			type="button"
+			disabled={props.disabled}
 			className={`fo-icon-btn sm${props.on ? " on" : ""}${props.danger ? " danger" : ""}`}
 			title={props.label}
 			aria-label={props.label}
