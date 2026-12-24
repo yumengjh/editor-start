@@ -135,7 +135,7 @@ export function useVersionList(controller: VersionController): VersionList {
 }
 
 /** Focus the next / previous item of the list with the arrow keys. */
-function moveFocus(e: KeyboardEvent<HTMLElement>) {
+export function moveFocus(e: KeyboardEvent<HTMLElement>) {
 	const keys = ["ArrowDown", "ArrowUp", "Home", "End"];
 	if (!keys.includes(e.key) || e.altKey || e.metaKey || e.ctrlKey) return;
 	const items = Array.from(
@@ -152,7 +152,7 @@ function moveFocus(e: KeyboardEvent<HTMLElement>) {
 	items[next].focus();
 }
 
-function EditForm({
+export function EditForm({
 	initialName,
 	initialNote,
 	nameLabel,
@@ -237,6 +237,78 @@ function download(name: string, text: string) {
 	setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export type VersionActions = ReturnType<typeof useVersionActions>;
+
+/** What can be done with versions; `error` is what went wrong last. */
+export function useVersionActions(
+	controller: VersionController,
+	confirm: (message: string) => Promise<boolean>,
+) {
+	const { t } = useRuntime();
+	const [error, setError] = useState<string | null>(null);
+	const run = (task: Promise<unknown>) => {
+		setError(null);
+		task.catch((reason: unknown) => setError(message(reason)));
+	};
+	return {
+		error,
+		save: (name: string) => run(controller.save(name)),
+		edit: (id: string, name: string, note: string) =>
+			run(controller.update(id, { name, note })),
+		pin: (version: VersionInfo) =>
+			run(controller.update(version.id, { pinned: !version.pinned })),
+		async remove(version: VersionInfo) {
+			if (await confirm(t("versions.confirmDelete")))
+				run(controller.remove(version.id));
+		},
+		/** Returns whether they are gone. */
+		async removeMany(ids: string[]) {
+			if (!ids.length) return false;
+			const count = ids.length;
+			if (!(await confirm(t("versions.confirmDeleteMany", { count }))))
+				return false;
+			run(controller.remove(...ids));
+			return true;
+		},
+		exportVersion: (version: VersionInfo) =>
+			run(
+				controller
+					.exportMarkdown(version.id)
+					.then((markdown) =>
+						download(
+							exportFileName(versionTitle(version, t), version.createdAt),
+							markdown,
+						),
+					),
+			),
+	};
+}
+
+/** The versions that pass the filter and the search; `loadAll` as they need. */
+export function useShownVersions(
+	list: VersionList,
+	filter: VersionFilter,
+	query: string,
+) {
+	const { t } = useRuntime();
+	const filtering = filter !== "all" || query.trim() !== "";
+	// Filtering and search look at every version, not just the loaded pages.
+	const { hasMore, loading, loadAll } = list;
+	useEffect(() => {
+		if (filtering && hasMore && !loading) loadAll();
+	}, [filtering, hasMore, loading, loadAll]);
+	const shown = useMemo(
+		() =>
+			filtering
+				? list.versions.filter((version) =>
+						matchesFilter(version, filter, query, versionTitle(version, t)),
+					)
+				: list.versions,
+		[list.versions, filtering, filter, query, t],
+	);
+	return { filtering, shown };
+}
+
 export interface HistoryPanelProps {
 	host: VersionsHost;
 	controller: VersionController;
@@ -246,7 +318,12 @@ export interface HistoryPanelProps {
 	confirm(message: string): Promise<boolean>;
 }
 
-const FILTERS: readonly VersionFilter[] = ["all", "named", "auto", "pinned"];
+export const FILTERS: readonly VersionFilter[] = [
+	"all",
+	"named",
+	"auto",
+	"pinned",
+];
 
 /**
  * The version list: newest first, by day, automatic runs folded; filter and
@@ -268,12 +345,13 @@ export function HistoryPanel({
 	);
 	const [saving, setSaving] = useState(false);
 	const [editing, setEditing] = useState<string | null>(null);
-	const [error, setError] = useState<string | null>(null);
+	const actions = useVersionActions(controller, confirm);
+	const { error } = actions;
 	const [filter, setFilter] = useState<VersionFilter>("all");
 	const [query, setQuery] = useState("");
 	const [picking, setPicking] = useState(false);
 	const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
-	const filtering = filter !== "all" || query.trim() !== "";
+	const { filtering, shown } = useShownVersions(list, filter, query);
 	/** The menu that is open. */
 	const menu = useRef<{ id: string; close(): void } | null>(null);
 	useEffect(() => {
@@ -292,21 +370,6 @@ export function HistoryPanel({
 		};
 	}, [host, editing, saving, picking]);
 
-	// Filtering and search look at every version, not just the loaded pages.
-	const { hasMore, loading, loadAll } = list;
-	useEffect(() => {
-		if (filtering && hasMore && !loading) loadAll();
-	}, [filtering, hasMore, loading, loadAll]);
-
-	const shown = useMemo(
-		() =>
-			filtering
-				? list.versions.filter((version) =>
-						matchesFilter(version, filter, query, versionTitle(version, t)),
-					)
-				: list.versions,
-		[list.versions, filtering, filter, query, t],
-	);
 	const rows = useMemo(
 		() => historyRows(shown, expanded, view.selected, !filtering),
 		[shown, expanded, view.selected, filtering],
@@ -317,45 +380,18 @@ export function HistoryPanel({
 		.filter((version) => picked.has(version.id))
 		.map((version) => version.id);
 
-	const run = (task: Promise<unknown>) => {
-		setError(null);
-		task.catch((reason: unknown) => setError(message(reason)));
-	};
 	const save = (name: string) => {
 		setSaving(false);
-		run(controller.save(name));
+		actions.save(name);
 	};
 	const edit = (id: string, name: string, note: string) => {
 		setEditing(null);
-		run(controller.update(id, { name, note }));
-	};
-	const remove = async (version: VersionInfo) => {
-		if (!(await confirm(t("versions.confirmDelete")))) return;
-		run(controller.remove(version.id));
+		actions.edit(id, name, note);
 	};
 	const removePicked = async () => {
-		if (!pickedIds.length) return;
-		if (
-			!(await confirm(
-				t("versions.confirmDeleteMany", { count: pickedIds.length }),
-			))
-		)
-			return;
+		if (!(await actions.removeMany(pickedIds))) return;
 		setPicking(false);
 		setPicked(new Set());
-		run(controller.remove(...pickedIds));
-	};
-	const exportVersion = (version: VersionInfo) => {
-		run(
-			controller
-				.exportMarkdown(version.id)
-				.then((markdown) =>
-					download(
-						exportFileName(versionTitle(version, t), version.createdAt),
-						markdown,
-					),
-				),
-		);
 	};
 	const togglePick = (id: string) =>
 		setPicked((previous) => {
@@ -531,7 +567,7 @@ export function HistoryPanel({
 												(e.key === "Delete" || e.key === "Backspace")
 											) {
 												e.preventDefault();
-												void remove(version);
+												void actions.remove(version);
 											}
 										}}
 									>
@@ -590,13 +626,7 @@ export function HistoryPanel({
 															: t("versions.pin")
 													}
 													aria-pressed={Boolean(version.pinned)}
-													onClick={() =>
-														run(
-															controller.update(version.id, {
-																pinned: !version.pinned,
-															}),
-														)
-													}
+													onClick={() => actions.pin(version)}
 												>
 													<VersionIcons.Pin size={14} />
 												</button>
@@ -658,7 +688,7 @@ export function HistoryPanel({
 															label={t("versions.export")}
 															onClick={() => {
 																close();
-																exportVersion(version);
+																actions.exportVersion(version);
 															}}
 														/>
 														{readOnly ? null : (
@@ -668,7 +698,7 @@ export function HistoryPanel({
 																danger
 																onClick={() => {
 																	close();
-																	void remove(version);
+																	void actions.remove(version);
 																}}
 															/>
 														)}

@@ -24,6 +24,7 @@ import {
 import {
 	deleteRange,
 	domToRuns,
+	editableHtml,
 	insertRuns,
 	insertText,
 	lengthOf,
@@ -32,7 +33,6 @@ import {
 	marksEqual,
 	rangeHasMark,
 	runsEqual,
-	runsToHtml,
 	setMark,
 	sliceRuns,
 	textOf,
@@ -206,7 +206,7 @@ function RichTextImpl(props: RichTextProps) {
 	const render = useCallback((runs: Run[]) => {
 		const el = ref.current;
 		if (!el) return;
-		el.innerHTML = runsToHtml(runs);
+		el.innerHTML = editableHtml(runs);
 		el.toggleAttribute("data-empty", lengthOf(runs) === 0);
 	}, []);
 
@@ -237,7 +237,7 @@ function RichTextImpl(props: RichTextProps) {
 			if (!el || composing.current) return;
 			const runs = domToRuns(el);
 			const sel = getOffsets(el);
-			const html = runsToHtml(runs);
+			const html = editableHtml(runs);
 			if (el.innerHTML !== html) {
 				render(runs);
 				if (sel) setOffsets(el, sel.start, sel.end);
@@ -550,7 +550,7 @@ function RichTextImpl(props: RichTextProps) {
 			replace(runs, caret) {
 				pendingMarks.current = null;
 				lastRuns.current = runs;
-				if (el.innerHTML !== runsToHtml(runs)) render(runs);
+				if (el.innerHTML !== editableHtml(runs)) render(runs);
 				else el.toggleAttribute("data-empty", lengthOf(runs) === 0);
 				if (document.activeElement !== el) el.focus({ preventScroll: true });
 				setOffsets(el, Math.min(caret, lengthOf(runs)));

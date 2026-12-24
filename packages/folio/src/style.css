@@ -22,6 +22,18 @@
 	--fo-cell-sel: rgba(0, 102, 204, 0.08);
 	--fo-cell-sel-border: rgba(0, 102, 204, 0.45);
 	--fo-shadow: 0 6px 20px rgba(0, 0, 0, 0.08), 0 1px 4px rgba(0, 0, 0, 0.05);
+	/* What the system covers at the edges of the screen; --safe-area-inset-… is
+	   from a host that knows better than env(). */
+	--fo-safe-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+	--fo-safe-right: var(
+		--safe-area-inset-right,
+		env(safe-area-inset-right, 0px)
+	);
+	--fo-safe-bottom: var(
+		--safe-area-inset-bottom,
+		env(safe-area-inset-bottom, 0px)
+	);
+	--fo-safe-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
 }
 
 .folio[data-theme="dark"],
@@ -304,6 +316,15 @@
 }
 .fo-format-toolbar::-webkit-scrollbar {
 	display: none;
+}
+/* toolbarPlacement: "bottom". Under the text, over the status bar. */
+.folio[data-toolbar="bottom"] > .fo-format-toolbar {
+	order: 1;
+	border-top: 1px solid var(--fo-border);
+	border-bottom: 0;
+}
+.folio[data-toolbar="bottom"] > .fo-statusbar {
+	order: 2;
 }
 .fo-format-toolbar-inner {
 	flex: none;
@@ -939,18 +960,25 @@ body.fo-dragging-blocks * {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	width: 1rem;
-	height: 1rem;
-	margin: calc((var(--lh) * 1em - 1rem) / 2 + 3px) 0.5rem 0 0.3rem;
+	/* As large as the text next to it, which may have a size of its own. */
+	--fo-todo-size: 1em;
+	width: var(--fo-todo-size);
+	height: var(--fo-todo-size);
+	margin: calc((var(--lh) * 1em - 1em) / 2 + 3px)
+		calc(var(--fo-todo-size) * 0.5) 0 calc(var(--fo-todo-size) * 0.3);
 	padding: 0;
 	border: 1.5px solid var(--fo-border-strong);
-	border-radius: 4px;
+	border-radius: calc(var(--fo-todo-size) * 0.25);
 	background: var(--fo-bg);
 	color: #fff;
 	cursor: pointer;
 	transition:
 		background-color 0.12s,
 		border-color 0.12s;
+}
+.fo-todo-box svg {
+	width: calc(var(--fo-todo-size) * 0.75);
+	height: calc(var(--fo-todo-size) * 0.75);
 }
 .fo-todo-box:hover {
 	border-color: var(--fo-primary);
@@ -959,10 +987,31 @@ body.fo-dragging-blocks * {
 	border-color: var(--fo-primary);
 	background: var(--fo-primary);
 }
+/* With several sizes the first line can be of any height: the box stands on
+   the same baseline, as a letter of its size would. */
+.fo-tb-todo.sized > :is(.fo-todo-box, .fo-rich) {
+	align-self: baseline;
+}
+.fo-tb-todo.sized > .fo-todo-box {
+	margin-top: 0;
+}
+.fo-tb-todo.sized > .fo-todo-box::before {
+	content: "\200b";
+	width: 0;
+	font-size: var(--fo-todo-size);
+}
 .fo-tb-todo.done .fo-rich {
 	color: var(--fo-text-3);
 	text-decoration: line-through;
 	text-decoration-color: var(--fo-text-3);
+}
+/* Drawn by each text: the whole line's would be at the height that fits the
+   usual size, and too high in larger text. */
+.fo-tb-todo.done.sized .fo-rich {
+	text-decoration: none;
+}
+.fo-tb-todo.done.sized .fo-rich span[data-fo] {
+	text-decoration: line-through;
 }
 
 /* quote */
@@ -1583,7 +1632,7 @@ body.fo-dragging-blocks * {
 	pointer-events: none;
 }
 .fo-dock:not([data-keyboard]) {
-	padding-bottom: env(safe-area-inset-bottom);
+	padding-bottom: var(--fo-safe-bottom);
 }
 .fo-dock-bar {
 	display: flex;
@@ -1663,7 +1712,7 @@ body.fo-dragging-blocks * {
 	box-sizing: border-box;
 	width: min(100% - 16px, 380px);
 	max-height: min(
-		calc(var(--fo-room, 60vh) - env(safe-area-inset-top) - 18px),
+		calc(var(--fo-room, 60vh) - var(--fo-safe-top) - 18px),
 		340px
 	);
 	margin-bottom: 8px;
@@ -1681,7 +1730,7 @@ body.fo-dragging-blocks * {
 /* These change the text at the caret: leave room for that line. */
 .fo-dock-popover:not([data-panel="insert"]) {
 	max-height: min(
-		calc(var(--fo-room, 60vh) - env(safe-area-inset-top) - 88px),
+		calc(var(--fo-room, 60vh) - var(--fo-safe-top) - 88px),
 		340px
 	);
 }
@@ -2081,7 +2130,7 @@ body.fo-dragging-blocks * {
 	align-items: center;
 	justify-content: space-between;
 	gap: 12px;
-	padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 6px;
+	padding: calc(10px + var(--fo-safe-top)) 12px 6px;
 }
 .fo-st-round {
 	display: flex;
@@ -2254,7 +2303,7 @@ body.fo-dragging-blocks * {
 	flex-direction: column;
 	align-items: center;
 	gap: 10px;
-	padding: 8px 12px calc(14px + env(safe-area-inset-bottom, 0px));
+	padding: 8px 12px calc(14px + var(--fo-safe-bottom));
 	background: var(--fo-bg);
 }
 .fo-st-status,
@@ -2398,7 +2447,7 @@ body.fo-dragging-blocks * {
 	.fo-st-screen {
 		display: grid;
 		grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 23rem;
-		padding: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
+		padding: 0 var(--fo-safe-right) 0 var(--fo-safe-left);
 	}
 	.fo-st-top {
 		grid-column: 1 / -1;
@@ -3263,6 +3312,7 @@ body.fo-dragging-blocks * {
 	flex-direction: column;
 	background: var(--fo-bg);
 	animation: fo-versions-in 0.12s ease-out;
+	--fo-leave: 0;
 }
 @keyframes fo-versions-in {
 	from {
@@ -3281,6 +3331,16 @@ body.fo-dragging-blocks * {
 .fo-versions .fo-text-btn:disabled {
 	opacity: 0.5;
 	cursor: default;
+}
+
+/* Browsers without color-mix(): the tints of the notes. */
+@supports not (color: color-mix(in srgb, red, red)) {
+	.fo-versions {
+		--fo-ver-add-bg: var(--fo-callout-tip);
+		--fo-ver-del-bg: var(--fo-callout-danger);
+		--fo-ver-mod-bg: var(--fo-callout-warning);
+		--fo-ver-move-bg: var(--fo-callout-note);
+	}
 }
 
 /* top bar */
@@ -3776,35 +3836,6 @@ body.fo-dragging-blocks * {
 	color: var(--fo-text);
 }
 
-@container folio (max-width: 720px) {
-	.fo-versions-body {
-		flex-direction: column;
-	}
-	/* Stacked above the list: keep the comparison inside its own area. */
-	.fo-versions-main {
-		overflow: hidden;
-	}
-	.fo-versions-side {
-		width: auto;
-		max-height: 42%;
-		border-top: 1px solid var(--fo-border);
-		border-left: 0;
-	}
-	.fo-versions-current-when {
-		display: none;
-	}
-	.fo-versions-scroller {
-		padding: 1.25rem 1.25rem 30vh 1.75rem;
-	}
-	.fo-versions-mark {
-		left: -1.3rem;
-	}
-	.fo-versions-row-restore {
-		right: 0.2rem;
-		opacity: 1;
-	}
-}
-
 /* Normal-flow rows retain the spacing and drag styles of the full list. */
 /* versions: toolbar controls, side-by-side rows, list management */
 .fo-versions-head-sep {
@@ -4137,6 +4168,527 @@ body.fo-dragging-blocks * {
 }
 .fo-versions-item-actions .fo-icon-btn.on {
 	color: var(--fo-primary);
+}
+
+/* ------------- version history: a page for the list, one for a version ------------- */
+
+/* Where nothing fits beside anything else: `is-paged` is set by the script, for
+   narrow editors and for a phone on its side. */
+.fo-versions.is-paged {
+	/* How long a page moves; the script waits as long (MOVE_MS). */
+	--fo-leave: 380;
+	--fo-ver-push: cubic-bezier(0.32, 0.72, 0, 1);
+	/* From the edges of the page to what is on it. */
+	--fo-ver-left: calc(16px + var(--fo-safe-left));
+	--fo-ver-right: calc(16px + var(--fo-safe-right));
+	display: block;
+	overflow: hidden;
+	background: none;
+	animation: none;
+}
+.fo-versions-page {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	background: var(--fo-bg);
+	transition:
+		transform 0.38s var(--fo-ver-push),
+		visibility 0s;
+}
+.fo-versions-page[data-entering],
+.fo-versions-page.is-version[data-place="top"] {
+	animation: fo-versions-push 0.38s var(--fo-ver-push);
+}
+@keyframes fo-versions-push {
+	from {
+		transform: translateX(100%);
+	}
+}
+.fo-versions-page[data-place="under"] {
+	visibility: hidden;
+	transform: translateX(-28%);
+	transition:
+		transform 0.38s var(--fo-ver-push),
+		visibility 0s 0.38s;
+}
+.fo-versions-page[data-place="leaving"],
+.fo-versions[data-leaving] .fo-versions-page {
+	transform: translateX(100%);
+	animation: none;
+	pointer-events: none;
+}
+.fo-versions.is-paged .fo-icon-btn {
+	flex: none;
+	min-width: 44px;
+	height: 44px;
+}
+.fo-versions.is-paged .fo-text-btn {
+	flex: none;
+	justify-content: center;
+	min-width: 44px;
+	height: 44px;
+	padding: 0 1rem;
+	font-size: 0.9375rem;
+	white-space: nowrap;
+}
+
+.fo-versions-top {
+	position: relative;
+	z-index: 4;
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: calc(4px + var(--fo-safe-top)) calc(8px + var(--fo-safe-right)) 4px
+		calc(8px + var(--fo-safe-left));
+	border-bottom: 1px solid var(--fo-border);
+}
+/* Under an open menu: a tap closes it, and does nothing else. */
+.fo-versions-catch {
+	position: fixed;
+	inset: 0;
+	z-index: 1;
+	pointer-events: auto;
+}
+.fo-versions-catch + .fo-icon-btn {
+	position: relative;
+	z-index: 2;
+}
+.fo-versions-heading {
+	flex: 1;
+	min-width: 0;
+	text-align: center;
+}
+.fo-versions-heading h2 {
+	overflow: hidden;
+	font-size: 0.9375rem;
+	font-weight: 600;
+	line-height: 1.35;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.fo-versions-heading p {
+	display: flex;
+	justify-content: center;
+	gap: 0.5em;
+	color: var(--fo-text-2);
+	font-size: 0.75rem;
+	line-height: 1.35;
+	white-space: nowrap;
+}
+.fo-versions-heading p > :first-child {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.fo-versions-heading .fo-versions-position {
+	flex: none;
+	min-width: 0;
+	font-size: inherit;
+}
+.fo-versions-about {
+	max-width: 16rem;
+	font-weight: 400;
+	letter-spacing: 0;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+.fo-versions-about p {
+	margin: 0.25rem 0 0;
+	color: var(--fo-text);
+}
+
+/* The tools at the bottom; with a keyboard up, above it. */
+.fo-versions-bottom {
+	position: relative;
+	z-index: 3;
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 6px calc(12px + var(--fo-safe-right))
+		calc(6px + var(--fo-safe-bottom)) calc(12px + var(--fo-safe-left));
+	border-top: 1px solid var(--fo-border);
+	background: var(--fo-bg);
+	transform: translateY(calc(-1 * var(--fo-ver-keyboard, 0px)));
+}
+.is-paged .fo-versions-search {
+	flex: 1;
+	min-width: 0;
+	height: 44px;
+	padding: 0 0 0 0.8rem;
+	border-radius: 10px;
+}
+.is-paged .fo-versions-search svg {
+	flex: none;
+}
+/* 16px, or iOS zooms in on it. */
+.is-paged .fo-versions-search input {
+	height: 100%;
+	font-size: 16px;
+	-webkit-appearance: none;
+	appearance: none;
+}
+.is-paged .fo-versions-search input::-webkit-search-cancel-button {
+	display: none;
+}
+.fo-versions.is-paged .fo-versions-save {
+	width: auto;
+	padding: 0 12px;
+}
+.fo-versions-switch {
+	display: flex;
+	align-items: center;
+}
+.fo-versions-switch .fo-segmented button {
+	height: 40px;
+	padding: 0 0.8rem;
+	font-size: 0.9375rem;
+	white-space: nowrap;
+}
+.is-paged .fo-versions-restore {
+	margin-left: auto;
+}
+@media (max-width: 359px) {
+	.fo-versions-switch > .fo-icon-btn:first-of-type {
+		display: none;
+	}
+	.fo-versions-switch .fo-segmented button {
+		padding: 0 9px;
+		font-size: 0.875rem;
+	}
+	.fo-versions.is-paged .fo-versions-restore {
+		padding: 0 14px;
+	}
+}
+.is-paged .fo-versions-notice {
+	position: absolute;
+	right: 16px;
+	bottom: calc(100% + 10px);
+	left: 16px;
+	width: fit-content;
+	max-width: calc(100% - 32px);
+	box-sizing: border-box;
+	margin: 0 auto;
+	padding: 0.6rem 1rem;
+	border-radius: 12px;
+	background: var(--fo-text);
+	color: var(--fo-bg);
+	animation: fo-versions-in 0.18s;
+}
+
+/* all versions */
+.is-paged .fo-versions-list {
+	padding: 1.25rem var(--fo-ver-right)
+		calc(1.5rem + var(--fo-ver-keyboard, 0px)) var(--fo-ver-left);
+	overscroll-behavior: contain;
+}
+.is-paged .fo-versions-list > * {
+	max-width: 640px;
+	margin-inline: auto;
+}
+.fo-versions-page-title {
+	font-size: 1.75rem;
+	font-weight: 700;
+	line-height: 1.2;
+	font-variant-numeric: tabular-nums;
+}
+.is-paged .fo-versions-page-note {
+	margin-block: 0.25rem 0;
+	color: var(--fo-text-2);
+	font-size: 0.875rem;
+}
+.is-paged .fo-versions-page-note.is-last {
+	margin-top: 1.25rem;
+	text-align: center;
+}
+.is-paged .fo-versions-list > .fo-versions-filtered {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+	width: fit-content;
+	height: 36px;
+	margin: 0.6rem 0 0;
+	padding: 0 0.8rem;
+	border: 0;
+	border-radius: 18px;
+	background: var(--fo-accent-soft);
+	color: var(--fo-primary);
+	font-size: 0.875rem;
+}
+/* A finger needs more than what is drawn. */
+.fo-versions-filtered::before,
+.is-paged .fo-versions-row-restore::before {
+	position: absolute;
+	inset: -4px;
+	content: "";
+}
+.is-paged .fo-versions-day {
+	margin: 1.25rem 0 0.35rem;
+	font-size: 0.8125rem;
+}
+.is-paged .fo-versions-item,
+.is-paged .fo-versions-run,
+.is-paged .fo-versions-pick {
+	border-radius: 0;
+}
+.fo-versions-card > * + * {
+	border-top: 1px solid var(--fo-border);
+}
+.is-paged .fo-versions-item.nested {
+	margin-left: 0;
+	padding-left: 1rem;
+}
+.is-paged .fo-versions-pick {
+	flex-direction: row;
+	align-items: center;
+	gap: 0.75rem;
+	min-height: 60px;
+	padding: 0.5rem 0;
+}
+.is-paged .fo-versions-item-text {
+	flex: 1;
+	gap: 0.15rem;
+}
+.is-paged .fo-versions-item-title {
+	font-size: 1rem;
+	font-weight: 400;
+}
+.is-paged .fo-versions-item.manual .fo-versions-item-title {
+	font-weight: 600;
+}
+.is-paged .fo-versions-item-title > span,
+.is-paged .fo-versions-item-meta {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.is-paged .fo-versions-item-meta {
+	font-size: 0.8125rem;
+}
+.is-paged .fo-versions-check {
+	width: 22px;
+	height: 22px;
+	margin: 0;
+	border-radius: 50%;
+}
+.is-paged .fo-versions-run {
+	justify-content: space-between;
+	min-height: 48px;
+	padding: 0;
+	font-size: 0.9375rem;
+}
+@media (hover: none) {
+	.is-paged :is(.fo-versions-item, .fo-versions-run):hover {
+		background: none;
+	}
+}
+.is-paged :is(.fo-versions-pick, .fo-versions-run, .fo-versions-choice):active {
+	background: var(--fo-hover);
+}
+.is-paged .fo-versions-list > .fo-versions-more {
+	margin-top: 1rem;
+}
+.is-paged .fo-versions-list > .fo-versions-blank {
+	margin-top: 3.5rem;
+	color: var(--fo-text-2);
+	font-size: 0.9375rem;
+	line-height: 1.6;
+	text-align: center;
+}
+
+/* one version */
+.is-paged .fo-versions-compare > :is(.fo-versions-note, .fo-versions-error) {
+	padding-inline: var(--fo-ver-left) var(--fo-ver-right);
+}
+.is-paged .fo-versions-view > .fo-versions-scroller {
+	padding: 1.25rem calc(4px + var(--fo-ver-right)) max(30vh, 6rem)
+		calc(12px + var(--fo-ver-left));
+	overscroll-behavior: contain;
+}
+.is-paged .fo-versions-mark {
+	left: -1.3rem;
+}
+.is-paged .can-restore {
+	padding-right: 44px;
+}
+.fo-versions.is-paged .fo-versions-row-restore {
+	top: 4px;
+	right: 4px;
+	min-width: 36px;
+	height: 36px;
+	opacity: 1;
+}
+
+/* something to fill in, or to choose from */
+.fo-versions-sheet-place {
+	--fo-leave: 200;
+	position: absolute;
+	inset: 0;
+	z-index: 5;
+	animation: fo-versions-in 0.18s;
+}
+.fo-versions-sheet-place[data-leaving] {
+	opacity: 0;
+	transition: opacity 0.18s;
+}
+.fo-versions-veil {
+	position: absolute;
+	inset: 0;
+	border: 0;
+	background: rgba(0, 0, 0, 0.25);
+}
+.fo-versions-sheet {
+	position: absolute;
+	right: calc(12px + var(--fo-safe-right));
+	left: calc(12px + var(--fo-safe-left));
+	display: flex;
+	flex-direction: column;
+	box-sizing: border-box;
+	max-width: 460px;
+	margin: 0 auto;
+	padding: 16px;
+	border-radius: 16px;
+	background: var(--fo-elev);
+	box-shadow: var(--fo-shadow);
+}
+[data-side="top"] > .fo-versions-sheet {
+	top: calc(12px + var(--fo-safe-top));
+	animation: fo-versions-drop 0.32s var(--fo-ver-push);
+}
+[data-side="bottom"] > .fo-versions-sheet {
+	bottom: calc(12px + var(--fo-safe-bottom));
+	max-height: min(
+		34rem,
+		calc(100% - 24px - var(--fo-safe-top) - var(--fo-safe-bottom))
+	);
+	animation: fo-versions-rise 0.38s var(--fo-ver-push);
+}
+[data-leaving] > .fo-versions-sheet {
+	animation: none;
+}
+@keyframes fo-versions-drop {
+	from {
+		transform: translateY(-16px);
+	}
+}
+@keyframes fo-versions-rise {
+	from {
+		transform: translateY(60%);
+	}
+}
+.fo-versions-sheet-title {
+	flex: none;
+	margin: 0 0 12px;
+	font-size: 1.0625rem;
+	font-weight: 600;
+	text-align: center;
+}
+.fo-versions-sheet .fo-versions-form {
+	gap: 10px;
+}
+.fo-versions-sheet .fo-versions-input {
+	box-sizing: border-box;
+	height: 44px;
+	padding: 0 12px;
+	border-radius: 10px;
+	font-size: 16px;
+}
+.fo-versions-sheet .fo-versions-note-input {
+	height: auto;
+	min-height: 72px;
+	padding: 10px 12px;
+	resize: none;
+}
+.fo-versions-sheet .fo-versions-form-actions {
+	flex-direction: row-reverse;
+	gap: 10px;
+	margin-top: 4px;
+}
+.fo-versions.is-paged .fo-versions-form-actions .fo-text-btn {
+	flex: 1;
+}
+.fo-versions-choices {
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+.fo-versions-choices > * + * {
+	margin-top: 12px;
+}
+.fo-versions-choice {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	min-height: 48px;
+	padding: 0 4px;
+	border: 0;
+	background: none;
+	color: var(--fo-text);
+	font-size: 1rem;
+	text-align: left;
+}
+.fo-versions-choice-label {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.fo-versions-choice-hint {
+	flex: none;
+	color: var(--fo-text-2);
+	font-size: 0.8125rem;
+	font-variant-numeric: tabular-nums;
+}
+.fo-versions-toggle {
+	flex: none;
+	width: 46px;
+	height: 28px;
+	padding: 2px;
+	box-sizing: border-box;
+	border-radius: 14px;
+	background: var(--fo-active);
+	transition: background-color 0.2s;
+}
+.fo-versions-toggle::before {
+	display: block;
+	width: 24px;
+	height: 24px;
+	border-radius: 50%;
+	background: #fff;
+	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+	transition: transform 0.25s var(--fo-ver-push);
+	content: "";
+}
+[aria-checked="true"] > .fo-versions-toggle {
+	background: var(--fo-primary);
+}
+[aria-checked="true"] > .fo-versions-toggle::before {
+	transform: translateX(18px);
+}
+.fo-versions-choice svg {
+	flex: none;
+	color: var(--fo-primary);
+}
+@media (pointer: coarse) {
+	.fo-versions-menu .fo-menu-item {
+		min-height: 44px;
+		font-size: 0.9375rem;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.fo-versions.is-paged,
+	.fo-versions-sheet-place {
+		--fo-leave: 0;
+	}
+	.fo-versions-page.fo-versions-page[data-place],
+	.fo-versions-sheet-place > .fo-versions-sheet {
+		animation: none;
+		transition: none;
+	}
 }
 
 .fo-blocks-virtual

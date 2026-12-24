@@ -55,6 +55,7 @@ export const floatGlass = {
 			"painter" as const,
 			"clearFormat" as const,
 		],
+		toolbarPlacement: "bottom" as const,
 		keyboardPanels: "popover" as const,
 	},
 };

@@ -53,6 +53,22 @@ createEditor(el, { skin: floatGlass });
 
 字体、动画曲线和安全区（`--ui-font` `--ui-emoji` `--ui-strong` `--ui-spring` `--ui-safe-top` …）只写在最外面的元素上，在那里改即可。全部变量和说明见 `src/tokens.css`。
 
+### 安全区
+
+页面写了 `viewport-fit=cover` 时，iPhone 上的 Chrome 会把整个屏幕的刘海和底部横条报告给网页，虽然它自己的地址栏和工具栏已经隔在中间，结果顶部和底部的岛都离边太远。网页（不是 app）在启动时调用一次：
+
+```ts
+import { fitSafeArea } from "@yumg/float-glass";
+
+fitSafeArea(); // 返回一个函数，调用后停止
+```
+
+页面没有伸到屏幕顶边、却报告了顶部安全区时，它把 `--safe-area-inset-top` 和 `--safe-area-inset-bottom` 设为 `0px`，窗口变化时重新判断。外观、编辑器和画板都先看这几个变量，没有才用 `env()`。Safari、全屏打开和加到主屏幕的网页不受影响。
+
+### 工具栏放在上面
+
+`floatGlass` 的格式工具默认是底部居中的一座岛。编辑器的 `toolbarPlacement: "top"` 把它放到顶部：有顶栏时是第二行；没有顶栏时在第一行，和页面自己的按钮并排，用 `--ui-tools-left`、`--ui-tools-right`（默认 `12px`）给它们留出位置，用 `--ui-room-top` 说明正文要让开多少。
+
 ### React
 
 ```tsx

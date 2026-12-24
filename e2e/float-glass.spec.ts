@@ -71,9 +71,133 @@ const islands = (page: Page) =>
 			}),
 	);
 
+test("the tools are over the text in a row of their own, or under it", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await open(page);
+	const folio = page.locator(".folio");
+	await expect(folio).toHaveAttribute("data-toolbar", "top");
+	const [top, row] = [await box(header(page)), await box(tools(page))];
+	expect(row.y - top.bottom).toBeCloseTo(8, 0);
+	expect((await box(page.locator(".fo-blocks > *").first())).y).toBeGreaterThan(
+		row.bottom,
+	);
+	await paragraph(page).first().click();
+	await page.locator(".fo-type-select").first().click();
+	await expect(page.locator("[data-side]").last()).toHaveAttribute(
+		"data-side",
+		"below",
+	);
+	await page.keyboard.press("Escape");
+	await page.keyboard.press(`${MOD}+f`);
+	expect((await settled(page.locator(".fo-find"))).y).toBeGreaterThanOrEqual(
+		row.bottom + 4,
+	);
+	await page.keyboard.press("Escape");
+
+	// What the look does by itself.
+	await folio.evaluate((el) => el.setAttribute("data-toolbar", "bottom"));
+	expect((await box(tools(page))).bottom).toBeCloseTo(900 - 14, 0);
+	const insert = tools(page).locator(".fo-insert-btn");
+	await insert.click();
+	const menu = page.locator(".folio-layer .fo-floating:not([data-leaving])");
+	expect((await settled(menu)).bottom).toBeCloseTo(
+		(await box(insert)).y - 12,
+		0,
+	);
+});
+
+test("code in a line has the text's color, a to-do's box the text's size", async ({
+	page,
+}) => {
+	await open(page);
+	const color = (target: Locator) =>
+		target.evaluate((el) => getComputedStyle(el).color);
+	for (const theme of ["light", "dark"]) {
+		await page
+			.locator(".folio")
+			.evaluate((el, to) => el.setAttribute("data-theme", to), theme);
+		expect(await color(page.locator(".fo-blocks .fo-rich code").first())).toBe(
+			await color(paragraph(page).first()),
+		);
+	}
+
+	const todo = page.locator(".fo-blocks .fo-tb-todo").first();
+	const mark = todo.locator(".fo-todo-box");
+	await todo.scrollIntoViewIfNeeded();
+	await page.locator(".fo-workspace").evaluate((el) => {
+		(el as HTMLElement).style.fontSize = "24px";
+	});
+	expect((await box(mark)).height).toBeCloseTo(24, 0);
+	const text = await todo.locator("[data-rich]").evaluate((el) => {
+		const range = document.createRange();
+		range.selectNodeContents(el);
+		const { top, height } = range.getClientRects()[0];
+		return top + height / 2;
+	});
+	const at = await box(mark);
+	expect(Math.abs(at.y + at.height / 2 - text)).toBeLessThan(3);
+});
+
+test("the box and the line through a finished to-do go by the size of the text", async ({
+	page,
+}) => {
+	await open(page);
+	const field = paragraph(page).first();
+	await field.click();
+	const big = (text: string) => `<span style="font-size: 28px">${text}</span>`;
+	await field.evaluate(
+		(el, text) => {
+			const data = new DataTransfer();
+			data.setData("text/plain", text);
+			el.dispatchEvent(
+				new ClipboardEvent("paste", {
+					clipboardData: data,
+					bubbles: true,
+					cancelable: true,
+				}),
+			);
+		},
+		[
+			`- [x] ${big("all large")}`,
+			`- [x] usual ${big("between")} usual`,
+			'- [ ] <span style="font-size: 12px">small one</span>',
+		].join("\n"),
+	);
+	const todo = (text: string) =>
+		page.locator(".fo-tb-todo.sized", { hasText: text });
+	for (const [text, size] of [
+		["all large", 28],
+		["between", 16],
+		["small one", 12],
+	] as const) {
+		const mark = await box(todo(text).locator(".fo-todo-box"));
+		expect(mark.height, text).toBeCloseTo(size, 0);
+		const start = await box(todo(text).locator("[data-rich] span").first());
+		expect(
+			Math.abs(mark.y + mark.height / 2 - start.y - start.height / 2),
+			text,
+		).toBeLessThan(2);
+	}
+	// Drawn by each piece itself, not by the line around them.
+	const line = (target: Locator) =>
+		target.evaluate((el) => getComputedStyle(el).textDecorationLine);
+	const mixed = todo("between").locator("[data-rich]");
+	expect(await line(mixed)).toBe("none");
+	await expect(mixed.locator("span")).toHaveCount(3);
+	for (const piece of await mixed.locator("span").all())
+		expect(await line(piece)).toBe("line-through");
+	expect(await line(todo("small one").locator("[data-rich] span"))).toBe(
+		"none",
+	);
+});
+
 test("where the tools do not fit, the wheel slides them", async ({ page }) => {
 	await page.setViewportSize({ width: 760, height: 700 });
 	await open(page);
+	// Saved, as nearly always: not worth a place on the text.
+	await expect(page.locator(".fo-save-state")).toBeHidden();
 	const last = tools(page).getByRole("button").last();
 	const end = async () => {
 		const [a, b] = [await box(last), await box(tools(page))];
@@ -155,13 +279,13 @@ test.describe("on a desktop", () => {
 		page,
 	}) => {
 		await open(page);
-		const top = await box(header(page));
-		const bottom = await box(tools(page));
+		const top = await box(tools(page));
+		const { height } = page.viewportSize() as { height: number };
 		expect(
 			(await box(page.locator(".fo-blocks .fo-blk").first())).y,
 		).toBeGreaterThan(top.bottom);
 
-		// Typing at the end keeps the caret above the tools.
+		// Typing at the end keeps the caret on the page.
 		const last = page.locator(".fo-blocks [data-rich]").last();
 		await last.click();
 		await page.keyboard.press(`${MOD}+End`);
@@ -176,15 +300,15 @@ test.describe("on a desktop", () => {
 		await expect(line).toBeVisible();
 		await expect
 			.poll(async () => (await box(line)).bottom)
-			.toBeLessThanOrEqual(bottom.y);
+			.toBeLessThanOrEqual(height - 20);
 
 		await scroller(page).evaluate((el) => {
 			el.scrollTop = el.scrollHeight;
 		});
 		await expect
 			.poll(async () => (await box(page.locator(".fo-blk").last())).bottom)
-			.toBeLessThan(bottom.y);
-		// Something is under the header now, and shows through.
+			.toBeLessThan(height - 20);
+		// Something is under the islands now, and shows through.
 		const under = await page.locator(".fo-blocks .fo-blk").evaluateAll(
 			(all, edge) =>
 				all.filter((el) => {
@@ -195,7 +319,7 @@ test.describe("on a desktop", () => {
 		);
 		expect(under).toBeGreaterThan(0);
 
-		// A heading that is jumped to stops below the header.
+		// A heading that is jumped to stops below them.
 		await page.locator(".fo-outline button").nth(1).click();
 		const heading = page.locator(".fo-blk-heading").nth(1);
 		await expect
@@ -232,8 +356,7 @@ test.describe("on a desktop", () => {
 		const menu = page.locator(".folio-layer .fo-floating:not([data-leaving])");
 		const from = await box(button);
 		const to = await settled(menu);
-		// Up, because the tools are at the bottom, and 12px away.
-		expect(to.bottom).toBeCloseTo(from.y - 12, 0);
+		expect(to.y).toBeCloseTo(from.bottom + 12, 0);
 		const origin = await menu.evaluate((el) =>
 			getComputedStyle(el).transformOrigin.split(" ").map(Number.parseFloat),
 		);
@@ -260,7 +383,7 @@ test.describe("on a desktop", () => {
 		await expect(button).toHaveAttribute("aria-expanded", "false");
 	});
 
-	test("the table size grows upwards, away from the tools", async ({
+	test("the table size grows away from the tools", async ({
 		page,
 	}) => {
 		await page.setViewportSize({ width: 1280, height: 720 });
@@ -277,8 +400,8 @@ test.describe("on a desktop", () => {
 				.hover();
 		const after = await box(menu);
 		expect(after.height).toBeGreaterThan(before.height + 200);
-		expect(after.bottom).toBeCloseTo(before.bottom, 0);
-		expect(after.y).toBeGreaterThanOrEqual(8);
+		expect(after.y).toBeCloseTo(before.y, 0);
+		expect(after.bottom).toBeLessThanOrEqual(720 - 8);
 		await menu
 			.getByRole("button", { name: "20 行 × 3 列", exact: true })
 			.click();
@@ -321,7 +444,7 @@ test.describe("on a desktop", () => {
 		await settled(find);
 		await expectApart(page, 1440);
 		const top = await box(find);
-		expect(top.y).toBeGreaterThan((await box(header(page))).bottom);
+		expect(top.y).toBeGreaterThan((await box(tools(page))).bottom);
 
 		await find.locator(".fo-find-input").fill("代码与表格");
 		const found = () =>
@@ -339,7 +462,7 @@ test.describe("on a desktop", () => {
 			.toBeGreaterThan(top.y);
 		await expect
 			.poll(async () => (await found())?.bottom ?? 9999)
-			.toBeLessThan((await box(tools(page))).y);
+			.toBeLessThan(900);
 		await page.keyboard.press("Escape");
 		await expect(find).toHaveCount(0);
 	});
@@ -379,7 +502,9 @@ test.describe("on a desktop", () => {
 				await page.getByRole("tab", { name: mode }).click();
 				// The other views load when they are first shown.
 				await expect(page.locator(lines).first()).toBeVisible();
-				const bar = await box(header(page));
+				// The preview has no tools.
+				const some = (await tools(page).count()) ? tools : header;
+				const bar = await box(some(page));
 				for (const part of ["Part 40", "Part 9"]) {
 					await page
 						.locator(".fo-outline")

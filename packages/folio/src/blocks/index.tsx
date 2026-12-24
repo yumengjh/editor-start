@@ -2,7 +2,9 @@
  * Built-in block types. Each block type is a schema (Markdown/HTML, editing
  * behaviour) plus a view; register more the same way to extend the editor.
  */
+import type { CSSProperties } from "react";
 import "./schemas";
+import { hasSizes, leadingSize } from "../model/inline";
 import { indentOf } from "../model/schema";
 import { useStore, useT } from "../ui/context";
 import { Icons } from "../ui/icons";
@@ -58,6 +60,7 @@ function NumberPrefix({ ordinal }: BlockViewProps) {
 
 function TodoPrefix({ block, readOnly }: BlockViewProps) {
 	const store = useStore();
+	const size = leadingSize(block.content);
 	const t = useT();
 	const checked = Boolean(block.props.checked);
 	return (
@@ -65,6 +68,7 @@ function TodoPrefix({ block, readOnly }: BlockViewProps) {
 		<button
 			type="button"
 			className={`fo-todo-box${checked ? " checked" : ""}`}
+			style={size ? ({ "--fo-todo-size": size } as CSSProperties) : undefined}
 			role="checkbox"
 			aria-checked={checked}
 			aria-label={t("blocks.todo")}
@@ -119,7 +123,8 @@ registerTextBlock("numbered", {
 });
 registerTextBlock("todo", {
 	Prefix: TodoPrefix,
-	className: (b) => (b.props.checked ? "done" : ""),
+	className: (b) =>
+		`${b.props.checked ? "done" : ""}${hasSizes(b.content) ? " sized" : ""}`,
 	placeholder: () => "placeholder.todo",
 });
 registerTextBlock<{ variant: CalloutVariant }>("callout", {

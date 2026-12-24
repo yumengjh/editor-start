@@ -225,6 +225,7 @@ export function EditorPage() {
 				stickers={stickers}
 				storageKey={bench ? undefined : "folio"}
 				header={header}
+				toolbarPlacement="top"
 				skin={skin}
 				theme={theme}
 				onThemeChange={(next) => {

@@ -25,6 +25,7 @@ export type SkinDefaults = Pick<
 	FolioOptions,
 	| "header"
 	| "toolbar"
+	| "toolbarPlacement"
 	| "imageToolbar"
 	| "logo"
 	| "statusbar"

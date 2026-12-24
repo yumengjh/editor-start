@@ -16,7 +16,13 @@ const SVG =
 	'<svg xmlns="http://www.w3.org/2000/svg" width="300" height="150"><rect width="300" height="150" fill="#59c"/></svg>';
 const KEYBOARD = 300;
 
-async function open(page: Page, value: string, options = "{}") {
+async function open(
+	page: Page,
+	value: string,
+	options = "{}",
+	// Versions are hashed, which browsers only do on a secure page.
+	origin = "http://folio.test",
+) {
 	await page.addInitScript(() => {
 		const vv = new EventTarget() as EventTarget & Record<string, number>;
 		Object.assign(vv, { offsetTop: 0, offsetLeft: 0, scale: 1 });
@@ -33,7 +39,7 @@ async function open(page: Page, value: string, options = "{}") {
 			},
 		});
 	});
-	await page.route("http://folio.test/**", (route) => {
+	await page.route(`${origin}/**`, (route) => {
 		const name = new URL(route.request().url()).pathname.slice(1);
 		if (!name)
 			return route.fulfill({
@@ -50,7 +56,7 @@ window.a = createEditor("#a", { locale: "zh", versions: false, defaultValue: ${J
 			body: readFileSync(new URL(name, dist)),
 		});
 	});
-	await page.goto("http://folio.test/");
+	await page.goto(`${origin}/`);
 	await page.locator("[data-rich]").first().waitFor();
 }
 
@@ -1411,4 +1417,143 @@ test("a host's own button opens find, without shortcuts", async ({ page }) => {
 	await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 	await run(page, (w) => w.a.openFind());
 	await expect(input).toBeFocused();
+});
+
+/** The history of a short document, with versions of these names. */
+async function openVersions(page: Page, names: string[], more = "") {
+	await open(
+		page,
+		"第一段",
+		`{ versions: { onOpen: (back) => { window.back = back; }, onClose: () => { window.back = null; } }, ${more} }`,
+		"https://folio.test",
+	);
+	for (const [i, name] of names.entries())
+		await page.evaluate(
+			([name, i]) => {
+				// biome-ignore lint/suspicious/noExplicitAny: the page's globals
+				const { a } = window as any;
+				a.setMarkdown(`第一段\n\n改了 ${i} 次`);
+				return a.saveVersion(name);
+			},
+			[name, i] as const,
+		);
+	await run(page, (w) => w.a.openHistory());
+	await expect(page.locator(".fo-versions-page.is-list")).toBeVisible();
+}
+const back = (page: Page) => run(page, (w) => w.back()) as Promise<boolean>;
+
+test("version history: every step back closes one thing, and the history last", async ({
+	page,
+}) => {
+	await openVersions(page, ["甲", "乙"]);
+	const list = page.locator(".fo-versions-page.is-list");
+	const version = page.locator(".fo-versions-page.is-version");
+	const menu = page.getByRole("menu");
+	const form = page.locator(".fo-versions-sheet input");
+
+	// For a host that lets a finger move the page: only while back takes it away.
+	const leaves = page.locator(".fo-versions-page[data-leaves]");
+	await expect(leaves).toHaveClass(/is-list/);
+	await list.getByRole("button", { name: "更多" }).tap();
+	await expect(menu).toBeVisible();
+	await expect(leaves).toHaveCount(0);
+	expect(await back(page)).toBe(false);
+	await expect(menu).toHaveCount(0);
+
+	await list.getByRole("button", { name: "更多" }).tap();
+	await page.getByRole("menuitem", { name: "多选" }).tap();
+	await expect(list.locator(".fo-versions-check")).not.toHaveCount(0);
+	expect(await back(page)).toBe(false);
+	await expect(list.locator(".fo-versions-check")).toHaveCount(0);
+
+	await list.locator(".fo-versions-pick", { hasText: "甲" }).tap();
+	await expect(version).toBeVisible();
+	await version.getByRole("button", { name: "更多" }).tap();
+	await page.getByRole("menuitem", { name: "命名和备注" }).tap();
+	await expect(form).toHaveValue("甲");
+	expect(await back(page)).toBe(false);
+	await expect(form).toHaveCount(0);
+	await expect(version).toBeVisible();
+	await expect(leaves).toHaveClass(/is-version/);
+
+	expect(await back(page)).toBe(false);
+	await expect(version).toHaveCount(0);
+	await expect(list).toBeVisible();
+	expect(await back(page)).toBe(true);
+	await expect(page.locator(".fo-versions")).toHaveCount(0);
+	expect(await run(page, (w) => w.back)).toBeNull();
+});
+
+test("version history: a tap beside an open menu only closes it", async ({
+	page,
+}) => {
+	await openVersions(page, ["甲", "乙"]);
+	await page.getByRole("button", { name: "更多" }).tap();
+	await expect(page.getByRole("menu")).toBeVisible();
+	const row = await page
+		.locator(".fo-versions-pick", { hasText: "甲" })
+		.boundingBox();
+	await page.touchscreen.tap((row?.x ?? 0) + 30, (row?.y ?? 0) + 20);
+	await expect(page.getByRole("menu")).toHaveCount(0);
+	await expect(page.locator(".is-version")).toHaveCount(0);
+});
+
+test("version history: the search field stays above the keyboard, and its text is a step back", async ({
+	page,
+}) => {
+	const names = Array.from({ length: 9 }, (_, i) => `第 ${i + 1} 稿`);
+	await openVersions(page, names);
+	const search = page.getByRole("searchbox");
+	await search.tap();
+	await keyboard(page, KEYBOARD);
+	const height = page.viewportSize()?.height ?? 0;
+	const bottom = async () => {
+		const box = await search.boundingBox();
+		return (box?.y ?? 0) + (box?.height ?? 0);
+	};
+	await expect.poll(bottom).toBeLessThanOrEqual(height - KEYBOARD);
+	expect(await bottom()).toBeGreaterThan(height - KEYBOARD - 60);
+	expect(
+		await search.evaluate((el) =>
+			Number.parseFloat(getComputedStyle(el).fontSize),
+		),
+	).toBeGreaterThanOrEqual(16);
+	await search.fill("第 3");
+	await expect(page.locator(".fo-versions-item-title")).toHaveText(["第 3 稿"]);
+	await keyboard(page, 0);
+
+	// From a version back to what was found, then to all of them.
+	await page.locator(".fo-versions-pick").tap();
+	await expect(page.locator(".is-version")).toBeVisible();
+	expect(await back(page)).toBe(false);
+	await expect(page.locator(".is-version")).toHaveCount(0);
+	await expect(search).toHaveValue("第 3");
+	expect(await back(page)).toBe(false);
+	await expect(search).toHaveValue("");
+	expect(await back(page)).toBe(true);
+});
+
+test("version history: a read-only document can be looked through, not changed", async ({
+	page,
+}) => {
+	await openVersions(page, ["甲"]);
+	await back(page);
+	// The page that is on its way out is still drawn for a moment.
+	await expect(page.locator(".fo-versions")).toHaveCount(0);
+	await run(page, (w) => w.a.update({ readOnly: true }));
+	await run(page, (w) => w.a.openHistory());
+	await expect(page.getByRole("button", { name: "保存版本" })).toHaveCount(0);
+	await page.getByRole("button", { name: "更多" }).tap();
+	await expect(page.getByRole("menuitemradio")).toHaveCount(4);
+	await expect(page.getByRole("menuitem")).toHaveCount(0);
+	expect(await back(page)).toBe(false);
+	await page.locator(".fo-versions-pick", { hasText: "甲" }).tap();
+	const version = page.locator(".is-version");
+	await expect(version.getByRole("button", { name: "对比" })).toBeVisible();
+	await expect(version.getByRole("button", { name: "恢复" })).toHaveCount(0);
+	await version.getByRole("button", { name: "更多" }).tap();
+	await expect(page.getByRole("menuitem")).toHaveText([
+		"对比方式",
+		"导出为 Markdown",
+	]);
 });

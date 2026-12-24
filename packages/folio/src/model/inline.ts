@@ -247,6 +247,16 @@ export function styleCss(m?: Marks): string {
 	return parts.join("; ");
 }
 
+/** Whether a size was chosen for some of the text. */
+export const hasSizes = (runs: Run[] = []) =>
+	runs.some((run) => run.marks?.size);
+
+/** The size chosen for how the text starts: what stands before it goes by it. */
+export function leadingSize(runs?: Run[]): string | undefined {
+	const size = runs?.find((run) => run.text)?.marks?.size;
+	return size && SAFE_CSS_VALUE.test(size) ? size : undefined;
+}
+
 /** Read the style marks back from a CSS declaration list. */
 export function parseStyleCss(
 	css: string,
@@ -266,8 +276,12 @@ export function parseStyleCss(
 	return out;
 }
 
-/** Render runs to the canonical inline HTML used inside editable blocks. */
-export function runsToHtml(runs: Run[] = []): string {
+/** The HTML inside editable blocks. A line through text goes by the size of the
+ * element that has it: among several sizes, each text has its own to draw it. */
+export const editableHtml = (runs: Run[]) => runsToHtml(runs, hasSizes(runs));
+
+/** Render runs to canonical inline HTML; `apart`: an element for each of them. */
+export function runsToHtml(runs: Run[] = [], apart = false): string {
 	let html = "";
 	for (const run of runs) {
 		let inner = escapeTextHtml(run.text);
@@ -280,6 +294,7 @@ export function runsToHtml(runs: Run[] = []): string {
 		const css = styleCss(m);
 		if (css)
 			inner = `<span data-fo="" style="${escapeHtml(css)}">${inner}</span>`;
+		else if (apart) inner = `<span data-fo="">${inner}</span>`;
 		if (m?.link) {
 			const href = escapeHtml(safeHref(m.link));
 			inner = `<a href="${href}" title="${href}">${inner}</a>`;

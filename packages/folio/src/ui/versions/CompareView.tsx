@@ -1,6 +1,7 @@
 import {
 	type KeyboardEvent,
 	memo,
+	type ReactNode,
 	useCallback,
 	useEffect,
 	useMemo,
@@ -42,6 +43,8 @@ const PRELOAD_ROWS = 120;
 const REFRESH_MS = 250;
 /** Narrower than this, two columns fall back to one. */
 export const SPLIT_MIN_WIDTH = 900;
+
+const UNFOLDED = { minFold: Number.POSITIVE_INFINITY };
 
 type BlockRow = Extract<CompareRow, { kind: "block" }>;
 type FoldRow = Extract<CompareRow, { kind: "fold" }>;
@@ -91,7 +94,7 @@ class RowContent {
 	}
 }
 
-function preloadHashes(comparison: Comparison): string[] {
+function preloadHashes(comparison: Comparison, unfolded: boolean): string[] {
 	const baseLive = Boolean(comparison.base.blocks);
 	const live = Boolean(comparison.target.blocks);
 	const hashes: string[] = [];
@@ -100,7 +103,7 @@ function preloadHashes(comparison: Comparison): string[] {
 		if (change.kind !== "removed" && !live) hashes.push(change.after.hash);
 	}
 	if (!live) {
-		const { rows } = buildRows(comparison);
+		const { rows } = buildRows(comparison, unfolded ? UNFOLDED : {});
 		for (const row of rows.slice(0, PRELOAD_ROWS)) {
 			if (row.kind !== "block") continue;
 			const side = row.side === "base" ? comparison.base : comparison.target;
@@ -203,7 +206,7 @@ const RowView = memo(function RowView({
 					: t("versions.revertBlock");
 	return (
 		<div
-			className={`fo-versions-row is-${status}${current ? " is-current" : ""}`}
+			className={`fo-versions-row is-${status}${current ? " is-current" : ""}${onRestore && change ? " can-restore" : ""}`}
 			data-row-key={row.key}
 			tabIndex={-1}
 		>
@@ -325,11 +328,26 @@ const FoldView = memo(function FoldView({
 	);
 });
 
+/** For what is around the comparison. */
+export interface CompareState {
+	/** The comparison is there. */
+	known: boolean;
+	/** The change last gone to, from 0, and how many there are. */
+	position: number;
+	total: number;
+	go(to: number): void;
+}
+
 export interface CompareViewProps {
 	host: VersionsHost;
 	controller: VersionController;
 	view: VersionsView & { selected: string };
 	readOnly: boolean;
+	/** Tools of a narrow page in place of the row of all of them; one column. */
+	frame?: {
+		top(state: CompareState): ReactNode;
+		bottom(state: CompareState): ReactNode;
+	};
 }
 
 /** The label of one side of a comparison. */
@@ -360,10 +378,15 @@ export function CompareView({
 	controller,
 	view,
 	readOnly,
+	frame,
 }: CompareViewProps) {
 	const runtime = useRuntime();
 	const { t, store, mac } = runtime;
-	const { selected, against, base, swapped, onlyChanges } = view;
+	const { selected, base } = view;
+	const preview = Boolean(frame) && view.preview;
+	const against = preview ? "itself" : view.against;
+	const swapped = !preview && view.swapped;
+	const onlyChanges = !preview && view.onlyChanges;
 	const formats = useMemo(() => dateFormats(t), [t]);
 	const [liveRevision, setLiveRevision] = useState(0);
 	const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -386,7 +409,7 @@ export function CompareView({
 		observer.observe(element);
 		return () => observer.disconnect();
 	}, []);
-	const split = view.layout === "split" && wide;
+	const split = !frame && view.layout === "split" && wide;
 
 	// Follow the document while comparing with it.
 	useEffect(() => {
@@ -411,6 +434,8 @@ export function CompareView({
 			let oldest = false;
 			if (against === "current")
 				comparison = await controller.compare(selected, null);
+			else if (against === "itself")
+				comparison = await controller.compare(selected, selected);
 			else if (against === "version" && otherVersion) {
 				// The older version goes first.
 				const [a, b] = await Promise.all([
@@ -427,7 +452,9 @@ export function CompareView({
 				comparison = await controller.compare(previous?.id ?? null, selected);
 			}
 			if (swapped) comparison = invertComparison(comparison);
-			await controller.comparer.content.load(preloadHashes(comparison));
+			await controller.comparer.content.load(
+				preloadHashes(comparison, against === "itself"),
+			);
 			if (active) setLoaded({ key: requestKey, comparison, oldest });
 		})().catch((reason: unknown) => {
 			if (active)
@@ -465,12 +492,13 @@ export function CompareView({
 		return buildRows(current.comparison, {
 			expanded,
 			onlyChanges,
+			...(preview ? UNFOLDED : {}),
 			indexOf:
 				liveBlocks && liveBlocks === store.state.blocks
 					? (id) => store.indexOf(id)
 					: undefined,
 		});
-	}, [current, expanded, onlyChanges, store]);
+	}, [current, expanded, onlyChanges, preview, store]);
 
 	// Row heights: estimates, replaced by measurements kept per row key.
 	const measured = useRef(new Map<string, number>());
@@ -627,7 +655,9 @@ export function CompareView({
 		return result;
 	}, [current]);
 	const alt = mac ? "⌥" : "Alt+";
-	const currentRow = position >= 0 ? (model?.changes[position] ?? -1) : -1;
+	// The only change of a narrow page needs no frame around it.
+	const framed = position >= 0 && !(frame && total === 1);
+	const currentRow = framed ? (model?.changes[position] ?? -1) : -1;
 
 	/** A missing block: ask for its content and draw a placeholder row. */
 	const pending = (key: string, hashes: Array<string | undefined>) => {
@@ -751,146 +781,157 @@ export function CompareView({
 		{ value: "previous", label: t("versions.previous") },
 	] as const;
 
+	const state: CompareState = {
+		known: Boolean(current),
+		position,
+		total,
+		go: (to) => go(to, true),
+	};
+
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: Alt+↑/↓ move between changes anywhere in the view
 		<div ref={rootRef} className="fo-versions-compare" onKeyDown={onKeyDown}>
-			<div className="fo-versions-compare-head">
-				<div
-					className="fo-segmented"
-					role="tablist"
-					aria-label={t("versions.compareWith")}
-				>
-					{againstTabs.map(({ value, label }) => (
-						<button
-							key={value}
-							type="button"
-							role="tab"
-							aria-selected={against === value}
-							className={against === value ? "on" : ""}
-							onClick={() => host.compareAgainst(value)}
-						>
-							{label}
-						</button>
-					))}
-					{base ? (
-						<span
-							className={`fo-versions-base-tab${against === "version" ? " on" : ""}`}
-						>
+			{frame ? (
+				frame.top(state)
+			) : (
+				<div className="fo-versions-compare-head">
+					<div
+						className="fo-segmented"
+						role="tablist"
+						aria-label={t("versions.compareWith")}
+					>
+						{againstTabs.map(({ value, label }) => (
 							<button
+								key={value}
 								type="button"
 								role="tab"
-								aria-selected={against === "version"}
-								onClick={() => host.compareWith(base)}
+								aria-selected={against === value}
+								className={against === value ? "on" : ""}
+								onClick={() => host.compareAgainst(value)}
 							>
-								{t("versions.baseVersion")}
+								{label}
 							</button>
+						))}
+						{base ? (
+							<span
+								className={`fo-versions-base-tab${against === "version" ? " on" : ""}`}
+							>
+								<button
+									type="button"
+									role="tab"
+									aria-selected={against === "version"}
+									onClick={() => host.compareWith(base)}
+								>
+									{t("versions.baseVersion")}
+								</button>
+								<button
+									type="button"
+									className="fo-versions-base-clear"
+									title={t("versions.clearBase")}
+									aria-label={t("versions.clearBase")}
+									onClick={() => host.compareWith(null)}
+								>
+									<VersionIcons.Close size={12} />
+								</button>
+							</span>
+						) : null}
+					</div>
+					<button
+						type="button"
+						className={`fo-icon-btn sm${swapped ? " on" : ""}`}
+						title={t("versions.swap")}
+						aria-label={t("versions.swap")}
+						aria-pressed={swapped}
+						onClick={() => host.swap()}
+					>
+						<VersionIcons.Swap size={16} />
+					</button>
+					<span className="fo-versions-head-sep" />
+					<div className="fo-segmented fo-versions-layout">
+						{(["split", "unified"] as const).map((layout) => (
 							<button
+								key={layout}
 								type="button"
-								className="fo-versions-base-clear"
-								title={t("versions.clearBase")}
-								aria-label={t("versions.clearBase")}
-								onClick={() => host.compareWith(null)}
+								aria-pressed={split === (layout === "split")}
+								className={split === (layout === "split") ? "on" : ""}
+								title={t(`versions.layouts.${layout}`)}
+								onClick={() => {
+									setAskedForTwo(layout === "split");
+									host.setLayout(layout);
+								}}
 							>
-								<VersionIcons.Close size={12} />
+								{layout === "split" ? (
+									<VersionIcons.Columns size={15} />
+								) : (
+									<VersionIcons.Rows size={15} />
+								)}
+								<span className="fo-versions-layout-label">
+									{t(`versions.layouts.${layout}`)}
+								</span>
 							</button>
+						))}
+					</div>
+					<label className="fo-versions-only">
+						<input
+							type="checkbox"
+							checked={onlyChanges}
+							onChange={(e) => host.setOnlyChanges(e.target.checked)}
+						/>
+						{t("versions.onlyChanges")}
+					</label>
+					{current ? (
+						<span className="fo-versions-summary">
+							<span>
+								{t("versions.summary", {
+									count: current.comparison.changes.length,
+								})}
+							</span>
+							{counts.added ? (
+								<span className="is-added">+{counts.added}</span>
+							) : null}
+							{counts.removed ? (
+								<span className="is-removed">−{counts.removed}</span>
+							) : null}
+							{counts.modified ? (
+								<span className="is-modified">~{counts.modified}</span>
+							) : null}
+							{counts.moved ? (
+								<span className="is-moved">↕{counts.moved}</span>
+							) : null}
 						</span>
 					) : null}
-				</div>
-				<button
-					type="button"
-					className={`fo-icon-btn sm${swapped ? " on" : ""}`}
-					title={t("versions.swap")}
-					aria-label={t("versions.swap")}
-					aria-pressed={swapped}
-					onClick={() => host.swap()}
-				>
-					<VersionIcons.Swap size={16} />
-				</button>
-				<span className="fo-versions-head-sep" />
-				<div className="fo-segmented fo-versions-layout">
-					{(["split", "unified"] as const).map((layout) => (
+					<div className="fo-versions-nav">
 						<button
-							key={layout}
 							type="button"
-							aria-pressed={split === (layout === "split")}
-							className={split === (layout === "split") ? "on" : ""}
-							title={t(`versions.layouts.${layout}`)}
-							onClick={() => {
-								setAskedForTwo(layout === "split");
-								host.setLayout(layout);
-							}}
+							className="fo-icon-btn sm"
+							disabled={position <= 0}
+							title={`${t("versions.prevChange")}  ${alt}↑`}
+							aria-label={t("versions.prevChange")}
+							onClick={() => go(position - 1, true)}
 						>
-							{layout === "split" ? (
-								<VersionIcons.Columns size={15} />
-							) : (
-								<VersionIcons.Rows size={15} />
-							)}
-							<span className="fo-versions-layout-label">
-								{t(`versions.layouts.${layout}`)}
-							</span>
+							<VersionIcons.ChevronUp size={16} />
 						</button>
-					))}
-				</div>
-				<label className="fo-versions-only">
-					<input
-						type="checkbox"
-						checked={onlyChanges}
-						onChange={(e) => host.setOnlyChanges(e.target.checked)}
-					/>
-					{t("versions.onlyChanges")}
-				</label>
-				{current ? (
-					<span className="fo-versions-summary">
-						<span>
-							{t("versions.summary", {
-								count: current.comparison.changes.length,
-							})}
+						<span className="fo-versions-position" aria-live="polite">
+							{total
+								? t("versions.position", { current: position + 1, total })
+								: current
+									? t("versions.noChanges")
+									: ""}
 						</span>
-						{counts.added ? (
-							<span className="is-added">+{counts.added}</span>
-						) : null}
-						{counts.removed ? (
-							<span className="is-removed">−{counts.removed}</span>
-						) : null}
-						{counts.modified ? (
-							<span className="is-modified">~{counts.modified}</span>
-						) : null}
-						{counts.moved ? (
-							<span className="is-moved">↕{counts.moved}</span>
-						) : null}
-					</span>
-				) : null}
-				<div className="fo-versions-nav">
-					<button
-						type="button"
-						className="fo-icon-btn sm"
-						disabled={position <= 0}
-						title={`${t("versions.prevChange")}  ${alt}↑`}
-						aria-label={t("versions.prevChange")}
-						onClick={() => go(position - 1, true)}
-					>
-						<VersionIcons.ChevronUp size={16} />
-					</button>
-					<span className="fo-versions-position" aria-live="polite">
-						{total
-							? t("versions.position", { current: position + 1, total })
-							: current
-								? t("versions.noChanges")
-								: ""}
-					</span>
-					<button
-						type="button"
-						className="fo-icon-btn sm"
-						disabled={!total || position >= total - 1}
-						title={`${t("versions.nextChange")}  ${alt}↓`}
-						aria-label={t("versions.nextChange")}
-						onClick={() => go(position + 1, true)}
-					>
-						<VersionIcons.ChevronDown size={16} />
-					</button>
+						<button
+							type="button"
+							className="fo-icon-btn sm"
+							disabled={!total || position >= total - 1}
+							title={`${t("versions.nextChange")}  ${alt}↓`}
+							aria-label={t("versions.nextChange")}
+							onClick={() => go(position + 1, true)}
+						>
+							<VersionIcons.ChevronDown size={16} />
+						</button>
+					</div>
 				</div>
-			</div>
-			{askedForTwo && !split ? (
+			)}
+			{askedForTwo && !split && !frame ? (
 				<p className="fo-versions-note">{t("versions.narrow")}</p>
 			) : null}
 			{current?.oldest && !swapped ? (
@@ -901,7 +942,7 @@ export function CompareView({
 					{t("versions.error", { message: error })}
 				</p>
 			) : null}
-			{labels ? (
+			{labels && !frame ? (
 				<div className={`fo-versions-columns${split ? " is-split" : ""}`}>
 					<div className="fo-versions-column is-base">
 						<span className="fo-versions-column-mark">−</span>
@@ -932,7 +973,7 @@ export function CompareView({
 				{model && content ? (
 					<RuntimeContext.Provider value={shadow}>
 						<VirtualList
-							key={layoutKey}
+							key={preview ? "itself" : layoutKey}
 							ref={listRef}
 							count={model.rows.length}
 							getKey={(index) => model.rows[index].key}
@@ -948,6 +989,7 @@ export function CompareView({
 					<div className="fo-versions-loading">{t("versions.loading")}</div>
 				)}
 			</div>
+			{frame?.bottom(state)}
 		</div>
 	);
 }

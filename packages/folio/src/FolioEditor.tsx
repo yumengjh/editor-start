@@ -778,6 +778,7 @@ function EditorRoot({
 				theme={theme}
 				skin={props.skin}
 				layout={props.layout === "compact" ? "compact" : "page"}
+				toolbar={props.toolbarPlacement ?? "top"}
 				handles={viewOptions.blockHandles && !viewOptions.readOnly}
 				divider={props.toolbarDivider !== false}
 				zoom={props.touchZoom}
@@ -895,6 +896,7 @@ function Frame({
 	theme,
 	skin,
 	layout,
+	toolbar,
 	handles,
 	divider,
 	zoom,
@@ -909,6 +911,7 @@ function Frame({
 	theme: Theme;
 	skin?: Skin;
 	layout: "page" | "compact";
+	toolbar: "top" | "bottom";
 	handles: boolean;
 	divider: boolean;
 	zoom: FolioOptions["touchZoom"];
@@ -950,6 +953,7 @@ function Frame({
 			data-theme={theme}
 			data-skin={look}
 			data-layout={layout}
+			data-toolbar={toolbar}
 			data-handles={handles ? "" : undefined}
 			data-divider={divider ? undefined : "none"}
 			data-mode={mode}

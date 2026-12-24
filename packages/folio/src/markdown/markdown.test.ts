@@ -205,6 +205,16 @@ describe("block markdown", () => {
 });
 
 describe("styles", () => {
+	it("a to-do's box goes by the size its text starts with", () => {
+		const html = (source: string) => serializeHtml(parseMarkdown(source));
+		expect(
+			html('- [x] <span style="font-size: 28px">big</span> rest'),
+		).toContain('checked style="font-size: 28px">');
+		expect(
+			html('- [ ] rest <span style="font-size: 28px">big</span>'),
+		).toContain('<input type="checkbox" disabled> rest');
+	});
+
 	it("round-trips colored, highlighted and sized text as <span style>", () => {
 		const md =
 			'a <span style="color: #e03e2d; background-color: #fff3b0">red **bold**</span> <span style="font-size: 20px">big</span>\n';

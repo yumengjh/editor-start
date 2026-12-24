@@ -4,3 +4,4 @@
  */
 export { floatGlass } from "./editor";
 export { type IconName, iconSvg, icons } from "./icons";
+export { fitSafeArea } from "./safeArea";

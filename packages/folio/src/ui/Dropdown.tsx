@@ -88,6 +88,7 @@ export function MenuItem({
 	label,
 	hint,
 	on,
+	checked,
 	danger,
 	disabled,
 	onClick,
@@ -96,14 +97,18 @@ export function MenuItem({
 	label: string;
 	hint?: ReactNode;
 	on?: boolean;
+	/** One of a few to choose from, or something to turn on. */
+	checked?: boolean;
 	danger?: boolean;
 	disabled?: boolean;
 	onClick(): void;
 }) {
 	return (
+		// biome-ignore lint/a11y/useAriaPropsSupportedByRole: only with the role that can be checked
 		<button
 			type="button"
-			role="menuitem"
+			role={checked === undefined ? "menuitem" : "menuitemradio"}
+			aria-checked={checked}
 			className={`fo-menu-item${on ? " on" : ""}${danger ? " danger" : ""}`}
 			disabled={disabled}
 			onMouseDown={keepFocus}

@@ -115,6 +115,31 @@ export function versionTitle(version: VersionInfo, t: Translate): string {
 	return t(`versions.triggers.${version.trigger ?? "idle"}`);
 }
 
+/** What there is to say about a version beside its name or time. */
+export function versionKind(version: VersionInfo, t: Translate): string {
+	return version.kind === "manual"
+		? t("versions.savedByHand")
+		: t(`versions.triggers.${version.trigger ?? "idle"}`);
+}
+
+/**
+ * How much longer or shorter each version is than the one before it, as far as
+ * that one is loaded; `complete` when nothing older is left.
+ */
+export function lengthChanges(
+	versions: readonly VersionInfo[],
+	complete: boolean,
+): Map<string, number> {
+	const changes = new Map<string, number>();
+	for (const [i, version] of versions.entries()) {
+		const before = versions[i + 1];
+		if (before)
+			changes.set(version.id, version.stats.chars - before.stats.chars);
+		else if (complete) changes.set(version.id, version.stats.chars);
+	}
+	return changes;
+}
+
 /** Date and time formatters in the interface language. */
 export function dateFormats(t: Translate) {
 	const locale = t("versions.locale");

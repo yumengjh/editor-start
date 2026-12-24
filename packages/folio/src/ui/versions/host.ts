@@ -79,6 +79,8 @@ export interface VersionsView {
 	readonly layout: CompareLayout;
 	/** Leave unchanged blocks out instead of folding them. */
 	readonly onlyChanges: boolean;
+	/** Read the version itself, without what has changed (where pages are narrow). */
+	readonly preview: boolean;
 	/** Versions outlive the page (IndexedDB) or only this session (memory). */
 	readonly persistent: boolean;
 	/** Bumps when the controller changes (connected, disconnected). */
@@ -146,6 +148,7 @@ export class VersionsHost {
 			against: "current",
 			base: null,
 			swapped: false,
+			preview: false,
 			...readPreferences(settings.storageKey),
 			persistent: Boolean(settings.storageKey ?? settings.kv),
 			generation: 0,
@@ -183,6 +186,7 @@ export class VersionsHost {
 			against: "current",
 			base: null,
 			swapped: false,
+			preview: false,
 		});
 	}
 
@@ -199,14 +203,32 @@ export class VersionsHost {
 		this.setView({ selected });
 	}
 
+	/** From one version back to all of them. */
+	showList() {
+		const { against } = this.view;
+		this.setView({
+			selected: null,
+			against: against === "version" ? "current" : against,
+			base: null,
+			swapped: false,
+		});
+	}
+
+	setPreview(preview: boolean) {
+		this.setView({ preview });
+	}
+
 	compareAgainst(against: "current" | "previous") {
 		this.setView({ against, swapped: false });
 	}
 
-	/** Closes what is open in the history, such as a menu; false when nothing is. */
+	/**
+	 * Closes what is open in the history, such as a menu, or goes from a version
+	 * back to the list; false when there is nothing of the kind.
+	 */
 	closeInner: (() => boolean) | null = null;
 
-	/** A step back: out of a menu or the like first. Returns whether the history closed. */
+	/** A step back: out of a menu, a version's page or the like first. Returns whether the history closed. */
 	back(): boolean {
 		if (this.closeInner?.()) return false;
 		this.close();

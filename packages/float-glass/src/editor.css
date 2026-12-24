@@ -260,6 +260,18 @@
 	~ * {
 	--fg-bottom: calc(82px + var(--ui-safe-bottom));
 }
+.folio[data-skin="float-glass"][data-toolbar="top"]:not([data-layout="compact"])
+	> .fo-format-toolbar
+	~ * {
+	--fg-top: var(--ui-room-top, calc(68px + var(--ui-safe-top)));
+	--fg-bottom: var(--ui-room-bottom, calc(28px + var(--ui-safe-bottom)));
+}
+.folio[data-skin="float-glass"][data-toolbar="top"]:not([data-layout="compact"])
+	> .fo-topbar
+	~ .fo-format-toolbar
+	~ * {
+	--fg-top: calc(120px + var(--ui-safe-top));
+}
 /* Text runs behind the islands, and the caret never stops under them. */
 .folio[data-skin="float-glass"] .fo-scroller {
 	scroll-padding: var(--fg-top) 0 var(--fg-bottom);
@@ -457,6 +469,29 @@
 	backdrop-filter: var(--ui-blur);
 	font-family: var(--ui-font);
 }
+/* `toolbarPlacement: "top"`: in the row of the page's own buttons. What those
+   take at the sides is --ui-tools-left and --ui-tools-right. */
+.folio[data-skin="float-glass"][data-toolbar="top"]:not([data-layout="compact"])
+> .fo-format-toolbar {
+	--left: calc(var(--ui-tools-left, 12px) + var(--ui-safe-left));
+	--right: calc(var(--ui-tools-right, 12px) + var(--ui-safe-right));
+	top: calc(12px + var(--ui-safe-top));
+	right: var(--right);
+	bottom: auto;
+	left: var(--left);
+	max-width: calc(100% - var(--left) - var(--right));
+	height: 44px;
+	border-radius: 22px;
+}
+/* With a header it is the second row, as wide as there is room. */
+.folio[data-skin="float-glass"][data-toolbar="top"]:not(
+		[data-layout="compact"]
+	) > .fo-topbar
+	~ .fo-format-toolbar {
+	--left: calc(12px + var(--ui-safe-left));
+	--right: calc(12px + var(--ui-safe-right));
+	top: calc(64px + var(--ui-safe-top));
+}
 /* The tools slide, the glass stays; they fade out over the ends. */
 .folio[data-skin="float-glass"] .fo-format-toolbar-inner {
 	--fade: linear-gradient(
@@ -600,7 +635,10 @@
 	color: var(--ui-accent);
 }
 /* What they open is above them. */
-.folio[data-skin="float-glass"]:not([data-layout="compact"]) .fo-format-toolbar
+.folio[data-skin="float-glass"]:not(
+		[data-layout="compact"],
+		[data-toolbar="top"]
+	) .fo-format-toolbar
 	:is(.fo-chevron-btn > svg, .fo-caret, .fo-type-current > svg) {
 	transform: rotate(180deg);
 }
@@ -662,7 +700,8 @@
 }
 /* What the tools leave free at the side. */
 .folio[data-skin="float-glass"]:not(
-		[data-layout="compact"]
+		[data-layout="compact"],
+		[data-toolbar="top"]
 	) > .fo-format-toolbar
 	~ .fo-statusbar {
 	max-width: calc(50% - 558px);
@@ -681,7 +720,10 @@
 /* The count goes first, then all of it. That something was not saved is always
    said. */
 @container folio (max-width: 1399px) {
-	.folio[data-skin="float-glass"]:not([data-layout="compact"])
+	.folio[data-skin="float-glass"]:not(
+			[data-layout="compact"],
+			[data-toolbar="top"]
+		)
 		> .fo-format-toolbar
 		~ .fo-statusbar
 		> :not(.fo-save-state) {
@@ -689,7 +731,10 @@
 	}
 }
 @container folio (max-width: 1279px) {
-	.folio[data-skin="float-glass"]:not([data-layout="compact"])
+	.folio[data-skin="float-glass"]:not(
+			[data-layout="compact"],
+			[data-toolbar="top"]
+		)
 		> .fo-format-toolbar
 		~ .fo-statusbar {
 		max-width: calc(100% - 24px);
@@ -700,13 +745,56 @@
 		-webkit-backdrop-filter: none;
 		backdrop-filter: none;
 	}
-	.folio[data-skin="float-glass"]:not([data-layout="compact"])
+	.folio[data-skin="float-glass"]:not(
+			[data-layout="compact"],
+			[data-toolbar="top"]
+		)
 		> .fo-format-toolbar
 		~ .fo-statusbar
 		> :not(.fo-save-state.error) {
 		display: none;
 	}
-	.folio[data-skin="float-glass"]:not([data-layout="compact"])
+	.folio[data-skin="float-glass"]:not(
+			[data-layout="compact"],
+			[data-toolbar="top"]
+		)
+		> .fo-format-toolbar
+		~ .fo-statusbar
+		> .error {
+		height: 36px;
+		padding: 0 14px;
+		border-radius: 18px;
+		background: var(--ui-glass);
+		box-shadow: var(--fg-island);
+		-webkit-backdrop-filter: var(--ui-blur);
+		backdrop-filter: var(--ui-blur);
+	}
+}
+/* With the tools at the top it has the row to itself, until it would lie on
+   the text. */
+@container folio (max-width: 1039px) {
+	.folio[data-skin="float-glass"][data-toolbar="top"]:not(
+			[data-layout="compact"]
+		)
+		> .fo-format-toolbar
+		~ .fo-statusbar {
+		padding: 0;
+		background: none;
+		box-shadow: none;
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+	}
+	.folio[data-skin="float-glass"][data-toolbar="top"]:not(
+			[data-layout="compact"]
+		)
+		> .fo-format-toolbar
+		~ .fo-statusbar
+		> :not(.fo-save-state.error) {
+		display: none;
+	}
+	.folio[data-skin="float-glass"][data-toolbar="top"]:not(
+			[data-layout="compact"]
+		)
 		> .fo-format-toolbar
 		~ .fo-statusbar
 		> .error {
@@ -1645,8 +1733,11 @@
 		max-width: calc(100% - 24px);
 		margin: 0;
 	}
-	.folio[data-skin="float-glass"] > .fo-topbar ~ .fo-find {
-		top: calc(64px + var(--ui-safe-top));
+	.folio[data-skin="float-glass"] > .fo-topbar ~ .fo-find,
+	.folio[data-skin="float-glass"][data-toolbar="top"]
+		> .fo-format-toolbar
+		~ .fo-find {
+		top: calc(var(--fg-top) - 4px);
 	}
 	.folio[data-skin="float-glass"] .fo-find .fo-find-input.fo-find-input {
 		font-size: 15px;
@@ -1698,8 +1789,11 @@
 	inset-inline-end: 12px;
 	max-width: calc(100% - 24px);
 }
-.folio[data-skin="float-glass"] > .fo-topbar ~ .fo-load-notice.floating {
-	inset-block-start: calc(64px + var(--ui-safe-top));
+.folio[data-skin="float-glass"] > .fo-topbar ~ .fo-load-notice.floating,
+.folio[data-skin="float-glass"][data-toolbar="top"]
+	> .fo-format-toolbar
+	~ .fo-load-notice.floating {
+	inset-block-start: calc(var(--fg-top) - 4px);
 }
 
 /* Files held over the page: it steps back, and one island says what happens. */
@@ -1984,7 +2078,7 @@
 	content: none;
 }
 .folio[data-skin="float-glass"] .fo-todo-box {
-	border-radius: 5px;
+	border-radius: calc(var(--fo-todo-size) * 0.3);
 }
 .folio[data-skin="float-glass"] .fo-tb-callout {
 	border-radius: 14px;
@@ -2283,11 +2377,11 @@
 	input {
 	-webkit-appearance: none;
 	appearance: none;
-	width: 1rem;
-	height: 1rem;
-	margin: 0 0.5rem 0 0;
+	width: 1em;
+	height: 1em;
+	margin: 0 0.5em 0 0;
 	border: 1.5px solid var(--fo-border-strong);
-	border-radius: 5px;
+	border-radius: 0.3em;
 	vertical-align: -0.15em;
 }
 :is(
@@ -2935,36 +3029,320 @@
 		height: 40px;
 	}
 }
-@container folio (max-width: 720px) {
-	.folio[data-skin="float-glass"] .fo-versions-side {
-		width: auto;
-		max-height: 44%;
-		margin: 0 12px calc(12px + var(--ui-safe-bottom));
+/* Where there is room for one thing only: a page with all versions, and one with
+   a version. Their tools are islands, as on the pages of an app. */
+.folio[data-skin="float-glass"] .fo-versions.is-paged {
+	--fo-ver-push: var(--ui-push);
+	--fo-safe-top: var(--ui-safe-top);
+	--fo-safe-right: var(--ui-safe-right);
+	--fo-safe-bottom: var(--ui-safe-bottom);
+	--fo-safe-left: var(--ui-safe-left);
+	/* What the islands take at both ends. */
+	--room-top: calc(68px + var(--ui-safe-top));
+	--room-bottom: calc(74px + var(--ui-safe-bottom));
+	animation: none;
+}
+.folio[data-skin="float-glass"] .fo-versions-top {
+	position: absolute;
+	top: 0;
+	right: 0;
+	left: 0;
+	padding: calc(12px + var(--ui-safe-top)) calc(12px + var(--ui-safe-right)) 0
+		calc(12px + var(--ui-safe-left));
+	border: 0;
+	pointer-events: none;
+}
+/* The clock stays readable over what scrolls behind it. */
+.folio[data-skin="float-glass"] .fo-versions-top::before {
+	position: absolute;
+	inset: 0 0 auto;
+	height: calc(var(--ui-safe-top) + 8px);
+	background: linear-gradient(var(--ui-paper) 40%, transparent);
+	content: "";
+}
+.folio[data-skin="float-glass"]
+	.fo-versions-top
+	> :is(button, .fo-versions-heading),
+.folio[data-skin="float-glass"]
+	.fo-versions-bottom
+	> :is(.fo-versions-search, .fo-versions-switch, .fo-versions-bulk-delete) {
+	box-sizing: border-box;
+	border-radius: 22px;
+	background: var(--ui-glass);
+	box-shadow: var(--fg-island);
+	-webkit-backdrop-filter: var(--ui-blur);
+	backdrop-filter: var(--ui-blur);
+	pointer-events: auto;
+}
+.folio[data-skin="float-glass"] .fo-versions-top > .fo-icon-btn {
+	position: relative;
+	width: 44px;
+	padding: 0;
+}
+.folio[data-skin="float-glass"]
+	.fo-versions-top
+	> .fo-icon-btn[aria-expanded="true"] {
+	z-index: 2;
+	color: var(--ui-accent);
+}
+.folio[data-skin="float-glass"] .fo-versions-top > .fo-icon-btn svg {
+	width: 23px;
+	height: 23px;
+}
+.folio[data-skin="float-glass"] .fo-versions-heading {
+	flex: 0 1 auto;
+	height: 44px;
+	margin: 0 auto;
+	padding: 4px 18px 0;
+}
+.folio[data-skin="float-glass"] .fo-versions-heading h2 {
+	font-size: 15px;
+	font-weight: var(--ui-strong);
+	line-height: 19px;
+}
+.folio[data-skin="float-glass"] .fo-versions-heading p {
+	color: var(--ui-soft);
+	font-size: 12px;
+	line-height: 16px;
+}
+.folio[data-skin="float-glass"] .fo-versions-heading .fo-versions-position {
+	color: inherit;
+	font-size: inherit;
+}
+.folio[data-skin="float-glass"] .fo-versions-bottom {
+	position: absolute;
+	right: calc(12px + var(--ui-safe-right));
+	bottom: max(
+		14px,
+		var(--ui-safe-bottom),
+		calc(var(--fo-ver-keyboard, 0px) + 10px)
+	);
+	left: calc(12px + var(--ui-safe-left));
+	max-width: 640px;
+	margin-inline: auto;
+	padding: 0;
+	border: 0;
+	background: none;
+	pointer-events: none;
+	transform: none;
+}
+.folio[data-skin="float-glass"] .fo-versions-bottom > * {
+	pointer-events: auto;
+}
+.folio[data-skin="float-glass"] .is-paged .fo-versions-search {
+	gap: 9px;
+	height: 48px;
+	padding: 0 2px 0 15px;
+	border-radius: 24px;
+}
+.folio[data-skin="float-glass"] .is-paged .fo-versions-search:focus-within {
+	box-shadow: var(--fg-island);
+}
+.folio[data-skin="float-glass"] .is-paged .fo-versions-search input {
+	font-size: 16px;
+}
+.folio[data-skin="float-glass"] .is-paged .fo-versions-save {
+	width: 48px;
+	height: 48px;
+	padding: 0;
+	border-radius: 24px;
+	box-shadow: var(--ui-shadow);
+}
+.folio[data-skin="float-glass"] .is-paged .fo-versions-save svg {
+	width: 23px;
+	height: 23px;
+}
+.folio[data-skin="float-glass"] .fo-versions-switch {
+	height: 48px;
+	padding: 0 4px;
+	border-radius: 24px;
+}
+.folio[data-skin="float-glass"] .fo-versions-switch .fo-segmented {
+	padding: 0;
+	border-radius: 20px;
+	background: none;
+}
+.folio[data-skin="float-glass"] .fo-versions-switch .fo-segmented button {
+	height: 40px;
+	padding: 0 14px;
+	border-radius: 20px;
+	font-size: 15px;
+}
+.folio[data-skin="float-glass"] .fo-versions-switch .fo-segmented button.on {
+	background: var(--ui-press);
+	box-shadow: none;
+}
+.folio[data-skin="float-glass"] .is-paged .fo-versions-switch .fo-icon-btn {
+	border-radius: 22px;
+}
+.folio[data-skin="float-glass"] .is-paged .fo-versions-switch .fo-icon-btn svg {
+	width: 22px;
+	height: 22px;
+}
+.folio[data-skin="float-glass"] .is-paged .fo-versions-restore {
+	height: 48px;
+	padding: 0 22px;
+	border-radius: 24px;
+	box-shadow: var(--ui-shadow);
+	font-size: 16px;
+}
+@media (max-width: 359px) {
+	.folio[data-skin="float-glass"] .fo-versions-switch .fo-segmented button {
+		padding: 0 9px;
+		font-size: 14px;
 	}
-	.folio[data-skin="float-glass"] .fo-versions-columns,
-	.folio[data-skin="float-glass"] .fo-versions-columns.is-split {
-		padding-inline: 12px;
+	.folio[data-skin="float-glass"] .is-paged .fo-versions-restore {
+		padding: 0 16px;
 	}
-	.folio[data-skin="float-glass"] .fo-versions-column-when {
-		display: none;
-	}
-	/* From change to change first; the rest slides in. */
-	.folio[data-skin="float-glass"] .fo-versions-nav {
-		order: -1;
-		margin: 0 0 0 -4px;
-	}
-	.folio[data-skin="float-glass"] .fo-versions-layout-label {
-		display: none;
-	}
-	/* Beside the text there, not over it. */
-	.folio[data-skin="float-glass"]
-	.fo-versions-row:has(> .fo-versions-row-restore) {
-		padding-right: 44px;
-	}
-	.folio[data-skin="float-glass"] .fo-versions-row-restore {
-		top: 4px;
-		right: 4px;
-	}
+}
+.folio[data-skin="float-glass"] .is-paged .fo-versions-bulk-delete {
+	height: 48px;
+	padding: 0 24px;
+	border-radius: 24px;
+	font-size: 16px;
+}
+.folio[data-skin="float-glass"] .is-paged .fo-versions-notice {
+	border-radius: 22px;
+	background: var(--ui-toast);
+	color: var(--ui-toast-ink);
+	font-size: 14px;
+}
+
+.folio[data-skin="float-glass"] .is-paged .fo-versions-list {
+	padding-top: var(--room-top);
+	padding-bottom: calc(
+		22px +
+		max(var(--room-bottom), var(--fo-ver-keyboard, 0px) + 58px)
+	);
+	scroll-padding: var(--room-top) 0 var(--room-bottom);
+}
+.folio[data-skin="float-glass"] .fo-versions-page-title {
+	padding: 0 6px;
+	font-size: 32px;
+}
+.folio[data-skin="float-glass"] .is-paged .fo-versions-page-note {
+	padding: 0 6px;
+	color: var(--ui-soft);
+	font-size: 14px;
+}
+.folio[data-skin="float-glass"] .fo-versions-filtered {
+	background: var(--ui-tint);
+	color: var(--ui-accent);
+	font-size: 14px;
+}
+.folio[data-skin="float-glass"] .is-paged .fo-versions-day,
+.folio[data-skin="float-glass"] .is-paged .fo-versions-day:first-child {
+	margin: 20px 0 8px;
+	padding: 0 6px;
+	font-size: 14px;
+}
+.folio[data-skin="float-glass"] .fo-versions-card {
+	overflow: hidden;
+	border-radius: 14px;
+	background: var(--ui-card);
+}
+.folio[data-skin="float-glass"] .fo-versions-card > * + * {
+	border-top: 0.5px solid var(--ui-line);
+}
+.folio[data-skin="float-glass"]
+	.is-paged
+	:is(.fo-versions-item, .fo-versions-pick, .fo-versions-run) {
+	border-radius: 0;
+}
+.folio[data-skin="float-glass"] .is-paged .fo-versions-pick {
+	gap: 12px;
+	padding: 9px 14px;
+}
+.folio[data-skin="float-glass"] .is-paged .fo-versions-item-title {
+	font-size: 16px;
+}
+.folio[data-skin="float-glass"] .is-paged .fo-versions-item-meta {
+	font-size: 13px;
+}
+.folio[data-skin="float-glass"] .is-paged .fo-versions-run {
+	height: auto;
+	padding: 0 14px;
+	color: var(--ui-ink);
+	font-size: 15px;
+}
+.folio[data-skin="float-glass"] .is-paged .fo-versions-check {
+	width: 22px;
+	height: 22px;
+}
+.folio[data-skin="float-glass"] .is-paged .fo-versions-blank {
+	color: var(--ui-soft);
+	font-size: 15px;
+}
+
+.folio[data-skin="float-glass"]
+	.is-paged
+	.fo-versions-view
+	> .fo-versions-scroller {
+	padding-top: calc(10px + var(--room-top));
+	padding-bottom: max(30vh, 24px + var(--room-bottom));
+	scroll-padding: calc(8px + var(--room-top)) 0 calc(8px + var(--room-bottom));
+}
+.folio[data-skin="float-glass"]
+	.is-paged
+	.fo-versions-compare
+	> :is(.fo-versions-note, .fo-versions-error) {
+	margin: calc(8px + var(--room-top)) 0 0;
+}
+.folio[data-skin="float-glass"]
+	.is-paged
+	:is(.fo-versions-note, .fo-versions-error)
+	~ .fo-versions-view
+	> .fo-versions-scroller {
+	padding-top: 12px;
+	scroll-padding-top: 12px;
+}
+
+.folio[data-skin="float-glass"] .fo-versions-veil {
+	background: var(--ui-veil);
+}
+.folio[data-skin="float-glass"] .fo-versions-sheet {
+	padding: 18px 16px 16px;
+	border-radius: 26px;
+	background: var(--ui-solid);
+	box-shadow: var(--fg-island);
+	color: var(--ui-ink);
+}
+.folio[data-skin="float-glass"] .fo-versions-sheet-title {
+	font-size: 17px;
+	font-weight: var(--ui-strong);
+}
+.folio[data-skin="float-glass"] .fo-versions-sheet .fo-versions-input {
+	height: 44px;
+	border-radius: 14px;
+	font-size: 16px;
+}
+.folio[data-skin="float-glass"]
+	.fo-versions-sheet
+	.fo-versions-input.fo-versions-note-input {
+	min-height: 72px;
+	padding: 10px 12px;
+}
+.folio[data-skin="float-glass"]
+	.is-paged
+	.fo-versions-form-actions
+	.fo-text-btn {
+	height: 44px;
+	border-radius: 22px;
+	font-size: 16px;
+}
+.folio[data-skin="float-glass"] .fo-versions-choices {
+	scrollbar-width: none;
+}
+.folio[data-skin="float-glass"] .fo-versions-choices::-webkit-scrollbar {
+	display: none;
+}
+.folio[data-skin="float-glass"] .fo-versions-sheet .fo-versions-card {
+	background: var(--ui-fill);
+}
+.folio[data-skin="float-glass"] .fo-versions-choice {
+	padding: 0 14px;
+	color: var(--ui-ink);
+	font-size: 16px;
 }
 
 /* -------------------------------- compact ------------------------------- */
@@ -2991,7 +3369,6 @@
 	padding: 0 5px;
 }
 .folio[data-skin="float-glass"][data-layout="compact"] .fo-format-toolbar {
-	order: 1;
 	height: 44px;
 	padding: 0;
 	overflow: hidden;
@@ -3029,7 +3406,6 @@
 	scroll-padding: 8px 0;
 }
 .folio[data-skin="float-glass"][data-layout="compact"] .fo-statusbar {
-	order: 2;
 	height: 28px;
 	padding: 0 9px 6px;
 	color: var(--ui-soft);

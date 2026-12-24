@@ -610,6 +610,206 @@ test("exports a version as Markdown", async ({ page }) => {
 	expect(await readFile(path, "utf8")).toBe(original);
 });
 
+test.describe("on a phone", () => {
+	test.use({ hasTouch: true });
+	const PHONE = { width: 390, height: 674 };
+	const list = (page: Page) => page.locator(".fo-versions-page.is-list");
+	const version = (page: Page) => page.locator(".fo-versions-page.is-version");
+	const pick = (page: Page, name: string) =>
+		list(page).locator(".fo-versions-pick", { hasText: name }).tap();
+
+	/** "Base", then three changes, seen with little room. */
+	async function phoneHistory(page: Page) {
+		await freshEditor(page);
+		await setDocument(page, BASE);
+		await openHistory(page);
+		await saveNamedVersion(page, "Base");
+		await closeHistory(page);
+		await editDocument(page);
+		await page.setViewportSize(PHONE);
+		await openHistory(page);
+		await expect(list(page)).toBeVisible();
+	}
+
+	test("the list fills the page, a tap opens a version, and back leads to the list", async ({
+		page,
+	}) => {
+		await phoneHistory(page);
+		// Nothing is chosen, and nothing else is on the page.
+		await expect(version(page)).toHaveCount(0);
+		await expect(page.locator(".fo-versions-side")).toHaveCount(0);
+		await expect(page.getByRole("searchbox")).toHaveCount(0);
+
+		await pick(page, "Base");
+		await expect(version(page).getByRole("heading").first()).toHaveText("Base");
+		await expect(page.locator(".fo-versions-position")).toHaveText("1 / 3");
+		await version(page).getByRole("button", { name: "下一处改动" }).tap();
+		await expect(page.locator(".fo-versions-position")).toHaveText("2 / 3");
+		// Past the last one it starts over.
+		await version(page).getByRole("button", { name: "下一处改动" }).tap();
+		await version(page).getByRole("button", { name: "下一处改动" }).tap();
+		await expect(page.locator(".fo-versions-position")).toHaveText("1 / 3");
+		await expect(
+			version(page).locator(".fo-versions-row.is-removed"),
+		).toHaveText(/Beta paragraph/);
+
+		// The text has the page: only the islands' height is taken from it.
+		const box = await version(page).locator(".fo-versions-view").boundingBox();
+		expect(box?.height).toBeGreaterThan(PHONE.height - 130);
+
+		await version(page).getByRole("button", { name: "版本历史" }).tap();
+		await expect(version(page)).toHaveCount(0);
+		await expect(list(page)).toBeVisible();
+	});
+
+	test("preview shows the version as it was, without marks", async ({
+		page,
+	}) => {
+		await phoneHistory(page);
+		await pick(page, "Base");
+		await version(page).getByRole("button", { name: "预览" }).tap();
+		const rows = version(page).locator(".fo-versions-row");
+		await expect(rows).toHaveText([
+			"Title",
+			"Alpha paragraph",
+			"Beta paragraph",
+			"Gamma paragraph",
+		]);
+		await expect(
+			version(page).locator(".fo-versions-mark, .fo-versions-row-restore"),
+		).toHaveCount(0);
+		await version(page).getByRole("button", { name: "对比" }).tap();
+		await expect(page.locator(".fo-versions-position")).toHaveText("1 / 3");
+	});
+
+	test("one block or the whole version is restored", async ({ page }) => {
+		await phoneHistory(page);
+		await pick(page, "Base");
+		const removed = version(page).locator(".fo-versions-row.is-removed");
+		await removed.locator(".fo-versions-row-restore").tap();
+		await expect(removed).toHaveCount(0);
+		await expect(page.locator(".fo-versions-position")).toHaveText("1 / 2");
+
+		page.once("dialog", (dialog) => dialog.accept());
+		await version(page).getByRole("button", { name: "恢复" }).last().tap();
+		await expect(page.locator(".fo-versions")).toHaveCount(0);
+		await expect(page.locator(".fo-blocks .fo-blk")).toHaveText([
+			"Title",
+			"Alpha paragraph",
+			"Beta paragraph",
+			"Gamma paragraph",
+		]);
+	});
+
+	test("saving, naming, keeping and filtering", async ({ page }) => {
+		await phoneHistory(page);
+		await page.getByRole("button", { name: "保存版本" }).tap();
+		await page.locator(".fo-versions-sheet input").fill("Second");
+		await page.getByRole("button", { name: "保存", exact: true }).tap();
+		const titles = list(page).locator(".fo-versions-item-title");
+		await expect(titles).toHaveText(["Second", "Base"]);
+		// How much longer it is than the one before.
+		await expect(
+			list(page).locator(".fo-versions-item-meta").first(),
+		).toHaveText(/手动保存 · [+−]\d+ 字$/);
+
+		await pick(page, "Second");
+		const menu = (name: string) =>
+			version(page)
+				.getByRole("button", { name: "更多" })
+				.tap()
+				.then(() => page.getByRole("menuitem", { name }).tap());
+		await menu("命名和备注");
+		await page.locator(".fo-versions-sheet textarea").fill("for Ana");
+		await page.getByRole("button", { name: "保存", exact: true }).tap();
+		await menu("保留此版本");
+		await version(page).getByRole("button", { name: "版本历史" }).tap();
+		await expect(titles.first().locator(".fo-versions-pinned")).toBeVisible();
+		await expect(
+			list(page).locator(".fo-versions-item-meta").first(),
+		).toContainText("for Ana");
+
+		await list(page).getByRole("button", { name: "更多" }).tap();
+		const kept = page.getByRole("menuitemradio", { name: "已保留" });
+		await expect(kept).toHaveAttribute("aria-checked", "false");
+		await kept.tap();
+		await expect(titles).toHaveText(["Second"]);
+		await list(page).getByRole("button", { name: "只看已保留" }).tap();
+		await expect(titles).toHaveCount(2);
+	});
+
+	test("compares with another version, chosen in a sheet", async ({ page }) => {
+		await phoneHistory(page);
+		await page.getByRole("button", { name: "保存版本" }).tap();
+		await page.locator(".fo-versions-sheet input").fill("Second");
+		await page.keyboard.press("Enter");
+		await pick(page, "Second");
+		await expect(page.locator(".fo-versions-position")).toHaveText("没有改动");
+		await version(page).getByRole("button", { name: "更多" }).tap();
+		await page.getByRole("menuitem", { name: "对比方式" }).tap();
+		await page.getByRole("switch", { name: "仅看改动" }).tap();
+		await page.getByRole("radio", { name: "Base" }).tap();
+		await expect(version(page).locator(".fo-versions-heading")).toContainText(
+			"对比Base",
+		);
+		await expect(page.locator(".fo-versions-position")).toHaveText("1 / 3");
+		await expect(version(page).locator(".fo-versions-row")).toHaveCount(3);
+		// Another version starts from the document again.
+		await version(page).getByRole("button", { name: "版本历史" }).tap();
+		await pick(page, "Base");
+		await expect(version(page).locator(".fo-versions-heading")).toContainText(
+			"对比当前文档",
+		);
+	});
+
+	test("deletes one from its page, and several from the list", async ({
+		page,
+	}) => {
+		await freshEditor(page);
+		await openHistory(page);
+		for (const name of ["One", "Two", "Three"])
+			await saveNamedVersion(page, name);
+		await closeHistory(page);
+		await page.setViewportSize(PHONE);
+		await openHistory(page);
+		await pick(page, "Two");
+		await version(page).getByRole("button", { name: "更多" }).tap();
+		page.once("dialog", (dialog) => dialog.accept());
+		await page.getByRole("menuitem", { name: "删除版本" }).tap();
+		await expect(version(page)).toHaveCount(0);
+		const items = list(page).locator(".fo-versions-item");
+		await expect(items).toHaveCount(2);
+
+		await list(page).getByRole("button", { name: "更多" }).tap();
+		await page.getByRole("menuitem", { name: "多选" }).tap();
+		await pick(page, "One");
+		await expect(list(page).getByRole("heading").first()).toHaveText(
+			"已选 1 个",
+		);
+		await page.getByRole("button", { name: "全选" }).tap();
+		page.once("dialog", (dialog) => dialog.accept());
+		await page.getByRole("button", { name: "删除", exact: true }).tap();
+		await expect(items).toHaveCount(0);
+		await expect(list(page)).toContainText("还没有版本");
+	});
+
+	test("Escape goes back step by step, and a wide window shows both side by side", async ({
+		page,
+	}) => {
+		await phoneHistory(page);
+		await pick(page, "Base");
+		await expect(version(page)).toBeVisible();
+		await page.keyboard.press("Escape");
+		await expect(version(page)).toHaveCount(0);
+		await expect(list(page).locator(".fo-versions-pick")).toBeFocused();
+		await pick(page, "Base");
+		await page.setViewportSize({ width: 1280, height: 720 });
+		await expect(page.locator(".fo-versions-side")).toBeVisible();
+		await expect(page.locator(".fo-versions-item.on")).toContainText("Base");
+		await expect(list(page)).toHaveCount(0);
+	});
+});
+
 interface PerfResult {
 	blocks: number;
 	mode: string;

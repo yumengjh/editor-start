@@ -573,6 +573,11 @@ export interface FolioOptions {
 	/** Formatting toolbar: true (default items), false, or your own item list. */
 	toolbar?: boolean | ToolbarItem[];
 	/**
+	 * Where the formatting toolbar is: over the text or under it. Default "top";
+	 * a skin may have its own default.
+	 */
+	toolbarPlacement?: "top" | "bottom";
+	/**
 	 * Toolbar above the phone keyboard. "auto" (default) shows it on devices
 	 * whose main pointer is a finger, where it replaces the floating toolbar
 	 * and, on narrow screens, the formatting toolbar. `true` always shows it,

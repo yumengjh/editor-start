@@ -22,7 +22,7 @@
 	--fo-primary: #0066cc;
 	--fo-sel: rgba(0, 102, 204, 0.16);
 	--fo-code-bg: #f6f6f8;
-	--fo-inline-code: #c2410c;
+	--fo-inline-code: var(--fo-text);
 	--fo-danger: #d70015;
 	--fo-callout-note: #f1f5ff;
 	--fo-callout-note-fg: #2f6bd9;
@@ -54,7 +54,6 @@
 	--fo-primary: #4ba3ff;
 	--fo-sel: rgba(75, 163, 255, 0.28);
 	--fo-code-bg: #1c1c1f;
-	--fo-inline-code: #ff9f6b;
 	--fo-danger: #ff6369;
 	--fo-callout-note: #1a2233;
 	--fo-callout-note-fg: #7aaeff;
@@ -87,7 +86,6 @@
 		--fo-primary: #4ba3ff;
 		--fo-sel: rgba(75, 163, 255, 0.28);
 		--fo-code-bg: #1c1c1f;
-		--fo-inline-code: #ff9f6b;
 		--fo-danger: #ff6369;
 		--fo-callout-note: #1a2233;
 		--fo-callout-note-fg: #7aaeff;
@@ -352,7 +350,10 @@
 	list-style: none;
 	padding-left: 0.4em;
 }
+/* As large as the text next to it. */
 .fo-preview .task-list input {
+	width: 0.85em;
+	height: 0.85em;
 	margin-right: 0.45em;
 	accent-color: var(--fo-primary);
 }

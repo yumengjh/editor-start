@@ -275,6 +275,7 @@ export const FolioEditor = defineComponent({
 | `placeholder` | 空段落的提示文字，如 `"写下你的评论…"`；`false` 关闭所有提示（标题、列表、引用等也不显示）；运行中可用 `update()` 修改。其他块的提示文字用 `messages.placeholder` 改 | 内置 |
 | `header` | 顶栏：`true`（默认项）/ `false` / 自定义项数组 | `true` |
 | `toolbar` | 格式工具栏：`true` / `false` / 自定义项数组 | `true` |
+| `toolbarPlacement` | 格式工具栏在正文上方还是下方：`"top"` / `"bottom"`；运行中可以改 | `"top"`，外观可以有自己的默认值 |
 | `statusbar` | 底部状态栏 | `true` |
 | `logo` | 顶栏 Logo：SVG 字符串 / React 元素 / `false` | 内置 |
 | `readOnly` | 只读 | `false` |
@@ -995,7 +996,7 @@ const { html } = renderToHtml({ markdown }, { shell: true, scroller: "window" })
 
 在应用入口导入 `@yumg/yueditor/render.css`。通过静态文件部署时，用 `<link rel="stylesheet" href="/folio/render.css">` 加载库产物。样式作用于 `.folio-view` 根元素及其 `.fo-preview` 正文。
 
-根元素的 `data-theme` 可选 `light`、`dark` 和 `auto`，默认的 `auto` 跟随系统主题。在根元素上可以覆盖 `--fo-bg`、`--fo-text`、`--fo-primary`、`--fo-border` 和 `--fo-font-sans` 等变量。使用 `data-font="serif"` 时，正文采用 `--fo-font-serif`，代码继续采用 `--fo-font-mono`。
+根元素的 `data-theme` 可选 `light`、`dark` 和 `auto`，默认的 `auto` 跟随系统主题。在根元素上可以覆盖 `--fo-bg`、`--fo-text`、`--fo-primary`、`--fo-border` 和 `--fo-font-sans` 等变量。使用 `data-font="serif"` 时，正文采用 `--fo-font-serif`，代码继续采用 `--fo-font-mono`。行内代码的颜色和正文相同，想突出时设置 `--fo-inline-code`。
 
 ```css
 .folio-view.article-body {
@@ -1112,6 +1113,7 @@ createEditor(el, {
 - **存储**：设置了 `storageKey` 时存在 IndexedDB（按 `storageKey` 分库），刷新后还在；不设置时只存在内存里，关闭页面就没有了。块按内容去重，只保存改动过的部分。手动版本、命名过的版本和标记为保留的版本一直保留；其余自动版本一天之内的全部保留，更早的每小时（一周内）、每天（30 天内）、每周各留最新的一个。
 - **存进自己的数据库**：默认每个 `storageKey` 一个 IndexedDB 数据库。文档很多的应用可以把版本都放进一个自己的存储，见下面。
 - **历史面板**：版本按天分组，新的在前；连续的（未命名、未保留的）自动版本折叠在一起。可以保存当前文档（可命名），按名称和备注搜索，按“全部 / 已命名 / 自动 / 已保留”筛选。每个版本（自动版本也一样）都可以命名、写备注、保留（不会被自动清理）、导出为 Markdown、设为对比基准、删除；“多选”可以一次删除多个版本。给自动版本命名后，它和手动版本一样一直保留。
+- **窄的编辑器和手机**：宽度不到 720px，或者触屏上高度不到 480px（手机横过来）时，历史面板是前后两页。第一页是所有版本，写着名称或时间、怎么来的、比前一个版本多了或少了多少字；筛选和“多选”在“⋯”里，满 8 个版本才有搜索框。点一个版本进入第二页，在“预览”（这个版本原来的样子）和“对比”之间切换；命名、保留、导出、删除在“⋯”里，和哪个版本对比、仅看改动、对调新旧在其中的“对比方式”里。对比只用单栏。
 - **对比**：默认把选中的版本和当前文档对比，也可以和上一个版本对比；把另一个版本“设为对比基准”后，对比这两个版本（旧的在左），“交换左右”对调两边。有两种布局，按编辑器记住上次的选择（存在 `localStorage`，键为 `<storageKey>:versions:prefs`）：
   - **双栏**：左边是旧的一边，右边是新的一边，两栏顶部写着版本名和时间，按块逐行对齐、一起滚动。新增的块左边留空、右边标 `+`，删除的块右边留空、左边标 `−`，修改的块两边都标 `~`（左边标出删掉的文字，右边标出新加的文字），移动的块两边标 `↕` 并写出移到 / 移自第几块。宽度不到 900px 时自动改成单栏，这时点“双栏”会说明宽度不够。
   - **单栏**：新增的块标绿、`+`，删除的块标红并加删除线、`−`，修改的块标 `~` 并在行内标出增删。
@@ -1152,7 +1154,8 @@ createEditor("#editor", {
 - 不打开编辑器也能列出、删除版本，用 `@yumg/yueditor/versions` 的 `StoredVersionStore`。删除文档时，它的版本要由应用删除。
 - 同步时传了 `versions: true`，版本在服务端，`store` 不起作用。
 - 除了编辑器，还有别的东西在写这个 `store` 时（比如[同步版本历史](#同步版本历史)），用 `changes: (listener) => 取消` 把新增、改动、删除的版本告诉编辑器，打开着的历史面板会跟着变。每次渲染传同一个函数。
-- `onOpen`、`onClose` 和存在哪里无关，可以单独用。`close()` 先关历史面板里开着的菜单、输入框和“多选”，没有这些时才关面板，返回值说明面板是否关了。
+- `onOpen`、`onClose` 和存在哪里无关，可以单独用。`close()` 每次退一步，返回值说明面板是否关了：先关开着的菜单、输入框和“多选”；分成两页时，再从一个版本回到列表，然后清空搜索的文字；最后才关面板。
+- 宿主自己做边缘滑动返回时：退一步会让哪一页离开，那一页就有 `data-leaves` 属性（`.fo-versions [data-leaves]`），它的前一个元素是下面的那一页。让它跟着手指移动，松手后调用 `close()`；已经移到外面的页面不会再播一次离开的动画。没有这个属性时，退一步只是关掉菜单之类，不要移动页面。
 
 ## 自定义
 
@@ -1227,7 +1230,9 @@ const paper: Skin = {
 | --- | --- |
 | `name` | 样式挂靠的名字。编辑器根元素和它的浮层容器都有 `data-skin="…"` |
 | `icons` | 按名字替换内置图标，没写的照旧。内容是 `<svg viewBox="0 0 24 24">` 里面的部分，用 `currentColor` 描边。名字见类型 `IconName`，版本历史的图标也包括在内。内容会原样插入页面，不要放用户提供的文字 |
-| `defaults` | 这套外观需要的配置：`header` `toolbar` `imageToolbar` `logo` `statusbar` `toolbarDivider` `keyboardToolbar` `keyboardPanels` `keyboardPullDown`。宿主自己传了的以宿主为准；宿主写 `true` 时用外观给的列表 |
+| `defaults` | 这套外观需要的配置：`header` `toolbar` `toolbarPlacement` `imageToolbar` `logo` `statusbar` `toolbarDivider` `keyboardToolbar` `keyboardPanels` `keyboardPullDown`。宿主自己传了的以宿主为准；宿主写 `true` 时用外观给的列表 |
+
+编辑器根元素上的 `data-toolbar` 是 `top` 或 `bottom`，`data-layout` 是 `page` 或 `compact`。贴着屏幕边的东西用 `--fo-safe-top` `--fo-safe-right` `--fo-safe-bottom` `--fo-safe-left` 让开刘海和底部横条，不直接写 `env()`：宿主知道得更准时，会在页面上写 `--safe-area-inset-top` 等四个变量（Capacitor 在安卓上就是这样）。
 
 菜单和面板的位置、动画由样式决定，编辑器提供这些变量，写在 `[data-skin="…"]` 上即可：
 
@@ -1324,6 +1329,7 @@ Markdown 没有下划线、颜色、字号、对齐的语法，Folio 用在其�
 
 - 下划线：`<u>文字</u>`（快捷键 `Ctrl/⌘ + U`）
 - 文字颜色 / 背景色 / 字号：`<span style="color: #245bdb; background-color: #ffd00059; font-size: 19px">文字</span>`
+  待办的勾选框和文字一样大：跟着正文字号，开头的文字单独选了字号就跟那个字号
 - 图片宽度 / 对齐：`<img src="a.png" alt="说明" width="50%">`，靠左或靠右时外面加 `<p align="right">`；没有调整过的图片仍是 `![说明](a.png)`，单独设置的图片说明写在标题里：`![替代文字](a.png "说明")`
 - 贴纸：`<img src="…" alt="名字" width="40%" data-sticker="free x=0.5 y=0.2 rotate=12">`，其他渲染器当普通图片显示，位置和角度能读回来
 - 附件：`<a href="…" download="报告.pdf" data-size="20480">报告.pdf</a>`

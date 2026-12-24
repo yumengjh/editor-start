@@ -1,5 +1,6 @@
 import {
 	type KeyboardEvent as ReactKeyboardEvent,
+	type RefObject,
 	useEffect,
 	useLayoutEffect,
 	useMemo,
@@ -9,8 +10,10 @@ import {
 import type { VersionController } from "../../versions/integration/controller";
 import type { VersionInfo } from "../../versions/store/versionStore";
 import { useRuntime } from "../context";
+import { Leaving } from "../floating";
 import { CompareView } from "./CompareView";
 import { dateFormats, versionTitle } from "./format";
+import { HistoryPages } from "./HistoryPages";
 import { HistoryPanel, useVersionList } from "./HistoryPanel";
 import type { VersionsHost, VersionsView } from "./host";
 import { VersionIcons } from "./icons";
@@ -25,7 +28,11 @@ function trapFocus(e: ReactKeyboardEvent<HTMLElement>) {
 		container.querySelectorAll<HTMLElement>(
 			"button:not(:disabled), input:not(:disabled), textarea:not(:disabled), [href], [tabindex]:not([tabindex='-1'])",
 		),
-	).filter((element) => element.getClientRects().length > 0);
+	).filter(
+		(element) =>
+			element.getClientRects().length > 0 &&
+			getComputedStyle(element).visibility !== "hidden",
+	);
 	if (!items.length) return;
 	const first = items[0];
 	const last = items[items.length - 1];
@@ -37,6 +44,38 @@ function trapFocus(e: ReactKeyboardEvent<HTMLElement>) {
 		e.preventDefault();
 		first.focus();
 	}
+}
+
+/** Narrower than this, the list and a version are pages of their own. */
+const PAGES_BELOW = 720;
+/** So does a phone on its side: wide, with little height to share. */
+const LOW = 480;
+const NOTICE_MS = 4000;
+
+/** Whether there is only room for one thing at a time; null before measuring. */
+function usePaged(ref: RefObject<HTMLElement | null>) {
+	const [paged, setPaged] = useState<boolean | null>(null);
+	useLayoutEffect(() => {
+		const element = ref.current;
+		if (!element) return;
+		let width = -1;
+		const measure = () => {
+			// A keyboard takes from the height, and is no reason to change.
+			if (element.clientWidth === width) return;
+			width = element.clientWidth;
+			setPaged(
+				width <= PAGES_BELOW ||
+					(element.clientHeight <= LOW &&
+						window.matchMedia("(pointer: coarse)").matches),
+			);
+		};
+		measure();
+		if (typeof ResizeObserver === "undefined") return;
+		const observer = new ResizeObserver(measure);
+		observer.observe(element);
+		return () => observer.disconnect();
+	}, [ref]);
+	return paged;
 }
 
 /** The open history overlay. Loaded on first open (see entry.tsx). */
@@ -51,7 +90,7 @@ export function OpenOverlay({
 	view: VersionsView;
 	confirm(message: string): Promise<boolean>;
 }) {
-	const { t, options, store } = useRuntime();
+	const { t, options, store, root } = useRuntime();
 	const readOnly = options.readOnly;
 	const list = useVersionList(controller);
 	const ref = useRef<HTMLDivElement>(null);
@@ -59,9 +98,12 @@ export function OpenOverlay({
 	const [busy, setBusy] = useState(false);
 	const formats = useMemo(() => dateFormats(t), [t]);
 	const { selected } = view;
+	const paged = usePaged(ref);
+	const ready = paged !== null;
 
 	// Move focus in, and give it back on close.
 	useLayoutEffect(() => {
+		if (!ready) return;
 		const previous =
 			document.activeElement instanceof HTMLElement
 				? document.activeElement
@@ -72,7 +114,7 @@ export function OpenOverlay({
 		return () => {
 			if (previous?.isConnected) previous.focus({ preventScroll: true });
 		};
-	}, []);
+	}, [ready]);
 
 	// Inputs of read-only blocks (code language, image caption) report a
 	// selection change as rows mount while scrolling; keep those events from
@@ -94,9 +136,9 @@ export function OpenOverlay({
 	const listed = list.versions.find((v) => v.id === selected) ?? null;
 	const [fetched, setFetched] = useState<VersionInfo | null>(null);
 	useEffect(() => {
-		if (list.loading) return;
+		if (list.loading || !ready) return;
 		if (selected === null) {
-			if (list.versions.length) host.select(list.versions[0].id);
+			if (list.versions.length && !paged) host.select(list.versions[0].id);
 			return;
 		}
 		if (listed) return;
@@ -109,8 +151,24 @@ export function OpenOverlay({
 		return () => {
 			active = false;
 		};
-	}, [host, controller, selected, listed, list.loading, list.versions]);
+	}, [
+		host,
+		controller,
+		selected,
+		listed,
+		list.loading,
+		list.versions,
+		ready,
+		paged,
+	]);
 	const info = listed ?? (fetched?.id === selected ? fetched : null);
+
+	// Over a page it goes by itself.
+	useEffect(() => {
+		if (!paged || !notice) return;
+		const timer = setTimeout(() => setNotice(null), NOTICE_MS);
+		return () => clearTimeout(timer);
+	}, [paged, notice]);
 
 	const restore = async () => {
 		if (!selected || busy) return;
@@ -130,84 +188,113 @@ export function OpenOverlay({
 	const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
 		if (e.key === "Escape" && !e.defaultPrevented) {
 			e.preventDefault();
-			host.close();
+			if (paged) host.back();
+			else host.close();
 		} else if (e.key === "Tab") trapFocus(e);
 	};
 
-	return (
+	const overlay = (
 		<div
 			ref={ref}
-			className="fo-versions"
+			className={`fo-versions${paged ? " is-paged" : ""}`}
 			role="dialog"
 			aria-modal="true"
 			aria-label={t("versions.title")}
 			onKeyDown={onKeyDown}
 		>
-			<div className="fo-versions-bar">
-				<button
-					type="button"
-					className="fo-icon-btn"
-					data-autofocus=""
-					title={`${t("versions.close")}  Esc`}
-					aria-label={t("versions.close")}
-					onClick={() => host.close()}
-				>
-					<VersionIcons.Back size={18} />
-				</button>
-				<h2 className="fo-versions-title">{t("versions.title")}</h2>
-				{info ? (
-					<span className="fo-versions-current">
-						<span className="fo-versions-current-name">
-							{versionTitle(info, t)}
-						</span>
-						<span className="fo-versions-current-when">
-							{formats.full(info.createdAt)}
-						</span>
-					</span>
-				) : null}
-				<span className="fo-versions-grow" />
-				{notice ? (
-					<output className="fo-versions-notice">{notice}</output>
-				) : null}
-				{selected && !readOnly ? (
-					<button
-						type="button"
-						className="fo-text-btn primary fo-versions-restore"
-						disabled={busy}
-						onClick={() => void restore()}
-					>
-						<VersionIcons.Restore size={15} />
-						{t("versions.restore")}
-					</button>
-				) : null}
-			</div>
-			<div className="fo-versions-body">
-				<main className="fo-versions-main">
-					{selected ? (
-						<CompareView
-							host={host}
-							controller={controller}
-							view={{ ...view, selected }}
-							readOnly={readOnly}
-						/>
-					) : (
-						<div className="fo-versions-empty">
-							<VersionIcons.History size={28} />
-							<p>
-								{list.loading ? t("versions.loading") : t("versions.select")}
-							</p>
-						</div>
-					)}
-				</main>
-				<HistoryPanel
+			{paged ? (
+				<HistoryPages
+					root={ref}
 					host={host}
 					controller={controller}
 					view={view}
 					list={list}
+					info={info}
 					readOnly={readOnly}
+					notice={notice}
+					busy={busy}
+					onRestore={() => void restore()}
 					confirm={confirm}
 				/>
-			</div>
+			) : null}
+			{paged === false ? (
+				<>
+					<div className="fo-versions-bar">
+						<button
+							type="button"
+							className="fo-icon-btn"
+							data-autofocus=""
+							title={`${t("versions.close")}  Esc`}
+							aria-label={t("versions.close")}
+							onClick={() => host.close()}
+						>
+							<VersionIcons.Back size={18} />
+						</button>
+						<h2 className="fo-versions-title">{t("versions.title")}</h2>
+						{info ? (
+							<span className="fo-versions-current">
+								<span className="fo-versions-current-name">
+									{versionTitle(info, t)}
+								</span>
+								<span className="fo-versions-current-when">
+									{formats.full(info.createdAt)}
+								</span>
+							</span>
+						) : null}
+						<span className="fo-versions-grow" />
+						{notice ? (
+							<output className="fo-versions-notice">{notice}</output>
+						) : null}
+						{selected && !readOnly ? (
+							<button
+								type="button"
+								className="fo-text-btn primary fo-versions-restore"
+								disabled={busy}
+								onClick={() => void restore()}
+							>
+								<VersionIcons.Restore size={15} />
+								{t("versions.restore")}
+							</button>
+						) : null}
+					</div>
+					<div className="fo-versions-body">
+						<main className="fo-versions-main">
+							{selected ? (
+								<CompareView
+									host={host}
+									controller={controller}
+									view={{ ...view, selected }}
+									readOnly={readOnly}
+								/>
+							) : (
+								<div className="fo-versions-empty">
+									<VersionIcons.History size={28} />
+									<p>
+										{list.loading
+											? t("versions.loading")
+											: t("versions.select")}
+									</p>
+								</div>
+							)}
+						</main>
+						<HistoryPanel
+							host={host}
+							controller={controller}
+							view={view}
+							list={list}
+							readOnly={readOnly}
+							confirm={confirm}
+						/>
+					</div>
+				</>
+			) : null}
 		</div>
+	);
+	return root.current ? (
+		<Leaving of={ref} layer={root.current}>
+			{overlay}
+		</Leaving>
+	) : (
+		overlay
 	);
 }

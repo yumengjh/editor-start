@@ -5,6 +5,7 @@ import {
 	dateFormats,
 	exportFileName,
 	historyRows,
+	lengthChanges,
 	matchesFilter,
 	versionTitle,
 } from "./format";
@@ -151,5 +152,22 @@ describe("named, pinned, filtered and exported versions", () => {
 			"Plan v2 final 2026-12-09 1200.md",
 		);
 		expect(exportFileName("  ", NOON)).toBe("version 2026-12-09 1200.md");
+	});
+});
+
+describe("how much a version changed", () => {
+	const chars = (id: string, count: number) =>
+		version(id, NOON, "auto", { stats: { blocks: 1, chars: count } });
+	const versions = [chars("c", 12), chars("b", 20), chars("a", 20)];
+
+	it("is the difference to the version before it", () => {
+		expect([...lengthChanges(versions, true)]).toEqual([
+			["c", -8],
+			["b", 0],
+			["a", 20],
+		]);
+	});
+	it("is not known while an older one is still to load", () => {
+		expect(lengthChanges(versions, false).has("a")).toBe(false);
 	});
 });

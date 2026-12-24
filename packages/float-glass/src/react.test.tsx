@@ -17,11 +17,24 @@ import {
 	ToastHost,
 	UiProvider,
 } from "./react";
+import { reachesEdges } from "./safeArea";
 
 const file = (path: string) =>
 	readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
 const css = file("./ui.css").replace(/\/\*[\s\S]*?\*\//g, "");
 const nothing = () => {};
+
+describe("the safe area", () => {
+	it("is the page's in an app, and in a browser that says so", () => {
+		expect(reachesEdges(47, 844, 844)).toBe(true);
+		// Safari: its bar is over the page, and it says 0.
+		expect(reachesEdges(0, 664, 844)).toBe(true);
+	});
+
+	it("is not the page's between the bars of Chrome on iOS", () => {
+		expect(reachesEdges(47, 674, 844)).toBe(false);
+	});
+});
 
 describe("ui.css", () => {
 	it("only has classes of its own", () => {

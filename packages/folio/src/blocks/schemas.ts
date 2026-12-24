@@ -1,5 +1,5 @@
 import { encodeHref, escapeLineStarts } from "../markdown/inline";
-import { escapeHtml, textOf } from "../model/inline";
+import { escapeHtml, leadingSize, textOf } from "../model/inline";
 import {
 	type AttachmentProps,
 	figureCss,
@@ -304,8 +304,10 @@ registerSchema<{ indent: number; checked: boolean }>({
 	list: { marker: () => "-" },
 	toMarkdown: (b, ctx) =>
 		`[${b.props.checked ? "x" : " "}] ${ctx.inline(b.content)}`,
-	toHtml: (b, ctx) =>
-		`<input type="checkbox" disabled${b.props.checked ? " checked" : ""}> ${ctx.inlineHtml(b.content)}`,
+	toHtml: (b, ctx) => {
+		const size = leadingSize(b.content);
+		return `<input type="checkbox" disabled${b.props.checked ? " checked" : ""}${size ? ` style="font-size: ${size}"` : ""}> ${ctx.inlineHtml(b.content)}`;
+	},
 });
 
 /* ------------------------------------------------------------------ */
