@@ -1229,6 +1229,34 @@
 	width: 100%;
 }
 
+/* Lines of code: the same dots, a few of them. */
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-line-colors {
+	padding: 14px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-line-colors-title {
+	padding: 0 0 12px;
+	color: var(--ui-soft);
+	font-size: 13px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-line-colors
+	.fo-swatches {
+	grid-template-columns: repeat(5, 30px);
+	gap: 14px;
+	margin: 0;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-line-colors
+	button.fo-swatch {
+	width: 30px;
+	height: 30px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-line-colors
+	.fo-color-reset {
+	margin: 10px -8px -8px;
+}
+
 /* The size of a table. */
 :is(.folio, .folio-layer)[data-skin="float-glass"] .fo-table-menu {
 	min-width: 0;

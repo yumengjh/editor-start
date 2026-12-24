@@ -6,6 +6,15 @@ import {
 	languageLabel,
 	searchLanguages,
 } from "./languages";
+import {
+	cleanMarks,
+	type LineMark,
+	lineColors,
+	moveMarks,
+	readMarks,
+	setMark,
+	writeMarks,
+} from "./marks";
 import { tokenizeCode } from "./tokenize";
 
 /** `keyword:const` and so on, for the colored pieces only. */
@@ -33,8 +42,28 @@ describe("what stands after the ```", () => {
 		expect(parseFenceInfo('js title="to wrap it" {1,3} wrap')).toEqual({
 			language: "js",
 			wrap: true,
-			meta: 'title="to wrap it" {1,3}',
+			marks: [
+				{ from: 1, to: 1, color: "yellow" },
+				{ from: 3, to: 3, color: "yellow" },
+			],
+			meta: 'title="to wrap it"',
 		});
+		expect(parseFenceInfo("ts{1, 3-4} ins={6} collapsed")).toEqual({
+			language: "ts",
+			collapsed: true,
+			marks: [
+				{ from: 1, to: 1, color: "yellow" },
+				{ from: 3, to: 4, color: "yellow" },
+				{ from: 6, to: 6, color: "green" },
+			],
+		});
+		expect(parseFenceInfo("ins={2}")).toEqual({
+			language: "",
+			marks: [{ from: 2, to: 2, color: "green" }],
+		});
+		// Not lines, so it is somebody else's.
+		for (const meta of ["{a}", "{0}", "{4-2}", "{,}", "foo={1}", "{1"])
+			expect(parseFenceInfo(`js ${meta}`)).toEqual({ language: "js", meta });
 	});
 
 	it("writes them back the same", () => {
@@ -43,11 +72,97 @@ describe("what stands after the ```", () => {
 			"ts",
 			"ts showLineNumbers",
 			"showLineNumbers=false wrap",
-			'js wrap=false title="a b" {1}',
+			'js wrap=false {1} title="a b"',
+			"ts showLineNumbers collapsed {1,3-5} ins={7} del={8} blue={9} purple={2}",
+			"collapsed",
+			"{1}",
+			"{.python}",
 		])
 			expect(fenceInfo(parseFenceInfo(info))).toBe(info);
 		// Without a language the rest would be read as one.
-		expect(fenceInfo({ language: "", meta: "{1}" })).toBe("text {1}");
+		expect(fenceInfo({ language: "", meta: "{a}" })).toBe("text {a}");
+	});
+});
+
+describe("lines with a background", () => {
+	const mark = (from: number, to: number, color: LineMark["color"]) => ({
+		from,
+		to,
+		color,
+	});
+
+	it("keeps them sorted, apart and joined", () => {
+		let marks = setMark([], 2, 6, "yellow");
+		marks = setMark(marks, 4, 4, "red");
+		expect(writeMarks(marks)).toBe("{2-3,5-6} del={4}");
+		expect(setMark(marks, 4, 4, "yellow")).toEqual([mark(2, 6, "yellow")]);
+		expect(setMark(marks, 1, 5)).toEqual([mark(6, 6, "yellow")]);
+		expect(readMarks(writeMarks(marks))).toEqual(marks);
+		expect(readMarks("")).toBeUndefined();
+	});
+
+	it("takes nothing odd from outside", () => {
+		expect(cleanMarks("x")).toBeUndefined();
+		expect(
+			cleanMarks([
+				null,
+				{ from: 0, to: 1, color: "red" },
+				{ from: 2, to: 1, color: "red" },
+				{ from: 1, to: 1, color: '"><b>' },
+				{ from: 3, to: 3, color: "red", more: 1 },
+			]),
+		).toEqual([mark(3, 3, "red")]);
+		// A range far beyond the code costs nothing.
+		expect(lineColors([mark(1, 999_999_999, "blue")], 2)).toEqual([
+			"blue",
+			"blue",
+		]);
+	});
+
+	/** `|` is where the edit ends; the marked lines start with `*` on both sides. */
+	const edit = (before: string, after: string) => {
+		const read = (text: string) => {
+			const lines = text.split("\n");
+			return {
+				text: lines.map((l) => l.replace(/^\*/, "")).join("\n"),
+				marked: lines.flatMap((l, i) => (/^\|?\*/.test(l) ? [i + 1] : [])),
+			};
+		};
+		const from = read(before);
+		const to = read(after);
+		const caret = to.text.indexOf("|");
+		const marks = from.marked.reduce<LineMark[]>(
+			(all, line) => setMark(all, line, line, "yellow"),
+			[],
+		);
+		const moved = moveMarks(marks, from.text, to.text.replace("|", ""), caret);
+		expect(
+			lineColors(moved, to.text.split("\n").length).flatMap((c, i) =>
+				c ? [i + 1] : [],
+			),
+		).toEqual(to.marked);
+	};
+
+	it("stay with their text", () => {
+		// Typing in a line.
+		edit("a\n*b\nc", "a\n*bx|\nc");
+		edit("a\n*b\nc", "a\n*|\nc");
+		// Enter at the end of the line above, before the line, in it, after it.
+		edit("a\n*b\nc", "a\n|\n*b\nc");
+		edit("a\n*b\nc", "a\n\n*|b\nc");
+		edit("a\n*bb\nc", "a\n*b\n*|b\nc");
+		edit("a\n*b\nc", "a\n*b\n|\nc");
+		edit("*b", "*b\n|");
+		// Between two marked lines the new one is marked.
+		edit("*a\n*b\nc", "*a\n*|\n*b\nc");
+		// Lines gone above, the marked one gone, and joined with the one above.
+		edit("a\nb\n*c", "a|\n*c");
+		edit("a\n*b\nc", "a\n|c");
+		edit("a\n*b\nc", "a|b\nc");
+		edit("\n*b\nc", "*|b\nc");
+		// Several lines indented at once, and pasted above.
+		edit("a\n*b\n*c\nd", "a\n*  b\n*  c|\nd");
+		edit("*a", "x\ny\n*|a");
 	});
 });
 

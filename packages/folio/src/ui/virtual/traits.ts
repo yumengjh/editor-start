@@ -29,6 +29,7 @@ export function traitsOf(block: Block): ItemTraits {
 			lines,
 		};
 	}
+	if (type === "code" && props.collapsed === true) return { type: "folded" };
 	if (type === "code" && typeof props.code === "string")
 		return { type, lines: lineBreaks(props.code) + 1 };
 	if (type === "table" && Array.isArray(props.rows))

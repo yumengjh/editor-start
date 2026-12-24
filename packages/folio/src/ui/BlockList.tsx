@@ -91,6 +91,8 @@ export function BlockList(props: Props) {
 	const [dragIds, setDragIds] = useState<readonly string[]>([]);
 	const cancelDrag = useRef<(() => void) | undefined>(undefined);
 	const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null);
+	const menuOf = useRef<string | undefined>(undefined);
+	menuOf.current = menu?.id;
 	const overlay = useRef<HTMLDivElement>(null);
 	const [textSelection] = useState(() => new TextSelectionController(store));
 	const touchPress = useRef(false);
@@ -407,6 +409,8 @@ export function BlockList(props: Props) {
 			).getBoundingClientRect();
 			cancelDrag.current?.();
 			const { shiftKey } = e;
+			// A second click closes it.
+			const wasOpen = menuOf.current === id;
 			cancelDrag.current = startBlockDrag({
 				store,
 				id,
@@ -435,7 +439,7 @@ export function BlockList(props: Props) {
 					if (text && at >= text.startIndex && at <= text.endIndex)
 						textSelection.toBlockSelection();
 					else if (!store.isSelected(id)) store.select([id]);
-					setMenu({ id, rect: handleRect });
+					setMenu(wasOpen ? null : { id, rect: handleRect });
 				},
 			});
 		},

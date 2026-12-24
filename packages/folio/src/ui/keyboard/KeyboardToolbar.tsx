@@ -31,7 +31,7 @@ import {
 	setBlocksType,
 	targetBlockIds,
 } from "../../store/commands";
-import { indentCode } from "../CodeArea";
+import { indentCode, insertAtCaret } from "../CodeArea";
 import { CustomButton } from "../CustomButton";
 import { useEditor, useRuntime } from "../context";
 import { keepFocus } from "../Dropdown";
@@ -539,7 +539,8 @@ export default function KeyboardToolbar({
 		}
 		if (!fieldOf(root.current)) focusEnd(store);
 		const field = fieldOf(root.current);
-		if (field) richControllers.get(field)?.insertText(emoji);
+		if (field instanceof HTMLTextAreaElement) insertAtCaret(field, emoji);
+		else if (field) richControllers.get(field)?.insertText(emoji);
 	};
 	const insert = (item: SlashItem) => {
 		if (item.action) return openPanel("emoji");

@@ -426,6 +426,52 @@
 	background: var(--fo-danger);
 	transform: rotate(-45deg);
 }
+/* Lines of code: the few backgrounds there are, stronger than on the line. */
+.fo-menu.fo-line-colors {
+	min-width: 0;
+	padding: 0.6rem;
+}
+.fo-line-colors-title {
+	padding: 0 0.15rem 0.45rem;
+	color: var(--fo-text-2);
+	font-size: 0.75rem;
+}
+.fo-line-colors .fo-swatches {
+	grid-template-columns: repeat(5, 1.75rem);
+	justify-content: space-between;
+	margin-bottom: 0.35rem;
+}
+.fo-line-colors button.fo-swatch {
+	width: 1.75rem;
+	height: 1.75rem;
+	border: 0;
+	border-radius: 50%;
+}
+.fo-swatch[data-line-color="yellow"] {
+	background: #eac54f;
+}
+.fo-swatch[data-line-color="green"] {
+	background: #4ac26b;
+}
+.fo-swatch[data-line-color="red"] {
+	background: #ff8182;
+}
+.fo-swatch[data-line-color="blue"] {
+	background: #54aeff;
+}
+.fo-swatch[data-line-color="purple"] {
+	background: #c297ff;
+}
+@media (pointer: coarse) {
+	.fo-line-colors .fo-swatches {
+		grid-template-columns: repeat(5, 2.25rem);
+		gap: 8px;
+	}
+	.fo-line-colors button.fo-swatch {
+		width: 2.25rem;
+		height: 2.25rem;
+	}
+}
 .fo-menu-back {
 	display: flex;
 	align-items: center;

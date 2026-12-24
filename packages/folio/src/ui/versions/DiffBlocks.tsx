@@ -1,5 +1,6 @@
 import { type CSSProperties, useMemo } from "react";
 import { getDecoration } from "../../blocks/registry";
+import { cleanMarks, writeMarks } from "../../code/marks";
 import type { Translate } from "../../i18n";
 import { runsToHtml } from "../../model/inline";
 import { hasContent, indentOf } from "../../model/schema";
@@ -118,7 +119,13 @@ function formatValue(value: unknown, t: Translate): string {
 	if (value === undefined || value === null || value === "")
 		return t("versions.none");
 	if (typeof value === "boolean") return value ? "✓" : "✗";
-	const text = typeof value === "string" ? value : JSON.stringify(value);
+	const marks = cleanMarks(value);
+	const text =
+		typeof value === "string"
+			? value
+			: marks
+				? writeMarks(marks)
+				: JSON.stringify(value);
 	return text.length > 40 ? `${text.slice(0, 39)}…` : text;
 }
 

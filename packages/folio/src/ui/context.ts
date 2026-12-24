@@ -50,7 +50,12 @@ export interface EmojiTarget {
 	blockId: string;
 	offset: number;
 }
-export type OpenEmoji = (anchor: Anchor, target?: EmojiTarget) => void;
+/** A press on `trigger`, the button it opens from, closes it again. */
+export type OpenEmoji = (
+	anchor: Anchor,
+	target?: EmojiTarget,
+	trigger?: HTMLElement,
+) => void;
 
 /**
  * Everything one editor instance shares with its views. Nothing here is

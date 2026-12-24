@@ -324,7 +324,11 @@ export function FormatToolbar({ items }: { items: ToolbarItem[] }) {
 						disabled={readOnly}
 						onMouseDown={keepFocus}
 						onClick={(e) =>
-							runtime.emoji.current?.(buttonAnchor(e.currentTarget))
+							runtime.emoji.current?.(
+								buttonAnchor(e.currentTarget),
+								undefined,
+								e.currentTarget,
+							)
 						}
 					>
 						<Icons.Smile size={20} />

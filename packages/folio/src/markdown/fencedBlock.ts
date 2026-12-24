@@ -1,4 +1,5 @@
 import { calloutVariant, headingLevel, tableAlignment } from "../blocks/props";
+import { cleanMarks } from "../code/marks";
 import { MARK_ORDER } from "../model/inline";
 import { createBlock, getSchema } from "../model/schema";
 import { stickerProps } from "../model/sticker";
@@ -82,9 +83,16 @@ export function readFencedBlock(
 				(props.wrap !== undefined && typeof props.wrap !== "boolean") ||
 				(props.lineNumbers !== undefined &&
 					typeof props.lineNumbers !== "boolean") ||
+				(props.collapsed !== undefined &&
+					typeof props.collapsed !== "boolean") ||
 				(props.meta !== undefined && typeof props.meta !== "string")
 			)
 				return null;
+			if (props.marks !== undefined) {
+				const marks = cleanMarks(props.marks);
+				if (marks) props.marks = marks;
+				else delete props.marks;
+			}
 			break;
 		case "image":
 			if (

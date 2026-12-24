@@ -217,6 +217,259 @@ for (const glass of [false, true]) {
 			await expect.poll(left).toBe(0);
 		});
 
+		test("lines get a background, which follows them", async ({ page }) => {
+			await open(page, { glass, value: "```js\none\ntwo\nthree\nfour\n```\n" });
+			const select = (from: number, to: number) =>
+				field(page).evaluate(
+					(el: HTMLTextAreaElement, [from, to]) => {
+						el.focus();
+						el.setSelectionRange(from, to);
+					},
+					[from, to],
+				);
+			const colors = () =>
+				page
+					.locator(".fo-code-area-layer .fo-ln")
+					.evaluateAll((lines) =>
+						lines.map((el) => (el as HTMLElement).dataset.lineColor ?? ""),
+					);
+			const lines = page.locator(".fo-line-colors:not([data-leaving])");
+			// From "two" to the start of "four", which is not selected itself.
+			await select(5, 14);
+			await tool(page, "行高亮").click();
+			await expect(lines).toContainText("高亮第 2–3 行");
+			await expect(lines.locator("button.fo-swatch")).toHaveCount(5);
+			await lines.getByRole("button", { name: "黄色" }).click();
+			await expect(lines).toHaveCount(0);
+			await expect(field(page)).toBeFocused();
+			expect(await colors()).toEqual(["", "yellow", "yellow", ""]);
+			expect(await markdown(page)).toContain("```js {2-3}\n");
+
+			await select(5, 5);
+			await tool(page, "行高亮").click();
+			await expect(lines).toContainText("高亮第 2 行");
+			await lines.getByRole("button", { name: "绿色" }).click();
+			expect(await markdown(page)).toContain("```js {3} ins={2}\n");
+
+			// A line more above.
+			await select(3, 3);
+			await page.keyboard.press("Enter");
+			await page.keyboard.type("new");
+			expect(await colors()).toEqual(["", "", "green", "yellow", ""]);
+			await expectAligned(page);
+			// Over the whole width of the block, in the one color.
+			const line = await page.locator(".fo-ln").nth(2).evaluate((el) => {
+				const box = el.getBoundingClientRect();
+				const block = (
+					el.closest(".fo-code-scroll") as HTMLElement
+				).getBoundingClientRect();
+				return {
+					reach: [box.left - 16 <= block.left, box.right + 20 >= block.right],
+					color: getComputedStyle(el).backgroundColor,
+				};
+			});
+			expect(line).toEqual({
+				reach: [true, true],
+				color: "rgb(218, 251, 225)",
+			});
+
+			// The same color again takes it away, and undo brings it back.
+			await select(9, 9);
+			await tool(page, "行高亮").click();
+			await expect(lines.getByRole("button", { name: "绿色" })).toHaveAttribute(
+				"aria-pressed",
+				"true",
+			);
+			await lines.getByRole("button", { name: "绿色" }).click();
+			expect(await colors()).toEqual(["", "", "", "yellow", ""]);
+			await page.keyboard.press("ControlOrMeta+z");
+			expect(await colors()).toEqual(["", "", "green", "yellow", ""]);
+			await select(9, 15);
+			await tool(page, "行高亮").click();
+			await lines.getByText("无背景色").click();
+			expect(await markdown(page)).toContain("```js\n");
+		});
+
+		test("a block folds to its head", async ({ page }) => {
+			await open(page, { glass });
+			await field(page).click();
+			await tool(page, "折叠代码").click();
+			await expect(field(page)).toHaveCount(0);
+			const unfold = tool(page, "展开 5 行");
+			await page.mouse.move(0, 0);
+			await expect(unfold).toBeVisible();
+			await expect(unfold).toHaveCSS("opacity", "1");
+			await expect(tool(page, "行号")).toHaveCount(0);
+			expect((await block(page).boundingBox())?.height).toBeLessThan(45);
+			expect(await markdown(page)).toContain("```ts collapsed\n");
+			await expect(page.locator(".fo-blk-code.selected")).toHaveCount(1);
+			await page.keyboard.press("ControlOrMeta+z");
+			await expect(field(page)).toBeVisible();
+			await page.keyboard.press("ControlOrMeta+Shift+z");
+			await expect(field(page)).toHaveCount(0);
+
+			// The preview has it the same way.
+			const height = (await block(page).boundingBox())?.height;
+			await setMode(page, "preview");
+			const pre = page.locator(".fo-preview pre");
+			await expect(pre).toHaveAttribute("data-folded", "true");
+			expect((await pre.boundingBox())?.height).toBeCloseTo(height ?? 0, 0);
+			await tool(page, "展开 5 行").click();
+			await expect(pre.locator("code")).toBeVisible();
+			await tool(page, "折叠代码").click();
+			await expect(pre.locator("code")).toBeHidden();
+			await setMode(page, "wysiwyg");
+
+			// What is searched for is shown, the document stays as it is.
+			await page.evaluate(() =>
+				(window as unknown as { a: { openFind(): void } }).a.openFind(),
+			);
+			await page.locator(".fo-find input").fill("last()");
+			await expect(field(page)).toBeVisible();
+			expect(await markdown(page)).toContain("```ts collapsed\n");
+			await page.keyboard.press("Escape");
+			await tool(page, "折叠代码").click();
+			await expect(field(page)).toHaveCount(0);
+			await unfold.click();
+			await expect(field(page)).toBeVisible();
+			expect(await markdown(page)).toContain("```ts\n");
+		});
+
+		test("a phone: lines get a background, a folded block moves and goes", async ({
+			browser,
+		}) => {
+			const { defaultBrowserType: _, ...phone } = devices["iPhone 13"];
+			const context = await browser.newContext(phone as BrowserContextOptions);
+			const page = await context.newPage();
+			await open(page, { glass });
+			// All buttons are on the screen, next to the language.
+			const name = await language(page).boundingBox();
+			const first = await tool(page, "行高亮").boundingBox();
+			expect((name?.x ?? 0) + (name?.width ?? 0)).toBeLessThan(first?.x ?? 0);
+			await page.locator(".fo-code-scroll").tap({ position: { x: 30, y: 10 } });
+			await expect(field(page)).toBeFocused();
+			await tool(page, "行高亮").tap();
+			await page.getByRole("button", { name: "蓝色" }).tap();
+			await expect(field(page)).toBeFocused();
+			expect(await markdown(page)).toContain("```ts blue={1}\n");
+
+			await tool(page, "折叠代码").tap();
+			await expect(field(page)).toHaveCount(0);
+			await page.locator(".fo-rich", { hasText: "before" }).tap();
+			await expect(page.locator(".fo-blk-code.selected")).toHaveCount(0);
+			const head = await page.locator(".fo-code-head").boundingBox();
+			if (!head) throw new Error("no head");
+			await page.touchscreen.tap(
+				head.x + head.width / 2 - 20,
+				head.y + head.height / 2,
+			);
+			await expect(page.locator(".fo-blk-code.selected")).toHaveCount(1);
+			const bar = page.getByRole("toolbar", { name: "键盘工具栏" });
+			await bar.getByRole("button", { name: "下移" }).tap();
+			expect(await markdown(page)).toMatch(/^before\n\nafter\n\n```ts/);
+			await tool(page, "展开 5 行").tap();
+			await expect(field(page)).toBeVisible();
+			await tool(page, "折叠代码").tap();
+			await page.touchscreen.tap(
+				head.x + head.width / 2 - 20,
+				((await page.locator(".fo-code-head").boundingBox())?.y ?? 0) +
+					head.height / 2,
+			);
+			await bar.getByRole("button", { name: "删除" }).tap();
+			await expect(block(page)).toHaveCount(0);
+			await context.close();
+		});
+
+		test("a second press on the emoji button closes the panel", async ({
+			page,
+		}) => {
+			await open(page, { glass });
+			await page.locator(".fo-rich", { hasText: "before" }).click();
+			const button = page.locator('.fo-format-toolbar [aria-label="表情"]').first();
+			const panel = page.locator(".fo-emoji-panel:not([data-leaving])");
+			for (let i = 0; i < 2; i++) {
+				await button.click();
+				await expect(panel).toBeVisible();
+				await expect(panel.locator("input")).toBeFocused();
+				await button.click();
+				await page.waitForTimeout(200);
+				await expect(panel).toHaveCount(0);
+			}
+			// Back where one was writing.
+			await page.keyboard.type("!");
+			expect(await markdown(page)).toMatch(/^(before!|bef!ore|be!fore|befo!re|befor!e)/);
+
+			// The menu of a block's handle had the same fault.
+			await page.locator(".fo-rich", { hasText: "after" }).hover();
+			const handle = page.locator(".fo-grip:visible").first();
+			const menu_ = page.locator(".fo-block-menu:not([data-leaving])");
+			await handle.click();
+			await expect(menu_).toBeVisible();
+			await handle.click();
+			await page.waitForTimeout(200);
+			await expect(menu_).toHaveCount(0);
+		});
+
+		test("an emoji goes where the caret is in the code", async ({
+			page,
+			browser,
+		}) => {
+			const value = "```js\none\ntwo\nthree\n```\n\nafter\n";
+			const caretAt = (on: Page, from: number, to = from) =>
+				field(on).evaluate(
+					(el: HTMLTextAreaElement, [from, to]) => {
+						el.focus();
+						el.setSelectionRange(from, to);
+					},
+					[from, to],
+				);
+			const caret = (on: Page) =>
+				field(on).evaluate((el: HTMLTextAreaElement) => el.selectionStart);
+			await open(page, { glass, value });
+			const button = page.locator('.fo-format-toolbar [aria-label="表情"]');
+			const pick = () =>
+				page.locator(".fo-emoji-panel .fo-emoji").first().click();
+			await caretAt(page, 5);
+			await button.first().click();
+			await pick();
+			await expect(field(page)).toHaveValue(/^one\nt[^\w\n]+wo\nthree$/);
+			await expect(field(page)).toBeFocused();
+			// Behind the emoji, to write on.
+			await page.keyboard.type("x");
+			await expect(field(page)).toHaveValue(/^one\nt[^\w\n]+xwo\nthree$/);
+			// Over what is selected; and closing it leaves the caret alone.
+			await caretAt(page, 0, 3);
+			await button.first().click();
+			await pick();
+			await expect(field(page)).toHaveValue(/^[^\w\n]+\nt/);
+			await caretAt(page, 1);
+			await button.first().click();
+			await expect(page.locator(".fo-emoji-panel:not([data-leaving]) input")).toBeFocused();
+			await page.keyboard.press("Escape");
+			await expect(field(page)).toBeFocused();
+			expect(await caret(page)).toBe(1);
+			expect(await markdown(page)).toMatch(/\nafter\n$/);
+
+			const { defaultBrowserType: _, ...phone } = devices["iPhone 13"];
+			const context = await browser.newContext(phone as BrowserContextOptions);
+			const mobile = await context.newPage();
+			await open(mobile, {
+				glass,
+				value,
+				options: '{ keyboardToolbar: { code: ["emoji", "undo"] } }',
+			});
+			await field(mobile).tap();
+			await caretAt(mobile, 5);
+			const bar = mobile.getByRole("toolbar", { name: "键盘工具栏" });
+			await bar.getByRole("button", { name: "表情" }).tap();
+			await mobile
+				.locator(".fo-emoji-panel .fo-emoji")
+				.first()
+				.tap();
+			await expect(field(mobile)).toHaveValue(/^one\nt[^\w\n]+wo\nthree$/);
+			await context.close();
+		});
+
 		test("a phone: nothing zooms, a finger finds code, block and buttons", async ({
 			browser,
 		}) => {
@@ -298,7 +551,7 @@ for (const glass of [false, true]) {
 		test("the preview shows code as the editor does", async ({ page }) => {
 			await open(page, {
 				glass,
-				value: DOC.replace("```ts", "```ts showLineNumbers"),
+				value: DOC.replace("```ts", "```ts showLineNumbers {1,3} del={5}"),
 			});
 			const look = (selector: string, line: string) =>
 				page.locator(selector).evaluate((el, line) => {
@@ -316,6 +569,7 @@ for (const glass of [false, true]) {
 						background: style.backgroundColor,
 						radius: style.borderRadius,
 						text: [at(rows[0]), at(rows[4])],
+						lines: rows.map((row) => getComputedStyle(row).backgroundColor),
 						colors: Array.from(
 							el.querySelectorAll('[class^="fo-tk-"]'),
 							(token) =>
@@ -404,6 +658,33 @@ test("the host's defaults, and a reader who changes the view only", async ({
 	await expect(pre.nth(1)).toHaveAttribute("data-wrap", "true");
 });
 
+test("an exported page has the colors, and all of the code", async ({ page }) => {
+	await open(page, {
+		value: DOC.replace("```ts", "```ts collapsed {2} showLineNumbers"),
+	});
+	const download = page.waitForEvent("download");
+	await page.evaluate(() =>
+		(
+			window as unknown as { a: { download(as: string): void } }
+		).a.download("html"),
+	);
+	const html = readFileSync(await (await download).path(), "utf8");
+	await page.setContent(html);
+	await expect(page.locator("pre code")).toBeVisible();
+	await expect(page.locator(".fo-code-line").nth(1)).toHaveCSS(
+		"background-color",
+		"rgb(255, 248, 197)",
+	);
+	await expect(page.locator(".fo-code-line").nth(0)).toHaveCSS(
+		"background-color",
+		"rgba(0, 0, 0, 0)",
+	);
+	await expect(page.locator(".fo-tk-keyword").first()).toHaveCSS(
+		"color",
+		"rgb(207, 34, 46)",
+	);
+});
+
 test("the renderer: names, numbers, wrapping and copying", async ({ page }) => {
 	const value = DOC.replace("```ts", "```ts showLineNumbers");
 	await open(page, { value, render: true });
@@ -439,7 +720,17 @@ test("the renderer: names, numbers, wrapping and copying", async ({ page }) => {
 				(window as unknown as { a: { update(o: object): void } }).a.update(o),
 			options,
 		);
+	// Folding is the reader's; without a button for it nothing is folded.
+	await update({ markdown: value.replace("Numbers", "Numbers collapsed {2}") });
+	await expect(pre.locator("code")).toBeHidden();
+	await tool(page, "展开 5 行").click();
+	await expect(pre.locator("code")).toBeVisible();
+	await expect(page.locator(".fo-code-line").nth(1)).toHaveCSS(
+		"background-color",
+		"rgb(255, 248, 197)",
+	);
 	await update({ codeBlock: { tools: false, wrap: true } });
+	await expect(pre.locator("code")).toBeVisible();
 	await expect(page.locator(".fo-code-tools")).toHaveCount(0);
 	await expect(pre).toHaveAttribute("data-wrap", "true");
 	await update({ highlight: false });

@@ -11,6 +11,8 @@ export function usePreviewEnhancer(): (root: ParentNode) => void {
 			enhancePreview(root, codeBlock, {
 				wrap: t("code.wrap"),
 				copy: t("code.copy"),
+				fold: t("code.fold"),
+				unfold: (count) => t("code.unfold", { count }),
 			}),
 		[t, codeBlock],
 	);

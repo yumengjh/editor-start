@@ -93,6 +93,7 @@ const ESTIMATOR_OPTIONS = {
 		"heading:2": { height: 64, lineHeight: 31 },
 		"heading:3": { height: 54, lineHeight: 25 },
 		code: { height: 82, lineHeight: 22 },
+		folded: { height: 53 },
 		table: { height: 46, lineHeight: 37 },
 		callout: { height: 64, lineHeight: 28 },
 		divider: { height: 35 },

@@ -527,7 +527,7 @@ let cut = try found.generateMaskedImage(ofInstances: found.allInstances, from: h
 
 ### 代码块
 
-顶上一行是语言菜单和三个按钮：自动换行、行号、复制。它们不盖住代码。
+顶上一行是语言菜单和五个按钮：行高亮、自动换行、行号、复制、折叠。它们不盖住代码。
 
 - **语言**：点左上角的名字打开菜单，列出 40 多种，可以搜索（`py`、`c++` 这类别名也认）。没有列出的名字可以直接输入使用，原样保存，按通用规则高亮。电脑上打开菜单就能打字，`↑` `↓` 选择，回车确定，`Esc` 回到代码；手机上打开菜单不会改变键盘的状态，点了搜索框才输入。
 - **自动换行、行号**：默认都关，长行左右滚动，行号不跟着滚走。每块单独记住，写在 Markdown 的语言后面；和默认值相同时不写。改一次是一步撤销。
@@ -538,10 +538,19 @@ let cut = try found.generateMaskedImage(ofInstances: found.allInstances, from: h
   ````
 
   `showLineNumbers=false`、`wrap=false` 表示这一块不要，用于宿主把默认值改成开的时候。语言后面的其他文字（如 `title="a.ts"`）编辑器不使用，原样保留。
+- **行高亮**：选中几行（或把光标放在一行里），点“行高亮”，从黄、绿、红、蓝、紫里选背景色；再点一次同一种颜色，或点“无背景色”，就去掉。在上面增删行时，高亮跟着原来的代码走。写在 Markdown 的语言后面，行号从 1 开始：
+
+  ````md
+  ```ts {1,3-5} ins={7} del={8} blue={10} purple={12}
+  ```
+  ````
+
+  `{…}` 是黄色，VitePress、Docusaurus 等也认；`ins`（绿）和 `del`（红）是 Expressive Code 的写法；`blue`、`purple` 只有这里认。紧跟在语言后面的 `ts{1,3}` 也能读。
+- **折叠**：点最右边的箭头，收成一行，按钮变成“展开 N 行”。写成 `collapsed`，下次打开、读者看到时也是折叠的。折叠的块仍可以选中、移动、复制和删除；查找到里面的文字时临时展开，不改文档。折叠的是整块，不能只折叠其中一个函数。
 - **改默认值**：`codeBlock: { wrap: true, lineNumbers: true }`。运行中可以改，不改动文档。
-- **只读**：语言只显示名字；换行和行号仍可以点，只影响当前的显示，不改文档。
+- **只读**：语言只显示名字，没有“行高亮”；换行、行号和折叠仍可以点，只影响当前的显示，不改文档。
 - **输入**：`Tab` / `Shift + Tab` 缩进，回车延续上一行的缩进；在一对括号中间回车，右括号单独占一行。输入法组字时的回车和 `Tab` 归输入法。
-- **颜色**用 GitHub 的浅色和深色配色，编辑、预览、源码模式、只读渲染器和导出的 HTML 是同一个高亮器。变量名以 `--fo-tk-` 开头（`keyword` `string` `number` `constant` `comment` `fn` `type` `tag` `regexp` `inserted` `deleted`），底色是 `--fo-code-block-bg`，可以覆盖。
+- **颜色**用 GitHub 的浅色和深色配色，编辑、预览、源码模式、只读渲染器和导出的 HTML 是同一个高亮器。变量名以 `--fo-tk-` 开头（`keyword` `string` `number` `constant` `comment` `fn` `type` `tag` `regexp` `inserted` `deleted`），底色是 `--fo-code-block-bg`，行高亮是 `--fo-line-yellow`、`-green`、`-red`、`-blue`、`-purple`，都可以覆盖。
 - 高亮器是自带的小词法分析器，按语言区分注释、字符串、关键字等，不解析语法，少数写法的颜色会和 GitHub 不完全一样。
 
 为什么这样做，见[设计记录](../../docs/design/2026-12-24-code-block.md)。
@@ -995,7 +1004,7 @@ Vue 里写 `<FolioView :markdown="body" scroller="window" @ready="onReady" />`�
 | `theme` | `"light"`、`"dark"` 或 `"auto"`（默认，跟随系统），写在根元素的 `data-theme` 上 |
 | `className` | 加在根元素 `.folio-view` 上的类名 |
 | `highlight` | 代码高亮，默认 `true`。文档里有代码块时才下载高亮代码 |
-| `codeBlock` | 代码块（见“代码块”）：`wrap`、`lineNumbers` 与编辑器相同，应取同样的值；`tools: false` 不要右上角的换行和复制按钮。按钮的文字按页面的 `lang` 用中文或英文 |
+| `codeBlock` | 代码块（见“代码块”）：`wrap`、`lineNumbers` 与编辑器相同，应取同样的值；`tools: false` 不要右上角的换行、复制和折叠按钮，这时折叠的块也全部显示，因为没有办法展开。按钮的文字按页面的 `lang` 用中文或英文 |
 | `virtualize` | 分段渲染，取值与编辑器的 `virtualPreview` 相同，默认超过 300 块时开启，只把视口附近的段放进 DOM。分段渲染的代码按需下载，短文档不下载。`preload: "idle"` 在空闲时提前下载；渲染器没有模式按钮，`"hover"` 等同 `false`。`overscan` 以屏为单位 |
 | `links` | 链接属性，默认 `{ target: "_blank", rel: "noreferrer noopener" }`；`false` 保留原样 |
 | `typography` | 中英文混排，取值与编辑器相同，默认 `true` |
@@ -1019,7 +1028,7 @@ const { html } = renderToHtml({ markdown }, { shell: true, scroller: "window" })
 
 在应用入口导入 `@yumg/yueditor/render.css`。通过静态文件部署时，用 `<link rel="stylesheet" href="/folio/render.css">` 加载库产物。样式作用于 `.folio-view` 根元素及其 `.fo-preview` 正文。
 
-根元素的 `data-theme` 可选 `light`、`dark` 和 `auto`，默认的 `auto` 跟随系统主题。在根元素上可以覆盖 `--fo-bg`、`--fo-text`、`--fo-primary`、`--fo-border` 和 `--fo-font-sans` 等变量。使用 `data-font="serif"` 时，正文采用 `--fo-font-serif`，代码继续采用 `--fo-font-mono`。行内代码的颜色和正文相同，想突出时设置 `--fo-inline-code`。代码块的颜色是 `--fo-code-block-bg` 和 `--fo-tk-*`。
+根元素的 `data-theme` 可选 `light`、`dark` 和 `auto`，默认的 `auto` 跟随系统主题。在根元素上可以覆盖 `--fo-bg`、`--fo-text`、`--fo-primary`、`--fo-border` 和 `--fo-font-sans` 等变量。使用 `data-font="serif"` 时，正文采用 `--fo-font-serif`，代码继续采用 `--fo-font-mono`。行内代码的颜色和正文相同，想突出时设置 `--fo-inline-code`。代码块的颜色是 `--fo-code-block-bg`、`--fo-tk-*` 和 `--fo-line-*`。
 
 ```css
 .folio-view.article-body {
@@ -1354,7 +1363,7 @@ Markdown 没有下划线、颜色、字号、对齐的语法，Folio 用在其�
 - 文字颜色 / 背景色 / 字号：`<span style="color: #245bdb; background-color: #ffd00059; font-size: 19px">文字</span>`
   待办的勾选框和文字一样大：跟着正文字号，开头的文字单独选了字号就跟那个字号
 - 图片宽度 / 对齐：`<img src="a.png" alt="说明" width="50%">`，靠左或靠右时外面加 `<p align="right">`；没有调整过的图片仍是 `![说明](a.png)`，单独设置的图片说明写在标题里：`![替代文字](a.png "说明")`
-- 代码块的换行和行号：写在 ```` ``` ```` 的语言后面，` ```ts showLineNumbers wrap `，其他渲染器会忽略
+- 代码块的换行、行号、折叠和行高亮：写在 ```` ``` ```` 的语言后面，` ```ts showLineNumbers wrap collapsed {1,3-5} `，不认识的渲染器会忽略
 - 贴纸：`<img src="…" alt="名字" width="40%" data-sticker="free x=0.5 y=0.2 rotate=12">`，其他渲染器当普通图片显示，位置和角度能读回来
 - 附件：`<a href="…" download="报告.pdf" data-size="20480">报告.pdf</a>`
 - 对齐 / 行高 / 正文缩进：写在块末尾的注释里，`正文 <!-- indent: 1; align: center; line-height: 2 -->`，其他渲染器不会显示它。

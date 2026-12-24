@@ -71,6 +71,7 @@ export function estimateBlock(block: Block, layout: PreviewLayout): number {
 		case "callout":
 			return wrapped(1, 2 * font) * line + 2 * font;
 		case "code": {
+			if (block.props.collapsed === true) return 3.2 * font;
 			const code = block.props.code;
 			const lines = typeof code === "string" ? lineCount(code) : 1;
 			return lines * 0.84 * 1.65 * font + 4.1 * font;

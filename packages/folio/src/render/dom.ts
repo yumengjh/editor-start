@@ -41,8 +41,18 @@ export function loadHighlighter(): Promise<Highlighter> {
 function toolLabels(root: ParentNode): CodeToolLabels {
 	const el = root instanceof Element ? root.closest("[lang]") : null;
 	return /^zh\b/i.test(el?.getAttribute("lang") ?? "")
-		? { wrap: "自动换行", copy: "复制代码" }
-		: { wrap: "Wrap lines", copy: "Copy code" };
+		? {
+				wrap: "自动换行",
+				copy: "复制代码",
+				fold: "折叠代码",
+				unfold: (lines) => `展开 ${lines} 行`,
+			}
+		: {
+				wrap: "Wrap lines",
+				copy: "Copy code",
+				fold: "Fold code",
+				unfold: (lines) => `Show ${lines} lines`,
+			};
 }
 
 /**

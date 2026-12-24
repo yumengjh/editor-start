@@ -57,6 +57,7 @@ interface Section {
 
 export default function EmojiPanel({
 	anchor,
+	trigger,
 	groups,
 	stickers,
 	onPick,
@@ -65,6 +66,8 @@ export default function EmojiPanel({
 }: {
 	/** Without one the panel fills its parent: no search field, no focus. */
 	anchor: Anchor | null;
+	/** The button it opened from: a press there is for the button to handle. */
+	trigger?: HTMLElement;
 	/** Empty: no emoji, only stickers. */
 	groups?: EmojiGroup[];
 	stickers?: StickerOptions;
@@ -87,7 +90,8 @@ export default function EmojiPanel({
 	const dismiss = useCallback(() => {
 		if (!keyboard.held) onClose();
 	}, [keyboard, onClose]);
-	useDismiss(panel, dismiss, !docked);
+	const button = useMemo(() => ({ current: trigger ?? null }), [trigger]);
+	useDismiss(panel, dismiss, !docked, button);
 	// Hidden until placed, and a hidden field cannot take the focus.
 	const placed = pos !== null;
 	useEffect(() => {

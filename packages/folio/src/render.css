@@ -47,6 +47,12 @@
 	--fo-tk-inserted-bg: #dafbe1;
 	--fo-tk-deleted: #82071e;
 	--fo-tk-deleted-bg: #ffebe9;
+	/* Lines with a background. */
+	--fo-line-yellow: #fff8c5;
+	--fo-line-green: #dafbe1;
+	--fo-line-red: #ffebe9;
+	--fo-line-blue: #ddf4ff;
+	--fo-line-purple: #fbefff;
 	color-scheme: light;
 }
 
@@ -86,6 +92,11 @@
 	--fo-tk-inserted-bg: #033a16;
 	--fo-tk-deleted: #ffdcd7;
 	--fo-tk-deleted-bg: #67060c;
+	--fo-line-yellow: rgb(187 128 9 / 0.24);
+	--fo-line-green: rgb(46 160 67 / 0.22);
+	--fo-line-red: rgb(248 81 73 / 0.2);
+	--fo-line-blue: rgb(56 139 253 / 0.22);
+	--fo-line-purple: rgb(171 125 248 / 0.22);
 	color-scheme: dark;
 }
 
@@ -126,6 +137,11 @@
 		--fo-tk-inserted-bg: #033a16;
 		--fo-tk-deleted: #ffdcd7;
 		--fo-tk-deleted-bg: #67060c;
+		--fo-line-yellow: rgb(187 128 9 / 0.24);
+		--fo-line-green: rgb(46 160 67 / 0.22);
+		--fo-line-red: rgb(248 81 73 / 0.2);
+		--fo-line-blue: rgb(56 139 253 / 0.22);
+		--fo-line-purple: rgb(171 125 248 / 0.22);
 		color-scheme: dark;
 	}
 }
@@ -480,6 +496,41 @@
 	position: absolute;
 	margin-left: 0;
 }
+[data-line-color="yellow"] {
+	--fo-line: var(--fo-line-yellow);
+}
+[data-line-color="green"] {
+	--fo-line: var(--fo-line-green);
+}
+[data-line-color="red"] {
+	--fo-line: var(--fo-line-red);
+}
+[data-line-color="blue"] {
+	--fo-line: var(--fo-line-blue);
+}
+[data-line-color="purple"] {
+	--fo-line: var(--fo-line-purple);
+}
+/* From edge to edge. The number covers the code that scrolls under it, so it
+   has the block's color below that of the line. */
+:is(.fo-code-line, .fo-ln)[data-line-color] {
+	background: var(--fo-line);
+	box-shadow:
+		-1rem 0 0 var(--fo-line),
+		1.25rem 0 0 var(--fo-line);
+}
+[data-line-numbers] :is(.fo-code-line, .fo-ln)[data-line-color]::before {
+	background: linear-gradient(var(--fo-line), var(--fo-line))
+		var(--fo-code-block-bg);
+	color: var(--fo-text-2);
+}
+/* Folded: the head alone, with a button that says how much there is. */
+@media screen {
+	.fo-preview pre[data-folded] > code,
+	[data-folded] > .fo-code-tools > .fo-code-wrap {
+		display: none;
+	}
+}
 .fo-code-tools {
 	display: flex;
 	align-items: center;
@@ -511,6 +562,14 @@
 .fo-code-tools button.on {
 	color: var(--fo-primary);
 }
+[data-folded] .fo-code-fold {
+	gap: 0.15rem;
+	width: auto;
+	padding: 0 0.4rem;
+	font-family: var(--fo-font-sans);
+	font-size: 0.75rem;
+	white-space: nowrap;
+}
 @media (hover: hover) {
 	.fo-code-tools button {
 		opacity: 0;
@@ -520,7 +579,9 @@
 	}
 	:is(.fo-code-block, .fo-preview pre):is(:hover, :focus-within)
 		.fo-code-tools
-		button {
+		button,
+	[data-folded] .fo-code-tools button,
+	.fo-code-tools button[aria-haspopup][aria-expanded="true"] {
 		opacity: 1;
 	}
 	.fo-code-tools button:hover {

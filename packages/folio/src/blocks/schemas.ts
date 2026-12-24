@@ -1,4 +1,5 @@
 import { type CodeBlockProps, fenceInfo, parseFenceInfo } from "../code/info";
+import { writeMarks } from "../code/marks";
 import { encodeHref, escapeLineStarts } from "../markdown/inline";
 import { escapeHtml, leadingSize, textOf } from "../model/inline";
 import {
@@ -318,6 +319,17 @@ registerSchema<{ indent: number; checked: boolean }>({
 const displayAttribute = (name: string, on: unknown) =>
 	typeof on === "boolean" ? ` data-${name}="${on}"` : "";
 
+/** For the readers' side, `render/code.ts`. */
+function displayAttributes(props: CodeBlockProps): string {
+	const marks = writeMarks(props.marks);
+	return [
+		displayAttribute("wrap", props.wrap),
+		displayAttribute("line-numbers", props.lineNumbers),
+		props.collapsed === true ? ' data-collapsed="true"' : "",
+		marks && ` data-marks="${marks}"`,
+	].join("");
+}
+
 registerSchema<CodeBlockProps>({
 	type: "code",
 	content: false,
@@ -351,7 +363,7 @@ registerSchema<CodeBlockProps>({
 		return `${fence}${fenceInfo(b.props)}\n${b.props.code}\n${fence}`;
 	},
 	toHtml: (b) =>
-		`<pre${displayAttribute("wrap", b.props.wrap)}${displayAttribute("line-numbers", b.props.lineNumbers)}><code${
+		`<pre${displayAttributes(b.props)}><code${
 			b.props.language
 				? ` class="language-${escapeHtml(b.props.language)}"`
 				: ""

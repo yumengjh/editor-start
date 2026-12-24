@@ -480,6 +480,7 @@ export const Icons = {
 	Check: make(<path d="M5 12.5l4.5 4.5L19 7.5" />, "Check"),
 	Close: make(<path d="M6 6l12 12M18 6L6 18" />, "Close"),
 	ChevronDown: make(<path d="M7 10l5 5 5-5" />, "ChevronDown"),
+	ChevronUp: make(<path d="M7 14l5-5 5 5" />, "ChevronUp"),
 	ChevronRight: make(<path d="M9.5 6l6 6-6 6" />, "ChevronRight"),
 	Globe: make(
 		<>

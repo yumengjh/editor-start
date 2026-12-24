@@ -115,7 +115,14 @@ export function randomBlock(r: Random, listIndent = -1): Block {
 				{ wrap: true },
 				{ lineNumbers: true, wrap: false },
 				{ lineNumbers: false },
-			][Math.floor(p * 1000) % 4],
+				{ collapsed: true, marks: [{ from: 1, to: 1, color: "yellow" }] },
+				{
+					marks: [
+						{ from: 1, to: 2, color: "green" },
+						{ from: 3, to: 3, color: "purple" },
+					],
+				},
+			][Math.floor(p * 1000) % 6],
 			code: pick(r, ["const a = 1;", "```\nfenced\n```", "", "a\n\nb"]),
 		});
 	if (p < 0.77) return createBlock("divider");

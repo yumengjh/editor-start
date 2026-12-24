@@ -8,6 +8,7 @@ import {
 	useMemo,
 	useRef,
 } from "react";
+import type { LineColor } from "../code/marks";
 import type { SourceEdit } from "../source";
 
 interface CodeAreaProps {
@@ -24,6 +25,8 @@ interface CodeAreaProps {
 	lineNumbers?: boolean;
 	/** Inclusive [from, to] line range to highlight (split-view cursor sync). */
 	activeLines?: [number, number] | null;
+	/** The background of each line. */
+	lineColors?: ReadonlyArray<LineColor | undefined>;
 	onKeyDown?(e: KeyboardEvent<HTMLTextAreaElement>): void;
 	onSelect?(e: SyntheticEvent<HTMLTextAreaElement>): void;
 	onFocus?(): void;
@@ -100,6 +103,7 @@ function CodeAreaImpl(props: CodeAreaProps) {
 								: "fo-ln"
 						}
 						data-n={i + 1}
+						data-line-color={props.lineColors?.[i]}
 						// An empty line keeps its height with a zero-width space (escaped so
 						// editors cannot corrupt it into a visible character).
 						// biome-ignore lint/security/noDangerouslySetInnerHtml: output of our own escaping highlighter

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getOffsets, type Offsets, setOffsets } from "../../dom/selection";
 import type { EmojiGroup, StickerItem, StickerOptions } from "../../options";
 import { focusEnd } from "../../store/commands";
+import { insertAtCaret } from "../CodeArea";
 import { type EmojiTarget, type OpenEmoji, useRuntime } from "../context";
 import type { Anchor } from "../floating";
 import { LazyBoundary, lazyPart } from "../LazyPart";
@@ -15,6 +16,7 @@ import { insertSticker } from "../stickers";
 const importPanel = retryableImport(() => import("./EmojiPanel"));
 export const EmojiPanel = lazyPart<{
 	anchor: Anchor | null;
+	trigger?: HTMLElement;
 	groups?: EmojiGroup[];
 	stickers?: StickerOptions;
 	onPick(emoji: string): void;
@@ -24,6 +26,7 @@ export const EmojiPanel = lazyPart<{
 
 interface Opened {
 	anchor: Anchor;
+	trigger?: HTMLElement;
 	insert(emoji: string): void;
 	/** The panel is for the Markdown source, which has no stickers. */
 	source?: boolean;
@@ -42,8 +45,20 @@ export function EmojiPicker({
 	const { store, root, layer, emoji: opener } = runtime;
 	const [opened, setOpened] = useState<Opened | null>(null);
 
+	// A click elsewhere has already moved the focus; otherwise give it back.
+	const dismiss = useCallback(() => {
+		const active = document.activeElement;
+		if (!active || active === document.body || layer.contains(active))
+			opened?.restore();
+		setOpened(null);
+	}, [opened, layer]);
+	const shown = useRef({ opened, dismiss });
+	shown.current = { opened, dismiss };
+
 	const open = useCallback<OpenEmoji>(
-		(anchor, target) => {
+		(anchor, target, trigger) => {
+			const now = shown.current;
+			if (trigger && now.opened?.trigger === trigger) return now.dismiss();
 			const source = getSourceEditor(store);
 			const active = document.activeElement;
 			const inSource =
@@ -53,6 +68,7 @@ export function EmojiPicker({
 				const { start, end } = source.selection();
 				setOpened({
 					anchor,
+					trigger,
 					source: true,
 					insert: (emoji) => {
 						source.replace(start, end, emoji);
@@ -60,6 +76,25 @@ export function EmojiPicker({
 						source.focus();
 					},
 					restore: () => source.focus(),
+				});
+				return;
+			}
+			const code = target ? null : codeField();
+			if (code) {
+				const { selectionStart: start, selectionEnd: end } = code;
+				const place = () => {
+					store.clearSelection();
+					code.focus({ preventScroll: true });
+					code.setSelectionRange(start, end);
+				};
+				setOpened({
+					anchor,
+					trigger,
+					insert: (emoji) => {
+						place();
+						insertAtCaret(code, emoji);
+					},
+					restore: place,
 				});
 				return;
 			}
@@ -77,10 +112,25 @@ export function EmojiPicker({
 					: focusBlock(target ?? caretTarget());
 			setOpened({
 				anchor,
+				trigger,
 				insert: (emoji) => place()?.insertText(emoji),
 				restore: () => void place(),
 			});
 
+			/** The code with the caret, or where one wrote last. */
+			function codeField(): HTMLTextAreaElement | null {
+				const code = ".fo-blk-code .fo-code-area-input";
+				if (active instanceof HTMLElement && root.current?.contains(active)) {
+					if (active.matches(code)) return active as HTMLTextAreaElement;
+					if (richControllers.has(active)) return null;
+				}
+				const id = store.caret?.blockId;
+				return id && store.get(id)?.type === "code"
+					? (root.current?.querySelector<HTMLTextAreaElement>(
+							`[data-block-id="${CSS.escape(id)}"]${code}`,
+						) ?? null)
+					: null;
+			}
 			function caretTarget(): EmojiTarget | undefined {
 				const caret = store.caret;
 				return caret && store.get(caret.blockId)?.content
@@ -128,13 +178,6 @@ export function EmojiPicker({
 	}, [opener, open]);
 
 	const close = useCallback(() => setOpened(null), []);
-	// A click elsewhere has already moved the focus; otherwise give it back.
-	const dismiss = useCallback(() => {
-		const active = document.activeElement;
-		if (!active || active === document.body || layer.contains(active))
-			opened?.restore();
-		setOpened(null);
-	}, [opened, layer]);
 	const list = useMemo(() => groups, [groups]);
 
 	if (!opened) return null;
@@ -144,6 +187,7 @@ export function EmojiPicker({
 			<LazyBoundary part="emoji" kind="floating" onClose={close}>
 				<EmojiPanel
 					anchor={opened.anchor}
+					trigger={opened.trigger}
 					groups={list}
 					stickers={opened.source ? undefined : stickers}
 					onSticker={(sticker) => {

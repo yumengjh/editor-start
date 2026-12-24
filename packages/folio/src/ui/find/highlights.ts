@@ -1,3 +1,4 @@
+import { UNFOLD } from "../../blocks/CodeBlock";
 import { scrollRoom } from "../../dom/scrollRoom";
 import { rangeForOffsets } from "../../dom/selection";
 import { type FindMatch, searchText } from "./search";
@@ -79,6 +80,9 @@ export function watchMatch(scroller: HTMLElement, match: FindMatch) {
 	let disposed = false;
 	let frame = 0;
 	let removeHighlight: (() => void) | undefined;
+	/** The match was in folded code: go to it once that has opened. */
+	let opening = false;
+	let asked = false;
 
 	const draw = () => {
 		frame = 0;
@@ -87,11 +91,21 @@ export function watchMatch(scroller: HTMLElement, match: FindMatch) {
 		const element = findBlock();
 		if (!element) return;
 
+		const folded = element.querySelector(".fo-code-block[data-folded]");
+		if (folded && !asked) {
+			// Once: who folds it again means it.
+			asked = opening = true;
+			folded.dispatchEvent(new view.CustomEvent(UNFOLD));
+		}
 		const ranges = matchRanges(element, match);
 		removeHighlight = addHighlight(view, ranges);
 		if (!removeHighlight) {
 			element.classList.add(fallbackClass);
 			removeHighlight = () => element.classList.remove(fallbackClass);
+		}
+		if (opening && ranges.length) {
+			opening = false;
+			reveal();
 		}
 	};
 	const schedule = () => {
@@ -106,21 +120,22 @@ export function watchMatch(scroller: HTMLElement, match: FindMatch) {
 		characterData: true,
 	});
 	schedule();
+	function reveal() {
+		if (disposed) return;
+		const element = findBlock();
+		if (!element) return;
+		const rect = matchRanges(element, match)[0]?.getClientRects()[0];
+		if (!rect) return;
+		const viewport = scroller.getBoundingClientRect();
+		const room = scrollRoom(scroller);
+		const top = viewport.top + room.top;
+		const bottom = viewport.bottom - room.bottom;
+		if (rect.top < top || rect.bottom > bottom) {
+			scroller.scrollTop += rect.top - (top + bottom) / 2;
+		}
+	}
 	return {
-		reveal() {
-			if (disposed) return;
-			const element = findBlock();
-			if (!element) return;
-			const rect = matchRanges(element, match)[0]?.getClientRects()[0];
-			if (!rect) return;
-			const viewport = scroller.getBoundingClientRect();
-			const room = scrollRoom(scroller);
-			const top = viewport.top + room.top;
-			const bottom = viewport.bottom - room.bottom;
-			if (rect.top < top || rect.bottom > bottom) {
-				scroller.scrollTop += rect.top - (top + bottom) / 2;
-			}
-		},
+		reveal,
 		dispose() {
 			disposed = true;
 			observer.disconnect();
