@@ -299,6 +299,14 @@ export const Icons = {
 		</>,
 		"Copy",
 	),
+	Wrap: make(
+		<path d="M4 6h16M4 12h12.5a3 3 0 0 1 0 6H12M14 15.5 11.5 18l2.5 2.5M4 18h3.5" />,
+		"Wrap",
+	),
+	LineNumbers: make(
+		<path d="M11 6h9M11 12h9M11 18h9M4.5 5l1.5-1v5M4.4 15.2a1.5 1.5 0 0 1 2.9.5c0 1.2-2.9 2.3-2.9 4.1h3" />,
+		"LineNumbers",
+	),
 	Duplicate: make(
 		<>
 			<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.5" />

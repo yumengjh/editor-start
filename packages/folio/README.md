@@ -69,15 +69,15 @@ editor.destroy();
 
 | JavaScript 文件 | 样式 | JS 体积（gzip） | 适用场景 |
 | --- | --- | --- | --- |
-| `folio.full.iife.js` 或 `folio.full.umd.js` | `style.css` | 各约 289 KB | 需要完整 Markdown 编辑功能的原生页面，内置 React 和 CodeMirror |
-| `folio.render.iife.js` | `render.css` | 约 20 KB | 只显示文档，含代码高亮和长文档分段渲染，无框架依赖 |
+| `folio.full.iife.js` 或 `folio.full.umd.js` | `style.css` | 各约 330 KB | 需要完整 Markdown 编辑功能的原生页面，内置 React 和 CodeMirror |
+| `folio.render.iife.js` | `render.css` | 约 30 KB | 只显示文档，含代码高亮和长文档分段渲染，无框架依赖 |
 | `folio.iife.js` 或 `folio.umd.js` | 可选 `modular.css` | 约 2.5 / 2.6 KB | 只需要原生输入区或自接扩展，含模块化 DOM 底座 |
 
 CDN 版首次就下载所选入口的全部 JavaScript，打开源码模式等功能时无须请求分包。只显示文档时用只读渲染器，省去编辑运行时的下载。
 
 **推荐用 ESM。** 有构建工具（Vite、webpack 等）的项目，请用上面的 `import` 方式，而不是 CDN 版：
 
-- **按需下载**：ESM 版的版本历史、源码视图、CodeMirror 等第一次用到才下载，首次下载约 128 KB（gzip，不含 React）。CDN 完整版不能分包，约 289 KB 一次下完。
+- **按需下载**：ESM 版的版本历史、源码视图、CodeMirror 等第一次用到才下载，首次下载约 158 KB（gzip，不含 React）。CDN 完整版不能分包，约 330 KB 一次下完。
 - **共用 React**：ESM 版用宿主的 React，CDN 完整版自带一份。React 项目里用 CDN 版，页面上会有两份 React。
 - **类型和摇树**：ESM 版有类型声明，打包工具可以去掉没用到的导出。
 
@@ -240,7 +240,7 @@ export const FolioEditor = defineComponent({
 完整编辑器的接口不绑定框架：`createEditor(element, options)` 是普通函数，原生页面、Vue、Svelte 都能直接调用，宿主不用写一行 React。**但它的界面是用 React 写的**，`createEditor` 内部会用 `react-dom/client` 的 `createRoot` 在容器里挂一棵 React 树。所以页面上总会运行一份 React，这一点要提前知道：
 
 - **ESM 要安装 `react` 和 `react-dom`（≥ 18.2）**：它们是 peer 依赖，原生页面和 Vue 页面也一样，漏装时构建会报找不到模块。完整编辑器的 CDN IIFE、UMD 和 `folio.standalone.js` 都已内置 React。
-- **体积**：React 19 的 `react` 加 `react-dom` 约 60 KB（gzip），这部分不算在编辑器 ESM 版的约 128 KB 首次下载里。
+- **体积**：React 19 的 `react` 加 `react-dom` 约 60 KB（gzip），这部分不算在编辑器 ESM 版的约 158 KB 首次下载里。
 - **宿主为 React 时用常规 ESM 入口**：编辑器和宿主共用同一份 React。内置 React 的 CDN IIFE、UMD 及 `folio.standalone.js` 会另外加载一份 React，适合宿主没有 React 的页面。
 - **与宿主框架互不干扰**：在 Vue 等页面里，React 树只挂在你给的容器里，`destroy()` 时卸载，不接触容器以外的 DOM，也不读写宿主的状态。
 - **服务端**：完整编辑器只在浏览器里运行，React 组件 `<FolioEditor />` 在服务端只输出占位。
@@ -290,6 +290,7 @@ export const FolioEditor = defineComponent({
 | `touchZoom` | 编辑器里触摸缩放页面：`"pinch"` 只允许双指缩放，点按钮、点输入框都不放大 / `false` 完全禁止 / `true` 按浏览器自己的方式 | `"pinch"` |
 | `typography` | 中英文混排（见“中英文混排”）：`true` / `false` / `{ autospace, punctuation }` | `true` |
 | `emojiFont` | 正文和界面里 emoji 用的字体名（见“emoji 的样式”），例如 `"Folio Emoji"` | 设备自带的 |
+| `codeBlock` | 没有单独设置过的代码块怎么显示（见“代码块”）：`{ wrap, lineNumbers }` | `{ wrap: false, lineNumbers: false }` |
 | `blockHandles` | 块左侧的拖动手柄和 `+` | `true` |
 | `markdownShortcuts` | 行首 `# ` `- ` `> ` 等自动转换 | `true` |
 | `shortcuts` | 编辑器级快捷键（`Ctrl+S` `Ctrl+/` `Ctrl+Shift+1–4` `Ctrl+F`），只在编辑器内生效。`false` 时查找面板只能用 `openFind()` 打开 | `true` |
@@ -524,6 +525,27 @@ let cut = try found.generateMaskedImage(ofInstances: found.allInstances, from: h
 
 模块化入口（`createModularEditor`）的粘贴只保留纯文本；画板里粘贴文字成为一个文字元素，粘贴图片成为图片。
 
+### 代码块
+
+顶上一行是语言菜单和三个按钮：自动换行、行号、复制。它们不盖住代码。
+
+- **语言**：点左上角的名字打开菜单，列出 40 多种，可以搜索（`py`、`c++` 这类别名也认）。没有列出的名字可以直接输入使用，原样保存，按通用规则高亮。电脑上打开菜单就能打字，`↑` `↓` 选择，回车确定，`Esc` 回到代码；手机上打开菜单不会改变键盘的状态，点了搜索框才输入。
+- **自动换行、行号**：默认都关，长行左右滚动，行号不跟着滚走。每块单独记住，写在 Markdown 的语言后面；和默认值相同时不写。改一次是一步撤销。
+
+  ````md
+  ```ts showLineNumbers wrap
+  ```
+  ````
+
+  `showLineNumbers=false`、`wrap=false` 表示这一块不要，用于宿主把默认值改成开的时候。语言后面的其他文字（如 `title="a.ts"`）编辑器不使用，原样保留。
+- **改默认值**：`codeBlock: { wrap: true, lineNumbers: true }`。运行中可以改，不改动文档。
+- **只读**：语言只显示名字；换行和行号仍可以点，只影响当前的显示，不改文档。
+- **输入**：`Tab` / `Shift + Tab` 缩进，回车延续上一行的缩进；在一对括号中间回车，右括号单独占一行。输入法组字时的回车和 `Tab` 归输入法。
+- **颜色**用 GitHub 的浅色和深色配色，编辑、预览、源码模式、只读渲染器和导出的 HTML 是同一个高亮器。变量名以 `--fo-tk-` 开头（`keyword` `string` `number` `constant` `comment` `fn` `type` `tag` `regexp` `inserted` `deleted`），底色是 `--fo-code-block-bg`，可以覆盖。
+- 高亮器是自带的小词法分析器，按语言区分注释、字符串、关键字等，不解析语法，少数写法的颜色会和 GitHub 不完全一样。
+
+为什么这样做，见[设计记录](../../docs/design/2026-12-24-code-block.md)。
+
 ### 选择文字和块
 
 有两种选区，用途不同：
@@ -566,7 +588,7 @@ let cut = try found.generateMaskedImage(ofInstances: found.allInstances, from: h
 - 松手后，两端各有一个带竖线的圆点，可以继续拖动调整。键盘不收起，可以直接打字替换，或用工具栏加粗、复制、剪切。系统的“拷贝 / 粘贴”菜单不会弹出来挡住文字，所以工具栏里有“复制”和“剪切”。
 - **选整块**：点工具栏的“选择块”，选中光标所在的块，键盘收起。已经精确选了跨块文字时，选中的是选区占到的所有块，和电脑上点手柄一样。再拖左上、右下的圆点扩大或缩小范围，图片、表格和代码块也可以选进来。
 - **全选**：工具栏的“全选”选中整篇的所有块，之后可以复制、剪切、删除或转换。手机系统菜单里的“全选”只能选中光标所在的一块，因为每块是单独的编辑区。宿主页面可以用 `selectAll()` 放一个自己的按钮。
-- **没有文字的块**（图片、附件、分割线、还没放文件的图片和附件、自定义块）：点一下就选中整块（自定义块再点一次才操作里面的内容，见[自定义块](#自定义块)），工具栏换成上移、下移、复制块、删除等。附件选中后再点一次文件名才是改名（这时文件名下有虚线），右边的下载按钮照常下载；图片下方的说明文字点了直接编辑。表格和代码块里点的是文字，用工具栏的“选择块”选中整块。
+- **没有文字的块**（图片、附件、分割线、还没放文件的图片和附件、自定义块）：点一下就选中整块（自定义块再点一次才操作里面的内容，见[自定义块](#自定义块)），工具栏换成上移、下移、复制块、删除等。附件选中后再点一次文件名才是改名（这时文件名下有虚线），右边的下载按钮照常下载；图片下方的说明文字点了直接编辑。表格和代码块里点的是文字，用工具栏的“选择块”选中整块；代码块也可以点顶上一行的空白处。
 - 点一下文字就退出选择。
 - iOS 拖动系统手柄时网页能收到触摸位置，安卓上可能收不到；收不到时用“选择块”。
 
@@ -685,7 +707,7 @@ createEditor(element, {
 });
 ```
 
-首次下载（不含 React）约 422 KB，gzip 后约 128 KB。单文件版 `folio.standalone.js` 不分包，这些部分都在里面。
+首次下载（不含 React）约 508 KB，gzip 后约 158 KB。单文件版 `folio.standalone.js` 不分包，这些部分都在里面。
 
 **网络慢或下载失败时**：
 
@@ -973,6 +995,7 @@ Vue 里写 `<FolioView :markdown="body" scroller="window" @ready="onReady" />`�
 | `theme` | `"light"`、`"dark"` 或 `"auto"`（默认，跟随系统），写在根元素的 `data-theme` 上 |
 | `className` | 加在根元素 `.folio-view` 上的类名 |
 | `highlight` | 代码高亮，默认 `true`。文档里有代码块时才下载高亮代码 |
+| `codeBlock` | 代码块（见“代码块”）：`wrap`、`lineNumbers` 与编辑器相同，应取同样的值；`tools: false` 不要右上角的换行和复制按钮。按钮的文字按页面的 `lang` 用中文或英文 |
 | `virtualize` | 分段渲染，取值与编辑器的 `virtualPreview` 相同，默认超过 300 块时开启，只把视口附近的段放进 DOM。分段渲染的代码按需下载，短文档不下载。`preload: "idle"` 在空闲时提前下载；渲染器没有模式按钮，`"hover"` 等同 `false`。`overscan` 以屏为单位 |
 | `links` | 链接属性，默认 `{ target: "_blank", rel: "noreferrer noopener" }`；`false` 保留原样 |
 | `typography` | 中英文混排，取值与编辑器相同，默认 `true` |
@@ -996,7 +1019,7 @@ const { html } = renderToHtml({ markdown }, { shell: true, scroller: "window" })
 
 在应用入口导入 `@yumg/yueditor/render.css`。通过静态文件部署时，用 `<link rel="stylesheet" href="/folio/render.css">` 加载库产物。样式作用于 `.folio-view` 根元素及其 `.fo-preview` 正文。
 
-根元素的 `data-theme` 可选 `light`、`dark` 和 `auto`，默认的 `auto` 跟随系统主题。在根元素上可以覆盖 `--fo-bg`、`--fo-text`、`--fo-primary`、`--fo-border` 和 `--fo-font-sans` 等变量。使用 `data-font="serif"` 时，正文采用 `--fo-font-serif`，代码继续采用 `--fo-font-mono`。行内代码的颜色和正文相同，想突出时设置 `--fo-inline-code`。
+根元素的 `data-theme` 可选 `light`、`dark` 和 `auto`，默认的 `auto` 跟随系统主题。在根元素上可以覆盖 `--fo-bg`、`--fo-text`、`--fo-primary`、`--fo-border` 和 `--fo-font-sans` 等变量。使用 `data-font="serif"` 时，正文采用 `--fo-font-serif`，代码继续采用 `--fo-font-mono`。行内代码的颜色和正文相同，想突出时设置 `--fo-inline-code`。代码块的颜色是 `--fo-code-block-bg` 和 `--fo-tk-*`。
 
 ```css
 .folio-view.article-body {
@@ -1331,6 +1354,7 @@ Markdown 没有下划线、颜色、字号、对齐的语法，Folio 用在其�
 - 文字颜色 / 背景色 / 字号：`<span style="color: #245bdb; background-color: #ffd00059; font-size: 19px">文字</span>`
   待办的勾选框和文字一样大：跟着正文字号，开头的文字单独选了字号就跟那个字号
 - 图片宽度 / 对齐：`<img src="a.png" alt="说明" width="50%">`，靠左或靠右时外面加 `<p align="right">`；没有调整过的图片仍是 `![说明](a.png)`，单独设置的图片说明写在标题里：`![替代文字](a.png "说明")`
+- 代码块的换行和行号：写在 ```` ``` ```` 的语言后面，` ```ts showLineNumbers wrap `，其他渲染器会忽略
 - 贴纸：`<img src="…" alt="名字" width="40%" data-sticker="free x=0.5 y=0.2 rotate=12">`，其他渲染器当普通图片显示，位置和角度能读回来
 - 附件：`<a href="…" download="报告.pdf" data-size="20480">报告.pdf</a>`
 - 对齐 / 行高 / 正文缩进：写在块末尾的注释里，`正文 <!-- indent: 1; align: center; line-height: 2 -->`，其他渲染器不会显示它。

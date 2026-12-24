@@ -116,7 +116,7 @@ export function OpenOverlay({
 		};
 	}, [ready]);
 
-	// Inputs of read-only blocks (code language, image caption) report a
+	// Inputs of read-only blocks (code, image caption) report a
 	// selection change as rows mount while scrolling; keep those events from
 	// the editor's document-level selection listeners (the format toolbar).
 	useEffect(() => {

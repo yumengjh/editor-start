@@ -39,12 +39,19 @@
 	--c-callout-warning-fg: #b76e00;
 	--c-callout-danger: #fff1f1;
 	--c-callout-danger-fg: #d1293d;
-	--tk-keyword: #9b2fae;
-	--tk-string: #2e7d32;
-	--tk-number: #c25e00;
-	--tk-comment: #9a9aa0;
-	--tk-fn: #1f5fbf;
-	--tk-type: #00788a;
+	--tk-keyword: #cf222e;
+	--tk-string: #0a3069;
+	--tk-number: #0550ae;
+	--tk-constant: #0550ae;
+	--tk-comment: #59636e;
+	--tk-fn: #6639ba;
+	--tk-type: #953800;
+	--tk-tag: #0550ae;
+	--tk-regexp: #116329;
+	--tk-inserted: #116329;
+	--tk-inserted-bg: #dafbe1;
+	--tk-deleted: #82071e;
+	--tk-deleted-bg: #ffebe9;
 	--c-navigation-progress: #0071e3;
 }
 
@@ -76,12 +83,19 @@
 	--c-callout-warning-fg: #f2b54b;
 	--c-callout-danger: #301a1d;
 	--c-callout-danger-fg: #ff7b86;
-	--tk-keyword: #d494ff;
-	--tk-string: #8fd18f;
-	--tk-number: #ffad66;
-	--tk-comment: #6f6f76;
-	--tk-fn: #7cb6ff;
-	--tk-type: #5fd0e0;
+	--tk-keyword: #ff7b72;
+	--tk-string: #a5d6ff;
+	--tk-number: #79c0ff;
+	--tk-constant: #79c0ff;
+	--tk-comment: #9198a1;
+	--tk-fn: #d2a8ff;
+	--tk-type: #ffa657;
+	--tk-tag: #7ee787;
+	--tk-regexp: #7ee787;
+	--tk-inserted: #aff5b4;
+	--tk-inserted-bg: #033a16;
+	--tk-deleted: #ffdcd7;
+	--tk-deleted-bg: #67060c;
 	--c-navigation-progress: #4ba3ff;
 }
 
@@ -114,12 +128,19 @@
 		--c-callout-warning-fg: #f2b54b;
 		--c-callout-danger: #301a1d;
 		--c-callout-danger-fg: #ff7b86;
-		--tk-keyword: #d494ff;
-		--tk-string: #8fd18f;
-		--tk-number: #ffad66;
-		--tk-comment: #6f6f76;
-		--tk-fn: #7cb6ff;
-		--tk-type: #5fd0e0;
+		--tk-keyword: #ff7b72;
+		--tk-string: #a5d6ff;
+		--tk-number: #79c0ff;
+		--tk-constant: #79c0ff;
+		--tk-comment: #9198a1;
+		--tk-fn: #d2a8ff;
+		--tk-type: #ffa657;
+		--tk-tag: #7ee787;
+		--tk-regexp: #7ee787;
+		--tk-inserted: #aff5b4;
+		--tk-inserted-bg: #033a16;
+		--tk-deleted: #ffdcd7;
+		--tk-deleted-bg: #67060c;
 		--c-navigation-progress: #4ba3ff;
 	}
 }

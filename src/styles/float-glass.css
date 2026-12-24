@@ -123,9 +123,16 @@
 	--fo-tk-keyword: var(--tk-keyword);
 	--fo-tk-string: var(--tk-string);
 	--fo-tk-number: var(--tk-number);
+	--fo-tk-constant: var(--tk-constant);
 	--fo-tk-comment: var(--tk-comment);
 	--fo-tk-fn: var(--tk-fn);
 	--fo-tk-type: var(--tk-type);
+	--fo-tk-tag: var(--tk-tag);
+	--fo-tk-regexp: var(--tk-regexp);
+	--fo-tk-inserted: var(--tk-inserted);
+	--fo-tk-inserted-bg: var(--tk-inserted-bg);
+	--fo-tk-deleted: var(--tk-deleted);
+	--fo-tk-deleted-bg: var(--tk-deleted-bg);
 	color-scheme: inherit;
 }
 /* Clear of the island, and of the edges of a phone. */

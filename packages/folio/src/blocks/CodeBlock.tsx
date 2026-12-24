@@ -6,23 +6,40 @@ import {
 	useRef,
 	useState,
 } from "react";
+import type { CodeBlockProps } from "../code/info";
+import { languageLabel } from "../code/languages";
+import { copyText } from "../dom/copyText";
 import { createBlock } from "../model/schema";
 import { focusSibling, turnInto } from "../store/commands";
 import { CodeArea, handleIndentKeys } from "../ui/CodeArea";
 import { useRuntime } from "../ui/context";
-import { highlightCode, LANGUAGES } from "../ui/highlight";
+import { keepFocus } from "../ui/Dropdown";
+import { highlightCode } from "../ui/highlight";
 import { Icons } from "../ui/icons";
+import { LanguageMenu } from "../ui/LanguageMenu";
 import type { BlockViewProps } from "./registry";
 
-type CodeProps = { language: string; code: string };
-
-function CodeBlockImpl({ block, readOnly }: BlockViewProps<CodeProps>) {
-	const runtime = useRuntime();
-	const { store, t } = runtime;
+function CodeBlockImpl({ block, readOnly }: BlockViewProps<CodeBlockProps>) {
+	const { store, t, options } = useRuntime();
 	const ta = useRef<HTMLTextAreaElement>(null);
 	const [copied, setCopied] = useState(false);
 	const id = block.id;
 	const { language, code } = block.props;
+	const defaults = options.codeBlock;
+	// A reader's choice is theirs, the document stays as it is.
+	const [view, setView] = useState<Partial<typeof defaults>>({});
+	const own = readOnly ? { ...block.props, ...view } : block.props;
+	const wrap = own.wrap ?? defaults.wrap;
+	const lineNumbers = own.lineNumbers ?? defaults.lineNumbers;
+	const show = (key: keyof typeof defaults, on: boolean) => {
+		if (readOnly) return setView({ ...view, [key]: on });
+		store.update(id, (b) => {
+			const { [key]: _, ...props } = b.props;
+			// Only what differs from the default is worth a word in the document.
+			if (on !== defaults[key]) props[key] = on;
+			return { ...b, props };
+		});
+	};
 
 	useLayoutEffect(
 		() =>
@@ -68,6 +85,8 @@ function CodeBlockImpl({ block, readOnly }: BlockViewProps<CodeProps>) {
 		const el = e.currentTarget;
 		const { selectionStart: s, selectionEnd: end, value } = el;
 		const mod = e.metaKey || e.ctrlKey;
+		// Enter that ends a word of an input method is no line break.
+		if (e.nativeEvent.isComposing || e.keyCode === 229) return;
 		if (mod && e.key === "Enter") {
 			e.preventDefault();
 			exitBelow();
@@ -99,76 +118,94 @@ function CodeBlockImpl({ block, readOnly }: BlockViewProps<CodeProps>) {
 	};
 
 	const copy = async () => {
-		try {
-			await navigator.clipboard.writeText(code);
-			setCopied(true);
-			setTimeout(() => setCopied(false), 1200);
-		} catch {
-			/* clipboard unavailable */
-		}
+		if (!(await copyText(code))) return;
+		setCopied(true);
+		setTimeout(() => setCopied(false), 1200);
 	};
 
+	const toggle = (
+		key: keyof typeof defaults,
+		on: boolean,
+		Icon: typeof Icons.Wrap,
+		label: string,
+	) => (
+		<button
+			type="button"
+			className={`fo-icon-btn sm${on ? " on" : ""}`}
+			aria-pressed={on}
+			title={label}
+			aria-label={label}
+			onMouseDown={keepFocus}
+			onClick={() => show(key, !on)}
+		>
+			<Icon size={16} />
+		</button>
+	);
+
 	return (
-		<div className="fo-code-block">
-			<div className="fo-code-block-bar" contentEditable={false}>
-				<input
-					className="fo-code-lang"
-					list={`${runtime.id}-languages`}
-					value={language}
-					placeholder={t("code.language")}
-					aria-label={t("code.language")}
-					readOnly={readOnly}
-					onChange={(e) =>
-						store.updateProps(
-							id,
-							{ language: e.target.value.trim() },
-							{ coalesce: `lang:${id}` },
-						)
-					}
-					onKeyDown={(e) => {
-						if (e.key === "Enter" || e.key === "ArrowDown") {
-							e.preventDefault();
-							ta.current?.focus();
-						}
-					}}
-				/>
-				<button
-					type="button"
-					className="fo-icon-btn sm"
-					onClick={copy}
-					title={t("code.copy")}
-				>
-					{copied ? <Icons.Check size={14} /> : <Icons.Copy size={14} />}
-				</button>
+		<div
+			className="fo-code-block"
+			data-wrap={wrap || undefined}
+			data-line-numbers={lineNumbers || undefined}
+			style={
+				{
+					"--fo-digits": String(code.split("\n").length).length,
+				} as React.CSSProperties
+			}
+		>
+			{/* Between the buttons a finger can select the block. */}
+			<div
+				className="fo-code-head"
+				contentEditable={false}
+				data-select-on-click=""
+			>
+				{readOnly ? (
+					<span className="fo-code-lang">{languageLabel(language)}</span>
+				) : (
+					<LanguageMenu
+						value={language}
+						onPick={(name) => store.updateProps(id, { language: name })}
+					/>
+				)}
+				<div className="fo-code-tools">
+					{toggle("wrap", wrap, Icons.Wrap, t("code.wrap"))}
+					{toggle(
+						"lineNumbers",
+						lineNumbers,
+						Icons.LineNumbers,
+						t("code.lineNumbers"),
+					)}
+					<button
+						type="button"
+						className="fo-icon-btn sm"
+						onMouseDown={keepFocus}
+						onClick={copy}
+						title={t("code.copy")}
+						aria-label={t("code.copy")}
+					>
+						{copied ? <Icons.Check size={16} /> : <Icons.Copy size={16} />}
+					</button>
+				</div>
 			</div>
-			<CodeArea
-				value={code}
-				onChange={onChange}
-				highlight={highlight}
-				textareaRef={ta}
-				readOnly={readOnly}
-				onKeyDown={onKeyDown}
-				onFocus={() => {
-					store.setActive(id);
-					store.clearSelection();
-				}}
-				onBlur={() => store.state.activeId === id && store.setActive(null)}
-				placeholder={t("code.placeholder")}
-				ariaLabel={t("blocks.code")}
-			/>
+			<div className="fo-code-scroll">
+				<CodeArea
+					value={code}
+					onChange={onChange}
+					highlight={highlight}
+					textareaRef={ta}
+					readOnly={readOnly}
+					onKeyDown={onKeyDown}
+					onFocus={() => {
+						store.setActive(id);
+						store.clearSelection();
+					}}
+					onBlur={() => store.state.activeId === id && store.setActive(null)}
+					placeholder={t("code.placeholder")}
+					ariaLabel={t("blocks.code")}
+				/>
+			</div>
 		</div>
 	);
 }
 
 export const CodeBlock = memo(CodeBlockImpl);
-
-export function LanguageList() {
-	const { id } = useRuntime();
-	return (
-		<datalist id={`${id}-languages`}>
-			{LANGUAGES.map((l) => (
-				<option key={l} value={l} />
-			))}
-		</datalist>
-	);
-}

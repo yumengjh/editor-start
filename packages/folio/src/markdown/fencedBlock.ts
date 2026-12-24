@@ -78,7 +78,11 @@ export function readFencedBlock(
 		case "code":
 			if (
 				(props.language !== undefined && typeof props.language !== "string") ||
-				(props.code !== undefined && typeof props.code !== "string")
+				(props.code !== undefined && typeof props.code !== "string") ||
+				(props.wrap !== undefined && typeof props.wrap !== "boolean") ||
+				(props.lineNumbers !== undefined &&
+					typeof props.lineNumbers !== "boolean") ||
+				(props.meta !== undefined && typeof props.meta !== "string")
 			)
 				return null;
 			break;

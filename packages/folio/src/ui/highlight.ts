@@ -1,8 +1,10 @@
 /**
- * Tiny regex-based highlighters. They only need to be good enough to make
- * code and Markdown source pleasant to read; every byte of input is kept so
- * the highlighted layer lines up exactly with the textarea above it.
+ * Highlighted HTML of code and of Markdown source. Every byte of input is kept
+ * so the highlighted layer lines up exactly with the textarea above it.
  */
+import { parseFenceInfo } from "../code/info";
+import { findLanguage } from "../code/languages";
+import { tokenizeCode } from "../code/tokenize";
 
 function esc(text: string) {
 	return text
@@ -18,117 +20,20 @@ const span = (cls: string, text: string) =>
 /* Code                                                                */
 /* ------------------------------------------------------------------ */
 
-const KEYWORDS = new Set(
-	`abstract as async await break case catch class const continue debugger def default defer del delete do elif else enum except export extends false final finally fn for from func function go goto if impl implements import in instanceof interface is lambda let loop match mod module mut new nil none not null of or and package pass private protected pub public raise return self static struct super switch this throw throws trait true try type typeof undefined union unsafe use var void where while with yield True False None`.split(
-		" ",
-	),
-);
-
-const HASH_COMMENT = new Set([
-	"py",
-	"python",
-	"sh",
-	"bash",
-	"shell",
-	"zsh",
-	"yaml",
-	"yml",
-	"rb",
-	"ruby",
-	"toml",
-	"r",
-	"dockerfile",
-	"makefile",
-	"ini",
-	"conf",
-]);
-
-export const LANGUAGES = [
-	"plaintext",
-	"javascript",
-	"typescript",
-	"jsx",
-	"tsx",
-	"json",
-	"html",
-	"css",
-	"python",
-	"go",
-	"rust",
-	"java",
-	"c",
-	"cpp",
-	"csharp",
-	"php",
-	"ruby",
-	"swift",
-	"kotlin",
-	"sql",
-	"bash",
-	"yaml",
-	"toml",
-	"markdown",
-	"diff",
-];
-
-function codeRegex(lang: string) {
-	const hash = HASH_COMMENT.has(lang.toLowerCase());
-	const comment = hash
-		? String.raw`#[^\n]*`
-		: String.raw`\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|<!--[\s\S]*?(?:-->|$)`;
-	const sqlComment = lang.toLowerCase() === "sql" ? String.raw`|--[^\n]*` : "";
-	return new RegExp(
-		[
-			`(?<comment>${comment}${sqlComment})`,
-			String.raw`(?<string>"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|\x60(?:\\.|[^\x60\\])*\x60?)`,
-			String.raw`(?<tag></?[A-Za-z][\w:-]*)`,
-			String.raw`(?<number>\b(?:0x[\da-fA-F]+|\d+(?:\.\d+)?(?:e[+-]?\d+)?)\b)`,
-			String.raw`(?<word>[A-Za-z_$][\w$]*)(?<call>\s*\()?`,
-		].join("|"),
-		"g",
-	);
-}
-
+/** Highlight code. Every line stands alone: no span goes over a line break. */
 export function highlightCode(code: string, lang: string): string {
-	const l = lang.toLowerCase();
-	if (l === "diff") {
-		return code
-			.split("\n")
-			.map((line) =>
-				line.startsWith("+")
-					? span("inserted", line)
-					: line.startsWith("-")
-						? span("deleted", line)
-						: line.startsWith("@@")
-							? span("keyword", line)
-							: esc(line),
-			)
-			.join("\n");
-	}
-	if (!l || l === "plaintext" || l === "text" || l === "txt") return esc(code);
-	if (l === "md" || l === "markdown") return highlightMarkdown(code).join("\n");
-	const re = codeRegex(l);
+	if (isMarkdown(lang)) return highlightMarkdown(code).join("\n");
 	let out = "";
 	let last = 0;
-	for (const m of code.matchAll(re)) {
-		const index = m.index ?? 0;
-		out += esc(code.slice(last, index));
-		const g = m.groups ?? {};
-		if (g.comment) out += span("comment", m[0]);
-		else if (g.string) out += span("string", m[0]);
-		else if (g.tag) out += span("keyword", m[0]);
-		else if (g.number) out += span("number", m[0]);
-		else if (g.word) {
-			if (KEYWORDS.has(g.word)) out += span("keyword", g.word);
-			else if (g.call) out += span("fn", g.word);
-			else if (/^[A-Z]/.test(g.word)) out += span("type", g.word);
-			else out += esc(g.word);
-			if (g.call) out += esc(g.call);
-		} else out += esc(m[0]);
-		last = index + m[0].length;
-	}
+	tokenizeCode(code, lang, (from, to, cls) => {
+		out += esc(code.slice(last, from)) + span(cls, code.slice(from, to));
+		last = to;
+	});
 	return out + esc(code.slice(last));
 }
+
+export const isMarkdown = (lang: string) =>
+	findLanguage(lang)?.id === "markdown";
 
 /* ------------------------------------------------------------------ */
 /* Markdown source                                                     */
@@ -196,7 +101,7 @@ export function highlightMarkdown(source: string): string[] {
 		const open = line.match(/^(\s{0,3})(`{3,}|~{3,})(.*)$/);
 		if (open) {
 			fence = open[2];
-			fenceLang = open[3].trim().split(/\s/)[0] ?? "";
+			fenceLang = parseFenceInfo(open[3]).language;
 			out.push(span("fence", line));
 			continue;
 		}
@@ -240,14 +145,5 @@ export function highlightMarkdown(source: string): string[] {
 	return out;
 }
 
-/**
- * The pieces above, for `ui/source/tokens.ts`: the virtual source editor
- * highlights only the lines it renders and needs token ranges, not HTML.
- * Shared so both stay in step (tokens.test.ts compares their output).
- */
-export const highlightRules = {
-	keywords: KEYWORDS,
-	hashComment: HASH_COMMENT,
-	codeRegex,
-	inline: INLINE,
-} as const;
+/** For `ui/source/tokens.ts`, which reports the same as ranges. */
+export { INLINE as inlineMarkdown };

@@ -73,7 +73,7 @@ export function estimateBlock(block: Block, layout: PreviewLayout): number {
 		case "code": {
 			const code = block.props.code;
 			const lines = typeof code === "string" ? lineCount(code) : 1;
-			return lines * 0.84 * 1.65 * font + 2.6 * font;
+			return lines * 0.84 * 1.65 * font + 4.1 * font;
 		}
 		case "table": {
 			const rows = block.props.rows;

@@ -7,15 +7,15 @@
  * Empty tokens are kept so the output matches the HTML exactly; the editor
  * skips them.
  */
-import { highlightRules } from "../highlight";
+import { parseFenceInfo } from "../../code/info";
+import { tokenizeCode } from "../../code/tokenize";
+import { inlineMarkdown, isMarkdown } from "../highlight";
 
 export interface Token {
 	from: number;
 	to: number;
 	cls: string;
 }
-
-const { keywords, hashComment, codeRegex, inline } = highlightRules;
 
 const push = (out: Token[], from: number, to: number, cls: string) => {
 	out.push({ from, to, cls });
@@ -25,8 +25,6 @@ const push = (out: Token[], from: number, to: number, cls: string) => {
 /* Code                                                                */
 /* ------------------------------------------------------------------ */
 
-const regexCache = new Map<string, RegExp>();
-
 /** Tokens of `code` (offsets start at `offset`), like `highlightCode`. */
 export function codeTokens(
 	code: string,
@@ -34,49 +32,12 @@ export function codeTokens(
 	offset = 0,
 	out: Token[] = [],
 ): Token[] {
-	const l = lang.toLowerCase();
-	if (l === "diff") {
-		let start = 0;
-		for (const line of code.split("\n")) {
-			const end = start + line.length;
-			if (line.startsWith("+"))
-				push(out, offset + start, offset + end, "inserted");
-			else if (line.startsWith("-"))
-				push(out, offset + start, offset + end, "deleted");
-			else if (line.startsWith("@@"))
-				push(out, offset + start, offset + end, "keyword");
-			start = end + 1;
-		}
-		return out;
-	}
-	if (!l || l === "plaintext" || l === "text" || l === "txt") return out;
-	if (l === "md" || l === "markdown") return markdownTokens(code, offset, out);
-	let re = regexCache.get(l);
-	if (!re) {
-		re = codeRegex(l);
-		regexCache.set(l, re);
-	}
-	re.lastIndex = 0;
-	for (const m of code.matchAll(re)) {
-		const at = offset + (m.index ?? 0);
-		const g = m.groups ?? {};
-		if (g.comment) push(out, at, at + m[0].length, "comment");
-		else if (g.string) push(out, at, at + m[0].length, "string");
-		else if (g.tag) push(out, at, at + m[0].length, "keyword");
-		else if (g.number) push(out, at, at + m[0].length, "number");
-		else if (g.word) {
-			const end = at + g.word.length;
-			if (keywords.has(g.word)) push(out, at, end, "keyword");
-			else if (g.call) push(out, at, end, "fn");
-			else if (/^[A-Z]/.test(g.word)) push(out, at, end, "type");
-		}
-	}
+	if (isMarkdown(lang)) return markdownTokens(code, offset, out);
+	tokenizeCode(code, lang, (from, to, cls) =>
+		push(out, offset + from, offset + to, cls),
+	);
 	return out;
 }
-
-/** Whether `lang` uses `#` comments (exported for tests). */
-export const usesHashComments = (lang: string) =>
-	hashComment.has(lang.toLowerCase());
 
 /* ------------------------------------------------------------------ */
 /* Markdown                                                            */
@@ -88,7 +49,7 @@ export function inlineTokens(
 	offset = 0,
 	out: Token[] = [],
 ): Token[] {
-	for (const m of text.matchAll(inline)) {
+	for (const m of text.matchAll(inlineMarkdown)) {
 		const at = offset + (m.index ?? 0);
 		const t = m[0];
 		const end = at + t.length;
@@ -146,7 +107,7 @@ export function fenceOpening(
 ): { marker: string; lang: string } | null {
 	const open = line.match(FENCE_OPEN);
 	return open
-		? { marker: open[2], lang: open[3].trim().split(/\s/)[0] ?? "" }
+		? { marker: open[2], lang: parseFenceInfo(open[3]).language }
 		: null;
 }
 
@@ -219,8 +180,7 @@ export function markdownLineTokens(
 /**
  * Tokens of a whole Markdown text, code fences included, like
  * `highlightMarkdown`. Each code line gets a `codeblock` token, followed by
- * the code tokens that start on it (a code token may continue on the next
- * lines, as in the HTML).
+ * its code tokens.
  */
 export function markdownTokens(
 	source: string,

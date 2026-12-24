@@ -26,6 +26,7 @@ import { renderShell } from "./render/shell";
 
 export { loadHighlighter } from "./render/dom";
 export type {
+	RenderCodeOptions,
 	RenderHandle as FolioViewHandle,
 	RenderOutlineItem,
 	RenderTheme,
@@ -68,6 +69,7 @@ function serverMarkup(props: FolioViewProps): string {
 		virtualize: props.virtualize,
 		highlight: props.highlight === false ? null : loadedHighlighter(),
 		links: props.links,
+		codeBlock: props.codeBlock,
 		theme: props.theme,
 		className: props.className,
 		scroller: scrollerKind(props.scroller),

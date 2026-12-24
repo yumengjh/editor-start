@@ -38,7 +38,7 @@ test("the readonly stylesheet renders an article and sections on its own", async
 	await expect(dark.getByRole("heading")).toHaveCSS("margin-top", "0px");
 	await expect(dark.locator(".fo-preview-section").first()).toHaveCSS("display", "flow-root");
 	await expect(dark.locator(".fo-preview-spacer")).toHaveCSS("height", "100px");
-	await expect(dark.locator(".fo-tk-keyword")).toHaveCSS("color", "rgb(212, 148, 255)");
+	await expect(dark.locator(".fo-tk-keyword")).toHaveCSS("color", "rgb(255, 123, 114)");
 	await expect(light.getByRole("link")).toHaveCSS("color", "rgb(0, 102, 204)");
 	await expect(light.getByRole("checkbox")).toBeChecked();
 	expect(stylesheets).toEqual(["/render.css"]);

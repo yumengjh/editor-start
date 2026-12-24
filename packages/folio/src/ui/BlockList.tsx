@@ -459,7 +459,7 @@ export function BlockList(props: Props) {
 		const mod = e.metaKey || e.ctrlKey;
 		const key = e.key.toLowerCase();
 		const inSourceLike = target.closest(
-			".fo-code-lang, .fo-caption, .fo-image-url, .fo-attachment-name",
+			".fo-caption, .fo-image-url, .fo-attachment-name",
 		);
 		if (mod && key === "z" && !inSourceLike) {
 			e.preventDefault();

@@ -14,7 +14,7 @@
 
 ## 完整编辑器的分包
 
-ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 21 个文件，约 422 KB，gzip 后约 128 KB（不含 React，2026-12-23 实测）。以下几部分拆成单独的文件，文件名按内容命名，方便在 Network 面板里辨认：
+ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 26 个文件，约 508 KB，gzip 后约 158 KB（不含 React，2026-12-24 实测）。以下几部分拆成单独的文件，文件名按内容命名，方便在 Network 面板里辨认：
 
 | 部分 | 文件 | 大小（gzip） | 什么时候下载 | 怎样关掉 |
 | --- | --- | --- | --- | --- |
@@ -34,7 +34,7 @@ ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 21 个文件，约
 
 虚拟滚动的代码在下载期间，不超过 1000 块的文档先完整渲染，下载完再切换到虚拟列表；超过 1000 块时完整渲染太慢，会显示加载提示，下载完再渲染。
 
-`dist/folio.standalone.js` 是可以自托管的单文件 ESM，内置 React（约 329 KB gzip）。普通 `<script>` 可改用 CDN 完整版 `dist/folio.full.iife.js` 或 `dist/folio.full.umd.js`（各约 289 KB gzip）。这三份产物都内联 React、CodeMirror 和异步模块，浏览器首次下载整个脚本。
+`dist/folio.standalone.js` 是可以自托管的单文件 ESM，内置 React（约 373 KB gzip）。普通 `<script>` 可改用 CDN 完整版 `dist/folio.full.iife.js` 或 `dist/folio.full.umd.js`（各约 330 KB gzip）。这三份产物都内联 React、CodeMirror 和异步模块，浏览器首次下载整个脚本。
 
 ### 实现位置
 
@@ -109,17 +109,17 @@ ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 21 个文件，约
 
 | 入口 | 用途 | 首次下载（gzip，含静态依赖） | 按需下载 |
 | --- | --- | --- | --- |
-| `@yumg/yueditor/render` | 原生 DOM，`renderDocument` | 约 17.5 KB | 分段渲染核心约 4 KB（文档超过 300 块时）；高亮器约 2.4 KB（文档里有代码块且 `highlight` 不为 `false` 时） |
-| `@yumg/yueditor/render-react` | `<FolioView>`，支持服务端渲染和接管 | 约 22.5 KB，不含 React | 同上 |
-| `@yumg/yueditor/render-vue` | Vue 组件 | 约 18.1 KB，不含 Vue | 同上 |
-| `@yumg/yueditor/render-server` | `renderToHtml`，同步生成 HTML，只在服务端用 | 约 21.6 KB | 无，高亮器静态打包进来 |
-| `@yumg/yueditor/render.css` | 正文排版与主题 | 约 3 KB | — |
+| `@yumg/yueditor/render` | 原生 DOM，`renderDocument` | 约 24 KB | 分段渲染核心约 4 KB（文档超过 300 块时）；高亮器约 9 KB（文档里有代码块且 `highlight` 不为 `false` 时） |
+| `@yumg/yueditor/render-react` | `<FolioView>`，支持服务端渲染和接管 | 约 29 KB，不含 React | 同上 |
+| `@yumg/yueditor/render-vue` | Vue 组件 | 约 25 KB，不含 Vue | 同上 |
+| `@yumg/yueditor/render-server` | `renderToHtml`，同步生成 HTML，只在服务端用 | 约 35 KB | 无，高亮器静态打包进来 |
+| `@yumg/yueditor/render.css` | 正文排版与主题 | 约 5 KB | — |
 
 - `renderToHtml` 放在单独的 `render-server` 入口，是因为它要同步高亮，必须静态引入高亮器。如果把它从 `render` 导出，浏览器端只要引入渲染器就会下载高亮器。
 - 浏览器端的三个入口都不能静态依赖高亮器和分段渲染核心，`e2e/chunks.spec.ts` 会检查这一点。
 - 渲染器不包含编辑器、工具栏、版本控制和 CodeMirror。
 
-CDN 版 `dist/folio.render.iife.js` 面向直接用普通 `<script>` 的页面，将分段渲染核心与代码高亮器内联到同一个文件（约 20 KB gzip）。这样长文档和含代码块的文档只需要一个 JS 文件，CSS 仍单独引入。长文档仍仅渲染视口附近的分段。完整编辑器和模块化底座的 IIFE 也采用单文件输出，三个入口通过 `output.extend: true` 共用 `window.Folio`。
+CDN 版 `dist/folio.render.iife.js` 面向直接用普通 `<script>` 的页面，将分段渲染核心与代码高亮器内联到同一个文件（约 30 KB gzip）。这样长文档和含代码块的文档只需要一个 JS 文件，CSS 仍单独引入。长文档仍仅渲染视口附近的分段。完整编辑器和模块化底座的 IIFE 也采用单文件输出，三个入口通过 `output.extend: true` 共用 `window.Folio`。
 
 ## 怎样确认边界没有退化
 

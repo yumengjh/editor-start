@@ -1075,42 +1075,75 @@ body.fo-dragging-blocks * {
 }
 .fo-code-block {
 	position: relative;
+	overflow: hidden;
 	border: 1px solid var(--fo-border);
 	border-radius: 10px;
-	background: var(--fo-code-bg);
+	background: var(--fo-code-block-bg);
+	font-family: var(--fo-font-mono);
+	font-size: 0.84rem;
 }
-.fo-code-block-bar {
-	position: absolute;
-	top: 0.35rem;
-	right: 0.4rem;
-	z-index: 2;
+/* A row of its own, never over the code: what lies invisibly over the first
+   line takes the taps meant for it. */
+.fo-code-head {
 	display: flex;
 	align-items: center;
-	gap: 0.2rem;
-	opacity: 0;
-	transition: opacity 0.15s;
-}
-.fo-code-block:hover .fo-code-block-bar,
-.fo-code-block:focus-within .fo-code-block-bar {
-	opacity: 1;
+	justify-content: space-between;
+	height: 2.25rem;
+	padding: 0 0.35rem 0 0.5rem;
+	font-family: var(--fo-font-sans);
 }
 .fo-code-lang {
-	width: 7rem;
+	display: inline-flex;
+	align-items: center;
+	gap: 0.2rem;
+	min-width: 0;
 	height: 1.6rem;
 	padding: 0 0.5rem;
-	border: 1px solid transparent;
+	border: 0;
 	border-radius: 6px;
 	background: transparent;
 	color: var(--fo-text-2);
-	font-family: var(--fo-font-mono);
+	font-family: inherit;
 	font-size: 0.75rem;
-	text-align: right;
-	outline: none;
+	white-space: nowrap;
 }
-.fo-code-lang:hover,
-.fo-code-lang:focus {
-	border-color: var(--fo-border);
-	background: var(--fo-bg);
+button.fo-code-lang {
+	cursor: pointer;
+}
+.fo-code-lang > span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.fo-code-lang > svg {
+	flex: none;
+	opacity: 0.7;
+}
+button.fo-code-lang[aria-expanded="true"] {
+	background-color: var(--fo-hover);
+	color: var(--fo-text);
+}
+@media (hover: hover) {
+	button.fo-code-lang:hover {
+		background-color: var(--fo-hover);
+		color: var(--fo-text);
+	}
+}
+@media (pointer: coarse) {
+	.fo-code-head {
+		height: 2.5rem;
+	}
+	/* The whole height takes the tap, the background stays off the edges. */
+	.fo-code-lang {
+		height: 2.5rem;
+		border: solid transparent;
+		border-width: 4px 0;
+		background-clip: padding-box;
+		font-size: 0.8125rem;
+	}
+}
+.fo-code-scroll {
+	overflow-x: auto;
+	overscroll-behavior-x: contain;
 }
 .fo-code-area {
 	position: relative;
@@ -1120,10 +1153,6 @@ body.fo-dragging-blocks * {
 	line-height: 1.65;
 	tab-size: 2;
 }
-.fo-code-block .fo-code-area {
-	padding: 0.85rem 1rem;
-}
-
 .fo-code-area-layer,
 .fo-code-area-input {
 	grid-area: 1 / 1;
@@ -1185,6 +1214,34 @@ body.fo-dragging-blocks * {
 	user-select: none;
 }
 
+/* In a block, where long lines scroll and lines may have numbers. */
+/* As wide as its longest line, the field with it. */
+.fo-code-block .fo-code-area {
+	box-sizing: border-box;
+	width: max-content;
+	min-width: 100%;
+	padding: 0.1rem 1rem 0.85rem;
+	font-size: inherit;
+}
+.fo-code-block:not([data-wrap]) :is(.fo-code-area-layer, .fo-code-area-input) {
+	white-space: pre;
+}
+/* Room for the caret after the last letter. */
+.fo-code-block:not([data-wrap]) .fo-code-area-layer {
+	padding-right: 3px;
+}
+.fo-code-block[data-wrap] .fo-code-area {
+	width: auto;
+}
+.fo-code-block[data-line-numbers] .fo-code-area {
+	padding-left: 0;
+}
+.fo-code-block[data-line-numbers] .fo-code-area-input {
+	padding-left: var(--fo-gutter);
+}
+.fo-code-block[data-line-numbers] .fo-code-scroll {
+	scroll-padding-left: var(--fo-gutter);
+}
 /* ---------------------------- divider ---------------------------- */
 
 .fo-divider-block {
@@ -2760,6 +2817,42 @@ body.fo-dragging-blocks * {
 	padding: 0.6rem;
 	color: var(--fo-text-3);
 	font-size: 0.8125rem;
+}
+
+/* The languages scroll under the search field, in a box that keeps its size
+   while the list gets shorter. */
+.fo-menu.fo-lang-menu {
+	display: flex;
+	flex-direction: column;
+	gap: 0.3rem;
+	overflow: hidden;
+}
+.fo-menu-search {
+	flex: none;
+	width: 100%;
+	height: 2rem;
+	padding: 0 0.6rem;
+	border: 1px solid var(--fo-border);
+	border-radius: 7px;
+	background: var(--fo-bg);
+	color: var(--fo-text);
+	font-size: 0.8125rem;
+	outline: none;
+}
+.fo-menu-search:focus {
+	border-color: var(--fo-primary);
+}
+.fo-lang-list {
+	flex: 0 1 17rem;
+	min-height: 0;
+	height: 17rem;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+}
+.fo-lang-list .fo-menu-hint {
+	display: inline-flex;
+	color: var(--fo-primary);
 }
 
 /* Toolbar states that override the generic menu / text rules above */

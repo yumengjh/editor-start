@@ -135,6 +135,26 @@ describe("block markdown", () => {
 		expect(blocks[3].props.checked).toBe(true);
 	});
 
+	it("keeps how a code block is shown, and what other tools wrote there", () => {
+		const source =
+			'```ts showLineNumbers wrap=false title="a b"\nx\n```\n\n```wrap\ny\n```\n';
+		const blocks = parseMarkdown(source);
+		expect(blocks.map((b) => b.props)).toEqual([
+			{
+				language: "ts",
+				lineNumbers: true,
+				wrap: false,
+				meta: 'title="a b"',
+				code: "x",
+			},
+			{ language: "", wrap: true, code: "y" },
+		]);
+		expect(serializeMarkdown(blocks)).toBe(source);
+		expect(serializeHtml(blocks)).toContain(
+			'<pre data-wrap="false" data-line-numbers="true"><code class="language-ts">',
+		);
+	});
+
 	it("parses fenced code without touching its content", () => {
 		const blocks = parseMarkdown(
 			"```ts\nconst a = **1**;\n\n# not a heading\n```\n",

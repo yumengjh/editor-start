@@ -1,3 +1,4 @@
+import type { CodeBlockOptions } from "../code/info";
 import type { Block } from "../model/types";
 import type { Typography } from "../typography";
 import type { VirtualSwitch } from "../virtualConfig";
@@ -6,6 +7,11 @@ export type RenderTheme = "light" | "dark" | "auto";
 
 /** Attributes given to links with an href. `false` preserves target and rel. */
 export type LinkOptions = { target?: string; rel?: string } | false;
+
+export interface RenderCodeOptions extends CodeBlockOptions {
+	/** The wrap and copy buttons on code blocks. Default true. */
+	tools?: boolean;
+}
 
 /** The document: Markdown or blocks, one of the two. */
 export type RenderContent =
@@ -22,6 +28,11 @@ export interface RenderSettings {
 	 * when the document has a code block.
 	 */
 	highlight?: boolean;
+	/**
+	 * Code blocks: whether long lines wrap and lines are numbered where the
+	 * document does not say (as the editor's `codeBlock`), and the buttons.
+	 */
+	codeBlock?: RenderCodeOptions;
 	/**
 	 * Render only the sections near the viewport. Default "auto": above
 	 * `VIRTUAL_PREVIEW_DEFAULTS.after` (300) blocks. `preload: "idle"`

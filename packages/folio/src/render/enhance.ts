@@ -1,11 +1,12 @@
+import type { CodeBlockOptions } from "../code/info";
 import { escapeHtml, safeHref } from "../model/inline";
 import { safeFileHref } from "../model/media";
+import { codeLanguage, enhanceCodeHtml, type Highlighter } from "./code";
 import type { LinkOptions } from "./options";
-
-export type Highlighter = (code: string, lang: string) => string;
 
 export interface EnhanceOptions {
 	highlight: Highlighter | null;
+	codeBlock?: CodeBlockOptions;
 	links?: LinkOptions;
 }
 
@@ -15,12 +16,6 @@ export function linkAttributes(links: LinkOptions | undefined) {
 		target: links?.target ?? "_blank",
 		rel: links?.rel ?? "noreferrer noopener",
 	};
-}
-
-const LANGUAGE = /language-([\w+#-]+)/;
-
-export function codeLanguage(className: string): string {
-	return LANGUAGE.exec(className)?.[1] ?? "";
 }
 
 /** Neutralize unsafe URLs while preserving the decoded value of safe ones. */
@@ -71,23 +66,26 @@ const LINKS = /<!--[\s\S]*?-->|<a(?=[\s>])((?:[^"'<>]|"[^"]*"|'[^']*')*)>/gi;
 
 /** Highlight code blocks and enhance links in serialized HTML. */
 export function enhanceHtml(html: string, options: EnhanceOptions): string {
-	const highlight = options.highlight;
-	if (highlight) {
-		html = html.replace(
-			CODE,
-			(_tag, open: string, attrs: string, text: string, close: string) => {
-				let language = "";
-				for (const [, name, double, single, bare] of attrs.matchAll(
-					ATTRIBUTES,
-				)) {
-					if (name.toLowerCase() !== "class") continue;
-					language = codeLanguage(decodeHtml(double ?? single ?? bare ?? ""));
-					break;
-				}
-				return open + highlight(decodeHtml(text), language) + close;
-			},
-		);
-	}
+	html = html.replace(
+		CODE,
+		(_tag, open: string, attrs: string, text: string, close: string) => {
+			let language = "";
+			for (const [, name, double, single, bare] of attrs.matchAll(ATTRIBUTES)) {
+				if (name.toLowerCase() !== "class") continue;
+				language = codeLanguage(decodeHtml(double ?? single ?? bare ?? ""));
+				break;
+			}
+			return (
+				enhanceCodeHtml(
+					open,
+					decodeHtml(text),
+					language,
+					options.highlight,
+					options.codeBlock,
+				) + close
+			);
+		},
+	);
 	const links = linkAttributes(options.links);
 	const linkAttrs =
 		(links?.target ? ` target="${escapeHtml(links.target)}"` : "") +

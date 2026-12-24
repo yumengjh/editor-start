@@ -17,6 +17,7 @@ export { renderDocument } from "./render/document";
 export { loadHighlighter } from "./render/dom";
 export type {
 	LinkOptions,
+	RenderCodeOptions,
 	RenderContent,
 	RenderHandle,
 	RenderOptions,

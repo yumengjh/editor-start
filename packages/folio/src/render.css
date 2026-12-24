@@ -32,12 +32,21 @@
 	--fo-callout-warning-fg: #b76e00;
 	--fo-callout-danger: #fff1f1;
 	--fo-callout-danger-fg: #d1293d;
-	--fo-tk-keyword: #9b2fae;
-	--fo-tk-string: #2e7d32;
-	--fo-tk-number: #c25e00;
-	--fo-tk-comment: #9a9aa0;
-	--fo-tk-fn: #1f5fbf;
-	--fo-tk-type: #00788a;
+	--fo-code-block-bg: #f6f8fa;
+	/* Code in GitHub's colors. */
+	--fo-tk-keyword: #cf222e;
+	--fo-tk-string: #0a3069;
+	--fo-tk-number: #0550ae;
+	--fo-tk-constant: #0550ae;
+	--fo-tk-comment: #59636e;
+	--fo-tk-fn: #6639ba;
+	--fo-tk-type: #953800;
+	--fo-tk-tag: #0550ae;
+	--fo-tk-regexp: #116329;
+	--fo-tk-inserted: #116329;
+	--fo-tk-inserted-bg: #dafbe1;
+	--fo-tk-deleted: #82071e;
+	--fo-tk-deleted-bg: #ffebe9;
 	color-scheme: light;
 }
 
@@ -63,12 +72,20 @@
 	--fo-callout-warning-fg: #f2b54b;
 	--fo-callout-danger: #301a1d;
 	--fo-callout-danger-fg: #ff7b86;
-	--fo-tk-keyword: #d494ff;
-	--fo-tk-string: #8fd18f;
-	--fo-tk-number: #ffad66;
-	--fo-tk-comment: #6f6f76;
-	--fo-tk-fn: #7cb6ff;
-	--fo-tk-type: #5fd0e0;
+	--fo-code-block-bg: #151b23;
+	--fo-tk-keyword: #ff7b72;
+	--fo-tk-string: #a5d6ff;
+	--fo-tk-number: #79c0ff;
+	--fo-tk-constant: #79c0ff;
+	--fo-tk-comment: #9198a1;
+	--fo-tk-fn: #d2a8ff;
+	--fo-tk-type: #ffa657;
+	--fo-tk-tag: #7ee787;
+	--fo-tk-regexp: #7ee787;
+	--fo-tk-inserted: #aff5b4;
+	--fo-tk-inserted-bg: #033a16;
+	--fo-tk-deleted: #ffdcd7;
+	--fo-tk-deleted-bg: #67060c;
 	color-scheme: dark;
 }
 
@@ -95,12 +112,20 @@
 		--fo-callout-warning-fg: #f2b54b;
 		--fo-callout-danger: #301a1d;
 		--fo-callout-danger-fg: #ff7b86;
-		--fo-tk-keyword: #d494ff;
-		--fo-tk-string: #8fd18f;
-		--fo-tk-number: #ffad66;
-		--fo-tk-comment: #6f6f76;
-		--fo-tk-fn: #7cb6ff;
-		--fo-tk-type: #5fd0e0;
+		--fo-code-block-bg: #151b23;
+		--fo-tk-keyword: #ff7b72;
+		--fo-tk-string: #a5d6ff;
+		--fo-tk-number: #79c0ff;
+		--fo-tk-constant: #79c0ff;
+		--fo-tk-comment: #9198a1;
+		--fo-tk-fn: #d2a8ff;
+		--fo-tk-type: #ffa657;
+		--fo-tk-tag: #7ee787;
+		--fo-tk-regexp: #7ee787;
+		--fo-tk-inserted: #aff5b4;
+		--fo-tk-inserted-bg: #033a16;
+		--fo-tk-deleted: #ffdcd7;
+		--fo-tk-deleted-bg: #67060c;
 		color-scheme: dark;
 	}
 }
@@ -372,12 +397,157 @@
 	overflow-x: auto;
 	border: 1px solid var(--fo-border);
 	border-radius: 10px;
-	background: var(--fo-code-bg);
+	background: var(--fo-code-block-bg);
 	font-size: 0.84rem;
 	line-height: 1.65;
+	tab-size: 2;
 }
 .fo-preview pre code {
 	font-family: var(--fo-font-mono);
+}
+/* A code block with its head, laid out as the editor's (style.css): the name of
+   the language and the buttons stay, the code scrolls. The head is there before
+   any script, so that nothing moves when the buttons come. */
+.fo-preview pre[data-language-name] {
+	position: relative;
+	padding: 2.25rem 0 0;
+	overflow: hidden;
+}
+.fo-preview pre[data-language-name]::before {
+	content: attr(data-language-name);
+	position: absolute;
+	top: 0;
+	left: 1rem;
+	color: var(--fo-text-2);
+	font-family: var(--fo-font-sans);
+	font-size: 0.75rem;
+	line-height: 2.25rem;
+}
+.fo-preview pre[data-language-name] > code {
+	display: block;
+	min-height: 1.65em;
+	padding: 0.1rem 1rem 0.85rem;
+	overflow-x: auto;
+	box-sizing: content-box;
+}
+.fo-preview pre[data-wrap] > code {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.fo-preview pre[data-line-numbers] > code {
+	padding-left: 0;
+}
+.fo-code-lines {
+	display: block;
+	width: max-content;
+	min-width: 100%;
+}
+[data-wrap] .fo-code-lines {
+	width: auto;
+}
+.fo-code-line {
+	display: block;
+	min-height: 1.65em;
+}
+/* Numbers are drawn, not written: copied code is free of them. They stay in
+   place while long lines scroll under them. */
+.fo-code-block[data-line-numbers],
+.fo-preview pre[data-line-numbers] {
+	--fo-gutter: calc(var(--fo-digits, 1) * 1ch + 2rem);
+}
+[data-line-numbers] :is(.fo-code-line, .fo-ln) {
+	position: relative;
+	padding-left: var(--fo-gutter);
+}
+[data-line-numbers] :is(.fo-code-line, .fo-ln)::before {
+	content: attr(data-n);
+	position: sticky;
+	left: 0;
+	z-index: 1;
+	display: inline-block;
+	box-sizing: border-box;
+	width: var(--fo-gutter);
+	margin-left: calc(-1 * var(--fo-gutter));
+	padding-right: 1rem;
+	background: var(--fo-code-block-bg);
+	color: var(--fo-text-3);
+	text-align: right;
+	-webkit-user-select: none;
+	user-select: none;
+}
+/* Beside the text, where a long word must not push it onto a line of its own. */
+[data-wrap][data-line-numbers] :is(.fo-code-line, .fo-ln)::before {
+	position: absolute;
+	margin-left: 0;
+}
+.fo-code-tools {
+	display: flex;
+	align-items: center;
+	gap: 0.1rem;
+}
+.fo-preview pre > .fo-code-tools {
+	position: absolute;
+	top: 0;
+	right: 0.35rem;
+	height: 2.25rem;
+}
+.fo-code-tools button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 1.75rem;
+	height: 1.75rem;
+	padding: 0;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--fo-text-2);
+	cursor: pointer;
+}
+/* In the editor that is for `touchZoom` to say. */
+.folio-view .fo-code-tools button {
+	touch-action: manipulation;
+}
+.fo-code-tools button.on {
+	color: var(--fo-primary);
+}
+@media (hover: hover) {
+	.fo-code-tools button {
+		opacity: 0;
+		transition:
+			opacity 0.15s,
+			background-color 0.12s;
+	}
+	:is(.fo-code-block, .fo-preview pre):is(:hover, :focus-within)
+		.fo-code-tools
+		button {
+		opacity: 1;
+	}
+	.fo-code-tools button:hover {
+		background: color-mix(in srgb, currentColor 10%, transparent);
+	}
+}
+/* A finger needs more room than the picture. */
+@media (pointer: coarse) {
+	.fo-preview pre[data-language-name] {
+		padding-top: 2.5rem;
+	}
+	.fo-preview pre[data-language-name]::before {
+		font-size: 0.8125rem;
+		line-height: 2.5rem;
+	}
+	.fo-preview pre > .fo-code-tools {
+		height: 2.5rem;
+	}
+	.fo-code-tools button {
+		min-width: 2.5rem;
+		height: 2.5rem;
+	}
+}
+@media print {
+	.fo-code-tools {
+		display: none;
+	}
 }
 .fo-preview hr {
 	margin: 1.6em 0;
@@ -488,21 +658,35 @@
 .fo-tk-number {
 	color: var(--fo-tk-number);
 }
+.fo-tk-constant,
+.fo-tk-prop,
+.fo-tk-attr {
+	color: var(--fo-tk-constant);
+}
 .fo-tk-comment {
 	color: var(--fo-tk-comment);
-	font-style: italic;
 }
-.fo-tk-fn {
+.fo-tk-fn,
+.fo-tk-meta {
 	color: var(--fo-tk-fn);
 }
-.fo-tk-type {
+.fo-tk-type,
+.fo-tk-variable {
 	color: var(--fo-tk-type);
 }
+.fo-tk-tag {
+	color: var(--fo-tk-tag);
+}
+.fo-tk-regexp {
+	color: var(--fo-tk-regexp);
+}
 .fo-tk-inserted {
-	color: var(--fo-tk-string);
+	background: var(--fo-tk-inserted-bg);
+	color: var(--fo-tk-inserted);
 }
 .fo-tk-deleted {
-	color: var(--fo-danger);
+	background: var(--fo-tk-deleted-bg);
+	color: var(--fo-tk-deleted);
 }
 .fo-tk-heading {
 	color: var(--fo-text);

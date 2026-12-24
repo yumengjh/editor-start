@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef } from "react";
 import { useEditor, useStore } from "../context";
 import { setViewHandle } from "../viewHandles";
-import { enhancePreview } from "./enhance";
 import { elementPort } from "./scrollPort";
 import { SectionedView } from "./sectionedView";
+import { usePreviewEnhancer } from "./usePreviewEnhancer";
 
 const DEFAULT_OVERSCAN = { before: 1, after: 2 };
 
@@ -23,8 +23,9 @@ export function VirtualPreview({
 	const scroller = useRef<HTMLDivElement>(null);
 	const article = useRef<HTMLElement>(null);
 	const view = useRef<SectionedView | null>(null);
-	const latest = useRef({ blocks, overscan });
-	latest.current = { blocks, overscan };
+	const enhance = usePreviewEnhancer();
+	const latest = useRef({ blocks, overscan, enhance });
+	latest.current = { blocks, overscan, enhance };
 
 	useLayoutEffect(() => {
 		const port = scroller.current;
@@ -35,7 +36,7 @@ export function VirtualPreview({
 			article: element,
 			blocks: latest.current.blocks,
 			overscan: latest.current.overscan,
-			enhance: enhancePreview,
+			enhance: (root) => latest.current.enhance(root),
 			indexOfBlock: (id) => store.indexOf(id),
 		});
 		view.current = active;

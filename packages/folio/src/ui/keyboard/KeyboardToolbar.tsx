@@ -11,6 +11,7 @@ import {
 import { createPortal } from "react-dom";
 import { offeredSlashItems, type SlashItem } from "../../blocks/registry";
 import { type TableCommands, tableCommands } from "../../blocks/TableBlock";
+import { copyText } from "../../dom/copyText";
 import { caretRect, getAnchorFocus, setAnchorFocus } from "../../dom/selection";
 import { serializeMarkdown } from "../../markdown";
 import {
@@ -550,19 +551,7 @@ export default function KeyboardToolbar({
 		const text = serializeMarkdown(
 			store.state.blocks.filter((b) => ids.has(b.id)),
 		).trimEnd();
-		if (navigator.clipboard) {
-			void navigator.clipboard.writeText(text).catch(() => {});
-			return;
-		}
-		// Pages on plain http have no clipboard API.
-		const onCopy = (e: ClipboardEvent) => {
-			e.clipboardData?.setData("text/plain", text);
-			e.preventDefault();
-			e.stopImmediatePropagation();
-		};
-		document.addEventListener("copy", onCopy, true);
-		document.execCommand("copy");
-		document.removeEventListener("copy", onCopy, true);
+		void copyText(text);
 	};
 	const hide = () => {
 		setPanel(null);

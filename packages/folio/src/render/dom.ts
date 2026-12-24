@@ -6,13 +6,9 @@
 import { emojiFontStyle } from "../emojiFont";
 import { escapeHtml } from "../model/inline";
 import { type Typography, typographyAttributes } from "../typography";
-import {
-	codeLanguage,
-	type Highlighter,
-	linkAttributes,
-	safeLinkHref,
-} from "./enhance";
-import type { LinkOptions, RenderTheme } from "./options";
+import { type CodeToolLabels, enhanceCode, type Highlighter } from "./code";
+import { linkAttributes, safeLinkHref } from "./enhance";
+import type { LinkOptions, RenderCodeOptions, RenderTheme } from "./options";
 
 let highlighter: Highlighter | null = null;
 let loading: Promise<Highlighter> | null = null;
@@ -41,6 +37,14 @@ export function loadHighlighter(): Promise<Highlighter> {
 	return loading;
 }
 
+/** The buttons on code speak the page's language, Chinese or English. */
+function toolLabels(root: ParentNode): CodeToolLabels {
+	const el = root instanceof Element ? root.closest("[lang]") : null;
+	return /^zh\b/i.test(el?.getAttribute("lang") ?? "")
+		? { wrap: "自动换行", copy: "复制代码" }
+		: { wrap: "Wrap lines", copy: "Copy code" };
+}
+
 /**
  * Highlight the code and set the link attributes inside rendered HTML.
  * Code that already holds elements was highlighted before (by the server).
@@ -48,22 +52,18 @@ export function loadHighlighter(): Promise<Highlighter> {
  */
 export function enhanceElement(
 	root: ParentNode,
-	options: { highlight: boolean; links?: LinkOptions },
+	options: {
+		highlight: boolean;
+		links?: LinkOptions;
+		codeBlock?: RenderCodeOptions;
+	},
 ): boolean {
-	let waiting = false;
-	if (options.highlight) {
-		for (const code of root.querySelectorAll<HTMLElement>("pre > code")) {
-			if (code.firstElementChild) continue;
-			if (!highlighter) {
-				waiting = true;
-				break;
-			}
-			code.innerHTML = highlighter(
-				code.textContent ?? "",
-				codeLanguage(code.className),
-			);
-		}
-	}
+	const { codeBlock } = options;
+	const waiting = enhanceCode(root, {
+		highlight: options.highlight ? (highlighter ?? undefined) : null,
+		options: codeBlock,
+		tools: codeBlock?.tools === false ? undefined : toolLabels(root),
+	});
 	const links = linkAttributes(options.links);
 	for (const a of root.querySelectorAll<HTMLAnchorElement>("a[href]")) {
 		const href = a.getAttribute("href");

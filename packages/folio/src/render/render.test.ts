@@ -46,25 +46,54 @@ describe("content", () => {
 	});
 });
 
+/** The names of the languages, which code blocks get in any case. */
+const named = (html: string) =>
+	html
+		.replace(/<pre>(?=<code class)/g, '<pre data-language-name="TypeScript">')
+		.replace(/<pre>/g, '<pre data-language-name="">');
+
 describe("enhanceHtml", () => {
 	const html = serializeHtml(blocksOfMarkdown(MARKDOWN));
 
-	it("changes nothing without a highlighter and with links: false", () => {
-		expect(enhanceHtml(html, { highlight: null, links: false })).toBe(html);
+	it("only names the languages without a highlighter and with links: false", () => {
+		expect(enhanceHtml(html, { highlight: null, links: false })).toBe(
+			named(html),
+		);
 	});
 
 	it("highlights code blocks as the DOM enhancement does", () => {
 		const out = enhanceHtml(html, { highlight: highlightCode, links: false });
 		expect(out).toContain(
-			`<pre><code class="language-ts">${highlightCode('const a = "<x>" && 1; // note', "ts")}</code></pre>`,
+			`<pre data-language-name="TypeScript"><code class="language-ts">${highlightCode('const a = "<x>" && 1; // note', "ts")}</code></pre>`,
 		);
 		expect(out).toContain(
-			`<pre><code>${highlightCode("plain & simple", "")}</code></pre>`,
+			`<pre data-language-name=""><code>${highlightCode("plain & simple", "")}</code></pre>`,
 		);
 		// Only the code changed.
-		expect(out.replace(/<pre>[\s\S]*?<\/pre>/g, "")).toBe(
+		expect(out.replace(/<pre[^>]*>[\s\S]*?<\/pre>/g, "")).toBe(
 			html.replace(/<pre>[\s\S]*?<\/pre>/g, ""),
 		);
+	});
+
+	it("numbers lines and wraps where the block or else the host says so", () => {
+		const code = serializeHtml(
+			blocksOfMarkdown(
+				"```js showLineNumbers wrap\n/* a\n\nb */\n```\n\n```js showLineNumbers=false\nc\n```\n\n```\nd\n```",
+			),
+		);
+		const own = enhanceHtml(code, { highlight: highlightCode }).split("<pre");
+		expect(own[1]).toBe(
+			' data-language-name="JavaScript" data-wrap="true" data-line-numbers="true"><code class="language-js"><span class="fo-code-lines" style="--fo-digits:1"><span class="fo-code-line" data-n="1"><span class="fo-tk-comment">/* a</span>\n</span><span class="fo-code-line" data-n="2">\n</span><span class="fo-code-line" data-n="3"><span class="fo-tk-comment">b */</span></span></span></code></pre>\n',
+		);
+		expect(own[2]).not.toContain("data-n");
+		expect(own[3]).not.toContain("data-n");
+		const host = enhanceHtml(code, {
+			highlight: null,
+			codeBlock: { lineNumbers: true, wrap: true },
+		}).split("<pre");
+		expect(host[2]).not.toContain("data-n");
+		expect(host[2]).toContain('data-wrap="true"');
+		expect(host[3]).toContain('<span class="fo-code-line" data-n="1">d</span>');
 	});
 
 	it("sets link attributes (default: new window, noreferrer noopener)", () => {
@@ -90,7 +119,7 @@ describe("renderShell", () => {
 			links: false,
 		});
 		expect(html).toBe(
-			`<div class="folio-view" data-theme="auto" data-scroller="self" data-folio-ssr="" style="height:100%;overflow:auto"><article class="fo-preview">${serializeHtml(blocks)}</article></div>`,
+			`<div class="folio-view" data-theme="auto" data-scroller="self" data-folio-ssr="" style="height:100%;overflow:auto"><article class="fo-preview">${named(serializeHtml(blocks))}</article></div>`,
 		);
 	});
 

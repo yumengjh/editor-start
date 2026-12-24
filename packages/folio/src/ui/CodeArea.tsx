@@ -189,6 +189,7 @@ export function handleIndentKeys(
 	e: KeyboardEvent<HTMLTextAreaElement>,
 	unit = "  ",
 ): boolean {
+	if (e.nativeEvent.isComposing || e.keyCode === 229) return false;
 	const ta = e.currentTarget;
 	const { selectionStart: s, value } = ta;
 	if (e.key === "Tab" && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -210,7 +211,14 @@ export function handleIndentKeys(
 			: "";
 		if (!indent && !extra) return false;
 		e.preventDefault();
+		const closes = extra && /[}\])]/.test(value[ta.selectionEnd] ?? "");
 		insertAtCaret(ta, `\n${indent}${extra}`);
+		if (closes) {
+			// Between two brackets: the closing one gets a line of its own.
+			const caret = ta.selectionStart;
+			insertAtCaret(ta, `\n${indent}`);
+			ta.setSelectionRange(caret, caret);
+		}
 		return true;
 	}
 	return false;

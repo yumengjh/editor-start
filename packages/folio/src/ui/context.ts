@@ -6,6 +6,7 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
+import type { CodeBlockOptions } from "../code/info";
 import type { Translate } from "../i18n";
 import type { FolioAPI, StickerOptions } from "../options";
 import { idleThrottle } from "../store/schedule";
@@ -40,6 +41,8 @@ export interface ViewOptions {
 	keyboardToolbar: boolean;
 	/** Dropped Markdown files replace the document instead of being attached. */
 	dropImport: boolean;
+	/** How code blocks are shown that do not say it themselves. */
+	codeBlock: Required<CodeBlockOptions>;
 }
 
 /** Where a picked emoji goes. */

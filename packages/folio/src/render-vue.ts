@@ -15,6 +15,7 @@ import { blocksOfMarkdown, outlineOf } from "./render/content";
 import { renderDocument } from "./render/document";
 import type {
 	LinkOptions,
+	RenderCodeOptions,
 	RenderHandle,
 	RenderOptions,
 	RenderOutlineItem,
@@ -25,6 +26,7 @@ import type { Typography } from "./typography";
 import type { VirtualSwitch } from "./virtualConfig";
 
 export type {
+	RenderCodeOptions,
 	RenderHandle as FolioViewHandle,
 	RenderOutlineItem,
 	RenderTheme,
@@ -50,6 +52,7 @@ export const FolioView = defineComponent({
 			type: [Boolean, String, Object] as PropType<VirtualSwitch>,
 			default: undefined,
 		},
+		codeBlock: Object as PropType<RenderCodeOptions>,
 		links: {
 			type: [Object, Boolean] as PropType<LinkOptions>,
 			default: undefined,
@@ -77,6 +80,7 @@ export const FolioView = defineComponent({
 			highlight: props.highlight,
 			virtualize: props.virtualize,
 			links: props.links,
+			codeBlock: props.codeBlock,
 			typography: props.typography,
 			emojiFont: props.emojiFont,
 			scroller: props.scroller,

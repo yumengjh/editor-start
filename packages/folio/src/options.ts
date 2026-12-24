@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { CodeBlockOptions } from "./code/info";
 import type { DeepPartial, Messages, Translate } from "./i18n";
 import type { Block, BlockProps, ViewMode } from "./model/types";
 import type { Skin } from "./skin";
@@ -11,6 +12,7 @@ import type { VersionChanges } from "./versions/integration/controller";
 import type { KVStore } from "./versions/store/kv";
 import type { VirtualSwitch } from "./virtualConfig";
 
+export type { CodeBlockOptions } from "./code/info";
 export type { Skin, SkinDefaults } from "./skin";
 export type { Typography, TypographyOptions } from "./typography";
 export type { ImageCompression } from "./ui/fileData";
@@ -616,6 +618,12 @@ export interface FolioOptions {
 	 * Default: the device's own emoji. The text's fonts stay as they are.
 	 */
 	emojiFont?: string;
+	/**
+	 * Code blocks that do not say themselves whether long lines wrap and lines
+	 * are numbered. Default: neither; long lines scroll, as on GitHub. Each
+	 * block has buttons for both, kept in its Markdown.
+	 */
+	codeBlock?: CodeBlockOptions;
 	/** Word count / status line at the bottom. Default true. */
 	statusbar?: boolean;
 	/** Logo in the header: SVG markup / element, or false. */

@@ -106,11 +106,16 @@ describe("renderToHtml review: escaping and value handling", () => {
 			code: "<review-marker>&lt;</review-marker>",
 		});
 		const unhighlighted = renderToHtml({ blocks: [block] }, plain).html;
-		expect(unhighlighted).toBe(serializeHtml([block]));
+		expect(unhighlighted).toBe(
+			serializeHtml([block]).replace(
+				"<pre>",
+				'<pre data-language-name="JavaScript">',
+			),
+		);
 		expect(unhighlighted).toContain("&lt;review-marker&gt;&amp;lt;");
 		const { html } = renderToHtml({ blocks: [block] });
 		expect(html).toContain(
-			`<pre><code class="language-js${escapedDelimiters}">`,
+			`<pre data-language-name="JavaScript"><code class="language-js${escapedDelimiters}">`,
 		);
 		expect(html).not.toContain("<review-marker>");
 		expect(html).toContain("&amp;lt;");

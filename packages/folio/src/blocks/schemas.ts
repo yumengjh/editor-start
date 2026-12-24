@@ -1,3 +1,4 @@
+import { type CodeBlockProps, fenceInfo, parseFenceInfo } from "../code/info";
 import { encodeHref, escapeLineStarts } from "../markdown/inline";
 import { escapeHtml, leadingSize, textOf } from "../model/inline";
 import {
@@ -314,7 +315,10 @@ registerSchema<{ indent: number; checked: boolean }>({
 /* Code                                                                */
 /* ------------------------------------------------------------------ */
 
-registerSchema<{ language: string; code: string }>({
+const displayAttribute = (name: string, on: unknown) =>
+	typeof on === "boolean" ? ` data-${name}="${on}"` : "";
+
+registerSchema<CodeBlockProps>({
 	type: "code",
 	content: false,
 	defaults: () => ({ language: "", code: "" }),
@@ -323,9 +327,7 @@ registerSchema<{ language: string; code: string }>({
 			priority: 100,
 			interruptsParagraph: true,
 			parse(lines, index, ctx) {
-				const m = lines[index].match(
-					/^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`]*)[^`]*$/,
-				);
+				const m = lines[index].match(/^ {0,3}(`{3,}|~{3,})([^`]*)$/);
 				if (!m) return null;
 				const fence = m[1];
 				const close = new RegExp(
@@ -334,7 +336,10 @@ registerSchema<{ language: string; code: string }>({
 				let end = index + 1;
 				while (end < lines.length && !close.test(lines[end])) end++;
 				const code = lines.slice(index + 1, end).join("\n");
-				const block = ctx.createBlock("code", { language: m[2] ?? "", code });
+				const block = ctx.createBlock("code", {
+					...parseFenceInfo(m[2]),
+					code,
+				});
 				return { blocks: [block], next: Math.min(end + 1, lines.length) };
 			},
 		},
@@ -343,11 +348,10 @@ registerSchema<{ language: string; code: string }>({
 	toMarkdown: (b) => {
 		let fence = "```";
 		while (b.props.code.includes(fence)) fence += "`";
-		const language = /^[ \t]*([^\s`]*)/.exec(b.props.language)?.[1] ?? "";
-		return `${fence}${language}\n${b.props.code}\n${fence}`;
+		return `${fence}${fenceInfo(b.props)}\n${b.props.code}\n${fence}`;
 	},
 	toHtml: (b) =>
-		`<pre><code${
+		`<pre${displayAttribute("wrap", b.props.wrap)}${displayAttribute("line-numbers", b.props.lineNumbers)}><code${
 			b.props.language
 				? ` class="language-${escapeHtml(b.props.language)}"`
 				: ""

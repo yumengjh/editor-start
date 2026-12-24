@@ -109,6 +109,13 @@ export function randomBlock(r: Random, listIndent = -1): Block {
 	if (p < 0.72)
 		return createBlock("code", {
 			language: pick(r, ["", "ts", "md"]),
+			// Without a draw of its own, which would change every other document.
+			...[
+				{},
+				{ wrap: true },
+				{ lineNumbers: true, wrap: false },
+				{ lineNumbers: false },
+			][Math.floor(p * 1000) % 4],
 			code: pick(r, ["const a = 1;", "```\nfenced\n```", "", "a\n\nb"]),
 		});
 	if (p < 0.77) return createBlock("divider");

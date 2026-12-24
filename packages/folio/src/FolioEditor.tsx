@@ -13,7 +13,6 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { LanguageList } from "./blocks/CodeBlock";
 import { isMarkdownFile } from "./dom/paste";
 import { applyEmojiFont } from "./emojiFont";
 import { createTranslator, type Translate } from "./i18n";
@@ -33,6 +32,7 @@ import {
 	type ToolbarItem,
 	type VersionsOptions,
 } from "./options";
+import { enhanceHtml } from "./render/enhance";
 import { type Skin, withSkin } from "./skin";
 import { prepareStickers } from "./stickers";
 import { focusEnd, insertBlock, setBlocksType } from "./store/commands";
@@ -67,6 +67,7 @@ import { EmojiPicker } from "./ui/emoji/EmojiPicker";
 import { FormatToolbar } from "./ui/FormatToolbar";
 import { compressImage, readAttachment, readDataUrl } from "./ui/fileData";
 import { Find } from "./ui/find/Find";
+import { highlightCode } from "./ui/highlight";
 import { ImageToolbar } from "./ui/ImageToolbar";
 import { InlineToolbar } from "./ui/InlineToolbar";
 import { Icons, SkinIcons } from "./ui/icons";
@@ -131,7 +132,10 @@ function exportTypography(option: FolioOptions["typography"]) {
 	return `body{${body.join(";")}}pre,code{text-autospace:no-autospace;text-spacing-trim:space-all}`;
 }
 
-const EXPORT_CSS = `body{max-width:46rem;margin:3rem auto;padding:0 1.25rem;font:16px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;color:#1d1d1f}h1,h2,h3{line-height:1.25;letter-spacing:-.02em}pre{background:#f5f5f7;padding:1rem;border-radius:10px;overflow:auto}code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em}:not(pre)>code{background:#f2f2f4;padding:.1em .35em;border-radius:5px}blockquote{margin:0;padding-left:1rem;border-left:3px solid #d2d2d7;color:#6e6e73}table{border-collapse:collapse}th,td{border:1px solid #e3e3e8;padding:.4rem .7rem}img{max-width:100%;border-radius:8px}figure{margin:1.5rem 0;text-align:center}figcaption{color:#6e6e73;font-size:.875rem;text-align:center}.callout{padding:.75rem 1rem;border-radius:10px;background:#f2f6ff}.callout-tip{background:#effaf3}.callout-warning{background:#fff8e6}.callout-danger{background:#fff0f0}.callout p{margin:0}.task-list{list-style:none;padding-left:1.2rem}hr{border:0;border-top:1px solid #e3e3e8;margin:2rem 0}`;
+/** GitHub's light colors, as in render.css. */
+const EXPORT_CODE_CSS = `pre{background:#f6f8fa;padding:.85rem 1rem;border-radius:10px;overflow:auto;line-height:1.6;tab-size:2}pre[data-wrap]{white-space:pre-wrap;overflow-wrap:anywhere}pre:not([data-language-name=""])::before{content:attr(data-language-name);display:block;position:sticky;left:0;margin-bottom:.4rem;color:#59636e;font:.75rem/1.6 sans-serif}.fo-code-lines{display:block;width:max-content;min-width:100%}[data-wrap] .fo-code-lines{width:auto}.fo-code-line{display:block;position:relative;min-height:1.6em;padding-left:calc(var(--fo-digits)*1ch + 1.5em)}.fo-code-line::before{content:attr(data-n);position:absolute;left:0;width:calc(var(--fo-digits)*1ch);color:#818b98;text-align:right;user-select:none}.fo-tk-keyword{color:#cf222e}.fo-tk-string{color:#0a3069}:is(.fo-tk-number,.fo-tk-constant,.fo-tk-prop,.fo-tk-attr,.fo-tk-tag){color:#0550ae}.fo-tk-comment{color:#59636e}:is(.fo-tk-fn,.fo-tk-meta){color:#6639ba}:is(.fo-tk-type,.fo-tk-variable){color:#953800}.fo-tk-regexp{color:#116329}.fo-tk-inserted{color:#116329;background:#dafbe1}.fo-tk-deleted{color:#82071e;background:#ffebe9}`;
+
+const EXPORT_CSS = `body{max-width:46rem;margin:3rem auto;padding:0 1.25rem;font:16px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;color:#1d1d1f}h1,h2,h3{line-height:1.25;letter-spacing:-.02em}${EXPORT_CODE_CSS}code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em}:not(pre)>code{background:#f2f2f4;padding:.1em .35em;border-radius:5px}blockquote{margin:0;padding-left:1rem;border-left:3px solid #d2d2d7;color:#6e6e73}table{border-collapse:collapse}th,td{border:1px solid #e3e3e8;padding:.4rem .7rem}img{max-width:100%;border-radius:8px}figure{margin:1.5rem 0;text-align:center}figcaption{color:#6e6e73;font-size:.875rem;text-align:center}.callout{padding:.75rem 1rem;border-radius:10px;background:#f2f6ff}.callout-tip{background:#effaf3}.callout-warning{background:#fff8e6}.callout-danger{background:#fff0f0}.callout p{margin:0}.task-list{list-style:none;padding-left:1.2rem}hr{border:0;border-top:1px solid #e3e3e8;margin:2rem 0}`;
 
 const MAX_EMBEDDED_FILE = 10 * 1024 * 1024;
 
@@ -405,6 +409,10 @@ function EditorRoot({
 			emojis: Boolean(props.emojis ?? true) || Boolean(props.stickers),
 			keyboardToolbar: keyboardBar.enabled,
 			dropImport: props.dropImport !== false,
+			codeBlock: {
+				wrap: props.codeBlock?.wrap ?? false,
+				lineNumbers: props.codeBlock?.lineNumbers ?? false,
+			},
 		}),
 		[
 			props.readOnly,
@@ -421,6 +429,8 @@ function EditorRoot({
 			Boolean(props.emojis ?? true) || Boolean(props.stickers),
 			keyboardBar.enabled,
 			props.dropImport,
+			props.codeBlock?.wrap,
+			props.codeBlock?.lineNumbers,
 		],
 	);
 
@@ -542,7 +552,11 @@ function EditorRoot({
 					);
 					return;
 				}
-				const body = serializeHtml(store.state.blocks);
+				const body = enhanceHtml(serializeHtml(store.state.blocks), {
+					highlight: highlightCode,
+					codeBlock: propsRef.current.codeBlock,
+					links: false,
+				});
 				const name = title().replace(/</g, "&lt;");
 				const lang =
 					rootRef.current?.closest("[lang]")?.getAttribute("lang") ?? "en";
@@ -858,7 +872,6 @@ function EditorRoot({
 				{!viewOptions.emojis || props.readOnly || keyboardBar.enabled ? null : (
 					<EmojiPicker groups={emojiGroups} stickers={props.stickers} />
 				)}
-				<LanguageList />
 				{help ? <ShortcutsDialog onClose={() => setHelp(false)} /> : null}
 				<VersionsOverlay
 					confirm={confirmAction}

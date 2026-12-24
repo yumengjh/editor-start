@@ -5,7 +5,7 @@ import { BlockList } from "./BlockList";
 import { useEditor, useRuntime } from "./context";
 import { LazyBoundary, lazyPart } from "./LazyPart";
 import { retryableImport } from "./lazyImport";
-import { enhancePreview } from "./preview/enhance";
+import { usePreviewEnhancer } from "./preview/usePreviewEnhancer";
 
 /* ------------------------------------------------------------------ */
 /* WYSIWYG                                                             */
@@ -47,14 +47,17 @@ export function PreviewView() {
 	);
 	const [virtual, setVirtual] = useState(() => config.mode === "on" || long);
 	if (long && !virtual) setVirtual(true);
-	if (!virtual) return <FullPreview />;
+	// Rendered code is finished once; other settings begin anew.
+	const { wrap, lineNumbers } = options.codeBlock;
+	const key = `${wrap} ${lineNumbers}`;
+	if (!virtual) return <FullPreview key={key} />;
 	return (
 		<LazyBoundary
 			part="longDoc"
 			kind="fill"
 			onClose={() => store.setMode("wysiwyg")}
 		>
-			<VirtualPreview overscan={config.overscan} />
+			<VirtualPreview key={key} overscan={config.overscan} />
 		</LazyBoundary>
 	);
 }
@@ -64,9 +67,10 @@ function FullPreview() {
 	const blocks = useEditor((s) => s.blocks);
 	const html = useMemo(() => serializeHtml(blocks), [blocks]);
 	const ref = useRef<HTMLElement>(null);
+	const enhance = usePreviewEnhancer();
 	// biome-ignore lint/correctness/useExhaustiveDependencies: re-highlight after the HTML is replaced
 	useLayoutEffect(() => {
-		if (ref.current) enhancePreview(ref.current);
+		if (ref.current) enhance(ref.current);
 	}, [html]);
 	return (
 		<div className="fo-scroller fo-editor-scroller" data-scroller="">

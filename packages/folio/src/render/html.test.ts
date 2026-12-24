@@ -14,7 +14,7 @@ const paragraphs = (length: number) =>
 	}));
 
 describe("renderToHtml", () => {
-	it("preserves the serializer's exact HTML without enhancements", () => {
+	it("preserves the serializer's HTML without enhancements", () => {
 		const markdown = [
 			"# Heading",
 			"",
@@ -33,7 +33,11 @@ describe("renderToHtml", () => {
 		const blocks = parseMarkdown(markdown);
 		const options = { highlight: false, links: false } as const;
 		const expected = {
-			html: serializeHtml(blocks),
+			// The name of the language is there also where nothing is colored.
+			html: serializeHtml(blocks).replace(
+				"<pre>",
+				'<pre data-language-name="JavaScript">',
+			),
 			sections: 1,
 			truncated: false,
 		};
@@ -52,7 +56,7 @@ describe("renderToHtml", () => {
 		const code = "const value = \"<script>&lt;</script> & 'quoted'\";";
 		const { html } = renderToHtml({ markdown: `\`\`\`js\n${code}\n\`\`\`` });
 		expect(html).toBe(
-			`<pre><code class="language-js">${highlightCode(code, "js")}</code></pre>`,
+			`<pre data-language-name="JavaScript"><code class="language-js">${highlightCode(code, "js")}</code></pre>`,
 		);
 		expect(html).not.toContain("<script>");
 		expect(html).toContain("&amp;lt;");

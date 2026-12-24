@@ -139,7 +139,8 @@ class DocumentView implements RenderHandle {
 		const rebuild =
 			before.scroller !== settings.scroller ||
 			(before.highlight !== false) !== (settings.highlight !== false) ||
-			JSON.stringify(before.links) !== JSON.stringify(settings.links);
+			JSON.stringify(before.links) !== JSON.stringify(settings.links) ||
+			JSON.stringify(before.codeBlock) !== JSON.stringify(settings.codeBlock);
 		if (rebuild) {
 			this.view?.destroy();
 			this.view = null;
@@ -244,6 +245,7 @@ class DocumentView implements RenderHandle {
 		const waiting = enhanceElement(element, {
 			highlight: this.highlightOn,
 			links: this.settings.links,
+			codeBlock: this.settings.codeBlock,
 		});
 		if (waiting) this.loadHighlight();
 	};
