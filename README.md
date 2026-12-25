@@ -249,6 +249,7 @@ createEditor(el, { plugins: [todoPlugin()] });
 - [画板（Yueboard）](docs/design/2026-12-23-board.md)：为什么是独立的包、绘制与笔迹的存法、在文档里全屏编辑、有意没做的部分
 - [插件接口与待办插件](docs/design/2026-12-24-plugins.md)：为什么给已有的块加内容而不是另做一种、哪些整页生效、插槽和面板怎么摆放、隐藏块的规则、没有采用的做法
 - [在正文里审阅改动](docs/design/2026-12-25-review.md)：改动的格式、为什么不放进文档、原文后来变了怎么办、和虚拟滚动及光标怎么相处
+- [复盘：在正文里审阅改动](docs/design/2026-12-25-review-retro.md)：出过哪些问题、为什么、以后怎么避免
 - [浮岛主题包与外观接口](docs/design/2026-12-24-float-glass-theme.md)：为什么加 `skin` 选项、哪些没有采用、样式怎么组织
 - [浮岛毛玻璃（Float Glass）UI 设计规范](docs/design/float-glass-ui.md)：画板的界面风格，给其他项目和 agent 复用：令牌、组件、弹层、动效、图标、检查清单，以及画板全部功能与细节
 - [超大文档编辑设计](docs/design/2026-12-08-large-doc-collab-design.md)：块模型、虚拟滚动、版本与块级 diff、跨块选区与输入法；协作部分只是预留

@@ -15,6 +15,11 @@ export interface ReviewChange {
 	id: string;
 	/** Changes of one group are accepted or rejected together, next to each other or not. */
 	group: string;
+	/**
+	 * The same as `group` when they are one only because they are next to each
+	 * other. Whoever knows that they belong together gives them another group.
+	 */
+	loose?: string;
 	/** What it is for, in a few words. Shown as plain text. */
 	why?: string;
 	/** The block as it was for whoever proposes the change. */
@@ -97,9 +102,12 @@ export function makeChanges(
 
 	const add = (change: Omit<ReviewChange, "id" | "group">, joins: boolean) => {
 		if (!joins) groups++;
+		const group = `g${groups}`;
+		if (joins) changes[changes.length - 1].loose = group;
 		changes.push({
 			id: `c${changes.length + 1}`,
-			group: `g${groups}`,
+			group,
+			...(joins && { loose: group }),
 			...change,
 		});
 	};

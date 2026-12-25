@@ -410,6 +410,7 @@ export const zh: Messages = {
 		wants: "{{name}}想{{what}}",
 		what: {
 			remove: "删掉这一段",
+			along: "{{what}}，连同另外 {{count}} 处",
 			move: "移到别处",
 			moveTo: "移到「{{text}}」后面",
 			first: "移到最前面",

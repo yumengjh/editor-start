@@ -105,11 +105,17 @@ export const endOf = (
 	);
 };
 
+type Say = (key: string, values?: Record<string, string | number>) => string;
+
 /** In a few words, what it does: to choose by. */
-export function whatOf(
-	{ change, kind, move, fit }: ReviewItem,
-	t: (key: string, values?: Record<string, string | number>) => string,
-): string {
+export function whatOf(item: ReviewItem, t: Say): string {
+	const what = whatHere(item, t);
+	return item.along
+		? t("review.what.along", { what, count: item.along })
+		: what;
+}
+
+function whatHere({ change, kind, move, fit }: ReviewItem, t: Say): string {
 	const { before } = change;
 	const after = fit.after ?? change.after;
 	if (!after || kind === "removed") return t("review.what.remove");

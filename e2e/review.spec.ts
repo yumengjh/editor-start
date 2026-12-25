@@ -2060,6 +2060,60 @@ test.describe("writing in what is proposed", () => {
 			await expect(page.locator(".fo-review-clash")).toHaveCount(0);
 		});
 
+		test("to choose for one block leaves what is only next to it", async ({ page }) => {
+			await open(page, "Top.\n\nWe need to decide.\n\nEnd.\n", KEEPS);
+			const add = `b.splice(1, 1, { id: "new", type: "paragraph", props: {}, content: [{ text: "Tell everyone." }] })`;
+			// What goes and what comes there: one, as long as nothing else is known.
+			await page.evaluate(`window.propose((b) => { ${add}; }, {}, "one", { by: "Ann" })`);
+			expect(await state(page)).toMatchObject({ count: 1 });
+			await page.evaluate(`window.propose((b) => { b[1].content = [{ text: "We decide." }]; }, {}, "two", { by: "Ben" })`);
+			expect(await state(page)).toMatchObject({ count: 3 });
+			await page.locator(".fo-review-row", { has: page.locator(".fo-review-clash") }).click();
+			const choices = card(page).locator(".fo-review-choices button");
+			await expect(choices.locator("b")).toHaveText(["remove this", "change to “We decide.”"]);
+			await choices.last().click();
+			// Only that block is in the frame.
+			await expect(page.locator(".fo-review-row.is-current")).toHaveCount(1);
+			await bar(page).getByRole("button", { name: "Accept" }).click();
+			await expect(rows(page)).toHaveCount(1);
+			await expect(rows(page)).toContainText("Tell everyone.");
+			await expect(rows(page)).toHaveClass(/is-current/);
+			await page.evaluate("window.a.review.takeBack(1)");
+			expect(await state(page)).toMatchObject({ count: 3 });
+			// Also without the other one it stays two: nothing jumps together.
+			await choices.last().click();
+			await bar(page).getByRole("button", { name: "Reject" }).click();
+			expect(await state(page)).toMatchObject({ count: 2 });
+			await run(page, (w) => w.a.review.accept(true));
+			expect((await markdown(page)).trim()).toBe("Top.\n\nTell everyone.\n\nEnd.");
+		});
+
+		test("after a choice the next one is the current one", async ({ page }) => {
+			await open(page, "Top.\n\nOne.\n\nTwo.\n\nThree.\n\nFour.\n", KEEPS);
+			await page.evaluate(`(async () => {
+				const say = (id, ...all) => window.propose((b) => { for (const [i, text] of all) b[i].content = [{ text }]; }, {}, id);
+				await say("one", [1, "One, new."], [2, "Two, new."], [3, "Three, new."], [4, "Four, new."]);
+				await say("two", [2, "Two, other."]);
+			})()`);
+			await bar(page).locator(".fo-review-next").click();
+			await card(page).locator(".fo-review-choices button").last().click();
+			await bar(page).getByRole("button", { name: "Accept" }).click();
+			await expect(page.locator(".fo-review-row.is-current")).toContainText("Three");
+		});
+
+		test("what was put together on purpose is chosen together, and says so", async ({ page }) => {
+			await open(page, "Top.\n\nWe need to decide.\n\nEnd.\n", KEEPS);
+			await page.evaluate(`(async () => {
+				await window.propose((b) => { b.splice(1, 1); b[1].content = [{ text: "The end." }]; }, {}, "one", { by: "Ann", group: "both" });
+				await window.propose((b) => { b[1].content = [{ text: "We decide." }]; }, {}, "two", { by: "Ben" });
+			})()`);
+			await page.locator(".fo-review-row", { has: page.locator(".fo-review-clash") }).click();
+			await expect(card(page).locator(".fo-review-choices button b")).toHaveText([
+				"remove this, and 1 more",
+				"change to “We decide.”",
+			]);
+		});
+
 		test("a block cannot go to two places", async ({ page }) => {
 			await open(page, "Top.\n\nFirst.\n\nSecond.\n\nMoves.\n", KEEPS);
 			await page.evaluate(`(async () => {

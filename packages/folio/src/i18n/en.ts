@@ -414,6 +414,7 @@ export const en = {
 		wants: "{{name}}: {{what}}",
 		what: {
 			remove: "remove this",
+			along: "{{what}}, and {{count}} more",
 			move: "move it elsewhere",
 			moveTo: "move it below “{{text}}”",
 			first: "move it to the top",

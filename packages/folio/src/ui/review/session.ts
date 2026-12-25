@@ -64,6 +64,8 @@ export interface ReviewItem {
 	move?: ReviewMove;
 	/** All that is proposed for the block when only one of them can be, this one among them. */
 	choices?: readonly ReviewItem[];
+	/** So many other places are changed with it, where one has to choose. */
+	along?: number;
 	/** It was proposed, and is in the document because the user writes in it. */
 	taken?: Taken;
 	/** Which is what they did. */
@@ -376,6 +378,65 @@ const together = (a: ReviewItem, b: ReviewItem) => {
 	return after(a, b) && after(b, a);
 };
 
+/**
+ * What goes and what comes next to it is one decision, for want of knowing
+ * better. Once something else is proposed for the block that goes, it is not:
+ * to choose that must not turn down what only stands beside it. `split`: those
+ * that are by themselves from then on.
+ */
+function splitLoose(groups: Map<string, ReviewGroup>, split: Set<string>) {
+	const loose = [...groups.values()].filter(
+		({ items }) =>
+			items.length > 1 &&
+			items.every(({ change }) => change.loose === change.group),
+	);
+	if (!loose.length) return;
+	/** They keep the place of the group: what came first is first. */
+	const parts = new Map<string, ReviewGroup[]>();
+	const byBlock = new Map<string, ReviewItem[]>();
+	for (const { set, conflict, items } of groups.values())
+		if (set.id !== OWN && !conflict)
+			for (const item of items) {
+				const id = blockIdOf(item.change);
+				byBlock.set(id, [...(byBlock.get(id) ?? []), item]);
+			}
+	for (const group of loose) {
+		for (const item of group.items)
+			if (
+				byBlock
+					.get(blockIdOf(item.change))
+					?.some((other) => other !== item && !together(item, other))
+			)
+				split.add(item.key);
+		const alone = group.items.filter(({ key }) => split.has(key));
+		if (!alone.length) continue;
+		const rest = group.items.filter(({ key }) => !split.has(key));
+		for (const item of alone) {
+			const key = `${group.key}\u0000${item.change.id}`;
+			item.group = key;
+			const own: ReviewGroup = {
+				...group,
+				key,
+				keys: [key],
+				items: [item],
+				conflict: !fits(item.fit),
+			};
+			parts.set(group.key, [...(parts.get(group.key) ?? []), own]);
+		}
+		if (rest.length) {
+			group.items = rest;
+			group.conflict = rest.some(({ fit }) => !fits(fit));
+			parts.get(group.key)?.push(group);
+		}
+	}
+	if (!parts.size) return;
+	const all = [...groups.values()].flatMap(
+		(group) => parts.get(group.key) ?? [group],
+	);
+	groups.clear();
+	for (const group of all) groups.set(group.key, group);
+}
+
 /** Which of them contradict each other: one ticks a block, the other removes it. */
 function findRivals(groups: readonly ReviewGroup[]) {
 	const byBlock = new Map<string, Array<[ReviewGroup, ReviewItem]>>();
@@ -398,6 +459,7 @@ function findRivals(groups: readonly ReviewGroup[]) {
 				...new Set([...group.rivals, ...against.map(([{ key }]) => key)]),
 			];
 			// In the order they came, whichever one is looked at.
+			item.along = group.items.length - 1;
 			item.choices = all
 				.filter((one) => one[0] === group || against.includes(one))
 				.map(([, its]) => its);
@@ -472,6 +534,8 @@ export class ReviewSession {
 	private ranks: ReadonlyMap<string, InLine & { rank: number }> = new Map();
 	/** Blocks that went to another place by a decision, and are no longer among the changes. */
 	private readonly went: Set<string>;
+	/** Changes that are no longer one with those next to them. */
+	private readonly split: Set<string>;
 	private readonly decided = new Map<string, boolean>();
 	private readonly off: () => void;
 	private current: string | null = null;
@@ -551,6 +615,7 @@ export class ReviewSession {
 	) {
 		this.open = options.open ?? previous?.open ?? true;
 		this.look = previous?.look ?? "diff";
+		this.split = previous?.split ?? new Set();
 		this.went = previous?.went ?? new Set();
 		if (previous)
 			for (const [set, change] of previous.all(previous.sets))
@@ -1276,6 +1341,10 @@ export class ReviewSession {
 			group.conflict ||= !fits(fit);
 		}
 
+		const front = groups.get(this.current ?? "")?.items[0];
+		splitLoose(groups, this.split);
+		// It goes on with the block it was at.
+		if (front && front.group !== this.current) this.current = front.group;
 		const sorted = joinGroups(
 			[...groups.values()],
 			new Set(
@@ -1716,7 +1785,7 @@ export class ReviewSession {
 		this.drop(
 			chosen.flatMap(({ items }) => items.flatMap(partsOf).map((i) => i.key)),
 		);
-		const from = which && which !== "all" ? -1 : index;
+		let from = which && which !== "all" ? -1 : index;
 		const was = { doc: this.store.state.blocks, base: this.base };
 		const about: Step["made"] = [];
 		const { taken: held } = this;
@@ -1752,6 +1821,8 @@ export class ReviewSession {
 			for (const group of taken)
 				for (const rival of groups) {
 					if (!group.rivals.includes(rival.key)) continue;
+					// The next one is not passed over.
+					if (groups.indexOf(rival) < index) from--;
 					for (const { set, change, key } of rival.items.flatMap(partsOf)) {
 						turned.set(set, [...(turned.get(set) ?? []), change]);
 						this.decided.set(key, false);
