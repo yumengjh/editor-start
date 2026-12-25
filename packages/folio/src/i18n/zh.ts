@@ -397,7 +397,12 @@ export const zh: Messages = {
 		arrives: "移到这里",
 		otherEnd: "看另一头",
 		others: "另有 {{count}} 种改法",
+		together: "一起决定 {{index}} / {{count}}",
+		wide: "改动很多，先看改好的样子",
 		coming: {
+			modifiedMany: "要改这 {{count}} 段",
+			removedMany: "要删这 {{count}} 段",
+			addedMany: "要加 {{count}} 段在这里",
 			added: "要加在这里",
 			modified: "要改这一段",
 			removed: "要删这一段",

@@ -806,9 +806,24 @@ export function BlockList(props: Props) {
 			if (!review || !reviewed?.open || !coming?.split(" ").includes(how))
 				return [];
 			const { Slot } = review.layer;
-			return (reviewed.gaps.get(`${block.id} ${how}`) ?? []).map((gap) => (
-				<Slot key={`slot:${gap.key}`} gap={gap} at={block.id} how={how} />
-			));
+			const found = reviewed.gaps.get(`${block.id} ${how}`) ?? [];
+			const slots: ReactNode[] = [];
+			for (let i = 0; i < found.length; i++) {
+				// What is new and stays together takes one place.
+				const from = i;
+				while (!found[i].move && found[i + 1] && !found[i + 1].move) i++;
+				const gap = found[i];
+				slots.push(
+					<Slot
+						key={`slot:${gap.key}`}
+						gap={gap}
+						count={i - from + 1}
+						at={block.id}
+						how={how}
+					/>,
+				);
+			}
+			return slots;
 		};
 		const later = reviewed?.later.get(block.id);
 		if (!reviewed || !rows)

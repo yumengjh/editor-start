@@ -1840,6 +1840,12 @@
 	border-radius: 20px;
 	color: var(--ui-ink);
 }
+.folio[data-skin="float-glass"] .fo-review-bar.is-whole button {
+	height: 40px;
+	padding-inline: 16px;
+	border-radius: 20px;
+	font: 400 15px / 1 var(--ui-font);
+}
 :is(.folio, .folio-layer)[data-skin="float-glass"] .fo-review-switch {
 	gap: 0;
 	padding: 3px;

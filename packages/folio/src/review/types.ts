@@ -68,6 +68,11 @@ export interface ReviewSettings {
 export interface ReviewOptions {
 	/** Show the changes in the text at once (default), or only mark where they are. */
 	open?: boolean;
+	/**
+	 * What to begin with: the changes one by one (`"diff"`, default), or with
+	 * `"auto"` the text as it would be, when more than half of it changes.
+	 */
+	look?: "diff" | "auto";
 	/** Leaving puts them away for good, instead of only out of sight. */
 	temporary?: boolean;
 	/** The editor's own buttons at the bottom. Default true. */

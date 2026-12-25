@@ -401,7 +401,12 @@ export const en = {
 		arrives: "Moves here",
 		otherEnd: "See the other end",
 		others: "{{count}} more for this",
+		together: "Decided together {{index}} / {{count}}",
+		wide: "A lot changes: this is how it would be",
 		coming: {
+			modifiedMany: "{{count}} blocks will change",
+			removedMany: "{{count}} blocks will be removed",
+			addedMany: "{{count}} new blocks here",
 			added: "Something new here",
 			modified: "Will change",
 			removed: "Will be removed",

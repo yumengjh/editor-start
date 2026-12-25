@@ -13,7 +13,7 @@ import { mergeBlock } from "./merge";
 export interface ReviewChange {
 	/** Unique among the changes it comes with. */
 	id: string;
-	/** Changes of one group are accepted or rejected together. */
+	/** Changes of one group are accepted or rejected together, next to each other or not. */
 	group: string;
 	/** What it is for, in a few words. Shown as plain text. */
 	why?: string;

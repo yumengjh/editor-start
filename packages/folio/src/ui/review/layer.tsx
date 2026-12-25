@@ -62,6 +62,16 @@ interface RowProps {
 	coming?: string;
 }
 
+const groupOf = (view: ReviewView | undefined, key: string) =>
+	view?.groups.find((group) => group.key === key);
+
+/** The row of a change, not where its block leaves. By comparing: a selector cannot have every character a key has. */
+const rowOf = (list: HTMLElement, key: string) =>
+	[...list.querySelectorAll<HTMLElement>(".fo-review-row")].find(
+		({ dataset }) =>
+			dataset.reviewKey === key && dataset.reviewPlace !== "leaves",
+	);
+
 /** One end of a move: which one it is, and a way to the other. */
 function MoveTag({ item, place }: { item: ReviewItem; place: RowPlace }) {
 	const { t, review, store } = useRuntime();
@@ -122,9 +132,13 @@ export const Row = memo(function Row({
 	const runtime = useRuntime();
 	const { t, options, review, store } = runtime;
 	const ref = useRef<HTMLDivElement>(null);
-	const { fit, change, kind, set, first, last, group } = item;
+	const { fit, change, kind, set, group, part } = item;
 	// The buttons are where the change ends up.
-	const lead = first && place !== "leaves";
+	const lead = item.lead && place !== "leaves";
+	/** The first at each place its group is at. */
+	const head = (!part || part === "first") && place !== "leaves";
+	const whole = head ? groupOf(review.getShown()?.view, group) : undefined;
+	const runs = whole?.runs.length ?? 1;
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `go` asks for it again
 	useLayoutEffect(() => {
@@ -174,7 +188,11 @@ export const Row = memo(function Row({
 
 	const own = set.id === OWN;
 	const by = set.by ?? (own ? t("review.me") : undefined);
-	const why = current && lead ? change.why : undefined;
+	// At the other places of the group only what is not said already.
+	const why =
+		current && (lead || (head && change.why !== whole?.items[0].change.why))
+			? change.why
+			: undefined;
 	/** It is in the document, to go on writing. */
 	const write = Boolean(own && change.after && !options.readOnly);
 	// The caret comes here as to any block, by a click or with the arrow keys:
@@ -236,15 +254,7 @@ export const Row = memo(function Row({
 			data-review-state={fit.state}
 			data-review-key={item.key}
 			data-own={own || undefined}
-			data-part={
-				first === last
-					? first
-						? undefined
-						: "middle"
-					: first
-						? "first"
-						: "last"
-			}
+			data-part={place === "leaves" ? undefined : part}
 			tabIndex={-1}
 			onPointerDown={(e) => e.stopPropagation()}
 			onMouseDown={(e) => {
@@ -273,8 +283,34 @@ export const Row = memo(function Row({
 					{said}
 				</p>
 			) : null}
-			{notes.length || comes || goes || others ? (
+			{notes.length || comes || goes || others || runs > 1 ? (
 				<div className="fo-versions-badges">
+					{runs > 1 ? (
+						<button
+							type="button"
+							className="fo-versions-badge fo-review-together"
+							onClick={(e) => {
+								e.stopPropagation();
+								const list = e.currentTarget.closest<HTMLElement>(".fo-blocks");
+								review.getShown()?.session.goOn(item, (next) => {
+									const row = list && rowOf(list, next.key);
+									if (row)
+										row.scrollIntoView({
+											block: "center",
+											behavior: moves() ? "smooth" : "auto",
+										});
+									else store.scrollToBlock(next.at, "auto");
+								});
+							}}
+						>
+							{t("review.together", { index: item.run + 1, count: runs })}
+							{item.run + 1 < runs ? (
+								<VersionIcons.ChevronDown size={13} />
+							) : (
+								<VersionIcons.ChevronUp size={13} />
+							)}
+						</button>
+					) : null}
 					{comes ? <MoveTag item={comes} place="between" /> : null}
 					{goes ? <MoveTag item={goes} place="leaves" /> : null}
 					{others && other ? (
@@ -303,7 +339,7 @@ export const Row = memo(function Row({
 					</RuntimeContext.Provider>
 				</div>
 			) : null}
-			{lead && !options.readOnly ? (
+			{head && !options.readOnly ? (
 				<div className="fo-review-row-tools">
 					<button
 						type="button"
@@ -469,10 +505,13 @@ export function inSight(root: HTMLElement | null) {
 /** The empty place one is about to take: it is new, or moves there. */
 export function Slot({
 	gap,
+	count,
 	at,
 	how,
 }: {
 	gap: ReviewGap;
+	/** How many come here together; `gap` is the last. */
+	count: number;
 	at: string;
 	how: "before" | "after";
 }) {
@@ -490,13 +529,19 @@ export function Slot({
 			) : (
 				<b>{move ? MARKS.moved : "+"}</b>
 			)}
-			<span>{t(move ? "review.coming.here" : "review.coming.added")}</span>
+			<span>
+				{move
+					? t("review.coming.here")
+					: count > 1
+						? t("review.coming.addedMany", { count })
+						: t("review.coming.added")}
+			</span>
 			{move?.text ? <q>{move.text}</q> : null}
 		</div>
 	);
 }
 
-/** By comparing: a selector cannot have every character a key has. */
+/** Where a move ends, or starts. */
 const endOf = (
 	list: HTMLElement,
 	{ key, move }: ReviewItem,
@@ -853,6 +898,46 @@ function HoldTip() {
 	) : null;
 }
 
+/** What is read is all of them accepted: so that is what there is to decide. */
+function Whole({ view }: { view: ReviewView }) {
+	const { t, options, review } = useRuntime();
+	const { groups, outcome, wide } = view;
+	const own = groups.filter(({ set }) => set.id === OWN).length;
+	const count = groups.length;
+	const fitting = outcome?.taken.size ?? 0;
+	if (options.readOnly || count === own) return null;
+	return (
+		<div
+			className="fo-review-bar is-whole"
+			role="toolbar"
+			aria-label={t("review.title")}
+			onKeyDown={(e) => {
+				if (e.key === "Enter" || e.key === " ") e.stopPropagation();
+			}}
+		>
+			{wide ? (
+				<output className="fo-review-tip">{t("review.wide")}</output>
+			) : null}
+			<button
+				type="button"
+				className="fo-review-reject"
+				onClick={() => review.decide(false, "all")}
+			>
+				{t("review.rejectAll", { count })}
+			</button>
+			<span className="fo-review-sep" />
+			<button
+				type="button"
+				className="fo-review-accept"
+				disabled={!fitting}
+				onClick={() => review.decide(true, "all")}
+			>
+				{t("review.acceptAll", { count: fitting })}
+			</button>
+		</div>
+	);
+}
+
 /** Going through the changes, at the bottom of the editor. */
 export function Bar({ view }: { view: ReviewView }) {
 	const { t, options, review, root, mac } = useRuntime();
@@ -884,6 +969,7 @@ export function Bar({ view }: { view: ReviewView }) {
 	}, [root, review, open, mac]);
 
 	const alt = mac ? "⌥" : "Alt+";
+	if (open && look === "after") return <Whole view={view} />;
 	if (!open || look !== "diff") return null;
 	return (
 		<div

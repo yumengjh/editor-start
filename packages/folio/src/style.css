@@ -5526,6 +5526,38 @@ button.fo-code-lang[aria-expanded="true"] {
 	font: 700 0.75rem / 1 var(--fo-font-sans);
 	font-variant-numeric: tabular-nums;
 }
+/* Several in a row, in one frame: the sides between them are cut off. */
+.fo-blk[data-coming~="up"] {
+	border-top-width: 0;
+	margin-top: 0;
+}
+.fo-blk[data-coming~="down"] {
+	border-bottom-width: 0;
+	margin-bottom: 0;
+}
+.fo-review-frame.joins-down {
+	height: calc(100% + 4px);
+	clip-path: inset(-6px -6px 0);
+}
+.fo-review-frame.joins-down rect {
+	height: calc(100% + 24px);
+}
+.fo-review-frame.joins-up {
+	top: 0;
+	height: calc(100% + 4px);
+	clip-path: inset(0 -6px -6px);
+}
+.fo-review-frame.joins-up rect {
+	y: -24px;
+	height: calc(100% + 24px);
+}
+.fo-review-frame.joins-up.joins-down {
+	height: 100%;
+	clip-path: inset(0 -6px);
+}
+.fo-review-frame.joins-up.joins-down rect {
+	height: calc(100% + 48px);
+}
 /* A row has its own box, and others right next to it. */
 .fo-review-row > .fo-review-frame {
 	top: 0;
@@ -5569,7 +5601,8 @@ button.fo-code-lang[aria-expanded="true"] {
 	background: none;
 }
 .fo-review-move,
-.fo-review-others {
+.fo-review-others,
+.fo-review-together {
 	position: relative;
 	gap: 0.25rem;
 	border: 0;
@@ -5581,7 +5614,8 @@ button.fo-code-lang[aria-expanded="true"] {
 }
 /* Room for a finger. */
 .fo-review-move::after,
-.fo-review-others::after {
+.fo-review-others::after,
+.fo-review-together::after {
 	content: "";
 	position: absolute;
 	inset: -10px;
@@ -5762,6 +5796,20 @@ button.fo-code-lang[aria-expanded="true"] {
 }
 .fo-review-all.is-reject .fo-menu-icon {
 	color: var(--fo-ver-del);
+}
+.fo-review-bar.is-whole button {
+	height: 2rem;
+	padding-inline: 0.75rem;
+	border: 0;
+	border-radius: 8px;
+	background: none;
+	font: 500 0.875rem / 1 var(--fo-font-sans);
+	white-space: nowrap;
+	cursor: pointer;
+}
+.fo-review-bar.is-whole button:disabled {
+	opacity: 0.4;
+	cursor: default;
 }
 .fo-review-tip {
 	position: absolute;

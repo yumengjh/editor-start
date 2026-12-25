@@ -76,12 +76,12 @@ const bar = (page: Page) => page.locator(".fo-review-bar");
 const text = (page: Page, content: string) =>
 	page.locator(".fo-blocks > .fo-blk .fo-rich", { hasText: content });
 
-/** Rewrites one block, adds one, removes one. */
 /** The switch between just writing, the changes, and how it would be. */
 const view = (page: Page, name: "Edit" | "Changes" | "After") =>
 	page
 		.locator(".fo-review-switch button")
 		.filter({ hasText: name, visible: true });
+/** Rewrites one block, adds one, removes one. */
 const three = (page: Page, options = "{}") =>
 	page.evaluate(`window.propose((b, at) => {
 		const meeting = at("next week");
@@ -880,6 +880,73 @@ test("one that moves alone needs no number", async ({ page }) => {
 	await expect(page.locator(".fo-review-number")).toHaveCount(0);
 });
 
+const TEN = Array.from({ length: 10 }, (_, i) => `Line ${i}.`).join("\n\n");
+
+test("changes in several places are decided together", async ({ page }) => {
+	await open(page, Array.from({ length: 60 }, (_, i) => `Line ${i}.`).join("\n\n"));
+	await page.evaluate(
+		`window.propose((b) => { for (const i of [2, 3, 30, 55]) b[i].content = [{ text: "Now on Sunday " + i }]; }, {}, "one", { group: "day", why: "No car on Saturday" })`,
+	);
+	expect(await state(page)).toMatchObject({ count: 1 });
+	// The two next to each other are one place.
+	const tag = page.locator(".fo-review-together");
+	await expect(tag).toHaveCount(3);
+	await expect(tag.first()).toHaveText("Decided together 1 / 3");
+	await expect(page.locator(".fo-review-row.is-current")).toHaveCount(4);
+	await expect(page.locator(".fo-review-why")).toHaveCount(1);
+	const at = (i: number) => rows(page).filter({ hasText: `Now on Sunday ${i}` });
+	await tag.first().click();
+	await expect(at(30)).toBeInViewport();
+	await at(30).locator(".fo-review-together").click();
+	await expect(at(55)).toBeInViewport();
+	await at(55).locator(".fo-review-together").click();
+	await expect(at(2)).toBeInViewport();
+	await bar(page).getByRole("button", { name: "Accept" }).click();
+	expect((await markdown(page)).match(/Sunday/g)).toHaveLength(4);
+	await run(page, (w) => w.a.undo());
+	expect(await markdown(page)).not.toContain("Sunday");
+	expect(await state(page)).toMatchObject({ count: 1 });
+});
+
+test("when more than half changes, one reads first how it would be", async ({
+	page,
+}) => {
+	await open(page, TEN);
+	const most = `(b) => { for (let i = 1; i < 8; i++) b[i].content = [{ text: "New " + i }]; }`;
+	await page.evaluate(`window.propose(${most}, { look: "auto" })`);
+	expect(await state(page)).toMatchObject({ look: "after", count: 7 });
+	await expect(page.locator(".fo-review-tip")).toContainText("A lot changes");
+	await expect(page.locator(".fo-blocks")).toContainText("New 7");
+	expect(await markdown(page)).not.toContain("New");
+	// More that comes does not take one elsewhere.
+	await view(page, "Changes").click();
+	await expect(rows(page)).toHaveCount(7);
+	await page.evaluate(
+		`window.propose((b) => { b[9].content = [{ text: "Last" }]; }, { look: "auto" }, "two")`,
+	);
+	expect(await state(page)).toMatchObject({ look: "diff", count: 8 });
+	await view(page, "After").click();
+	await expect(page.locator(".fo-review-tip")).toHaveCount(0);
+	await page.getByRole("button", { name: "Accept all 8" }).click();
+	expect(await markdown(page)).toContain("New 7");
+	expect(await state(page)).toMatchObject({ count: 0 });
+});
+
+test("a few changes are shown one by one, and so are many unless asked", async ({
+	page,
+}) => {
+	await open(page, TEN);
+	const say = (to: number, options: string) =>
+		page.evaluate(
+			`window.propose((b) => { for (let i = 0; i < ${to}; i++) b[i].content = [{ text: "New " + i }]; }, ${options})`,
+		);
+	await say(4, `{ look: "auto" }`);
+	expect(await state(page)).toMatchObject({ look: "diff" });
+	await run(page, (w) => w.a.review.close());
+	await say(9, "{}");
+	expect(await state(page)).toMatchObject({ look: "diff" });
+});
+
 /** Whether one just writes, or reviews, can be told, and changed at any time. */
 test("the switch says whether what is written is marked", async ({ page }) => {
 	await open(page, TEXT, "{ review: { own: true } }");
@@ -1065,6 +1132,42 @@ test.describe("in motion", () => {
 		);
 		await expect(page.locator(".is-added")).toContainText("Something new.");
 		await expect(row).toContainText("snacks");
+	});
+
+	test("several in a row are announced as one, and come from the top", async ({
+		page,
+	}) => {
+		await open(page, TEN);
+		await page.evaluate(() => {
+			const w = window as unknown as { came: string[] };
+			w.came = [];
+			new MutationObserver(() => {
+				for (const row of document.querySelectorAll<HTMLElement>(".fo-review-row")) {
+					const key = row.dataset.reviewKey ?? "";
+					if (!w.came.includes(key)) w.came.push(key);
+				}
+			}).observe(document.body, { childList: true, subtree: true });
+		});
+		await page.evaluate(`window.propose((b) => {
+			const fresh = [1, 2, 3].map((i) => ({ ...structuredClone(b[0]), id: "new" + i, content: [{ text: "Fresh " + i }] }));
+			for (const i of [1, 2, 3]) b[i].content = [{ text: "New " + i }];
+			b.splice(6, 2);
+			b.splice(5, 0, ...fresh);
+		})`);
+		await expect(slot(page)).toHaveCount(1);
+		await expect(slot(page)).toContainText("3 new blocks here");
+		await expect(page.locator(".fo-review-tell")).toHaveText([
+			"3 blocks will change",
+			"2 blocks will be removed",
+		]);
+		await expect(rows(page)).toHaveCount(8);
+		const came = await page.evaluate(
+			() => (window as unknown as { came: string[] }).came,
+		);
+		const shown = await rows(page).evaluateAll((all) =>
+			(all as HTMLElement[]).map(({ dataset }) => dataset.reviewKey),
+		);
+		expect(came).toEqual(shown);
 	});
 
 	test("the line of a move ends where its rows came to rest", async ({
