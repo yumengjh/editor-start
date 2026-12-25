@@ -475,6 +475,7 @@ export const en = {
 			everyone: "Everyone",
 			unnamed: "Unnamed",
 			accepted: "Accepted",
+			direct: "Done directly",
 			rejected: "Rejected",
 			useBefore: "Back to before",
 			useAfter: "Use the change",

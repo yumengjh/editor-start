@@ -281,8 +281,25 @@ function SplitView() {
 		showBlocks(store, right.current, placeOf(store));
 		if (sync) syncFromRight();
 		else showSource(store, left.current, geometry.current, placeOf(store));
+		geometry.current?.measure?.();
 	};
 	useKeptPlace(() => readBlocks(store, right.current), place);
+
+	// It opens with heights that are partly estimated. Each side becomes higher
+	// or lower as it is measured: line them up again, until one does something.
+	const align = useRef(place);
+	align.current = place;
+	useEffect(() => {
+		const measured = new ResizeObserver(() => {
+			if (driver.current) measured.disconnect();
+			else align.current();
+		});
+		for (const side of [left.current, right.current]) {
+			const page = side?.querySelector(".fo-page");
+			if (page) measured.observe(page);
+		}
+		return () => measured.disconnect();
+	}, []);
 
 	const claim = (side: "left" | "right") => () => {
 		driver.current = side;

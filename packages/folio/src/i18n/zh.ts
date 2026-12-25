@@ -470,6 +470,7 @@ export const zh: Messages = {
 			everyone: "全部",
 			unnamed: "没有署名",
 			accepted: "已接受",
+			direct: "直接改的",
 			rejected: "已拒绝",
 			useBefore: "变回改前",
 			useAfter: "换成改后",

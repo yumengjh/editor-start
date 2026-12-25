@@ -9,6 +9,11 @@ export interface ReviewSet {
 	id: string;
 	/** Who or what proposes them. Shown as plain text. */
 	by?: string;
+	/**
+	 * The reason for all of them. Said once, with the first that has none of its
+	 * own, and kept in the record of each.
+	 */
+	why?: string;
 	changes: readonly ReviewChange[];
 }
 
@@ -25,6 +30,11 @@ export interface ReviewDecision {
 	edited?: string[];
 	/** Null: undone, it is to be decided on again. */
 	accepted: boolean | null;
+	/**
+	 * Nobody decided here: the document has them, as it was opened or as another
+	 * device wrote it. There is no record of that.
+	 */
+	found?: boolean;
 }
 
 /** What was decided about one change: who wanted it, why, and what it did. */
@@ -38,6 +48,8 @@ export interface ReviewRecord {
 	/** The user wrote in it before deciding; `change` has it with that. */
 	edited?: boolean;
 	accepted: boolean;
+	/** Nobody was asked: it was done at once. For records the host adds itself. */
+	direct?: boolean;
 	/** With its reason (`why`). */
 	change: ReviewChange;
 	/** Pictures and files in it were too large to keep. */

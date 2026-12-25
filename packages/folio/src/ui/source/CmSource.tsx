@@ -319,6 +319,7 @@ export default function CmSource({
 		if (geometry) {
 			geometry.current = {
 				lineCount: () => view.state.doc.lines,
+				measure: () => view.requestMeasure(),
 				lineTop: (line) => origin() + view.lineBlockAt(lineFrom(line)).top,
 				lineBottom: (line) =>
 					origin() + view.lineBlockAt(lineFrom(line)).bottom,

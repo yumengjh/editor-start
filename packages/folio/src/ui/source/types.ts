@@ -12,6 +12,8 @@ export interface SourceGeometry {
 	lineBottom(line: number): number;
 	/** The line at scroll offset `y` (clamped to the document). */
 	lineAt(y: number): number;
+	/** Heights of lines that just came into view may still be guesses: look again soon. */
+	measure?(): void;
 }
 
 /** Props of either source editor (textarea or CodeMirror). */

@@ -190,7 +190,13 @@ function Entry({
 				<span>{time}</span>
 				{record.edited ? <span>{t("review.edited")}</span> : null}
 				<span className={accepted ? "is-accepted" : "is-rejected"}>
-					{t(accepted ? "review.records.accepted" : "review.records.rejected")}
+					{t(
+						record.direct
+							? "review.records.direct"
+							: accepted
+								? "review.records.accepted"
+								: "review.records.rejected",
+					)}
 				</span>
 			</p>
 			{why ? <p className="fo-record-why">{why}</p> : null}

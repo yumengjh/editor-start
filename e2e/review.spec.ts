@@ -44,6 +44,7 @@ import { makeChanges } from "/review.js";
 window.decisions = [];
 window.a = createEditor("#a", { locale: "en", defaultValue: ${JSON.stringify(value)}, ...(${options}) });
 /** Propose what \`edit\` does to a copy of the blocks. */
+window.makeChanges = makeChanges;
 window.propose = async (edit, options = {}, id = "one", { by = "Helper", ...more } = {}) => {
 	const before = window.a.getBlocks();
 	const after = structuredClone(before);
@@ -889,6 +890,43 @@ test.describe("one's own changes", () => {
 		expect(await markdown(page)).toContain("The last paragraph.");
 		await run(page, (w) => w.a.undo());
 		expect(await markdown(page)).toContain("The very last paragraph.");
+	});
+
+	test("what the document has already is told, and not remembered", async ({
+		page,
+	}) => {
+		await open(page, TEXT, OWN);
+		await page.evaluate(`(async () => {
+			const before = window.a.getBlocks();
+			const after = structuredClone(before);
+			after.at(-1).content = [{ text: "Written on the phone." }];
+			const changes = window.makeChanges(before, after);
+			window.told = [];
+			const options = { onDecide: (decision) => window.told.push([decision.accepted, decision.found ?? false]) };
+			window.a.setBlocks(after);
+			await window.a.review.show([{ id: "ai", by: "Helper", changes }], options);
+		})()`);
+		expect(await run(page, (w) => w.told)).toEqual([[true, true]]);
+		expect(await records(page)).toEqual([]);
+
+		// Why, once beside the text and with each in the records.
+		await page.evaluate(`(async () => {
+			const before = window.a.getBlocks();
+			const after = structuredClone(before);
+			after[0].content = [{ text: "New title" }];
+			after.at(-1).content = [{ text: "New end" }];
+			await window.a.review.show([{ id: "ai", by: "Helper", why: "Shorter", changes: window.makeChanges(before, after) }]);
+		})()`);
+		await run(page, (w) => w.a.review.accept(true));
+		expect(await records(page)).toEqual([
+			["Helper", "Shorter", true],
+			["Helper", "Shorter", true],
+		]);
+
+		await page.evaluate(`window.records = [{ id: "d", at: Date.now(), by: "Helper", direct: true, accepted: true,
+			change: { id: "c", group: "c", after: window.a.getBlocks().at(-1), place: [null] } }]`);
+		await run(page, (w) => w.a.review.openRecords());
+		await expect(page.locator(".fo-record-head")).toContainText("Done directly");
 	});
 });
 

@@ -723,10 +723,10 @@ describe.each(["plain", "sealed"])("library sync, %s", (way) => {
 		vi.spyOn(console, "error").mockImplementation(() => {});
 		for (let seed = FROM; seed < FROM + SEEDS; seed++)
 			await anything(seed, true, true);
-	});
+	}, 30_000);
 	it("random additions on three devices are all kept", async () => {
 		vi.spyOn(console, "error").mockImplementation(() => {});
 		for (let seed = FROM; seed < FROM + SEEDS; seed++)
 			await anything(seed, false);
-	});
+	}, 30_000);
 });

@@ -15,4 +15,6 @@ export {
 	type ReviewKind,
 } from "./review/changes";
 export { mergeBlock } from "./review/merge";
+export { makeRecord } from "./review/record";
+export type { ReviewRecord } from "./review/types";
 export { keepIds } from "./source/align";

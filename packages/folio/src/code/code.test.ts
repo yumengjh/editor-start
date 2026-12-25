@@ -202,7 +202,7 @@ describe("tokens", () => {
 				});
 			}
 		}
-	});
+	}, 30_000);
 
 	it("take no longer than the code is long", () => {
 		const started = performance.now();

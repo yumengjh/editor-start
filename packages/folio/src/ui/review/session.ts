@@ -1288,7 +1288,14 @@ export class ReviewSession {
 			changed.set(set, of);
 		}
 		for (const [set, { done, undone }] of changed) {
-			if (done.length) this.tell(set, done, true);
+			if (done.length)
+				this.tell(
+					set,
+					done,
+					true,
+					[],
+					!origin || origin === "remote" || origin === "load",
+				);
 			if (undone.length) {
 				this.forget(set, undone);
 				this.tell(set, undone, null);
@@ -1301,6 +1308,7 @@ export class ReviewSession {
 		made: readonly ReviewChange[],
 		accepted: ReviewDecision["accepted"],
 		edited: string[] = [],
+		found = false,
 	) {
 		const changes = made.map(({ id }) => id);
 		this.options.onDecide?.({
@@ -1310,6 +1318,7 @@ export class ReviewSession {
 			made: [...made],
 			accepted,
 			edited: edited.length ? edited : undefined,
+			...(found && { found }),
 		});
 	}
 

@@ -218,8 +218,10 @@ test("split view: scrolling and the caret stay in sync on both sides", async ({ 
 			return Number(below?.textContent?.match(/(?:Section |Paragraph )(\d+)/)?.[1] ?? -1);
 		}, selector);
 	await expect.poll(() => sectionAtTop(right, ".fo-blk")).toBeGreaterThan(54);
-	const [from, to] = [await sectionAtTop(left, ".cm-line"), await sectionAtTop(right, ".fo-blk")];
-	expect(Math.abs(from - to)).toBeLessThanOrEqual(1);
+	// Heights are measured as lines come into view: the sides settle after that.
+	const apart = async () =>
+		Math.abs((await sectionAtTop(left, ".cm-line")) - (await sectionAtTop(right, ".fo-blk")));
+	await expect.poll(apart).toBeLessThanOrEqual(1);
 	await left.hover();
 	await page.mouse.wheel(0, -100_000);
 	await expect.poll(() => scrollTop(left)).toBe(0);

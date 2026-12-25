@@ -1,5 +1,5 @@
-import { newId } from "../../model/schema";
-import type { Block, FocusPosition } from "../../model/types";
+import type { FocusPosition } from "../../model/types";
+import { makeRecord } from "../../review/record";
 import {
 	OWN,
 	type ReviewAPI,
@@ -34,26 +34,17 @@ export interface ShownRecords {
 	blockId?: string;
 }
 
-/** A picture in a block is longer than this; text that long is not. */
-const LONG = 20_000;
-
-/** A block without the files in it, for a record: those would be kept twice. */
-function withoutFiles(block: Block | undefined): [Block | undefined, boolean] {
-	if (!block) return [block, false];
-	let cut = false;
-	const copy = JSON.parse(
-		JSON.stringify(block, (_, value) => {
-			if (
-				typeof value !== "string" ||
-				value.length < LONG ||
-				!value.startsWith("data:")
-			)
-				return value;
-			cut = true;
-			return "";
-		}),
-	);
-	return [copy, cut];
+/** Said once, not beside every place. */
+function withReason(set: ReviewSet): ReviewSet {
+	const { why, changes } = set;
+	const first = why ? changes.findIndex((change) => !change.why) : -1;
+	if (first < 0) return set;
+	return {
+		...set,
+		changes: changes.map((change, i) =>
+			i === first ? { ...change, why } : change,
+		),
+	};
 }
 
 /** What the block list draws of a review. */
@@ -74,6 +65,8 @@ export class ReviewHost implements ReviewAPI {
 	private readonly kept = new Map<string, string>();
 	/** The blocks there are records about. */
 	private recorded: ReadonlySet<string> = new Set();
+	/** Why, by the set. */
+	private readonly reasons = new Map<string, string>();
 
 	constructor(
 		private readonly store: EditorStore,
@@ -97,6 +90,7 @@ export class ReviewHost implements ReviewAPI {
 
 	async show(sets: readonly ReviewSet[], options: ReviewOptions = {}) {
 		const asked = ++this.asked;
+		for (const { id, why } of sets) if (why) this.reasons.set(id, why);
 		const layer = await loadLayer();
 		if (asked !== this.asked) return;
 		const previous = options.temporary ? undefined : this.shown?.session;
@@ -104,7 +98,7 @@ export class ReviewHost implements ReviewAPI {
 		const { own = false } = this.settings() ?? {};
 		const session: ReviewSession = new layer.ReviewSession(
 			this.store,
-			sets,
+			sets.map(withReason),
 			{
 				...options,
 				onDecide: (decision) => {
@@ -245,9 +239,9 @@ export class ReviewHost implements ReviewAPI {
 
 	/* ------------------------------- records ------------------------------ */
 
-	private keep({ set, by, made, accepted, edited }: ReviewDecision) {
+	private keep({ set, by, made, accepted, edited, found }: ReviewDecision) {
 		const store = this.settings()?.records;
-		if (!store) return;
+		if (!store || found) return;
 		const failed = (error: unknown) => console.error("[folio]", error);
 		const keyOf = (id: string) => `${set}\u0000${id}`;
 		if (accepted === null) {
@@ -257,21 +251,17 @@ export class ReviewHost implements ReviewAPI {
 			return;
 		}
 		const at = Date.now();
-		const records = made.map((change): ReviewRecord => {
-			const [before, less] = withoutFiles(change.before);
-			const [after, more] = withoutFiles(change.after);
-			const id = newId();
-			this.kept.set(keyOf(change.id), id);
-			return {
-				id,
+		const records = made.map((change) => {
+			const why = change.why ?? this.reasons.get(set);
+			const record = makeRecord(why ? { ...change, why } : change, {
 				at,
 				by,
 				own: set === OWN || undefined,
 				edited: edited?.includes(change.id) || undefined,
 				accepted,
-				change: { ...change, before, after },
-				cut: less || more || undefined,
-			};
+			});
+			this.kept.set(keyOf(change.id), record.id);
+			return record;
 		});
 		this.recorded = new Set([...this.recorded, ...records.flatMap(blocksOf)]);
 		store.add(records).catch(failed);

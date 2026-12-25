@@ -1264,6 +1264,8 @@ await editor.review.show(
 | `openRecords(blockId?)`、`closeRecords()` | 修改记录，要有选项 `review.records` |
 | `getState()`、`subscribe(listener)` | `{ open, look, count, index, conflict, decided }`（`decided` 是能撤回几次），没有时为 `null`；手机 app 用它接上返回键 |
 
+每份可以有 `why`，是整份的理由：写在第一处没有自己备注的改动旁边，只写一次；修改记录里每一条都带着。
+
 `options`：`open`（默认 `true`；`false` 时先收起）、`look`（默认 `"diff"`；`"auto"` 时，改动至少 6 段、又超过全文一半，先打开“改后”）、`temporary`（离开就结束，不留彩条）、`bar`（`false` 时不显示底部的按钮，宿主自己画）、`onDecide`（`accepted` 为 `null` 表示撤销了，重新等人决定）。
 
 - **一处是什么**：改过的、移动过的块各算一处；连在一起的删和加算一处。改动自己的 `why` 写在卡片里，当作纯文本，不解析。
@@ -1302,8 +1304,8 @@ createEditor("#editor", {
 
 - **直接改提议的内容**：选中的一处再点一下（或按回车），光标进到点的地方。蓝框、底色都留着，新写的字随时标绿，卡片里多一行“原文”，删掉的标红；表格是一格一行，写着是哪一格，按表格的顺序，光标所在的突出显示，点一行光标到那一格。删掉的行和列在原来的位置画一条红线，点线头的 ⊖ 看是哪一行，“放回”只把它放回来（有合并单元格时没有）。写了字，这一处就在文档里了，仍按原文标着红绿，备注前写“名字（我改过）”；接受、拒绝、撤回和撤销都照旧，`onDecide` 仍报原来的 `set` 和 id，`made` 是改过以后的，`edited` 列出改过的那几个 id，记录里是 `edited: true`。切换条右边的“完成”或 `Esc` 退出编辑，不算决定。没写就离开，文档和撤销步骤都不变，宿主也不会收到什么。结束审阅时还没决定的，按接受报告。和 `own` 是否打开无关。有冲突的、只移动的、没有文字的块和只读时不能。
 - **`own`：自己的修改也标出来**（默认不标）。切换条在“对照”时，人写的也用同样的红绿黄显示，可以加备注，和别的一起决定。字**已经在文档里**，不等批准：接受是去掉标记，拒绝是变回原来的样子，可以撤销。正在写的块马上有竖条，新的字标绿；光标离开后显示成完整的对照，再点它可以接着写，样子不变。“编辑”显示文档现在的样子，所以自己写的已经在里面，不是改之前。切到“编辑”后写的不标，已经标出的等着决定；写在已经标出的那一块上，就并进那一处，不算冲突，拒绝时一起变回去；全部决定完，提示“已回到普通编辑”。`onDecide` 收到的 `set` 是 `"own"`，`by` 是名字。结束审阅时还没决定的，写的内容留下。
-- **`records`：修改记录**。每决定一处存一条 `ReviewRecord`：`id`、`at`、`by`、`own`、`accepted`、`change`（带改前和改后的整块、备注），是普通的 JSON，存在哪里由宿主决定。`editor.review.openRecords(blockId?)` 打开整篇或一块的记录，`closeRecords()` 退一步；有记录的块，菜单里多一项“修改记录”。页面里可以按人筛选、变回改前、换成改后。超过 20,000 个字符的 `data:` 地址不存，这样的记录标着 `cut`，不能变回去。
-- `onDecide` 另有 `by` 和 `made`（这次决定的改动，按文档里现在的样子）。
+- **`records`：修改记录**。每决定一处存一条 `ReviewRecord`：`id`、`at`、`by`、`own`、`accepted`、`change`（带改前和改后的整块、备注），是普通的 JSON，存在哪里由宿主决定。`editor.review.openRecords(blockId?)` 打开整篇或一块的记录，`closeRecords()` 退一步；有记录的块，菜单里多一项“修改记录”。页面里可以按人筛选、变回改前、换成改后。超过 20,000 个字符的 `data:` 地址不存，这样的记录标着 `cut`，不能变回去。宿主可以自己加记录：没有问人、已经直接做了的写 `direct: true`，显示“直接改的”，用 `@yumg/yueditor/review` 的 `makeRecord(change, { at, by, accepted, … })` 做；几台设备可能各记一次的，`id` 用改动的编号拼出来。
+- `onDecide` 另有 `by` 和 `made`（这次决定的改动，按文档里现在的样子）。`found: true` 是说没有人在这里决定：打开时文档里已经有了，或者别的设备刚写进来，报 `accepted: true` 但不留记录，否则两台设备各记一条。
 
 `@yumg/yueditor/review` 不碰页面，在 Node 和 Web Worker 里也能用：`makeChanges(before, after, moved?)`（两段对调时分不清是谁搬的，知道的话把它的 id 放进 `moved`）、`applyChanges(blocks, changes, chosen?)`、`fitChange(change, current)`（现在还合不合适）、`mergeBlock`（一块的三方合并）；`keepIds(before, after)` 给重新解析的 Markdown 找回没改的块的 id，否则整篇都会算作改动。改动是普通的 JSON，可以存起来，以后在别的设备上再决定。
 
