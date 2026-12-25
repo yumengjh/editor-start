@@ -37,7 +37,7 @@ pub struct Client {
     pub name: String,
     /// The host that vouches for it; `None` for one that only told its name.
     pub host: Option<String>,
-    redirects: Vec<String>,
+    pub(super) redirects: Vec<String>,
 }
 
 /// Where the browser is sent afterwards: an address on this computer, or one with `https`.
@@ -255,7 +255,11 @@ impl Clients {
         if let Some(found) = known(now) {
             return found;
         }
-        let Ok(_turn) = self.turn.try_lock() else { return Err("Too many ask at once, try again".into()) };
+        let Ok(_turn) = self.turn.try_lock() else {
+            // Somebody slow must not keep the well-known ones out.
+            let spare = self.spare.get(id).map(|said| self.said(id, &url, said));
+            return spare.unwrap_or_else(|| Err("Too many ask at once, try again".into()));
+        };
         let found = self.ask(id, &url);
         let mut seen = seen();
         if seen.len() >= MAX_REMEMBERED {
@@ -268,7 +272,6 @@ impl Clients {
     }
 
     fn ask(&self, id: &str, url: &Url) -> Found {
-        let host = url.host_str().map(Into::into);
         let said = match (self.fetch)(id) {
             Ok(body) => {
                 serde_json::from_slice::<Json>(&body).map_err(|_| "What it says about itself is not JSON")?
@@ -278,10 +281,14 @@ impl Clients {
                 None => return Err(format!("What it says about itself cannot be read: {error}")),
             },
         };
+        self.said(id, url, &said)
+    }
+
+    fn said(&self, id: &str, url: &Url, said: &Json) -> Found {
         if said["client_id"] != id {
             return Err("What is there is about another program".into());
         }
-        Ok(read(id, &said, host)?)
+        Ok(read(id, said, url.host_str().map(Into::into))?)
     }
 }
 
@@ -428,6 +435,28 @@ mod tests {
         assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 2);
         assert!(clients.find("https://b.example/me", MINUTE).is_err());
         assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn a_slow_one_keeps_nobody_out() {
+        let id = "https://a.example/me";
+        let spare = json!({ "client_id": id, "redirect_uris": ["https://a.example/back"] });
+        let (started, start) = std::sync::mpsc::channel();
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let (started, wait) = (Mutex::new(started), Mutex::new(wait));
+        let fetch = move |_: &str| {
+            started.lock().unwrap().send(()).unwrap();
+            wait.lock().unwrap().recv().unwrap();
+            Err("slow".to_owned())
+        };
+        let clients = Clients::new(Box::new(fetch), vec![spare], false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| clients.find("https://slow.example/me", 0));
+            start.recv().unwrap();
+            assert!(clients.find(id, 0).is_ok());
+            assert!(clients.find("https://b.example/me", 0).unwrap_err().contains("try again"));
+            go.send(()).unwrap();
+        });
     }
 
     #[test]

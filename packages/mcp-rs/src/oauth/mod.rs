@@ -64,6 +64,8 @@ const MOST_FROM_ONE: usize = 5;
 const PER_MINUTE: usize = 10;
 /// Codes that do not exist, by one user in a minute.
 const WRONG_CODES: usize = 10;
+/// How often a login gets new tokens in a minute: all are remembered for a month.
+const RENEWALS: usize = 10;
 
 const REFRESH_START: &str = "yr_";
 /// What the secret has to begin with that a device makes for a yes.
@@ -242,6 +244,8 @@ struct Desk {
     opened: HashMap<Option<IpAddr>, Vec<i64>>,
     /// When a user typed a code that does not exist.
     wrong: HashMap<String, Vec<i64>>,
+    /// When a login got new tokens.
+    renewed: HashMap<String, Vec<i64>>,
 }
 
 struct Used {
@@ -256,13 +260,13 @@ impl Desk {
     fn clean(&mut self, now: i64) {
         self.waiting.retain(|it| now < it.until);
         self.used.retain(|_, it| now < it.until);
-        for times in [&mut self.opened.values_mut().collect::<Vec<_>>(), &mut self.wrong.values_mut().collect()] {
-            for each in times.iter_mut() {
-                each.retain(|at| (now - MINUTE..=now).contains(at));
-            }
-        }
-        self.opened.retain(|_, times| !times.is_empty());
-        self.wrong.retain(|_, times| !times.is_empty());
+        let lately = |times: &mut Vec<i64>| {
+            times.retain(|at| (now - MINUTE..=now).contains(at));
+            !times.is_empty()
+        };
+        self.opened.retain(|_, times| lately(times));
+        self.wrong.retain(|_, times| lately(times));
+        self.renewed.retain(|_, times| lately(times));
     }
 }
 
@@ -499,13 +503,13 @@ async fn register(State(_): State<OAuth>, body: Bytes) -> Response {
         return no("invalid_client_metadata", "That is not JSON");
     };
     match client::registered(&said) {
-        Ok((id, _)) => {
+        Ok((id, client)) => {
             let mut answer = json!({
                 "client_id": id,
                 "token_endpoint_auth_method": "none",
                 "grant_types": ["authorization_code", "refresh_token"],
                 "response_types": ["code"],
-                "redirect_uris": said["redirect_uris"],
+                "redirect_uris": client.redirects,
             });
             if let Some(name) = said["client_name"].as_str() {
                 answer["client_name"] = name.into();
@@ -778,6 +782,15 @@ impl OAuth {
                 }
             };
             let Some(keys) = ContentKeys::unwrap(&login.wrapped, token) else { return wrong() };
+            {
+                let (mut desk, now) = self.desk();
+                let renewed = desk.renewed.entry(login.id.clone()).or_default();
+                if renewed.len() >= RENEWALS {
+                    let said = json!({ "error": "temporarily_unavailable", "error_description": "Too often" });
+                    return Ok(told(StatusCode::TOO_MANY_REQUESTS, &said));
+                }
+                renewed.push(now);
+            }
             let (tokens, answer) = self.issue(&keys, now)?;
             if self.0.logins.renew(&login.id, login.last_turn, turn, &tokens, now)? {
                 return Ok(answer);

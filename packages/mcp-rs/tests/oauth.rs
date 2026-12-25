@@ -217,7 +217,8 @@ impl Site {
     }
 
     fn yes(&self, code: &str) -> bool {
-        let secret = format!("yc_{}", "a1".repeat(20));
+        // Another one for every code, as devices do.
+        let secret = format!("yc_{}{code}", "a1".repeat(20)).replace('-', "");
         let wrapped = self.keys.wrap(&secret).unwrap();
         self.oauth.approve("me", code, secret, wrapped, json!({ "may": "read" })).unwrap()
     }
@@ -452,6 +453,16 @@ async fn refreshing() {
     assert_eq!(site.refresh(&second).1["error"], "invalid_grant");
     assert!(!site.good(&third));
     assert_eq!(site.refresh(&third).1["error"], "invalid_grant");
+
+    // Not without end.
+    site.later(2 * MINUTE);
+    let mut token = text(&site.exchange(&site.code(), &[]).1, "refresh_token").to_owned();
+    for _ in 0..10 {
+        token = text(&site.refresh(&token).1, "refresh_token").into();
+    }
+    assert_eq!(site.refresh(&token).0, 429);
+    site.later(MINUTE + 1);
+    assert_eq!(site.refresh(&token).0, 200);
 
     // A month without it.
     let (_, tokens) = site.exchange(&site.code(), &[]);
