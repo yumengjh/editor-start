@@ -1667,14 +1667,96 @@ test.describe("writing in what is proposed", () => {
 	test("a row that is gone from a table is said as one", async ({ page }) => {
 		await page.setViewportSize({ width: 1500, height: 800 });
 		await open(page, `Above.\n\n${TABLE}`, KEEPS);
+		const before = await markdown(page);
 		await page.evaluate(`window.propose((b) => { b[1].props.rows.splice(1, 1); }, {}, "one")`);
 		const table = rows(page).filter({ has: page.locator("table") });
 		// It is that row which is red, and none of those below it.
 		await expect(table.locator("td.is-removed")).toHaveText(["api", "Lin", "going"]);
 		await expect(table.locator("td.is-modified")).toHaveCount(0);
 		await enter(page, table);
-		await expect(card(page).locator(".fo-review-cell")).toHaveText("A row that is goneapi, Lin, going");
-		await expect(writing(page).locator(".fo-review-words > i")).toHaveCount(0);
+		await expect(card(page).locator(".fo-review-cell")).toHaveText("Put backA row that is goneapi, Lin, going");
+		// A line where it was, between the two that are there.
+		const seam = writing(page).locator(".fo-review-words > i");
+		await expect(seam).toHaveCount(1);
+		const line = (await seam.boundingBox())!;
+		const next = (await writing(page).locator('[data-cell="1:0"]').boundingBox())!;
+		expect(Math.abs(line.y + 1 - next.y)).toBeLessThan(2);
+		expect(line.width).toBeGreaterThan(200);
+		// Put back, and with nothing else changed it is as if it had not been proposed.
+		await card(page).getByRole("button", { name: "Put back" }).click();
+		await expect(page.locator('[data-cell="1:0"]')).toHaveText("api");
+		expect(await inCell(page)).toBe("1:0");
+		await expect(page.locator(".fo-review-words > i")).toHaveCount(0);
+		// The toolbar of the table is over the text above it.
+		await blur(page);
+		await expect(rows(page).filter({ has: page.locator("table") })).toHaveCount(0);
+		expect(await markdown(page)).toBe(before);
+	});
+
+	test("one row and a column are put back, the rest stays proposed", async ({ page }) => {
+		await page.setViewportSize({ width: 1500, height: 800 });
+		await open(page, `Above.\n\n${TABLE}`, KEEPS);
+		await page.evaluate(`window.propose((b) => {
+			const { props } = b[1];
+			props.rows.splice(1, 1);
+			for (const row of props.rows) row.splice(1, 1);
+			props.align.splice(1, 1);
+			props.rows[1][1] = [{ text: "shut" }];
+		}, {}, "one")`);
+		await enter(page, rows(page).filter({ has: page.locator("table") }));
+		const seams = writing(page).locator(".fo-review-words > i.is-gone");
+		await expect(seams).toHaveCount(2);
+		const gone = card(page).locator("div.fo-review-cell");
+		await expect(gone).toHaveCount(2);
+		// Its mark in the table shows which line it is, and does not take the caret.
+		const at = await inCell(page);
+		await writing(page).locator("i.is-column > button").click();
+		await expect(card(page).locator(".is-told")).toContainText("who, Lin, Wang");
+		expect(await inCell(page)).toBe(at);
+		await gone.filter({ hasText: "column" }).getByRole("button").click();
+		await expect(writing(page).locator('[data-cell="0:1"]')).toHaveText("who");
+		await expect(seams).toHaveCount(1);
+		await gone.getByRole("button").click();
+		await expect(seams).toHaveCount(0);
+		await expect(writing(page).locator('[data-cell="1:1"]')).toHaveText("Lin");
+		// It is one step each, and only what is left is proposed.
+		await expect(card(page).locator(".fo-review-cell")).toHaveText(["page · stateopen"]);
+		await page.keyboard.press(`${MOD}+z`);
+		await expect(seams).toHaveCount(1);
+	});
+
+	test.describe("with a finger", () => {
+		test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 700 } });
+		test("a long card is scrolled, not dragged", async ({ page }) => {
+			await open(page, `Above.\n\n${TABLE}`, KEEPS);
+			await page.evaluate(`window.propose((b) => {
+				const { rows } = b[1].props;
+				for (let r = 1; r < 4; r++) for (let c = 0; c < 3; c++) rows[r][c] = [{ text: "new " + r + c }];
+			}, {}, "one")`);
+			await enter(page, rows(page).filter({ has: page.locator("table") }));
+			await writing(page).locator('[data-cell="1:1"]').tap();
+			const shown = page.locator(".fo-review-card").filter({ visible: true });
+			await shown.locator(".fo-review-more").tap();
+			await expect(shown.locator(".fo-review-cell")).toHaveCount(9);
+			await page.waitForTimeout(300);
+			const box = (await shown.boundingBox())!;
+			const client = await page.context().newCDPSession(page);
+			const x = box.x + box.width / 2;
+			const touch = (type: string, y?: number) =>
+				client.send("Input.dispatchTouchEvent", {
+					type: type as "touchStart",
+					touchPoints: y === undefined ? [] : [{ x, y }],
+				});
+			for (let swipe = 0; swipe < 4; swipe++) {
+				await touch("touchStart", box.y + box.height - 20);
+				for (let i = 1; i <= 10; i++) await touch("touchMove", box.y + box.height - 20 - i * 12);
+				await touch("touchEnd");
+				await page.waitForTimeout(100);
+			}
+			// To the very last one, and it is where it was.
+			await expect(shown.locator(".fo-review-cell").last()).toBeInViewport({ ratio: 0.9 });
+			expect(await shown.boundingBox()).toEqual(box);
+		});
 	});
 
 	test("on a phone only the cell with the caret says how it was", async ({ page }) => {
@@ -1813,6 +1895,58 @@ test.describe("writing in what is proposed", () => {
 			// It stays there, also while another one is the current one.
 			await bar(page).locator(".fo-review-next").click();
 			expect((await cards(page).first().boundingBox())!.x).toBeCloseTo(now.x, 0);
+		});
+
+		test("one that is dragged pushes the others, and they come back", async ({ page }) => {
+			await page.setViewportSize(WIDE);
+			await open(page, TEN, KEEPS);
+			await page.evaluate(
+				`window.propose((b) => { for (const i of [2, 4, 6, 8]) b[i].content = [{ text: "New " + i }]; }, {}, "one").then(() => {
+					for (const c of window.sets[0].changes) c.why = "A reason for " + c.id;
+					return window.a.review.show(window.sets);
+				})`,
+			);
+			await expect(cards(page)).toHaveCount(4);
+			const boxes = () =>
+				cards(page).evaluateAll((all) =>
+					all.map((e) => e.getBoundingClientRect()).map(({ x, top, bottom }) => ({ x, top, bottom })),
+				);
+			const apart = (all: Array<{ top: number; bottom: number }>) => {
+				const sorted = [...all].sort((a, b) => a.top - b.top);
+				return Math.min(...sorted.slice(1).map(({ top }, i) => top - sorted[i].bottom));
+			};
+			const still = async () => {
+				let last = "";
+				await expect.poll(async () => {
+					const now = JSON.stringify(await boxes());
+					const same = now === last;
+					last = now;
+					return same;
+				}).toBe(true);
+				return boxes();
+			};
+			const home = await still();
+			const x = home[0].x + 20;
+			const y = home[0].bottom - 5;
+			await page.mouse.move(x, y);
+			await page.mouse.down();
+			// All the way down, a bit at a time: at rest none is over another.
+			for (const by of [20, 45, 70, 100, 140, 180]) {
+				await page.mouse.move(x, y + by, { steps: 4 });
+				const now = await still();
+				expect(now[0].top).toBeCloseTo(home[0].top + by, 0);
+				expect(apart(now)).toBeGreaterThanOrEqual(7);
+			}
+			// Let go there: it stays, and so do the others.
+			const down = await still();
+			await page.mouse.up();
+			expect(await still()).toEqual(down);
+			expect(down.slice(1)).not.toEqual(home.slice(1));
+			// Taken away, they are back at their changes.
+			await page.mouse.down();
+			await page.mouse.move(x - 500, y + 180, { steps: 5 });
+			await page.mouse.up();
+			expect((await still()).slice(1)).toEqual(home.slice(1));
 		});
 
 		test("only the current one, when that is wanted", async ({ page }) => {

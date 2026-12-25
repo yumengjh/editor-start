@@ -408,6 +408,8 @@ export class ReviewSession {
 	private pulsing = new Set<string>();
 	/** Where someone dragged cards to, from their own place. */
 	readonly dragged: Map<string, { x: number; y: number }>;
+	/** The row or column that is gone whose mark in a table was pressed. */
+	pointed: { block: string; line: string } | null = null;
 	/** When each came: of several about a block, the last is the one to see. */
 	private readonly came: Map<string, number>;
 	private batch: number;
@@ -1529,6 +1531,11 @@ export class ReviewSession {
 		if (!next) return;
 		this.goTo(item.group, false, { key: next.key, leaves: false });
 		scroll(next);
+	}
+
+	pointAt(block: string, line: string) {
+		this.pointed = { block, line };
+		this.update();
 	}
 
 	/** Nobody writes any more: the current one is as before, with the focus. */

@@ -20,6 +20,8 @@ export interface TableGrid {
 	rows: GridLine[];
 	columns: GridLine[];
 	cells: GridCell[][];
+	/** Which row and column is which was found out; else it goes by place. */
+	matched: boolean;
 }
 
 /** A bit more than half: two that have nothing in common stay side by side. */
@@ -138,5 +140,5 @@ export function tableGrid(
 				: { kind: "equal", runs: right };
 		}),
 	);
-	return { rows, columns, cells };
+	return { rows, columns, cells, matched: free };
 }

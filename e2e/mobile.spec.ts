@@ -436,6 +436,8 @@ test("the floating emoji panel: its tabs stay, and go to their group", async ({
 	const tabs = popover.locator(".fo-emoji-tab");
 	const heading = popover.locator("section").last().locator("h3");
 	await expect(heading).not.toBeInViewport();
+	// It grows out of its button first.
+	await popover.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((each) => each.finished)));
 	const before = await tabs.last().boundingBox();
 	await tabs.last().tap();
 	await expect(heading).toBeInViewport();

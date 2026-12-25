@@ -14,6 +14,7 @@ import { shadowRuntime } from "../shadow";
 import { codeOf, isRewritten, ModifiedBlock } from "../versions/DiffBlocks";
 import { Mark } from "./card";
 import type { ReviewItem } from "./session";
+import { lineKey, wasInTable } from "./was";
 
 /*
  * One writes in a change. The block takes the place of the row, and the caret
@@ -187,17 +188,45 @@ function markBlock(
 		);
 }
 
+/** Where rows and columns of a table are gone: a line, and what tells of them. */
+function markGone(block: HTMLElement, before: Block, after: Block) {
+	const at = new Map<string, string>();
+	// Several at one place are one mark; it leads to the first.
+	for (const was of wasInTable(before, after))
+		if (was.kind !== "cell" && !at.has(`${was.kind} ${was.at}`))
+			at.set(`${was.kind} ${was.at}`, lineKey(was));
+	const table = block.querySelector("table")?.getBoundingClientRect();
+	if (!table) return [];
+	return [...at].flatMap(([place, line]) => {
+		const [kind, index] = place.split(" ");
+		const row = kind === "row";
+		const cell = (i: number) =>
+			block
+				.querySelector(`[data-cell="${row ? `${i}:0` : `0:${i}`}"]`)
+				?.getBoundingClientRect();
+		const next = cell(Number(index));
+		const edge = row
+			? (next?.top ?? table.bottom)
+			: (next?.left ?? table.right);
+		return [{ row, line, edge, table }];
+	});
+}
+
 /** Colours what is new, from outside: the text is the browser's while one writes. */
 function Words({ item, whole }: { item: ReviewItem; whole: boolean }) {
 	const ref = useRef<HTMLDivElement>(null);
 	const latest = useRef(item);
 	latest.current = item;
 	const measure = useRef(() => {});
+	const { t, review } = useRuntime();
+	const about = useRef({ t, review });
+	about.current = { t, review };
 	useLayoutEffect(() => {
 		const layer = ref.current;
 		const block = layer?.closest<HTMLElement>(".fo-blk[data-block-id]");
 		if (!layer || !block) return;
 		let frame = 0;
+		let last = "";
 		measure.current = () => {
 			cancelAnimationFrame(frame);
 			frame = 0;
@@ -218,8 +247,37 @@ function Words({ item, whole }: { item: ReviewItem; whole: boolean }) {
 					box.style.cssText = `left:${left - origin.left}px;top:${rect.top - origin.top}px;width:${right - left}px;height:${rect.height}px`;
 					marks.push(box);
 				});
+				if (states.after.type === "table")
+					for (const { row, line, edge, table } of markGone(
+						block,
+						states.before,
+						states.after,
+					)) {
+						const left = Math.max(table.left, port?.left ?? table.left);
+						const right = Math.min(table.right, port?.right ?? table.right);
+						if (!row && (edge < left - 1 || edge > right + 1)) continue;
+						const { t, review } = about.current;
+						const seam = document.createElement("i");
+						seam.className = `is-gone is-${row ? "row" : "column"}`;
+						seam.style.cssText = row
+							? `left:${left - origin.left}px;top:${edge - origin.top - 1}px;width:${right - left}px;height:2px`
+							: `left:${edge - origin.left - 1}px;top:${table.top - origin.top}px;width:2px;height:${table.height}px`;
+						const tag = document.createElement("button");
+						tag.type = "button";
+						// The card says the same, and can be reached with the keyboard.
+						tag.tabIndex = -1;
+						tag.title = t(`review.gone${row ? "Row" : "Column"}`);
+						tag.dataset.line = line;
+						tag.onclick = () =>
+							review.getShown()?.session.pointAt(states.after.id, line);
+						seam.append(tag);
+						marks.push(seam);
+					}
 			}
-			layer.replaceChildren(...marks);
+			// The same ones stay: a press may be on one of them.
+			const drawn = marks.map((mark) => mark.outerHTML).join("");
+			if (drawn !== last) layer.replaceChildren(...marks);
+			last = drawn;
 		};
 		const soon = () => {
 			frame ||= requestAnimationFrame(() => measure.current());
@@ -237,5 +295,18 @@ function Words({ item, whole }: { item: ReviewItem; whole: boolean }) {
 	}, [whole]);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: another item is another text
 	useLayoutEffect(() => measure.current(), [item, whole]);
-	return <div ref={ref} className="fo-review-words" aria-hidden="true" />;
+	return (
+		// biome-ignore lint/a11y/noStaticElementInteractions: a press here must not take the caret away
+		<div
+			ref={ref}
+			className="fo-review-words"
+			aria-hidden="true"
+			onPointerDown={(e) => e.stopPropagation()}
+			onMouseDown={(e) => {
+				e.stopPropagation();
+				e.preventDefault();
+			}}
+			onClick={(e) => e.stopPropagation()}
+		/>
+	);
 }

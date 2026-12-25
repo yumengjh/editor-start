@@ -208,6 +208,20 @@ export function propBadges(
 		if (change.key === "level" && after.type === "heading") continue;
 		const key = `versions.props.${change.key}`;
 		const label = t(key);
+		if (change.key === "align" && after.type === "table") {
+			// With a column more or less the list is another, and no text is moved.
+			const [old, now] = [before, after].map(({ props }) =>
+				Array.isArray(props.align) ? props.align : [],
+			);
+			const moved = tableGrid(before, after).columns.some(
+				(column) =>
+					column.before !== null &&
+					column.after !== null &&
+					(old[column.before] ?? null) !== (now[column.after] ?? null),
+			);
+			if (moved) badges.push(label);
+			continue;
+		}
 		// A table says only what differs from the usual.
 		const usual =
 			after.type === "table"

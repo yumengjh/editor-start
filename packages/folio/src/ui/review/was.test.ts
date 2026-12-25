@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { Block } from "../../model/types";
-import { cellName, type WasInTable, wasInTable } from "./was";
+import {
+	cellName,
+	putLineBack,
+	type WasInTable,
+	type WasLine,
+	wasInTable,
+} from "./was";
 
 const table = (text: string): Block => ({
 	id: "t",
@@ -58,6 +64,74 @@ describe("wasInTable", () => {
 				"what|who|state\nnew|Sun|open\napi|Lin|done\npage|Wang|open\ntest|Zhao|open",
 			),
 		).toEqual(["2:2 going"]);
+	});
+});
+
+describe("putLineBack", () => {
+	const lines = (before: Block, after: Block) =>
+		wasInTable(before, after).filter(
+			(was): was is WasLine => was.kind !== "cell",
+		);
+	const back = (before: Block, after: Block, was: WasLine): Block => ({
+		...after,
+		props: { ...after.props, ...putLineBack(before, after, was) },
+	});
+	const text = (block: Block) =>
+		(block.props.rows as { text: string }[][][])
+			.map((row) => row.map((cell) => cell[0]?.text ?? "").join("|"))
+			.join("\n");
+
+	it("puts a row back where it was, and leaves the rest as it is now", () => {
+		const before = table(base);
+		for (const [now, then] of [
+			[
+				"what|who|state\npage|Wang|done\ntest|Zhao|open",
+				"what|who|state\napi|Lin|going\npage|Wang|done\ntest|Zhao|open",
+			],
+			["api|Lin|going\npage|Wang|open\ntest|Zhao|open", base],
+			["what|who|state\napi|Lin|going\npage|Wang|open", base],
+		]) {
+			const after = table(now);
+			const [was, ...more] = lines(before, after);
+			expect(more).toEqual([]);
+			expect(text(back(before, after, was))).toBe(then);
+		}
+	});
+
+	it("puts several back one by one, in any order", () => {
+		const before = table(base);
+		const after = table("what|who|state\ntest|Zhao|open");
+		for (const first of [0, 1]) {
+			const once = back(before, after, lines(before, after)[first]);
+			const [left, ...more] = lines(before, once);
+			expect(more).toEqual([]);
+			expect(text(back(before, once, left))).toBe(base);
+		}
+	});
+
+	it("puts a column back with its alignment and backgrounds", () => {
+		const before = table(base);
+		before.props.align = ["left", "center", "right"];
+		before.props.fills = [
+			{ row: 0, col: 1, rows: 4, cols: 1, color: "#ffeeaa" },
+		];
+		const after = table("what|state\napi|going\npage|open\ntest|open");
+		after.props.align = ["left", "right"];
+		const again = back(before, after, lines(before, after)[0]);
+		expect(text(again)).toBe(base);
+		expect(again.props.align).toEqual(before.props.align);
+		expect(again.props.fills).toEqual(before.props.fills);
+	});
+
+	it("does not offer it with merged cells: which one is gone is not known", () => {
+		const before = table(base);
+		before.props.merges = [{ row: 1, col: 0, rows: 1, cols: 2 }];
+		const after = table("what|who|state\npage|Wang|open\ntest|Zhao|open");
+		expect(lines(before, after).map(({ back }) => back)).toEqual([false]);
+	});
+
+	it("says so when it was empty", () => {
+		expect(gone("a|b\n|\nc|d", "a|b\nc|d")).toEqual(["row "]);
 	});
 });
 

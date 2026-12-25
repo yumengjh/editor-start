@@ -18,7 +18,15 @@ import {
 	type ReviewItem,
 	type ReviewView,
 } from "./session";
-import { cellName, type WasInTable, wasInTable } from "./was";
+import { Slide, squeeze } from "./squeeze";
+import {
+	cellName,
+	lineKey,
+	putLineBack,
+	type WasInTable,
+	type WasLine,
+	wasInTable,
+} from "./was";
 import { statesOf, useRewritten } from "./writing";
 
 /*
@@ -217,7 +225,7 @@ function WasTable({
 	open: boolean;
 	setOpen: (open: boolean) => void;
 }) {
-	const { t, store, root } = useRuntime();
+	const { t, store, root, review, options } = useRuntime();
 	const { id } = after;
 	const cell = useCell(id);
 	const all = useMemo(() => wasInTable(before, after), [before, after]);
@@ -227,6 +235,19 @@ function WasTable({
 	const ref = useRef<HTMLDivElement>(null);
 	const latest = useRef({ here, setOpen });
 	latest.current = { here, setOpen };
+	const pointed = review.getShown()?.session.pointed;
+	const told = pointed?.block === id ? pointed : null;
+	/** The line whose mark in the table was pressed, until the caret goes on. */
+	const [mark, setMark] = useState<{ line: string; cell: typeof cell }>();
+	const line = mark && mark.cell === cell ? mark.line : null;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a mark was pressed, also the same one again
+	useEffect(() => {
+		const session = review.getShown()?.session;
+		if (!told || !session) return;
+		session.pointed = null;
+		setMark({ line: told.line, cell });
+		latest.current.setOpen(true);
+	}, [told]);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: another cell has the caret
 	useEffect(() => {
 		const { here, setOpen } = latest.current;
@@ -234,14 +255,27 @@ function WasTable({
 	}, [cell, where]);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: another one stands out, or more are there
 	useLayoutEffect(() => {
-		const line = ref.current?.querySelector<HTMLElement>(".is-here");
-		const list = line?.parentElement;
+		const line =
+			ref.current?.querySelector<HTMLElement>(".is-told") ??
+			ref.current?.querySelector<HTMLElement>(".is-here");
+		// At the bottom all of the card is scrolled, not the lines alone.
+		const list = line?.closest<HTMLElement>(
+			where === "below" ? ".fo-review-card" : ".fo-review-cells",
+		);
 		if (!line || !list) return;
 		// Only the list: the page stays where it is.
 		const [at, port] = [line, list].map((e) => e.getBoundingClientRect());
-		if (at.top < port.top) list.scrollTop -= port.top - at.top;
-		else if (at.bottom > port.bottom) list.scrollTop += at.bottom - port.bottom;
-	}, [here, open]);
+		if (at.top < port.top + 12) list.scrollTop -= port.top + 12 - at.top;
+		else if (at.bottom > port.bottom - 12)
+			list.scrollTop += at.bottom - port.bottom + 12;
+	}, [here, open, line]);
+	/** With a finger it is scrolled there, and the card is not dragged. */
+	const scrolls = (list: HTMLElement | null) => {
+		list?.toggleAttribute(
+			"data-scrolls",
+			list.scrollHeight > list.clientHeight + 1,
+		);
+	};
 	if (!all.length) return null;
 	// At the bottom there is room for one.
 	const first = where === "beside" ? 0 : Math.max(0, here);
@@ -255,6 +289,11 @@ function WasTable({
 			?.querySelector(`[data-block-id="${CSS.escape(id)}"]`)
 			?.querySelector(`[data-cell="${row}:${column}"]`);
 		box?.scrollIntoView({ block: "nearest", inline: "nearest" });
+	};
+	const putBack = (was: WasLine) => {
+		store.updateProps(id, putLineBack(before, after, was));
+		if (was.kind === "row") go(was.at, 0);
+		else go(0, was.at);
 	};
 	const more =
 		rest > 0 ? (
@@ -287,17 +326,34 @@ function WasTable({
 					{aside ? more : null}
 				</div>
 			) : null}
-			<div className="fo-review-cells">
-				{shown.map((was, i) => {
+			<div ref={scrolls} className="fo-review-cells">
+				{shown.map((was) => {
 					if (was.kind !== "cell")
 						return (
-							// biome-ignore lint/suspicious/noArrayIndexKey: what is gone has no name of its own
-							<div key={`${was.kind} ${i}`} className="fo-review-cell">
+							<div
+								key={lineKey(was)}
+								className={`fo-review-cell${lineKey(was) === line ? " is-told" : ""}`}
+							>
+								{was.back && !options.readOnly ? (
+									<button
+										type="button"
+										className="fo-review-back-line"
+										title={t("review.putBackLine")}
+										onClick={(e) => {
+											e.stopPropagation();
+											putBack(was);
+										}}
+									>
+										{t("review.putBack")}
+									</button>
+								) : null}
 								<b>
 									{t(`review.gone${was.kind === "row" ? "Row" : "Column"}`)}
 								</b>
 								<span className="fo-versions-del">
-									{short(was.texts.join(t("review.and")), 60)}
+									{was.texts.length
+										? short(was.texts.join(t("review.and")), 60)
+										: t("review.nothing")}
 								</span>
 							</div>
 						);
@@ -667,7 +723,10 @@ function drag(
 	const grip = target.closest(".fo-review-grip");
 	if (
 		target.closest(HELD) ||
-		(!grip && e.pointerType !== "mouse" && element.hasAttribute("data-scrolls"))
+		(!grip &&
+			e.pointerType !== "mouse" &&
+			(element.hasAttribute("data-scrolls") ||
+				target.closest(".fo-review-cells[data-scrolls]")))
 	)
 		return;
 	let going = false;
@@ -901,6 +960,26 @@ export function Beside({ view }: { view: ReviewView }) {
 	const cards = wide ? aboutAll(view, options.reviewCards === "all") : [];
 	const latest = useRef(cards);
 	latest.current = cards;
+	/** The one that was dragged last, and which change was the current one then. */
+	const held = useRef<{ key: string; at: string | null } | null>(null);
+	const bodies = useRef(
+		new Map<
+			string,
+			{
+				element: HTMLElement;
+				line: SVGPathElement;
+				/** Where its line begins. */
+				from: { x: number; y: number };
+				width: number;
+				height: number;
+				/** Right at its change. */
+				home: { x: number; y: number };
+				slides: { left: Slide; top: Slide };
+			}
+		>(),
+	);
+	const frame = useRef(0);
+	const last = useRef(0);
 	const listOf = () =>
 		ref.current?.parentElement?.querySelector<HTMLElement>(".fo-blocks") ??
 		null;
@@ -933,11 +1012,11 @@ export function Beside({ view }: { view: ReviewView }) {
 			const y = box.top - origin.top;
 			return [
 				{
+					key: about.item.key,
 					element,
 					line,
 					row,
 					y,
-					top: y,
 					left: all.right - origin.left + GAP,
 					from: { x: box.right - origin.left, y: y + lineAt(box) },
 					height: element.offsetHeight,
@@ -949,34 +1028,67 @@ export function Beside({ view }: { view: ReviewView }) {
 		for (const row of list.querySelectorAll("[data-said]"))
 			if (!placed.some((each) => each.row === row))
 				row.removeAttribute("data-said");
-		// The current one is right at its change; the others make room.
-		const free = placed.filter(({ by }) => !by).sort((a, b) => a.y - b.y);
-		const middle = Math.max(
-			0,
-			free.findIndex(({ current }) => current),
-		);
-		for (let i = middle - 1; i >= 0; i--)
-			free[i].top = Math.min(
-				free[i].y,
-				free[i + 1].top - free[i].height - APART,
-			);
 		const start = all.top - origin.top;
-		free.forEach((each, i) => {
-			const before = free[i - 1];
-			each.top = Math.max(
-				each.top,
-				before ? before.top + before.height + APART : Math.min(start, each.y),
-			);
-		});
 		const edge = document.documentElement.clientWidth - origin.left;
-		for (const { element, line, row, by, from, height, ...at } of placed) {
+		const wanted = placed.map(({ element, by, left, y, height }) => {
 			const width = element.offsetWidth;
-			const left = by
-				? Math.max(8 - origin.left, Math.min(at.left + by.x, edge - width - 8))
-				: at.left;
-			const top = by ? Math.max(0, at.top + by.y) : at.top;
+			return {
+				left: by
+					? Math.max(8 - origin.left, Math.min(left + by.x, edge - width - 8))
+					: left,
+				top: by ? Math.max(0, y + by.y) : y,
+				width,
+				height,
+			};
+		});
+		const { current: hand } = held;
+		// Until one goes on to another change, it stays where it was put.
+		if (hand && hand.at !== view.current) held.current = null;
+		const tops = squeeze(wanted, {
+			held: placed.findIndex(({ key }) => key === held.current?.key),
+			current: placed.findIndex(({ current }) => current),
+			start,
+			gap: APART,
+		});
+		const before = bodies.current;
+		bodies.current = new Map(
+			placed.map(({ key, element, line, row, from, left, y, height }, i) => {
+				row.setAttribute("data-said", "");
+				const to = wanted[i];
+				const old = before.get(key);
+				const slides = old?.slides ?? {
+					left: new Slide(to.left),
+					top: new Slide(tops[i]),
+				};
+				const atOnce = !moves() || key === held.current?.key;
+				slides.left.aim(to.left, atOnce);
+				slides.top.aim(tops[i], atOnce);
+				return [
+					key,
+					{
+						element,
+						line,
+						from,
+						width: to.width,
+						height,
+						home: { x: left, y },
+						slides,
+					},
+				];
+			}),
+		);
+		draw();
+		if (!frame.current) {
+			last.current = performance.now();
+			frame.current = requestAnimationFrame(go);
+		}
+	};
+	const draw = () => {
+		for (const each of bodies.current.values()) {
+			const { element, line, from, width, height, slides } = each;
+			const left = slides.left.at;
+			const top = slides.top.at;
 			element.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
-			row.setAttribute("data-said", "");
 			const y = top + Math.min(18, height / 2);
 			if (left > from.x + 8) {
 				const bend = (left - from.x) / 2;
@@ -996,6 +1108,18 @@ export function Beside({ view }: { view: ReviewView }) {
 			);
 		}
 	};
+	/** The cards on their way, with their lines. */
+	const go = (now: number) => {
+		const ms = Math.min(40, Math.max(0, now - last.current));
+		last.current = now;
+		let going = false;
+		for (const { slides } of bodies.current.values())
+			for (const slide of [slides.left, slides.top])
+				if (slide.step(ms)) going = true;
+		draw();
+		frame.current = going ? requestAnimationFrame(go) : 0;
+	};
+	useEffect(() => () => cancelAnimationFrame(frame.current), []);
 	useFollow(listOf, lay);
 	useSize(ref, lay);
 	return (
@@ -1015,8 +1139,15 @@ export function Beside({ view }: { view: ReviewView }) {
 					onPointerDownCapture={(e) => {
 						const { key } = about.item;
 						const places = session()?.dragged;
-						drag(e, places?.get(key), (x, y) => {
+						const body = bodies.current.get(key);
+						// From where it is seen: others may have pushed it.
+						const from = body && {
+							x: body.slides.left.at - body.home.x,
+							y: body.slides.top.at - body.home.y,
+						};
+						drag(e, from, (x, y) => {
 							places?.set(key, { x, y });
+							held.current = { key, at: view.current };
 							lay();
 						});
 					}}

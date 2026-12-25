@@ -5311,6 +5311,46 @@ button.fo-code-lang[aria-expanded="true"] {
 .fo-review-words > i.is-block {
 	box-shadow: none;
 }
+/* A row or column is gone here. */
+.fo-review-words > i.is-gone {
+	border-radius: 1px;
+	background: var(--fo-ver-del);
+	box-shadow: none;
+	opacity: 1;
+}
+.fo-review-words > i > button {
+	position: absolute;
+	top: -8px;
+	left: -9px;
+	width: 18px;
+	height: 18px;
+	padding: 0;
+	border: 2px solid var(--fo-bg);
+	border-radius: 50%;
+	background: var(--fo-ver-del);
+	cursor: pointer;
+	pointer-events: auto;
+}
+.fo-review-words > i.is-column > button {
+	top: -9px;
+	left: -8px;
+}
+.fo-review-words > i > button::before {
+	content: "";
+	position: absolute;
+	top: 6px;
+	left: 3px;
+	width: 8px;
+	height: 2px;
+	border-radius: 1px;
+	background: var(--fo-bg);
+}
+/* Room for a finger. */
+.fo-review-words > i > button::after {
+	content: "";
+	position: absolute;
+	inset: -11px;
+}
 .fo-review-words > i.is-format {
 	background: none;
 	box-shadow: inset 0 -1px 0 var(--fo-ver-mod);
@@ -5530,7 +5570,7 @@ button.fo-review-cell,
 .fo-review-cell.is-here > b {
 	font-weight: 600;
 }
-.fo-review-cell:not(.is-here) > :not(b) {
+.fo-review-cell:not(.is-here) > span {
 	opacity: 0.75;
 }
 @media (hover: hover) and (pointer: fine) {
@@ -5557,8 +5597,35 @@ button.fo-review-cell,
 	overscroll-behavior: contain;
 	scrollbar-width: thin;
 }
+.fo-review-cells[data-scrolls] {
+	touch-action: pan-y;
+}
+/* There the card is what is scrolled: one in the other could not be with a finger. */
 .fo-review-below .fo-review-cells {
-	max-height: 8.5rem;
+	max-height: none;
+	overflow: visible;
+}
+.fo-review-cell.is-told {
+	background: var(--fo-bg-2);
+	color: var(--fo-text);
+}
+/* What puts back a row or column that is gone. */
+.fo-review-back-line {
+	float: right;
+	position: relative;
+	margin-inline-start: 0.5rem;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--fo-primary);
+	font: inherit;
+	font-weight: 500;
+	cursor: pointer;
+}
+.fo-review-back-line::after {
+	content: "";
+	position: absolute;
+	inset: -0.4375rem -0.5rem;
 }
 .fo-review-was-head {
 	display: flex;
