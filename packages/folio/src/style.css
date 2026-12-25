@@ -5214,6 +5214,9 @@ button.fo-code-lang[aria-expanded="true"] {
 .fo-review-row:not(.is-current, .is-linked) {
 	cursor: pointer;
 }
+.fo-review-row[data-writes] .fo-versions-row-body {
+	cursor: text;
+}
 /* Where it leaves: the block is still here, and less so. */
 .fo-review-row[data-review-place="leaves"] .fo-versions-row-body {
 	opacity: 0.5;

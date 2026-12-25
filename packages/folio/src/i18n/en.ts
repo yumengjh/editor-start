@@ -431,6 +431,8 @@ export const en = {
 		gone: "Conflict: this was removed since; accepting brings it back, changed",
 		over: "Back to writing, nothing is marked",
 		me: "Me",
+		edited: "Edited by me",
+		editedBy: "{{name}} (edited by me)",
 		addNote: "Add a note (optional)",
 		records: {
 			title: "Record of changes",

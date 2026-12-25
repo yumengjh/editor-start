@@ -21,6 +21,8 @@ export interface ReviewDecision {
 	changes: string[];
 	/** The changes as they were carried out, or turned down. */
 	made: ReviewChange[];
+	/** Those of `changes` the user wrote in before deciding: `made` has them as they are now. */
+	edited?: string[];
 	/** Null: undone, it is to be decided on again. */
 	accepted: boolean | null;
 }
@@ -33,6 +35,8 @@ export interface ReviewRecord {
 	by?: string;
 	/** The user's own. */
 	own?: boolean;
+	/** The user wrote in it before deciding; `change` has it with that. */
+	edited?: boolean;
 	accepted: boolean;
 	/** With its reason (`why`). */
 	change: ReviewChange;

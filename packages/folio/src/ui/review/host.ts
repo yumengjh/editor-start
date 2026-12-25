@@ -214,6 +214,11 @@ export class ReviewHost implements ReviewAPI {
 			this.glide(() => this.shown?.session.takeBack(which), which !== 1);
 	}
 
+	/** Go on writing in what is proposed. */
+	take(group: string, blockId: string) {
+		if (!this.isReadOnly()) this.shown?.session.take(group, blockId);
+	}
+
 	/** How many accepting all would take. */
 	fitting(): number {
 		return this.shown?.session.fitting() ?? 0;
@@ -230,7 +235,7 @@ export class ReviewHost implements ReviewAPI {
 
 	/* ------------------------------- records ------------------------------ */
 
-	private keep({ set, by, made, accepted }: ReviewDecision) {
+	private keep({ set, by, made, accepted, edited }: ReviewDecision) {
 		const store = this.settings()?.records;
 		if (!store) return;
 		const failed = (error: unknown) => console.error("[folio]", error);
@@ -252,6 +257,7 @@ export class ReviewHost implements ReviewAPI {
 				at,
 				by,
 				own: set === OWN || undefined,
+				edited: edited?.includes(change.id) || undefined,
 				accepted,
 				change: { ...change, before, after },
 				cut: less || more || undefined,

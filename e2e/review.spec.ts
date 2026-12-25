@@ -1140,6 +1140,153 @@ test("one's own changes never conflict with each other", async ({ page }) => {
 	expect(await markdown(page)).toBe(before);
 });
 
+test.describe("writing in what is proposed", () => {
+	const KEEPS = `{ review: { own: true, records: {
+		list: async () => window.kept,
+		add: async (more) => void (window.kept = [...(window.kept ?? []), ...more]),
+		remove: async (ids) => void (window.kept = window.kept.filter((r) => !ids.includes(r.id))),
+	} } }`;
+	const kept = (page: Page) =>
+		run(page, (w) =>
+			(w.kept ?? []).map((r: any) => [r.by, r.accepted, Boolean(r.edited), r.change.why]),
+		);
+	const friday = (page: Page) => rows(page).filter({ hasText: "on Friday" });
+	const blur = (page: Page) =>
+		page.evaluate(() => (document.activeElement as HTMLElement).blur());
+	/** Select it, then press it again: the caret is at its end. */
+	const enter = async (page: Page, row = friday(page)) => {
+		// The first one is current from the start.
+		if (!(await row.getAttribute("class"))?.includes("is-current"))
+			await row.click();
+		await expect(row).toHaveClass(/is-current/);
+		await row.locator(".fo-versions-row-body").click();
+	};
+	const propose = (page: Page) =>
+		page.evaluate(
+			`window.propose((b, at) => { b[at("next week")].content = [{ text: "The meeting is on Friday." }]; b.push({ id: "new", type: "paragraph", props: {}, content: [{ text: "Invite everyone" }] }); }, {}, "one", { why: "It was said" })`,
+		);
+
+	for (const own of [true, false])
+		test(`it stays marked until it is decided${own ? "" : ", also when nothing else is marked"}`, async ({
+			page,
+		}) => {
+			await open(page, TEXT, own ? KEEPS : KEEPS.replace("own: true", "own: false"));
+			const before = await markdown(page);
+			await propose(page);
+			await enter(page);
+			await page.keyboard.type(" At ten.");
+			await blur(page);
+			await expect(friday(page)).toContainText("on Friday. At ten.");
+			await expect(friday(page)).toContainText("Helper (edited by me)：It was said");
+			await expect(friday(page).locator("del").first()).toBeVisible();
+			expect(await state(page)).toMatchObject({ count: 2 });
+			expect(await kept(page)).toEqual([]);
+			expect(await run(page, (w) => w.decisions)).toEqual([]);
+			// What one writes in is in the document; all else is as it was.
+			expect(await markdown(page)).toBe(
+				before.replace("next week.", "on Friday. At ten."),
+			);
+
+			await run(page, (w) => w.a.review.reject());
+			expect(await markdown(page)).toBe(before);
+			expect(await kept(page)).toEqual([["Helper", false, true, "It was said"]]);
+			await run(page, (w) => w.a.review.takeBack());
+			expect(await kept(page)).toEqual([]);
+			await expect(friday(page)).toContainText("At ten.");
+			await run(page, (w) => w.a.review.accept());
+			expect(await markdown(page)).toContain("on Friday. At ten.");
+			expect(await kept(page)).toEqual([["Helper", true, true, "It was said"]]);
+			await expect(rows(page)).toHaveCount(1);
+		});
+
+	test("looked into only, it is as if nobody had been there", async ({ page }) => {
+		await open(page, TEXT, KEEPS);
+		const before = await markdown(page);
+		await propose(page);
+		await enter(page);
+		await expect(friday(page)).toHaveCount(0);
+		await blur(page);
+		await expect(friday(page)).toHaveCount(1);
+		await expect(friday(page)).not.toContainText("edited by me");
+		expect(await markdown(page)).toBe(before);
+		expect(await state(page)).toMatchObject({ count: 2, decided: 0 });
+		expect(await run(page, (w) => w.a.store.state.canUndo)).toBe(false);
+		// Something new as well, and the caret goes on to the next.
+		await enter(page, rows(page).filter({ hasText: "Invite" }));
+		await text(page, "last paragraph").click();
+		await expect(rows(page).filter({ hasText: "Invite" })).toHaveCount(1);
+		expect(await markdown(page)).toBe(before);
+	});
+
+	test("undo goes back through it, and asks again", async ({ page }) => {
+		await open(page, TEXT, KEEPS);
+		const before = await markdown(page);
+		await propose(page);
+		await enter(page, rows(page).filter({ hasText: "Invite" }));
+		await page.keyboard.type(" soon");
+		await blur(page);
+		expect(await markdown(page)).toContain("Invite everyone soon");
+		await run(page, (w) => w.a.review.reject());
+		expect(await markdown(page)).toBe(before);
+		await run(page, (w) => w.a.undo());
+		await expect(rows(page).filter({ hasText: "Invite everyone soon" })).toHaveCount(1);
+		expect(await kept(page)).toEqual([]);
+		await run(page, (w) => w.a.undo());
+		await blur(page);
+		await expect(rows(page).filter({ hasText: "Invite" })).toHaveCount(1);
+		expect(await markdown(page)).toBe(before);
+		expect(await state(page)).toMatchObject({ count: 2 });
+		await run(page, (w) => w.a.review.accept(true));
+		expect(await markdown(page)).toContain("Invite everyone");
+		expect((await kept(page)).map((r: unknown[]) => r[2])).toEqual([false, false]);
+	});
+
+	test("more that comes in, and leaving, keep what was written", async ({ page }) => {
+		await open(page, TEXT, KEEPS);
+		await propose(page);
+		await enter(page);
+		await page.keyboard.type(" At ten.");
+		await blur(page);
+		// The host shows all that waits again, this one with it.
+		await run(page, (w) =>
+			w.a.review.show([...w.sets], { onDecide: (d: any) => w.decisions.push([d.set, d.edited, d.accepted]) }),
+		);
+		await expect(friday(page)).toHaveCount(1);
+		await expect(friday(page)).toContainText("At ten.");
+		expect(await state(page)).toMatchObject({ count: 2 });
+		await run(page, (w) => w.a.review.close());
+		expect(await markdown(page)).toContain("on Friday. At ten.");
+		expect(await markdown(page)).not.toContain("Invite");
+		expect(await run(page, (w) => w.decisions)).toEqual([["one", ["c1"], true]]);
+	});
+
+	test("written back to what was there, it is turned down", async ({ page }) => {
+		await open(page, TEXT, KEEPS);
+		const before = await markdown(page);
+		await propose(page);
+		await enter(page);
+		await page.keyboard.press("ControlOrMeta+a");
+		await page.keyboard.type("The meeting is next week.");
+		await blur(page);
+		await expect(rows(page)).toHaveCount(1);
+		expect(await markdown(page)).toBe(before);
+		expect((await kept(page)).map((r: unknown[]) => r.slice(0, 2))).toEqual([["Helper", false]]);
+	});
+
+	test("read-only, or in conflict, it cannot be written in", async ({ page }) => {
+		await open(page, TEXT, KEEPS);
+		await propose(page);
+		await run(page, (w) => {
+			const block = w.a.getBlocks().find((b: object) => JSON.stringify(b).includes("next week"));
+			w.a.store.update(block.id, (b: object) => ({ ...b, content: [{ text: "Another day." }] }));
+		});
+		await enter(page);
+		await page.keyboard.type("x");
+		expect(await markdown(page)).toContain("Another day.");
+		expect(await markdown(page)).not.toContain("Friday");
+	});
+});
+
 test("undo takes back a rejection too, and then there is nothing left to take back", async ({
 	page,
 }) => {

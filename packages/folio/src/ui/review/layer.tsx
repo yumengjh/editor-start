@@ -9,6 +9,7 @@ import {
 import { flushSync } from "react-dom";
 import { NO_ROOM, scrollRoom } from "../../dom/scrollRoom";
 import type { Block, FocusPosition } from "../../model/types";
+import { blockIdOf } from "../../review/changes";
 import { OWN } from "../../review/types";
 import { RuntimeContext, useEditor, useRuntime } from "../context";
 import { Dropdown, MenuItem } from "../Dropdown";
@@ -19,6 +20,7 @@ import { VersionIcons } from "../versions/icons";
 import { Coming, Frame } from "./Frame";
 import {
 	begins,
+	canTake,
 	moves,
 	type ReviewGap,
 	type ReviewItem,
@@ -123,6 +125,9 @@ function MoveTag({ item, place }: { item: ReviewItem; place: RowPlace }) {
 	);
 }
 
+const reasonOf = (item: ReviewItem | undefined) =>
+	item && (item.taken ?? item).change.why;
+
 /** One proposed change, in the text. */
 export const Row = memo(function Row({
 	item,
@@ -195,14 +200,27 @@ export const Row = memo(function Row({
 	else body = plain(fit.after ?? fit.before);
 
 	const own = set.id === OWN;
-	const by = set.by ?? (own ? t("review.me") : undefined);
+	const { taken } = item;
+	const from = taken?.set ?? set;
+	const name = from.by ?? (own && !taken ? t("review.me") : undefined);
+	const by = item.edited
+		? name
+			? t("review.editedBy", { name })
+			: t("review.edited")
+		: name;
 	// At the other places of the group only what is not said already.
 	const why =
-		current && (lead || (head && change.why !== whole?.items[0].change.why))
-			? change.why
+		current && (lead || (head && reasonOf(item) !== reasonOf(whole?.items[0])))
+			? reasonOf(item)
 			: undefined;
 	/** It is in the document, to go on writing. */
 	const write = Boolean(own && change.after && !options.readOnly);
+	/** Or it can be, to write in it. */
+	const take =
+		!options.readOnly && place !== "leaves" && canTake(item)
+			? () => review.take(group, blockIdOf(change))
+			: null;
+	const goOn = write ? () => store.focus(at, "end") : take;
 	// The caret comes here as to any block, by a click or with the arrow keys:
 	// then the block is drawn again, and takes it.
 	useEffect(() => {
@@ -224,7 +242,8 @@ export const Row = memo(function Row({
 		return off;
 	}, [write, at, store]);
 	let said: ReactNode = why ? (by ? `${by}：${why}` : why) : null;
-	if (own && current && lead && !options.readOnly)
+	if (item.edited && current && lead && !why) said = by;
+	if (own && !taken && current && lead && !options.readOnly)
 		said = (
 			<>
 				{by}：
@@ -261,7 +280,8 @@ export const Row = memo(function Row({
 			data-review-leaves={goes?.key}
 			data-review-state={fit.state}
 			data-review-key={item.key}
-			data-own={own || undefined}
+			data-own={(own && !taken) || undefined}
+			data-writes={(current && goOn && "") ?? undefined}
 			data-review-held={held}
 			data-part={place === "leaves" ? undefined : part}
 			tabIndex={-1}
@@ -272,14 +292,14 @@ export const Row = memo(function Row({
 			}}
 			onClick={(e) => {
 				e.stopPropagation();
-				if (write && current) store.focus(at, "end");
+				if (goOn && current) goOn();
 				else review.getShown()?.session.goTo(group, false);
 			}}
 			onKeyDown={(e) => {
-				if (e.key !== "Enter" || e.metaKey || e.ctrlKey || !write) return;
+				if (e.key !== "Enter" || e.metaKey || e.ctrlKey || !goOn) return;
 				if (e.target !== e.currentTarget) return;
 				e.preventDefault();
-				store.focus(at, "end");
+				goOn();
 			}}
 		>
 			<span className="fo-versions-mark" aria-hidden="true">
@@ -1090,7 +1110,9 @@ const Missed = ({ count }: { count: number }) => {
 function Whole({ view }: { view: ReviewView }) {
 	const { t, options, review } = useRuntime();
 	const { groups, outcome, wide } = view;
-	const own = groups.filter(({ set }) => set.id === OWN).length;
+	const own = groups.filter(
+		({ set, items }) => set.id === OWN && !items[0].taken,
+	).length;
 	const count = groups.length;
 	const fitting = outcome?.taken.size ?? 0;
 	const apart = groups.find(({ key }) => !outcome?.taken.has(key));

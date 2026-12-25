@@ -426,6 +426,8 @@ export const zh: Messages = {
 		gone: "有冲突：这一段后来删掉了，接受会把改好的加回来",
 		over: "已回到普通编辑，写的不再标出",
 		me: "我",
+		edited: "我改过",
+		editedBy: "{{name}}（我改过）",
 		addNote: "加备注（可以不写）",
 		records: {
 			title: "修改记录",

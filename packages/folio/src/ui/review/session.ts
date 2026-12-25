@@ -59,6 +59,26 @@ export interface ReviewItem {
 	run: number;
 	/** The block goes elsewhere: both ends say so. */
 	move?: ReviewMove;
+	/** It was proposed, and is in the document because the user writes in it. */
+	taken?: Taken;
+	/** Which is what they did. */
+	edited?: boolean;
+}
+
+/** A proposed change the user began to write in. */
+export interface Taken {
+	set: ReviewSet;
+	change: ReviewChange;
+	group: string;
+	/** The block as it was then; none where it goes. */
+	after?: Block;
+}
+
+/** Of the marks in the document: what it would be without them, and whose they are. */
+interface Marks {
+	base: Block[];
+	/** By the block. Never changed, only replaced. */
+	taken: ReadonlyMap<string, Taken>;
 }
 
 export interface ReviewMove {
@@ -96,7 +116,12 @@ export interface ReviewStep {
 
 interface Step extends ReviewStep {
 	/** The changes, with the set as it was. */
-	made: Array<{ set: ReviewSet; change: ReviewChange; group: string }>;
+	made: Array<{
+		set: ReviewSet;
+		change: ReviewChange;
+		group: string;
+		taken?: Taken;
+	}>;
 	/** What it did to the document, and to `base`: from and to. */
 	doc?: [Block[], Block[]];
 	base?: [Block[], Block[]];
@@ -179,6 +204,15 @@ export const begins = (block: Block | undefined) => {
 	return text.length > 24 ? `${text.slice(0, 24)}…` : text;
 };
 
+/** One can write in it. */
+const isText = (block: Block) =>
+	Array.isArray(block.content) ||
+	block.type === "code" ||
+	block.type === "table";
+
+const wasEdited = ({ after }: Taken, now: Block | undefined) =>
+	after && now ? !sameBlock(after, now) : after !== now;
+
 const fits = (fit: ReviewFit) =>
 	fit.state === "ready" || fit.state === "adjusted";
 
@@ -191,6 +225,13 @@ const isBlank = ({ before, after }: ReviewChange) => {
 		!block.content?.some((run) => run.text)
 	);
 };
+
+/** Whether one can go on writing in it: in what conflicts one chooses first, and what only moves has no new words. */
+export const canTake = ({ set, change, fit, kind }: ReviewItem) =>
+	set.id !== OWN &&
+	kind !== "moved" &&
+	fits(fit) &&
+	Boolean(change.after && isText(change.after));
 
 /** From the top, and which of them are right next to each other. */
 function arrange(
@@ -258,8 +299,14 @@ export class ReviewSession {
 	private base: Block[] | null = null;
 	/** What differs from it. */
 	private own: ReviewSet;
-	/** What `base` was for each state of the document, to go back to with undo. */
-	private readonly bases: WeakMap<readonly Block[], Block[]>;
+	/** Those of `own` that someone else proposed. */
+	private taken: ReadonlyMap<string, Taken>;
+	/** What they were for each state of the document, to go back to with undo. */
+	private readonly bases: WeakMap<readonly Block[], Marks>;
+	/** What the user writes is marked, not only what they write in a proposed change. */
+	private readonly marking: boolean;
+	private readonly offState: () => void;
+	private gone = false;
 	/** What the user says about a block. */
 	private readonly notes: Map<string, string>;
 	/** Those of `own` that were decided on, until the block changes again. */
@@ -294,11 +341,12 @@ export class ReviewSession {
 		this.bases = previous?.bases ?? new WeakMap();
 		this.notes = previous?.notes ?? new Map();
 		this.settled = previous?.settled ?? new Set();
-		if (own) {
-			this.base = previous?.base ?? this.last;
-			this.bases.set(this.last, this.base);
-			this.findOwn();
-		}
+		this.marking = Boolean(own);
+		this.taken = previous?.taken ?? new Map();
+		this.base = previous?.base ?? (own ? this.last : null);
+		this.holdTaken();
+		this.remember();
+		this.findOwn();
 		this.settle(null);
 		this.seen = previous?.seen ?? new Set();
 		this.marked = previous?.marked ?? new Set();
@@ -319,15 +367,22 @@ export class ReviewSession {
 			this.follow(origin);
 			this.settle(origin);
 			this.update();
+			this.letGoSoon();
+		});
+		this.offState = store.subscribe((changed) => {
+			if (changed.has("activeId")) this.letGoSoon();
 		});
 	}
 
 	/** `replaced`: another one goes on with it. Else what the user wrote stays. */
 	dispose(replaced = false) {
+		this.gone = true;
+		if (!replaced) this.letGo(null);
 		this.off();
+		this.offState();
 		this.calm();
 		const { changes } = this.own;
-		if (!replaced && changes.length) this.tell(this.own, changes, true);
+		if (!replaced && changes.length) this.tellOwn(changes, true);
 		clearTimeout(this.landing);
 		clearTimeout(this.missing);
 	}
@@ -455,52 +510,88 @@ export class ReviewSession {
 		if (!this.base || now === was) return;
 		const undoing = origin === "undo" || origin === "redo";
 		const known = undoing ? this.bases.get(now) : undefined;
-		const written =
-			undoing || origin === "edit" || origin === "source"
-				? this.view.reviewing
-				: false;
-		if (known) this.base = known;
-		else if (this.deciding === "own") {
+		const written = undoing || origin === "edit" || origin === "source";
+		if (known) {
+			this.base = known.base;
+			this.taken = known.taken;
+			this.holdTaken();
+		} else if (this.deciding === "own") {
 			// The document went back to it.
 		} else if (this.deciding || !written)
-			this.base = this.own.changes.length ? this.rebased(was, now) : now;
-		this.bases.set(now, this.base);
+			this.base = this.marks() ? this.rebased(was, now) : now;
+		else if (!this.marking || !this.view.reviewing)
+			this.base = this.marks() ? this.rebased(was, now, true) : now;
 		this.findOwn();
+		if (undoing && !known && this.taken.size) {
+			// Back before it was written in.
+			const left = new Set(this.own.changes.map(({ id }) => id));
+			this.taken = new Map([...this.taken].filter(([id]) => left.has(id)));
+		}
+		this.remember();
 		if (this.deciding) return;
 		const again: ReviewChange[] = [];
 		for (const change of this.own.changes)
 			if (this.settled.delete(change.id) && undoing) again.push(change);
 		if (again.length) {
 			this.forget(this.own, again);
-			this.tell(this.own, again, null);
+			this.tellOwn(again, null);
 		}
 	}
 
-	/** `base` with what changed otherwise. In what is marked it becomes part of the mark. */
-	private rebased(was: Block[], now: Block[]): Block[] {
+	/** Something in the document is marked. */
+	private marks() {
+		return this.own.changes.length > 0 || this.taken.size > 0;
+	}
+
+	private remember() {
+		if (this.base)
+			this.bases.set(this.store.state.blocks, {
+				base: this.base,
+				taken: this.taken,
+			});
+	}
+
+	/**
+	 * `base` with what changed otherwise. In what is marked it becomes part of
+	 * the mark: where both changed the same words, or, when the user `wrote`
+	 * it, always.
+	 */
+	private rebased(was: Block[], now: Block[], wrote = false): Block[] {
 		const base = this.base ?? now;
 		const byId = new Map(base.map((block) => [block.id, block]));
-		return applyChanges(base, makeChanges(was, now), (change) =>
-			fits(fitChange(change, byId.get(blockIdOf(change)))),
+		const marked = new Set(
+			wrote
+				? [...this.own.changes.map(({ id }) => id), ...this.taken.keys()]
+				: [],
+		);
+		return applyChanges(
+			base,
+			makeChanges(was, now),
+			(change) =>
+				!marked.has(blockIdOf(change)) &&
+				fits(fitChange(change, byId.get(blockIdOf(change)))),
 		);
 	}
 
 	private findOwn() {
-		const { base } = this;
+		const { base, taken } = this;
 		const now = this.store.state.blocks;
 		if (!base) return;
 		const groups = new Map<string, ReviewChange[]>();
 		if (base !== now)
 			for (const change of makeChanges(base, now)) {
-				const all = groups.get(change.group);
+				// What was proposed together stays so.
+				const key = taken.get(blockIdOf(change))?.group ?? change.group;
+				const all = groups.get(key);
 				if (all) all.push(change);
-				else groups.set(change.group, [change]);
+				else groups.set(key, [change]);
 			}
 		const changes: ReviewChange[] = [];
 		for (const all of groups.values()) {
-			if (all.every(isBlank)) continue;
+			const from = taken.get(blockIdOf(all[0]));
+			if (!from && all.every(isBlank)) continue;
 			// By the blocks, so that it is the same one after more was written.
-			const group = blockIdOf(all[0]);
+			const group = from?.group ?? blockIdOf(all[0]);
 			const why = all
 				.map((change) => this.notes.get(blockIdOf(change)))
 				.find((note) => note);
@@ -530,26 +621,137 @@ export class ReviewSession {
 		if (!chosen.length) return;
 		const now = store.state.blocks;
 		const all = chosen.length === changes.length;
-		const known = new Map(now.map((block) => [block.id, block]));
+		const { taken } = this;
+		this.release(
+			chosen.map(({ id }) => id),
+			accepted,
+		);
 		if (accepted) {
 			this.base = all
 				? now
 				: applyChanges(base, changes, ({ id }) => ids.has(id));
-			this.bases.set(now, this.base);
+			this.remember();
 			this.findOwn();
 			this.land(chosen.flatMap(({ after }) => (after ? [after.id] : [])));
 		} else {
-			const left = applyChanges(base, changes, ({ id }) => !ids.has(id));
-			this.commit(
-				left.map((block) => {
-					const same = known.get(block.id);
-					return same && sameBlock(same, block) ? same : block;
-				}),
-				"own",
-			);
+			this.commit(this.without(ids), "own");
 		}
 		for (const { id } of chosen) this.settled.add(id);
-		this.tell(this.own, chosen, accepted);
+		this.tellOwn(chosen, accepted, taken);
+	}
+
+	/** The document without these of `own`. */
+	private without(ids: ReadonlySet<string>): Block[] {
+		const { base, own, store } = this;
+		const now = store.state.blocks;
+		if (!base) return now;
+		const known = new Map(now.map((block) => [block.id, block]));
+		return applyChanges(base, own.changes, ({ id }) => !ids.has(id)).map(
+			(block) => {
+				const same = known.get(block.id);
+				return same && sameBlock(same, block) ? same : block;
+			},
+		);
+	}
+
+	/* ------------------------ writing in what is proposed ----------------- */
+
+	/**
+	 * The user goes on writing in a proposed change: it comes into the document
+	 * as if they had written it, still marked, and is decided on as before.
+	 * Until something is written it can leave without a trace.
+	 */
+	take(key: string, blockId: string) {
+		const { store } = this;
+		const group = this.view.groups.find((each) => each.key === key);
+		if (!group || group.conflict || group.set === this.own) return;
+		this.drop(group.items.map((item) => item.key));
+		if (!this.base) {
+			this.base = store.state.blocks;
+			this.remember();
+		}
+		const { blocks } = this.carryOut([group], false);
+		const byId = new Map(blocks.map((block) => [block.id, block]));
+		const ids = new Set(group.items.map(({ change }) => blockIdOf(change)));
+		// What the user had written there is not turned down along with it.
+		if (this.own.changes.some(({ id }) => ids.has(id)))
+			this.base = applyChanges(this.base, this.own.changes, ({ id }) =>
+				ids.has(id),
+			);
+		const taken = new Map(this.taken);
+		for (const { change, key: item } of group.items) {
+			const id = blockIdOf(change);
+			taken.set(id, {
+				set: group.set,
+				change,
+				group: key,
+				after: byId.get(id),
+			});
+			this.decided.set(item, true);
+		}
+		this.taken = taken;
+		this.current = `${OWN}\u0000${key}`;
+		this.commit(blocks, "own", false);
+		store.setActive(blockId);
+		store.focus(blockId, "end");
+	}
+
+	/** Not in the middle of what changes the caret, or the document. */
+	private letGoSoon() {
+		if (!this.taken.size) return;
+		queueMicrotask(() => {
+			if (!this.gone) this.letGo(this.store.state.activeId);
+		});
+	}
+
+	/** What nothing was written in is only proposed again, once the caret is elsewhere. */
+	private letGo(activeId: string | null) {
+		const groups = new Map<string, Array<[string, Taken]>>();
+		for (const entry of this.taken) {
+			const all = groups.get(entry[1].group);
+			if (all) all.push(entry);
+			else groups.set(entry[1].group, [entry]);
+		}
+		const marked = new Set(this.own.changes.map(({ id }) => id));
+		for (const [group, all] of groups) {
+			const ids = all.map(([id]) => id);
+			if (activeId !== null && ids.includes(activeId)) continue;
+			if (!ids.some((id) => marked.has(id))) {
+				// Written back to what was there: that is a no.
+				this.release(ids, false);
+				this.remember();
+				for (const id of ids) this.settled.add(id);
+				for (const [, { set, change }] of all) this.tell(set, [change], false);
+				this.update();
+				continue;
+			}
+			if (all.some(([id, from]) => wasEdited(from, this.store.get(id))))
+				continue;
+			const left = this.without(new Set(ids));
+			this.release(ids, null);
+			if (this.current === `${OWN}\u0000${group}`) this.current = group;
+			this.commit(left, "own", false);
+		}
+	}
+
+	/** These are no longer of `own`: decided on, or (null) as if never taken. */
+	private release(ids: readonly string[], accepted: boolean | null) {
+		const taken = new Map(this.taken);
+		for (const id of ids) {
+			const from = taken.get(id);
+			if (!from) continue;
+			const key = this.keyOf(from.set, from.change);
+			if (accepted === null) this.decided.delete(key);
+			else this.decided.set(key, accepted);
+			taken.delete(id);
+		}
+		this.taken = taken;
+	}
+
+	/** They are in the document: not to be shown as proposed as well. */
+	private holdTaken() {
+		for (const { set, change } of this.taken.values())
+			this.decided.set(this.keyOf(set, change), true);
 	}
 
 	/* ------------------------------- reading ------------------------------ */
@@ -611,9 +813,15 @@ export class ReviewSession {
 			ReviewSet,
 			{ done: ReviewChange[]; undone: ReviewChange[] }
 		>();
+		const held = new Set(
+			[...this.taken.values()].map(({ set, change }) =>
+				this.keyOf(set, change),
+			),
+		);
 		for (const [set, change] of this.all(this.sets)) {
 			const key = this.keyOf(set, change);
 			const accepted = this.decided.get(key);
+			if (held.has(key)) continue;
 			if (accepted === false || (accepted && origin !== "undo")) continue;
 			const fit = this.fit(set, change);
 			const of = changed.get(set) ?? { done: [], undone: [] };
@@ -640,6 +848,7 @@ export class ReviewSession {
 		set: ReviewSet,
 		made: readonly ReviewChange[],
 		accepted: ReviewDecision["accepted"],
+		edited: string[] = [],
 	) {
 		const changes = made.map(({ id }) => id);
 		this.options.onDecide?.({
@@ -648,7 +857,36 @@ export class ReviewSession {
 			changes,
 			made: [...made],
 			accepted,
+			edited: edited.length ? edited : undefined,
 		});
+	}
+
+	/** Of `own`; what someone else proposed is told as theirs. */
+	private tellOwn(
+		changes: readonly ReviewChange[],
+		accepted: ReviewDecision["accepted"],
+		taken = this.taken,
+	) {
+		const mine: ReviewChange[] = [];
+		const theirs = new Map<
+			ReviewSet,
+			{ made: ReviewChange[]; edited: string[] }
+		>();
+		for (const change of changes) {
+			const from = taken.get(change.id);
+			if (!from) {
+				mine.push(change);
+				continue;
+			}
+			const of = theirs.get(from.set) ?? { made: [], edited: [] };
+			theirs.set(from.set, of);
+			const { id, group, why, place } = from.change;
+			of.made.push({ ...change, id, group, why, place });
+			if (wasEdited(from, change.after)) of.edited.push(id);
+		}
+		if (mine.length) this.tell(this.own, mine, accepted);
+		for (const [set, { made, edited }] of theirs)
+			this.tell(set, made, accepted, edited);
 	}
 
 	private compute(): ReviewView {
@@ -687,6 +925,10 @@ export class ReviewSession {
 				lead: false,
 				run: 0,
 			};
+			if (set === this.own) {
+				item.taken = this.taken.get(change.id);
+				item.edited = item.taken && wasEdited(item.taken, change.after);
+			}
 			let at = id;
 			let position = store.indexOf(id) * 2;
 			const inPlace =
@@ -842,7 +1084,7 @@ export class ReviewSession {
 			temporary: Boolean(this.options.temporary),
 			wide: this.wide && this.look === "after",
 			reviewing,
-			apart: this.base !== null && sorted.length > 0,
+			apart: this.marking && sorted.length > 0,
 			groups: sorted,
 			index,
 			current: index < 0 ? null : current,
@@ -1078,6 +1320,7 @@ export class ReviewSession {
 		const from = which && which !== "all" ? -1 : index;
 		const was = { doc: this.store.state.blocks, base: this.base };
 		const about: Step["made"] = [];
+		const { taken: held } = this;
 		const first = chosen[0].items[0].change;
 		const own = new Set<string>();
 		const proposed = chosen.filter((group) => {
@@ -1113,7 +1356,12 @@ export class ReviewSession {
 			for (const { set, key, items } of chosen)
 				if (set.id === OWN)
 					for (const { change } of items)
-						about.push({ set: this.own, change, group: key });
+						about.push({
+							set: this.own,
+							change,
+							group: key,
+							taken: held.get(change.id),
+						});
 			this.decideOwn(accepted, own);
 		}
 		const now = this.store.state.blocks;
@@ -1228,6 +1476,11 @@ export class ReviewSession {
 		const chosen = made.filter(goes);
 		const goesBack = (change: ReviewChange) =>
 			goes({ group: byBlock.get(blockIdOf(change)) ?? "" });
+		const again = chosen.flatMap(({ change, taken }) =>
+			taken ? ([[change.id, taken]] as const) : [],
+		);
+		if (again.length) this.taken = new Map([...this.taken, ...again]);
+		this.holdTaken();
 		// First, or it would count as done, or as undone.
 		for (const { set, change } of chosen) {
 			this.decided.delete(this.keyOf(set, change));
@@ -1254,13 +1507,15 @@ export class ReviewSession {
 				makeChanges(base[1], base[0]),
 				(change) => mine.has(blockIdOf(change)),
 			);
-			this.bases.set(this.store.state.blocks, this.base);
+			this.remember();
 			this.findOwn();
 		}
 		const bySet = new Map<ReviewSet, ReviewChange[]>();
 		for (const { set, change } of chosen)
 			bySet.set(set, [...(bySet.get(set) ?? []), change]);
-		for (const [set, changes] of bySet) this.tell(set, changes, null);
+		for (const [set, changes] of bySet)
+			if (set.id === OWN) this.tellOwn(changes, null);
+			else this.tell(set, changes, null);
 		return kept;
 	}
 
@@ -1282,12 +1537,12 @@ export class ReviewSession {
 	}
 
 	/** What a decision does to the document, in one step to undo. */
-	private commit(blocks: Block[], about: "own" | "proposed") {
+	private commit(blocks: Block[], about: "own" | "proposed", history = true) {
 		const { store } = this;
 		// Nobody is writing: undoing it must not put the caret where it once was.
 		if (store.state.activeId === null) store.caret = null;
 		this.deciding = about;
-		store.commit(blocks, { focus: null });
+		store.commit(blocks, history ? { focus: null } : { focus: null, history });
 		this.deciding = null;
 	}
 

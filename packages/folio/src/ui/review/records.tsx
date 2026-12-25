@@ -188,6 +188,7 @@ function Entry({
 			<p className="fo-record-head">
 				<strong>{name}</strong>
 				<span>{time}</span>
+				{record.edited ? <span>{t("review.edited")}</span> : null}
 				<span className={accepted ? "is-accepted" : "is-rejected"}>
 					{t(accepted ? "review.records.accepted" : "review.records.rejected")}
 				</span>
