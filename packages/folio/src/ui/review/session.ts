@@ -46,6 +46,18 @@ export interface ReviewItem {
 	/** The first of its group: it has the buttons. */
 	first: boolean;
 	last: boolean;
+	/** The block goes elsewhere: both ends say so. */
+	move?: ReviewMove;
+}
+
+export interface ReviewMove {
+	/** The same at both ends, while there is more than one. */
+	number: number | null;
+	/** The block that leaves, and the one it is put next to. */
+	from: string;
+	to: string;
+	/** The new place is further down. */
+	down: boolean;
 }
 
 export interface ReviewGroup {
@@ -63,10 +75,19 @@ export interface ReviewGroup {
 export interface ReviewRows {
 	/** In place of the block. */
 	own?: ReviewItem;
-	/** The block goes elsewhere. */
+	/** The groups that would change the same block otherwise; the next one first. */
+	others: readonly string[];
+	/** The block goes elsewhere, whatever else changes in it. */
 	leaves?: ReviewItem;
 	before: ReviewItem[];
 	after: ReviewItem[];
+}
+
+/** Room for one that is about to come between blocks. */
+export interface ReviewGap {
+	key: string;
+	/** It is there already, elsewhere: how it begins, and its number. */
+	move?: { number: number | null; text: string };
 }
 
 /** The document with all that fits accepted, to be read. */
@@ -95,6 +116,8 @@ export interface ReviewView {
 	rows: ReadonlyMap<string, ReviewRows>;
 	/** Where changes are about to appear: the kind of the one at a block, `before` or `after` it, or its `mark`. */
 	coming: ReadonlyMap<string, string>;
+	/** What comes in the gaps of `coming`, by the block and the side. */
+	gaps: ReadonlyMap<string, readonly ReviewGap[]>;
 	/** Where some will be pointed out once one sees the place; a mark in the margin until then. */
 	later: ReadonlyMap<string, string>;
 	/** Blocks that just changed. */
@@ -102,6 +125,15 @@ export interface ReviewView {
 	/** Bumps when the current one should come into view. */
 	go: number;
 }
+
+/** How it begins, to be known by. */
+const begins = (block: Block | undefined) => {
+	const text = (block?.content ?? [])
+		.map((run) => run.text ?? "")
+		.join("")
+		.trim();
+	return text.length > 24 ? `${text.slice(0, 24)}…` : text;
+};
 
 const fits = (fit: ReviewFit) =>
 	fit.state === "ready" || fit.state === "adjusted";
@@ -131,6 +163,10 @@ export class ReviewSession {
 	/** Not drawn yet; `pulsing`: it shows where. */
 	private coming = new Set<string>();
 	private pulsing = new Set<string>();
+	/** When each came: of several about a block, the last is the one to see. */
+	private readonly came: Map<string, number>;
+	/** Of what moves, by its key. They stay as they are when others are decided. */
+	private readonly numbers: Map<string, number>;
 	/** Where they will be. */
 	private places = new Map<string, Array<[id: string, how: string]>>();
 	/** Someone went to this one: its place counts as seen. */
@@ -191,6 +227,8 @@ export class ReviewSession {
 		this.settle(null);
 		this.seen = previous?.seen ?? new Set();
 		this.marked = previous?.marked ?? new Set();
+		this.numbers = previous?.numbers ?? new Map();
+		this.came = previous?.came ?? new Map();
 		if (previous) this.current = previous.current;
 		this.view = this.compute();
 		if (this.view.index < 0) {
@@ -267,6 +305,8 @@ export class ReviewSession {
 		if (!left.length) return;
 		const done = () => {
 			this.drop(left);
+			const turn = Math.max(0, ...this.came.values()) + 1;
+			for (const key of left) this.came.set(key, turn);
 			this.update();
 		};
 		if (this.open) this.glide(done);
@@ -501,6 +541,11 @@ export class ReviewSession {
 		const groups = new Map<string, ReviewGroup>();
 		const ghosts: Array<{ item: ReviewItem; at: string; start: boolean }> = [];
 		const owns: Array<{ item: ReviewItem; id: string }> = [];
+		const moved: Array<{
+			item: ReviewItem;
+			move: ReviewMove;
+			position: number;
+		}> = [];
 		const leaving: Array<{ item: ReviewItem; id: string }> = [];
 		for (const [set, change] of this.all()) {
 			const key = this.keyOf(set, change);
@@ -534,7 +579,18 @@ export class ReviewSession {
 				if (position >= 0) leaving.push({ item, id });
 				const target = this.target(set, change);
 				at = target === undefined ? last : (target ?? blocks[0].id);
+				const leaves = position;
 				position = target === null ? -1 : store.indexOf(at) * 2 + 1;
+				if (leaves >= 0) {
+					const move = {
+						number: null,
+						from: id,
+						to: at,
+						down: position > leaves,
+					};
+					item.move = move;
+					moved.push({ item, move, position });
+				}
 				ghosts.push({ item, at, start: target === null });
 			}
 			if (!group) {
@@ -558,16 +614,25 @@ export class ReviewSession {
 		const current = this.current;
 		const index = sorted.findIndex((group) => group.key === current);
 
+		moved.sort((a, b) => a.position - b.position);
+		for (const { item } of moved)
+			if (!this.numbers.has(item.key))
+				this.numbers.set(item.key, this.numbers.size + 1);
+		if (this.numbers.size > 1)
+			for (const { item, move } of moved)
+				move.number = this.numbers.get(item.key) ?? null;
+
+		const gaps = new Map<string, ReviewGap[]>();
 		const coming = new Map<string, string>();
 		const later = new Map<string, string>();
 		this.places.clear();
-		const point = (group: string, id: string, how: string) => {
+		const point = (group: string, id: string, how: string, mark = how) => {
 			if (!this.coming.has(group)) return;
 			const places = this.places.get(group);
 			if (places) places.push([id, how]);
 			else this.places.set(group, [[id, how]]);
 			if (!this.pulsing.has(group)) {
-				if (this.open && !later.has(id)) later.set(id, how);
+				if (this.open && !later.has(id)) later.set(id, mark);
 				return;
 			}
 			const known = coming.get(id);
@@ -576,10 +641,27 @@ export class ReviewSession {
 			else if (!known.split(" ").includes(how))
 				coming.set(id, `${known} ${how}`);
 		};
-		for (const { item, id } of [...owns, ...leaving])
-			point(item.group, id, item.kind);
-		for (const { item, at: id, start } of ghosts)
-			point(item.group, id, start ? "before" : "after");
+		for (const { item, id } of [...owns, ...leaving]) {
+			const number = item.move?.number;
+			point(item.group, id, item.move ? "moved" : item.kind);
+			if (number && this.open && this.pulsing.has(item.group))
+				coming.set(id, `${coming.get(id)} n${number}`);
+		}
+		for (const { item, at: id, start } of ghosts) {
+			const side = start ? "before" : "after";
+			point(item.group, id, side, item.move ? `${side} move` : side);
+			if (!this.pulsing.has(item.group)) continue;
+			const gap = `${id} ${side}`;
+			const there = gaps.get(gap) ?? [];
+			there.push({
+				key: item.key,
+				move: item.move && {
+					number: item.move.number,
+					text: begins(item.change.after ?? item.change.before),
+				},
+			});
+			gaps.set(gap, there);
+		}
 		/** Out of sight, the marks in the margin are all there is. */
 		const drawn = ({ item }: { item: ReviewItem }) =>
 			!this.open || !this.coming.has(item.group);
@@ -589,19 +671,34 @@ export class ReviewSession {
 		const at = (id: string) => {
 			let row = rows.get(id);
 			if (!row) {
-				row = { before: [], after: [] };
+				row = { others: [], before: [], after: [] };
 				rows.set(id, row);
 			}
 			return row;
 		};
-		// Two about the same block take turns: the current one, or the first.
-		for (const { item, id } of owns.filter(drawn)) {
+		// Several about the same block take turns: the current one, the one that
+		// just came, or the first.
+		const about = new Map<string, ReviewItem[]>();
+		for (const { item, id } of owns.filter(drawn))
+			about.set(id, [...(about.get(id) ?? []), item]);
+		for (const [id, items] of about) {
 			const row = at(id);
-			if (!row.own || item.group === current) row.own = item;
+			const front =
+				items.find(({ group }) => group === current) ??
+				items.reduce((one, next) =>
+					(this.came.get(next.group) ?? 0) > (this.came.get(one.group) ?? 0)
+						? next
+						: one,
+				);
+			const from = items.indexOf(front);
+			row.own = front;
+			row.others = [...items.slice(from + 1), ...items.slice(0, from)].map(
+				({ group }) => group,
+			);
 		}
 		for (const { item, id } of leaving.filter(drawn)) {
 			const row = at(id);
-			if (!row.own && !row.leaves) row.leaves = item;
+			if (!row.leaves || item.group === current) row.leaves = item;
 		}
 		for (const { item, at: id, start } of ghosts.filter(drawn))
 			at(id)[start ? "before" : "after"].push(item);
@@ -619,6 +716,7 @@ export class ReviewSession {
 			current: index < 0 ? null : current,
 			rows,
 			coming,
+			gaps,
 			later,
 			landed: this.landed,
 			go: this.go,
@@ -722,6 +820,13 @@ export class ReviewSession {
 		this.look = "diff";
 		if (scroll) this.show();
 		else this.update();
+	}
+
+	/** From one end of a move to the other. */
+	goAlong(item: ReviewItem, to: "from" | "to", scroll: (id: string) => void) {
+		if (!item.move) return;
+		this.goTo(item.group, false);
+		scroll(item.move[to]);
 	}
 
 	step(by: number) {

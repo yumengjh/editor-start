@@ -16,8 +16,13 @@ import { keepCaret } from "../domView";
 import { shadowRuntime } from "../shadow";
 import { ModifiedBlock, PlainBlock } from "../versions/DiffBlocks";
 import { VersionIcons } from "../versions/icons";
-import { Frame } from "./Frame";
-import { moves, type ReviewItem, type ReviewView } from "./session";
+import { Coming, Frame } from "./Frame";
+import {
+	moves,
+	type ReviewGap,
+	type ReviewItem,
+	type ReviewView,
+} from "./session";
 
 export { ReviewSession } from "./session";
 
@@ -46,6 +51,58 @@ interface RowProps {
 	ordinal: number;
 	current: boolean;
 	go: number;
+	/** The block it is drawn for also goes elsewhere. */
+	leaves?: ReviewItem;
+	/** That is the current one. */
+	linked?: boolean;
+	/** How many more would change the same block, and the next of them. */
+	others?: number;
+	other?: string;
+	/** What is about to change here as well. */
+	coming?: string;
+}
+
+/** One end of a move: which one it is, and a way to the other. */
+function MoveTag({ item, place }: { item: ReviewItem; place: RowPlace }) {
+	const { t, review, store } = useRuntime();
+	const { move } = item;
+	if (!move) return null;
+	const leaves = place === "leaves";
+	const says = t(leaves ? "review.leaves" : "review.arrives");
+	return (
+		<button
+			type="button"
+			className="fo-versions-badge fo-review-move"
+			title={t("review.otherEnd")}
+			aria-label={`${move.number ?? ""} ${says}. ${t("review.otherEnd")}`}
+			onClick={(e) => {
+				e.stopPropagation();
+				const list = e.currentTarget.closest<HTMLElement>(".fo-blocks");
+				review
+					.getShown()
+					?.session.goAlong(item, leaves ? "to" : "from", (id) => {
+						const other =
+							list && endOf(list, item, leaves ? "between" : "leaves");
+						if (other)
+							other.scrollIntoView({
+								block: "center",
+								behavior: moves() ? "smooth" : "auto",
+							});
+						else store.scrollToBlock(id, "auto");
+					});
+			}}
+		>
+			{move.number ? (
+				<span className="fo-review-number">{move.number}</span>
+			) : null}
+			{says}
+			{move.down === leaves ? (
+				<VersionIcons.ChevronDown size={13} />
+			) : (
+				<VersionIcons.ChevronUp size={13} />
+			)}
+		</button>
+	);
 }
 
 /** One proposed change, in the text. */
@@ -56,6 +113,11 @@ export const Row = memo(function Row({
 	ordinal,
 	current,
 	go,
+	leaves,
+	linked,
+	others,
+	other,
+	coming,
 }: RowProps) {
 	const runtime = useRuntime();
 	const { t, options, review, store } = runtime;
@@ -87,8 +149,11 @@ export const Row = memo(function Row({
 		notes.push(t(change.after ? "review.changed" : "review.changedRemoval"));
 	else if (fit.state === "gone") notes.push(t("review.gone"));
 	else if (fit.state === "adjusted") notes.push(t("review.adjusted"));
-	if (place === "leaves") notes.push(t("review.leaves"));
-	else if (change.moved && fit.state !== "gone")
+	const { move } = item;
+	/** The move that ends here, and the one that starts here. */
+	const comes = place === "between" && move ? item : null;
+	const goes = place === "between" ? null : leaves;
+	if (!move && change.moved && fit.state !== "gone")
 		notes.push(t("review.arrives"));
 
 	let body: ReactNode;
@@ -164,9 +229,10 @@ export const Row = memo(function Row({
 			ref={ref}
 			role="group"
 			aria-label={t(`versions.status.${kind}`)}
-			className={`fo-versions-row fo-review-row is-${kind}${current ? " is-current" : ""}`}
+			className={`fo-versions-row fo-review-row is-${kind}${current ? " is-current" : ""}${linked && !current ? " is-linked" : ""}`}
 			data-review-at={at}
 			data-review-place={place}
+			data-review-leaves={goes?.key}
 			data-review-state={fit.state}
 			data-review-key={item.key}
 			data-own={own || undefined}
@@ -207,8 +273,22 @@ export const Row = memo(function Row({
 					{said}
 				</p>
 			) : null}
-			{notes.length ? (
+			{notes.length || comes || goes || others ? (
 				<div className="fo-versions-badges">
+					{comes ? <MoveTag item={comes} place="between" /> : null}
+					{goes ? <MoveTag item={goes} place="leaves" /> : null}
+					{others && other ? (
+						<button
+							type="button"
+							className="fo-versions-badge fo-review-others"
+							onClick={(e) => {
+								e.stopPropagation();
+								review.getShown()?.session.goTo(other, false);
+							}}
+						>
+							{t("review.others", { count: others })}
+						</button>
+					) : null}
 					{notes.map((note) => (
 						<span key={note} className="fo-versions-badge">
 							{note}
@@ -251,6 +331,7 @@ export const Row = memo(function Row({
 					</button>
 				</div>
 			) : null}
+			{coming ? <Coming coming={coming} /> : null}
 		</div>
 	);
 });
@@ -385,17 +466,144 @@ export function inSight(root: HTMLElement | null) {
 	};
 }
 
-/** The empty place something new is about to take. */
-export const Slot = ({ at, how }: { at: string; how: "before" | "after" }) => (
-	<div
-		className="fo-review-slot"
-		data-review-slot={`${at} ${how}`}
-		aria-hidden="true"
-	>
-		<Frame />
-		<span>+</span>
-	</div>
-);
+/** The empty place one is about to take: it is new, or moves there. */
+export function Slot({
+	gap,
+	at,
+	how,
+}: {
+	gap: ReviewGap;
+	at: string;
+	how: "before" | "after";
+}) {
+	const { t } = useRuntime();
+	const { move } = gap;
+	return (
+		<div
+			className={`fo-review-slot${move ? " is-moved" : ""}`}
+			data-review-slot={`${at} ${how} ${gap.key}`}
+			aria-hidden="true"
+		>
+			<Frame kind={move ? "moved" : "added"} />
+			{move?.number ? (
+				<span className="fo-review-number">{move.number}</span>
+			) : (
+				<b>{move ? MARKS.moved : "+"}</b>
+			)}
+			<span>{t(move ? "review.coming.here" : "review.coming.added")}</span>
+			{move?.text ? <q>{move.text}</q> : null}
+		</div>
+	);
+}
+
+/** By comparing: a selector cannot have every character a key has. */
+const endOf = (
+	list: HTMLElement,
+	{ key, move }: ReviewItem,
+	place: "leaves" | "between",
+) => {
+	const rows = [...list.querySelectorAll<HTMLElement>(".fo-review-row")];
+	if (place === "between")
+		return (
+			rows.find(
+				({ dataset }) =>
+					dataset.reviewKey === key && dataset.reviewPlace === "between",
+			) ??
+			// It is about to be there.
+			[...list.querySelectorAll<HTMLElement>(".fo-review-slot")].find(
+				({ dataset }) => dataset.reviewSlot?.endsWith(` ${key}`),
+			)
+		);
+	return (
+		rows.find(({ dataset }) => dataset.reviewLeaves === key) ??
+		// One writes in it.
+		list.querySelector<HTMLElement>(
+			`.fo-blk[data-block-id="${CSS.escape(move?.from ?? "")}"]`,
+		) ??
+		undefined
+	);
+};
+
+/** The way the current one moves, beside the text: from where it was to where it goes. */
+export function MoveLine({ view }: { view: ReviewView }) {
+	const ref = useRef<SVGSVGElement>(null);
+	const [line, setLine] = useState<{ path: string; tip: string } | null>(null);
+	const item = view.groups[view.index]?.items.find(({ move }) => move);
+	const key = item?.key;
+	const down = item?.move?.down;
+	const latest = useRef(item);
+	latest.current = item;
+	useLayoutEffect(() => {
+		const svg = ref.current;
+		const list = svg?.parentElement?.querySelector<HTMLElement>(".fo-blocks");
+		if (!svg || !list || !key) {
+			setLine(null);
+			return;
+		}
+		const measure = () => {
+			const { current: moving } = latest;
+			if (!moving) return;
+			const from = endOf(list, moving, "leaves");
+			const to = endOf(list, moving, "between");
+			const one = to ?? from;
+			// Not while it is only the block, and nothing says yet where it goes.
+			if (!one || (!to && one.matches(".fo-blk"))) return setLine(null);
+			const origin = svg.getBoundingClientRect();
+			const all = list.getBoundingClientRect();
+			const y = (row: HTMLElement | undefined, below: boolean) =>
+				(row
+					? row.getBoundingClientRect().top + 15
+					: below
+						? all.bottom
+						: all.top) - origin.top;
+			const right = one.getBoundingClientRect().right;
+			const x = right - origin.left - 1;
+			const edge = Math.min(
+				svg.closest("[data-scroller]")?.getBoundingClientRect().right ??
+					window.innerWidth,
+				window.innerWidth,
+			);
+			const out = Math.max(5, Math.min(18, edge - right - 1));
+			const start = y(from, !down);
+			const end = y(to, Boolean(down));
+			const turn = Math.min(out, 8, Math.abs(end - start) / 2);
+			const sign = end > start ? 1 : -1;
+			setLine({
+				path: `M${x} ${start}h${out - turn}q${turn} 0 ${turn} ${turn * sign}V${end - turn * sign}q0 ${turn * sign} ${-turn} ${turn * sign}H${x}`,
+				tip: to ? `M${x + 1} ${end - 5}l-6 5l6 5z` : "",
+			});
+		};
+		// Rows that slide to their place are there after that.
+		let timers: ReturnType<typeof setTimeout>[] = [];
+		const follow = () => {
+			for (const timer of timers) clearTimeout(timer);
+			measure();
+			timers = [GLIDE.duration, PART.duration, 1000].map((ms) =>
+				setTimeout(measure, ms + 30),
+			);
+		};
+		follow();
+		const observer = new ResizeObserver(follow);
+		observer.observe(list);
+		// A long text is drawn as one gets there.
+		document.addEventListener("scroll", measure, true);
+		return () => {
+			for (const timer of timers) clearTimeout(timer);
+			observer.disconnect();
+			document.removeEventListener("scroll", measure, true);
+		};
+	}, [key, down]);
+	return (
+		<svg ref={ref} className="fo-review-line" aria-hidden="true">
+			{line ? (
+				<>
+					<path d={line.path} />
+					<path className="fo-review-line-tip" d={line.tip} />
+				</>
+			) : null}
+		</svg>
+	);
+}
 
 /** It takes its place: it springs up, and a ring goes out from it. */
 function arrives(row: HTMLElement) {

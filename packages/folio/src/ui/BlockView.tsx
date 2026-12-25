@@ -21,7 +21,7 @@ import {
 import { useLooks } from "./domView";
 import { hasSizes, placeHandle } from "./handle";
 import { Icons } from "./icons";
-import { Frame } from "./review/Frame";
+import { Coming } from "./review/Frame";
 
 /** Fields one types in, as opposed to checkboxes and sliders. */
 const TYPING =
@@ -204,12 +204,9 @@ function BlockViewImpl({
 			)}
 			{text ? null : slot("below", slotProps)}
 			{live ? slot("after", slotProps) : null}
-			{coming && FRAMED.test(coming) ? <Frame /> : null}
+			{coming ? <Coming coming={coming} /> : null}
 		</div>
 	);
 }
-
-/** Not only the gap next to it, or the mark in the margin. */
-const FRAMED = /added|modified|removed|moved/;
 
 export const BlockView = memo(BlockViewImpl);

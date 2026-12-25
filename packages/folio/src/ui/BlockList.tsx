@@ -731,6 +731,8 @@ export function BlockList(props: Props) {
 		at: string,
 		place: RowPlace,
 		ordinal: number,
+		rows?: ReviewRows,
+		coming?: string,
 	) => {
 		if (!review) return null;
 		const { Row } = review.layer;
@@ -743,6 +745,11 @@ export function BlockList(props: Props) {
 				place={place}
 				ordinal={ordinal}
 				current={item.group === view.current}
+				leaves={rows?.leaves}
+				linked={Boolean(rows?.leaves && rows.leaves.group === view.current)}
+				others={rows?.others.length}
+				other={rows?.others[0]}
+				coming={coming}
 				go={view.go}
 			/>
 		);
@@ -799,7 +806,9 @@ export function BlockList(props: Props) {
 			if (!review || !reviewed?.open || !coming?.split(" ").includes(how))
 				return [];
 			const { Slot } = review.layer;
-			return [<Slot key={`slot:${how}:${block.id}`} at={block.id} how={how} />];
+			return (reviewed.gaps.get(`${block.id} ${how}`) ?? []).map((gap) => (
+				<Slot key={`slot:${gap.key}`} gap={gap} at={block.id} how={how} />
+			));
 		};
 		const later = reviewed?.later.get(block.id);
 		if (!reviewed || !rows)
@@ -815,7 +824,10 @@ export function BlockList(props: Props) {
 					index,
 					rows.own?.kind ??
 						(rows.leaves ? "moved" : undefined) ??
-						(rows.before.length ? "before" : "after"),
+						(rows.before.length ? "before" : "after") +
+							([...rows.before, ...rows.after].every(({ move }) => move)
+								? " move"
+								: ""),
 					coming,
 				),
 			];
@@ -832,10 +844,19 @@ export function BlockList(props: Props) {
 			...slot("before"),
 			...rows.before.map(between),
 			own
-				? reviewRow(own, block.id, rows.own ? "own" : "leaves", ordinal)
+				? reviewRow(
+						own,
+						block.id,
+						rows.own ? "own" : "leaves",
+						ordinal,
+						rows,
+						coming,
+					)
 				: blockView(
 						index,
-						landed ? "landed" : (rows.own?.kind ?? later),
+						landed
+							? "landed"
+							: (rows.own?.kind ?? (rows.leaves ? "moved" : later)),
 						coming,
 					),
 			...rows.after.map(between),
@@ -931,6 +952,9 @@ export function BlockList(props: Props) {
 				</div>
 			)}
 			<div ref={overlay} className="fo-selection-overlay" aria-hidden="true" />
+			{reviewed?.open && reviewed.look === "diff" && review ? (
+				<review.layer.MoveLine view={reviewed} />
+			) : null}
 			{readOnly ? null : (
 				<TouchSelection root={root} blockAt={blockAt} text={textSelection} />
 			)}

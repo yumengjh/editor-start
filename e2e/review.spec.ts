@@ -790,6 +790,96 @@ test.describe("one's own changes", () => {
 	});
 });
 
+test("what moves has the same number at both ends, and a line for the current one", async ({
+	page,
+}) => {
+	const list = Array.from({ length: 40 }, (_, i) => `Item ${i}.`).join("\n\n");
+	await open(page, list);
+	await page.evaluate(`window.propose((b, at) => {
+		const move = (what, behind) => { const [x] = b.splice(at(what), 1); b.splice(at(behind) + 1, 0, x); };
+		move("Item 5.", "Item 0."); move("Item 2.", "Item 7."); move("Item 1.", "Item 35.");
+	})`);
+	const end = (n: number, place: "leaves" | "between") =>
+		page
+			.locator(`.fo-review-row[data-review-place="${place}"]`)
+			.filter({ has: page.locator(".fo-review-number", { hasText: `${n}` }) });
+	for (const [n, text] of [
+		[1, "Item 5."],
+		[2, "Item 2."],
+		[3, "Item 1."],
+	] as const) {
+		await expect(end(n, "leaves")).toContainText(text);
+		await expect(end(n, "between")).toContainText(text);
+	}
+	const line = page.locator(".fo-review-line path");
+	await expect(line).toHaveCount(2);
+	const box = (await page.locator(".fo-review-line path").first().boundingBox())!;
+	const [from, to] = [
+		(await end(1, "leaves").boundingBox())!,
+		(await end(1, "between").boundingBox())!,
+	];
+	expect(Math.abs(box.y - to.y)).toBeLessThan(30);
+	expect(Math.abs(box.y + box.height - from.y)).toBeLessThan(30);
+	// A press on the number goes to the other end, and back.
+	await end(3, "leaves").locator(".fo-review-move").click();
+	await expect(end(3, "between")).toBeInViewport();
+	await expect(end(3, "between")).toHaveClass(/is-current/);
+	await end(3, "between").locator(".fo-review-move").click();
+	await expect(end(3, "leaves")).toBeInViewport();
+	// The others keep their numbers.
+	await run(page, (w) => w.a.review.accept());
+	await expect(end(3, "leaves")).toHaveCount(0);
+	await expect(end(1, "leaves")).toContainText("Item 5.");
+	await expect(end(2, "between")).toContainText("Item 2.");
+});
+
+test("a block that is changed and moved shows both, and where it goes", async ({
+	page,
+}) => {
+	await open(page);
+	await page.evaluate(`(async () => {
+		await window.propose((b, at) => { b[at("next week")].content = [{ text: "The meeting is on Friday." }]; }, {}, "one");
+		await window.propose((b, at) => { const [x] = b.splice(at("next week"), 1); b.push(x); }, {}, "two");
+	})()`);
+	const own = page.locator('.fo-review-row[data-review-place="own"]');
+	await expect(own).toHaveCount(1);
+	await expect(own).toHaveClass(/is-modified/);
+	await expect(own.locator(".fo-review-move")).toHaveText("Moves away from here");
+	const arrives = page.locator('.is-moved[data-review-place="between"]');
+	await expect(arrives).toContainText("next week");
+	// From one end to the other; the row it leaves is marked as well.
+	await own.locator(".fo-review-move").click();
+	await expect(arrives).toHaveClass(/is-current/);
+	await expect(own).toHaveClass(/is-linked/);
+	await expect(page.locator(".fo-review-line path")).toHaveCount(2);
+});
+
+test("a block with more than one proposal says so", async ({ page }) => {
+	await open(page);
+	await page.evaluate(`(async () => {
+		const say = (text, id) => window.propose((b, at) => { b[at("next week")].content = [{ text }]; }, {}, id);
+		await say("The meeting is on Friday.", "one");
+		await say("The meeting is next week. Bring snacks.", "two");
+	})()`);
+	const row = page.locator(".is-modified");
+	await expect(row).toHaveCount(1);
+	const others = row.locator(".fo-review-others");
+	await expect(others).toHaveText("1 more for this");
+	const first = await row.locator(".fo-versions-row-body").innerText();
+	await others.click();
+	await expect(row.locator(".fo-versions-row-body")).not.toHaveText(first);
+	await expect(others).toHaveText("1 more for this");
+});
+
+test("one that moves alone needs no number", async ({ page }) => {
+	await open(page);
+	await page.evaluate(
+		`window.propose((b, at) => { const [x] = b.splice(at("last paragraph"), 1); b.splice(1, 0, x); })`,
+	);
+	await expect(page.locator(".fo-review-move")).toHaveCount(2);
+	await expect(page.locator(".fo-review-number")).toHaveCount(0);
+});
+
 /** Whether one just writes, or reviews, can be told, and changed at any time. */
 test("the switch says whether what is written is marked", async ({ page }) => {
 	await open(page, TEXT, "{ review: { own: true } }");
@@ -917,6 +1007,106 @@ test.describe("in motion", () => {
 		await expect(
 			rows(page).filter({ hasText: "Bring your notes." }),
 		).toBeInViewport();
+	});
+
+	test("what is about to happen is told by its kind, from the start", async ({
+		page,
+	}) => {
+		await open(page);
+		await page.evaluate(`(async () => {
+			await window.propose((b, at) => { b[at("next week")].content = [{ text: "The meeting is on Friday." }]; }, {}, "one");
+		})()`);
+		await expect(rows(page)).toHaveCount(1);
+		// Each colour a mark has while the move is on its way, and what it says.
+		await page.evaluate(() => {
+			const w = window as unknown as { marks: Set<string> };
+			w.marks = new Set();
+			const look = () => {
+				for (const each of document.querySelectorAll<HTMLElement>(".fo-blk[data-review]"))
+					w.marks.add(each.dataset.review ?? "");
+				requestAnimationFrame(look);
+			};
+			look();
+		});
+		await page.evaluate(
+			`window.propose((b, at) => { const [x] = b.splice(at("next week"), 1); b.push(x); }, {}, "two")`,
+		);
+		await expect(slot(page)).toHaveClass(/is-moved/);
+		await expect(slot(page)).toContainText("Will move here");
+		await expect(slot(page)).toContainText("next week");
+		await expect(rows(page).locator(".fo-review-tell")).toHaveText("Will move");
+		await expect(rows(page).locator(".fo-review-frame")).toHaveClass(/is-moved/);
+		await expect(rows(page)).toHaveCount(2);
+		const marks = await page.evaluate(() => [
+			...(window as unknown as { marks: Set<string> }).marks,
+		]);
+		expect(marks.filter((mark) => /^(after|before)$/.test(mark))).toEqual([]);
+	});
+
+	test("the one that came last stays in view when more come", async ({
+		page,
+	}) => {
+		await open(page);
+		await page.evaluate(
+			`window.propose((b) => { b[0].content = [{ text: "Weekend plans" }]; }, {}, "zero")`,
+		);
+		await expect(rows(page)).toHaveCount(1);
+		const say = (text: string, id: string) =>
+			page.evaluate(
+				`window.propose((b, at) => { b[at("next week")].content = [{ text: ${JSON.stringify(text)} }]; }, {}, "${id}")`,
+			);
+		const row = page.locator(".is-modified").nth(1);
+		await say("The meeting is on Friday.", "one");
+		await expect(row).toContainText("Friday");
+		await say("The meeting is next week. Bring snacks.", "two");
+		await expect(row).toContainText("snacks");
+		await page.evaluate(
+			`window.propose((b) => { b.push({ ...structuredClone(b[1]), id: "new", content: [{ text: "Something new." }] }); }, {}, "three")`,
+		);
+		await expect(page.locator(".is-added")).toContainText("Something new.");
+		await expect(row).toContainText("snacks");
+	});
+
+	test("the line of a move ends where its rows came to rest", async ({
+		page,
+	}) => {
+		await open(page);
+		await page.evaluate(
+			`window.propose((b, at) => { const [x] = b.splice(at("last paragraph"), 1); b.splice(1, 0, x); b.splice(3, 0, { ...structuredClone(x), id: "new", content: [{ text: "Something new." }] }); })`,
+		);
+		await expect(slot(page).filter({ hasText: "Will move here" })).toHaveCount(1);
+		// Already then, it leads to the place that is kept for it.
+		await expect
+			.poll(async () => {
+				const line = await page
+					.locator(".fo-review-line path")
+					.first()
+					.boundingBox({ timeout: 300 })
+					.catch(() => null);
+				const to = await page
+					.locator(".fo-review-slot.is-moved")
+					.boundingBox({ timeout: 300 })
+					.catch(() => null);
+				return line && to ? Math.abs(line.y - to.y - 15) < 8 : false;
+			})
+			.toBe(true);
+		await expect(rows(page)).toHaveCount(3);
+		const path = page.locator(".fo-review-line path").first();
+		const at = (place: string) =>
+			page.locator(`.is-moved[data-review-place="${place}"]`).boundingBox();
+		await expect
+			.poll(async () => {
+				const box = await path.boundingBox();
+				const to = await at("between");
+				const from = await at("leaves");
+				if (!box || !to || !from) return false;
+				// Its box is a little larger than the line.
+				return (
+					Math.abs(box.y - to.y - 15) < 6 &&
+					Math.abs(box.y + box.height - from.y - 15) < 6
+				);
+			})
+			.toBe(true);
 	});
 
 	test("nobody has to wait to decide", async ({ page }) => {
