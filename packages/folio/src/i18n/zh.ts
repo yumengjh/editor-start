@@ -421,13 +421,17 @@ export const zh: Messages = {
 			moved: "要移走",
 			here: "要移到这里",
 		},
-		changed: "有冲突：这一段后来改过，接受会换掉上面的内容",
+		changed:
+			"有冲突：这一段后来改过。框里上面是现在的，下面是要改成的，接受就用下面的",
 		changedRemoval: "有冲突：想删掉上面这一段，但它后来改过",
 		gone: "有冲突：这一段后来删掉了，接受会把改好的加回来",
 		over: "已回到普通编辑，写的不再标出",
 		me: "我",
 		edited: "我改过",
 		was: "原文",
+		ticked: "勾上了",
+		unticked: "取消了勾选",
+		about: "关于这处改动",
 		editedBy: "{{name}}（我改过）",
 		addNote: "加备注（可以不写）",
 		records: {

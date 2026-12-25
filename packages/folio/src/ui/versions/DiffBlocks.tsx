@@ -260,6 +260,9 @@ function TextDiff({
 	return (
 		<div
 			className={`fo-blk fo-blk-${after.type} ${extra}`}
+			data-ticked={
+				diff.props.some(({ key }) => key === "checked") ? "" : undefined
+			}
 			data-lh={Number(after.props.lineHeight) ? "" : undefined}
 			style={blockStyle(after)}
 		>
@@ -403,7 +406,13 @@ export function ModifiedBlock({
 	ordinal,
 	extra,
 	side = "both",
-}: DiffProps & { extra?: string; side?: DiffSide }) {
+	quiet = false,
+}: DiffProps & {
+	extra?: string;
+	side?: DiffSide;
+	/** What it was and is besides the text is said elsewhere. */
+	quiet?: boolean;
+}) {
 	const t = useT();
 	const diff = useMemo(() => diffBlock(before, after), [before, after]);
 	const picture = side === "both" && isPicture(before, after);
@@ -415,7 +424,8 @@ export function ModifiedBlock({
 				),
 			}
 		: diff;
-	const badges = side === "base" ? [] : propBadges(named, before, after, t);
+	const badges =
+		side === "base" || quiet ? [] : propBadges(named, before, after, t);
 	if (extra) badges.unshift(extra);
 	const shown = side === "base" ? before : after;
 	let body: React.ReactNode;

@@ -71,6 +71,10 @@ const run = <T>(page: Page, fn: (w: any) => T) =>
 const markdown = (page: Page) =>
 	run(page, (w) => w.a.getMarkdown() as string);
 const state = (page: Page) => run(page, (w) => w.a.review.getState());
+/** What is said about the current one: beside the text, or above the bar. */
+const card = (page: Page) => page.locator(".fo-review-card");
+/** So wide that there is room beside the text. */
+const WIDE = { width: 1600, height: 720 };
 const rows = (page: Page) => page.locator(".fo-review-row");
 const bar = (page: Page) => page.locator(".fo-review-bar");
 const text = (page: Page, content: string) =>
@@ -424,8 +428,7 @@ test("a press on a change selects no block, and moves are shown at both ends", a
 	const arrives = page.locator('.is-moved[data-review-place="between"]');
 	await arrives.click();
 	expect(await run(page, (w) => w.a.getSelection())).toBeNull();
-	await arrives.hover();
-	await arrives.getByRole("button", { name: "Accept" }).click();
+	await bar(page).getByRole("button", { name: "Accept" }).click();
 	expect(await markdown(page)).toMatch(/^# Plan\n\nThe last paragraph\./);
 	await expect(rows(page)).toHaveCount(0);
 });
@@ -586,6 +589,24 @@ test.describe("on a phone", () => {
 		expect(await markdown(page)).toContain("on Friday");
 	});
 
+	test("what is said is above the bar, and above the toolbar while one writes", async ({
+		page,
+	}) => {
+		await open(page, TEXT, "{ keyboardToolbar: true, review: { own: true } }");
+		await page.evaluate(
+			`window.propose((b, at) => { b[at("next week")].content = [{ text: "The meeting is on Friday." }]; }, {}, "one", { why: "It was said" })`,
+		);
+		const said = page.locator(".fo-review-card:visible");
+		await expect(said).toHaveText("Helper：It was said");
+		await rows(page).first().locator(".fo-versions-row-body").tap();
+		await expect(said).toContainText("Before：The meeting is next week.");
+		const box = (await said.boundingBox())!;
+		const dock = (await page.locator(".fo-dock-bar").boundingBox())!;
+		expect(box.y + box.height).toBeLessThan(dock.y);
+		expect(box.x).toBeGreaterThanOrEqual(0);
+		expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+	});
+
 	test("the versions offer it in their menu", async ({ page }) => {
 		await open(page);
 		await run(page, (w) => w.a.saveVersion("Before"));
@@ -672,7 +693,7 @@ test.describe("one's own changes", () => {
 		await write(page);
 		await run(page, () => (document.activeElement as HTMLElement).blur());
 		await mine(page).click();
-		const note = mine(page).getByRole("textbox", { name: "Add a note" });
+		const note = card(page).getByRole("textbox", { name: "Add a note" });
 		await note.fill("It is a birthday");
 		await note.press("Enter");
 		await bar(page).getByRole("button", { name: "Reject" }).click();
@@ -847,11 +868,15 @@ test("what moves has the same number at both ends, and a line for the current on
 	];
 	expect(Math.abs(box.y - to.y)).toBeLessThan(30);
 	expect(Math.abs(box.y + box.height - from.y)).toBeLessThan(30);
-	// A press on the number goes to the other end, and back.
-	await end(3, "leaves").locator(".fo-review-move").click();
+	// What is said about it goes to the other end, and back.
+	const tag = card(page).locator(".fo-review-move");
+	await end(3, "leaves").click();
+	await expect(tag).toHaveText("3Moves away from here");
+	await tag.click();
 	await expect(end(3, "between")).toBeInViewport();
 	await expect(end(3, "between")).toHaveClass(/is-current/);
-	await end(3, "between").locator(".fo-review-move").click();
+	await expect(tag).toHaveText("3Moves here");
+	await tag.click();
 	await expect(end(3, "leaves")).toBeInViewport();
 	// The others keep their numbers.
 	await run(page, (w) => w.a.review.accept());
@@ -871,11 +896,12 @@ test("a block that is changed and moved shows both, and where it goes", async ({
 	const own = page.locator('.fo-review-row[data-review-place="own"]');
 	await expect(own).toHaveCount(1);
 	await expect(own).toHaveClass(/is-modified/);
-	await expect(own.locator(".fo-review-move")).toHaveText("Moves away from here");
+	const tag = card(page).locator(".fo-review-move");
+	await expect(tag).toHaveText("Moves away from here");
 	const arrives = page.locator('.is-moved[data-review-place="between"]');
 	await expect(arrives).toContainText("next week");
 	// From one end to the other; the row it leaves is marked as well.
-	await own.locator(".fo-review-move").click();
+	await tag.click();
 	await expect(arrives).toHaveClass(/is-current/);
 	await expect(own).toHaveClass(/is-linked/);
 	await expect(page.locator(".fo-review-line path")).toHaveCount(2);
@@ -890,7 +916,7 @@ test("a block with more than one proposal says so", async ({ page }) => {
 	})()`);
 	const row = page.locator(".is-modified");
 	await expect(row).toHaveCount(1);
-	const others = row.locator(".fo-review-others");
+	const others = card(page).locator(".fo-review-others");
 	await expect(others).toHaveText("1 more for this");
 	const first = await row.locator(".fo-versions-row-body").innerText();
 	await others.click();
@@ -903,13 +929,15 @@ test("one that moves alone needs no number", async ({ page }) => {
 	await page.evaluate(
 		`window.propose((b, at) => { const [x] = b.splice(at("last paragraph"), 1); b.splice(1, 0, x); })`,
 	);
-	await expect(page.locator(".fo-review-move")).toHaveCount(2);
+	await expect(rows(page)).toHaveCount(2);
+	await expect(card(page).locator(".fo-review-move")).toHaveText("Moves here");
 	await expect(page.locator(".fo-review-number")).toHaveCount(0);
 });
 
 const TEN = Array.from({ length: 10 }, (_, i) => `Line ${i}.`).join("\n\n");
 
 test("changes in several places are decided together", async ({ page }) => {
+	await page.setViewportSize(WIDE);
 	await open(page, Array.from({ length: 60 }, (_, i) => `Line ${i}.`).join("\n\n"));
 	await page.evaluate(
 		`window.propose((b) => { for (const i of [2, 3, 30, 55]) b[i].content = [{ text: "Now on Sunday " + i }]; }, {}, "one", { group: "day", why: "No car on Saturday" })`,
@@ -917,17 +945,27 @@ test("changes in several places are decided together", async ({ page }) => {
 	expect(await state(page)).toMatchObject({ count: 1 });
 	// The two next to each other are one place.
 	const tag = page.locator(".fo-review-together");
-	await expect(tag).toHaveCount(3);
-	await expect(tag.first()).toHaveText("Decided together 1 / 3");
+	await expect(tag).toHaveText("Decided together 1 / 3");
 	await expect(page.locator(".fo-review-row.is-current")).toHaveCount(4);
 	await expect(page.locator(".fo-review-why")).toHaveCount(1);
 	const at = (i: number) => rows(page).filter({ hasText: `Now on Sunday ${i}` });
-	await tag.first().click();
+	const beside = async (row: Locator) =>
+		expect
+			.poll(async () =>
+				Math.abs(
+					((await card(page).boundingBox())?.y ?? -999) - ((await row.boundingBox())?.y ?? 0),
+				),
+			)
+			.toBeLessThan(4);
+	await tag.click();
 	await expect(at(30)).toBeInViewport();
-	await at(30).locator(".fo-review-together").click();
+	await expect(tag).toHaveText("Decided together 2 / 3");
+	await beside(at(30));
+	await tag.click();
 	await expect(at(55)).toBeInViewport();
-	await at(55).locator(".fo-review-together").click();
+	await tag.click();
 	await expect(at(2)).toBeInViewport();
+	await beside(at(2));
 	await bar(page).getByRole("button", { name: "Accept" }).click();
 	expect((await markdown(page)).match(/Sunday/g)).toHaveLength(4);
 	await run(page, (w) => w.a.undo());
@@ -977,7 +1015,9 @@ test("what has to be decided by itself is not left out in silence", async ({
 	// It comes back: that is new, not changed.
 	const back = page.locator('.fo-review-row[data-review-state="gone"]');
 	await expect(back).toHaveClass(/is-added/);
-	await expect(back).toContainText("accepting brings it back");
+	await expect(back.locator(".fo-review-clash")).toHaveText("!");
+	await back.click();
+	await expect(card(page)).toContainText("accepting brings it back");
 	await view(page, "After").click();
 	const blocks = page.locator(".fo-blocks");
 	await expect(blocks).toContainText("Second line");
@@ -1177,7 +1217,7 @@ test.describe("writing in what is proposed", () => {
 			await page.keyboard.type(" At ten.");
 			await blur(page);
 			await expect(friday(page)).toContainText("on Friday. At ten.");
-			await expect(friday(page)).toContainText("Helper (edited by me)：It was said");
+			await expect(card(page)).toContainText("Helper (edited by me)：It was said");
 			await expect(friday(page).locator("del").first()).toBeVisible();
 			expect(await state(page)).toMatchObject({ count: 2 });
 			expect(await kept(page)).toEqual([]);
@@ -1207,7 +1247,7 @@ test.describe("writing in what is proposed", () => {
 		await expect(friday(page)).toHaveCount(0);
 		await blur(page);
 		await expect(friday(page)).toHaveCount(1);
-		await expect(friday(page)).not.toContainText("edited by me");
+		await expect(card(page)).toHaveText("Helper：It was said");
 		expect(await markdown(page)).toBe(before);
 		expect(await state(page)).toMatchObject({ count: 2, decided: 0 });
 		expect(await run(page, (w) => w.a.store.state.canUndo)).toBe(false);
@@ -1259,6 +1299,7 @@ test.describe("writing in what is proposed", () => {
 		await expect(row).toHaveClass(/is-current/);
 		const box = (await row.boundingBox())!;
 		const line = await lineOf(row.locator(".fo-rich"));
+		const below = await lineOf(text(page, "last paragraph"));
 		// Into the words that stay, before what is struck out.
 		await row.locator(".fo-rich").click({ position: { x: 30, y: 12 } });
 		const block = writing(page);
@@ -1269,15 +1310,17 @@ test.describe("writing in what is proposed", () => {
 		expect(now.x).toBeCloseTo(box.x, 0);
 		expect(now.width).toBeCloseTo(box.width, 0);
 		expect(Math.abs(now.y - box.y)).toBeLessThanOrEqual(1);
-		await expect(block.locator(".fo-review-says")).toContainText("Helper：It was said");
-		await expect(block.locator(".fo-review-was")).toContainText("Before：The meeting is next week.");
-		await expect(block.locator(".fo-review-was del")).toContainText("next week");
+		await expect(card(page)).toContainText("Helper：It was said");
+		await expect(card(page).locator(".fo-review-was")).toHaveText("Before：The meeting is next week.");
+		await expect(card(page).locator(".fo-review-was del")).toContainText("next week");
+		// Nothing of it is in the text: what is below stays where it was.
+		expect(await lineOf(text(page, "last paragraph"))).toBeCloseTo(below, 0);
 		expect(await coloured(page)).toContain("Friday");
 
 		// The caret is where one pressed, and what one writes there is new as well.
 		await page.keyboard.type("XY");
 		await expect(block.locator("[data-rich]")).toHaveText(/^The? ?.*XY.*is on Friday\.$/);
-		await expect(block.locator(".fo-review-says")).toContainText("(edited by me)：It was said");
+		await expect(card(page)).toContainText("(edited by me)：It was said");
 		await expect.poll(() => coloured(page)).toContain("XY");
 		expect(await lineOf(block.locator("[data-rich]"))).toBeCloseTo(line, 0);
 		await blur(page);
@@ -1319,10 +1362,11 @@ test.describe("writing in what is proposed", () => {
 		await page.keyboard.type("!");
 		await expect(writing(page).locator("[data-rich]")).toHaveText(/letters\.!$/);
 		expect(Math.abs((await lineOf(writing(page).locator("[data-rich]"))) - line)).toBeLessThan(1);
-		await expect(writing(page).locator(".fo-review-was.is-whole")).toContainText("next week");
+		await expect(writing(page).locator(".fo-review-was")).toContainText("next week");
+		await expect(card(page).locator(".fo-review-was")).toHaveCount(0);
 	});
 
-	test("what is new keeps its colour, and gets no line above while one writes", async ({ page }) => {
+	test("what is new keeps its colour, and the text its place", async ({ page }) => {
 		await open(page, TEXT, KEEPS);
 		await page.evaluate(
 			`window.propose((b) => { b.push({ id: "new", type: "todo", props: { checked: false }, content: [{ text: "Invite everyone" }] }); }, {}, "one")`,
@@ -1336,33 +1380,34 @@ test.describe("writing in what is proposed", () => {
 		await page.keyboard.type(" soon");
 		expect(await lineOf(block.locator("[data-rich]"))).toBe(line);
 		await blur(page);
-		await expect(row).toContainText("Helper (edited by me)");
-		// Back in it the line is there, as it was.
-		const again = await lineOf(row.locator(".fo-rich"));
-		await enter(page, row);
-		await expect(block.locator(".fo-review-says")).toContainText("edited by me");
-		expect(await lineOf(block.locator("[data-rich]"))).toBeCloseTo(again, 0);
+		await expect(card(page)).toContainText("Helper (edited by me)");
+		expect(await lineOf(row.locator(".fo-rich"))).toBeCloseTo(line, 0);
 	});
 
 	test("from what one writes to the note about it, and decided from there", async ({ page }) => {
+		await page.setViewportSize(WIDE);
 		await open(page, TEXT, KEEPS);
 		await propose(page);
 		await text(page, "last paragraph").click();
 		await page.keyboard.press("End");
 		await page.keyboard.type(" Mine.");
-		// Only begun: marked and coloured, and nothing comes above it.
+		// Only begun: marked and coloured, and what is said is still about the other one.
+		await expect(card(page)).toContainText("It was said");
 		await expect(writing(page)).toHaveAttribute("data-review-writing", "only");
 		expect(await coloured(page)).toContain("Mine.");
 		await blur(page);
 		const mine = page.locator(".fo-review-row[data-own]");
 		await enter(page, mine);
 		await expect(writing(page)).toHaveAttribute("data-review-writing", "whole");
-		await writing(page).locator(".fo-review-note").click();
+		const note = card(page).locator(".fo-review-note");
+		await note.click();
 		await page.keyboard.type("because");
-		await expect(mine.locator(".fo-review-note")).toHaveValue("because");
+		await expect(note).toHaveValue("because");
+		await expect(mine).toHaveCount(1);
 		await mine.locator(".fo-versions-row-body").click();
-		await expect(writing(page).locator(".fo-review-note")).toHaveValue("because");
-		await writing(page).getByRole("button", { name: "Reject" }).click();
+		await expect(writing(page)).toHaveCount(1);
+		await expect(note).toHaveValue("because");
+		await card(page).getByRole("button", { name: "Reject" }).click();
 		await expect(mine).toHaveCount(0);
 		expect(await markdown(page)).not.toContain("Mine.");
 	});
@@ -1378,19 +1423,83 @@ test.describe("writing in what is proposed", () => {
 		const code = rows(page).filter({ has: page.locator(".fo-code-block") });
 		await enter(page, code);
 		await expect(writing(page).locator(".fo-review-words > i")).toHaveCount(1);
-		const line = (await writing(page).locator(".fo-ln").nth(1).boundingBox())!;
-		const mark = (await writing(page).locator(".fo-review-words > i").boundingBox())!;
-		expect(mark.y).toBeCloseTo(line.y, 0);
-		await expect(writing(page).locator(".fo-review-was")).toContainText("let b = 2;");
+		// Both at once: the marks are drawn anew whenever the block is measured.
+		const from = (selector: string) =>
+			writing(page).evaluate((block, selector) => {
+				const mark = block.querySelector(".fo-review-words > i")!.getBoundingClientRect();
+				const other = block.querySelectorAll(selector);
+				const at = other[selector === ".fo-ln" ? 1 : 0].getBoundingClientRect();
+				return { x: mark.x - at.x, y: mark.y - at.y };
+			}, selector);
+		expect((await from(".fo-ln")).y).toBeCloseTo(0, 0);
+		await expect(card(page).locator(".fo-review-was")).toHaveText("Before：let b = 2;");
 		await blur(page);
 		const table = rows(page).filter({ has: page.locator("table") });
 		await enter(page, table);
 		await expect(writing(page).locator(".fo-review-words > i")).toHaveCount(1);
-		const cell = (await writing(page).locator('[data-cell="1:1"]').boundingBox())!;
-		const word = (await writing(page).locator(".fo-review-words > i").boundingBox())!;
-		expect(word.x).toBeGreaterThanOrEqual(cell.x);
-		expect(word.y).toBeGreaterThanOrEqual(cell.y);
-		await expect(writing(page).locator(".fo-review-was")).toContainText("two");
+		const word = await from('[data-cell="1:1"]');
+		expect(word.x).toBeGreaterThanOrEqual(0);
+		expect(word.y).toBeGreaterThanOrEqual(0);
+		await expect(card(page).locator(".fo-review-was")).toHaveText("Before：two");
+	});
+
+	test("a to-do is ticked right where it is shown as a change", async ({ page }) => {
+		await open(page, "- [ ] Cancel the phone\n- [ ] Pay the rent\n\nThe end.\n", KEEPS);
+		const before = await markdown(page);
+		await page.evaluate(
+			`window.propose((b) => {
+				b[0].content = [{ text: "Cancel the internet" }];
+				b.splice(2, 0, { id: "new", type: "todo", props: { checked: false }, content: [{ text: "Tell the neighbours" }] });
+			}, {}, "one")`,
+		);
+		const box = (into: string) => page.locator(".fo-blk-todo", { hasText: into }).last().locator(".fo-todo-box");
+		const press = async (into: string) => {
+			const at = (await box(into).boundingBox())!;
+			await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+		};
+		// A proposed one, though it is not the current one; and without the caret in it.
+		await press("Tell the neighbours");
+		await expect(box("Tell the neighbours")).toHaveAttribute("aria-checked", "true");
+		await expect(rows(page)).toHaveCount(2);
+		await expect(card(page)).toContainText("Helper (edited by me)");
+		expect(await markdown(page)).toContain("- [x] Tell the neighbours");
+		// Back again: it is only proposed, as if nobody had been there.
+		await press("Tell the neighbours");
+		await expect(box("Tell the neighbours")).toHaveAttribute("aria-checked", "false");
+		await expect(card(page)).toHaveText("Helper");
+		expect(await markdown(page)).toBe(before);
+		// One's own: ticked, and no longer.
+		await press("Pay the rent");
+		await expect(rows(page)).toHaveCount(3);
+		await rows(page).filter({ hasText: "Pay the rent" }).locator(".fo-rich").click();
+		await expect(card(page)).toContainText("Ticked");
+		await press("Pay the rent");
+		await expect(rows(page)).toHaveCount(2);
+		expect(await markdown(page)).toBe(before);
+		// Changed and ticked, it is accepted as one.
+		await press("Cancel the");
+		await page.locator(".fo-review-bar").getByRole("button", { name: "Accept" }).click();
+		expect(await markdown(page)).toContain("- [x] Cancel the internet");
+		expect((await kept(page)).map((r: unknown[]) => r.slice(0, 3))).toEqual([["Helper", true, true]]);
+	});
+
+	test("without room beside the text it is said at the bottom", async ({ page }) => {
+		await page.setViewportSize(WIDE);
+		await open(page, TEXT, KEEPS);
+		await propose(page);
+		await expect(card(page)).toHaveClass(/is-beside/);
+		await expect(card(page).getByRole("button", { name: "Accept" })).toBeVisible();
+		await page.setViewportSize({ width: 900, height: 700 });
+		await expect(card(page)).toHaveCount(1);
+		await expect(card(page)).toHaveClass(/is-below/);
+		await expect(card(page)).toHaveText("Helper：It was said");
+		const over = (await card(page).boundingBox())!;
+		const under = (await page.locator(".fo-review-bar").boundingBox())!;
+		expect(over.y + over.height).toBeLessThan(under.y);
+		await enter(page);
+		await expect(card(page).locator(".fo-review-was")).toBeVisible();
+		await page.setViewportSize(WIDE);
+		await expect(card(page)).toHaveClass(/is-beside/);
 	});
 
 	test("undo goes back through it, and asks again", async ({ page }) => {

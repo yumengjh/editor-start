@@ -1891,10 +1891,31 @@
 	color: var(--ui-soft);
 	font-size: 14px;
 }
-.folio[data-skin="float-glass"] .fo-review-row-tools {
+.folio[data-skin="float-glass"] .fo-review-row > .fo-review-row-tools {
 	border-radius: 16px;
 	background: var(--ui-solid);
 	box-shadow: var(--ui-shadow);
+}
+/* What is said about a change: another island at the bottom, and a quiet card beside the text. */
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-review-card {
+	padding: 9px 14px;
+	border: 0;
+	border-radius: 18px;
+	background: var(--ui-solid);
+	box-shadow: 0 0 0 1px var(--fo-border);
+	color: var(--ui-ink);
+	font: 400 14px / 1.45 var(--ui-font);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-review-card.is-below {
+	background: var(--ui-glass);
+	box-shadow: var(--fg-island);
+	-webkit-backdrop-filter: var(--ui-blur);
+	backdrop-filter: var(--ui-blur);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-review-card
+	.fo-review-why {
+	font: inherit;
 }
 :is(.folio, .folio-layer)[data-skin="float-glass"] .fo-load-card {
 	gap: 10px;

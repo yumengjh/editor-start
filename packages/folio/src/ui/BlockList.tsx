@@ -750,8 +750,6 @@ export function BlockList(props: Props) {
 				current={item.group === view.current}
 				leaves={rows?.leaves}
 				linked={Boolean(rows?.leaves && rows.leaves.group === view.current)}
-				others={rows?.others.length}
-				other={rows?.others[0]}
 				coming={coming}
 				held={held}
 				go={view.go}
@@ -913,7 +911,6 @@ export function BlockList(props: Props) {
 						held,
 						writes && {
 							item: writes,
-							rows,
 							current: writes.group === reviewed.current,
 							whole: reviewed.entered === block.id,
 						},
@@ -1023,7 +1020,10 @@ export function BlockList(props: Props) {
 			)}
 			<div ref={overlay} className="fo-selection-overlay" aria-hidden="true" />
 			{reviewed?.open && reviewed.look === "diff" && review ? (
-				<review.layer.MoveLine view={reviewed} />
+				<>
+					<review.layer.MoveLine view={reviewed} />
+					<review.layer.Beside view={reviewed} />
+				</>
 			) : null}
 			{readOnly ? null : (
 				<TouchSelection root={root} blockAt={blockAt} text={textSelection} />

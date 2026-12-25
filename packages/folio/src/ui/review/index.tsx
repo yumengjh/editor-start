@@ -67,6 +67,18 @@ export function ReviewSwitch() {
 	);
 }
 
+/** On a phone, above the keyboard's toolbar: the switch, and what is said about what one writes in. */
+export function ReviewDock() {
+	const review = useReview();
+	const reads = review?.view.open && review.view.look === "diff";
+	return (
+		<div className="fo-review-dock">
+			{reads ? <review.layer.Below view={review.view} typing /> : null}
+			<ReviewSwitch />
+		</div>
+	);
+}
+
 /** As long as it says that one just writes again; longer where that can be taken back. */
 const OVER_MS = 2400;
 const BACK_MS = 9000;

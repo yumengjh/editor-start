@@ -18,6 +18,7 @@ import { keepCaret } from "../domView";
 import { shadowRuntime } from "../shadow";
 import { ModifiedBlock, PlainBlock } from "../versions/DiffBlocks";
 import { VersionIcons } from "../versions/icons";
+import { Below, endOf, Mark, RowTools } from "./card";
 import { Coming, Frame } from "./Frame";
 import {
 	begins,
@@ -28,10 +29,10 @@ import {
 	type ReviewView,
 } from "./session";
 
+export { Below, Beside } from "./card";
 export { ReviewSession } from "./session";
 export { Over, Under } from "./writing";
 
-export const MARKS = { added: "+", removed: "−", modified: "~", moved: "↕" };
 /** Holding the button that long means all of them. */
 const HOLD_MS = 500;
 const EDITABLE =
@@ -67,261 +68,20 @@ export interface RowProps {
 	leaves?: ReviewItem;
 	/** That is the current one. */
 	linked?: boolean;
-	/** How many more would change the same block, and the next of them. */
-	others?: number;
-	other?: string;
 	/** What is about to change here as well. */
 	coming?: string;
 }
 
-const groupOf = (view: ReviewView | undefined, key: string) =>
-	view?.groups.find((group) => group.key === key);
-
-/** The row of a change, not where its block leaves. By comparing: a selector cannot have every character a key has. */
-const rowOf = (list: HTMLElement, key: string) =>
-	[...list.querySelectorAll<HTMLElement>(".fo-review-row")].find(
-		({ dataset }) =>
-			dataset.reviewKey === key && dataset.reviewPlace !== "leaves",
-	);
-
-/** One end of a move: which one it is, and a way to the other. */
-function MoveTag({ item, place }: { item: ReviewItem; place: RowPlace }) {
-	const { t, review, store } = useRuntime();
-	const { move } = item;
-	if (!move) return null;
-	const leaves = place === "leaves";
-	const says = t(leaves ? "review.leaves" : "review.arrives");
-	return (
-		<button
-			type="button"
-			className="fo-versions-badge fo-review-move"
-			title={t("review.otherEnd")}
-			aria-label={`${move.number ?? ""} ${says}. ${t("review.otherEnd")}`}
-			onClick={(e) => {
-				e.stopPropagation();
-				const list = e.currentTarget.closest<HTMLElement>(".fo-blocks");
-				review
-					.getShown()
-					?.session.goAlong(item, leaves ? "to" : "from", (id) => {
-						const other =
-							list && endOf(list, item, leaves ? "between" : "leaves");
-						if (other)
-							other.scrollIntoView({
-								block: "center",
-								behavior: moves() ? "smooth" : "auto",
-							});
-						else store.scrollToBlock(id, "auto");
-					});
-			}}
-		>
-			{move.number ? (
-				<span className="fo-review-number">{move.number}</span>
-			) : null}
-			{says}
-			{move.down === leaves ? (
-				<VersionIcons.ChevronDown size={13} />
-			) : (
-				<VersionIcons.ChevronUp size={13} />
-			)}
-		</button>
-	);
-}
-
-const reasonOf = (item: ReviewItem | undefined) =>
-	item && (item.taken ?? item).change.why;
-
-/** What is said about a change: by whom and why, and what else there is to know. */
-export function Says({
-	item,
-	place,
-	current,
-	leaves,
-	others,
-	other,
-	writing = false,
-}: Pick<
-	RowProps,
-	"item" | "place" | "current" | "leaves" | "others" | "other"
-> & {
-	/** One writes in it right now. */
-	writing?: boolean;
-}) {
-	const { t, options, review, store } = useRuntime();
-	const { fit, change, set, group, part } = item;
-	const lead = item.lead && place !== "leaves";
-	/** The first at each place its group is at. */
-	const head = (!part || part === "first") && place !== "leaves";
-	const whole = head ? groupOf(review.getShown()?.view, group) : undefined;
-	const runs = whole?.runs.length ?? 1;
-	const notes: string[] = [];
-	if (fit.state === "conflict")
-		notes.push(t(change.after ? "review.changed" : "review.changedRemoval"));
-	else if (fit.state === "gone") notes.push(t("review.gone"));
-	const { move } = item;
-	/** The move that ends here, and the one that starts here. */
-	const comes = place === "between" && move ? item : null;
-	const goes = place === "between" ? null : leaves;
-	if (!move && change.moved && fit.state !== "gone")
-		notes.push(t("review.arrives"));
-
-	const own = set.id === OWN;
-	const { taken } = item;
-	const from = taken?.set ?? set;
-	const name = from.by ?? (own && !taken ? t("review.me") : undefined);
-	const by = item.edited
-		? name
-			? t("review.editedBy", { name })
-			: t("review.edited")
-		: name;
-	// At the other places of the group only what is not said already.
-	const why =
-		current && (lead || (head && reasonOf(item) !== reasonOf(whole?.items[0])))
-			? reasonOf(item)
-			: undefined;
-	/** From the text to what is said about it: the row is drawn again, and with it this. */
-	const toNote = (input: HTMLElement) => {
-		const list = input.closest<HTMLElement>(".fo-blocks");
-		flushSync(() => {
-			(document.activeElement as HTMLElement | null)?.blur();
-			store.setActive(null);
-		});
-		if (list)
-			rowOf(list, item.key)
-				?.querySelector<HTMLElement>(".fo-review-note")
-				?.focus();
-	};
-	let said: ReactNode = why ? (by ? `${by}：${why}` : why) : null;
-	// No line comes above the text while one writes in it.
-	const known = useRef(item.edited);
-	if (item.edited && current && lead && !why && (known.current || !writing))
-		said = by;
-	if (own && !taken && current && lead && !options.readOnly)
-		said = (
-			<>
-				{by}：
-				<input
-					className="fo-review-note"
-					defaultValue={change.why}
-					placeholder={t("review.addNote")}
-					aria-label={t("review.addNote")}
-					onMouseDown={(e) => {
-						e.stopPropagation();
-						if (writing) e.preventDefault();
-					}}
-					onClick={(e) => {
-						e.stopPropagation();
-						if (writing) toNote(e.currentTarget);
-					}}
-					onChange={(e) =>
-						review.getShown()?.session.setNote(group, e.target.value)
-					}
-					onKeyDown={(e) => {
-						if (e.nativeEvent.isComposing) return;
-						if (e.key === "Enter" || e.key === "Escape") {
-							e.preventDefault();
-							e.currentTarget
-								.closest<HTMLElement>(".fo-review-row")
-								?.focus({ preventScroll: true });
-						}
-						e.stopPropagation();
-					}}
-				/>
-			</>
-		);
-	return (
-		<>
-			{said ? (
-				<p
-					className={`fo-review-why${typeof said === "string" ? "" : " is-own"}`}
-				>
-					{said}
-				</p>
-			) : null}
-			{notes.length || comes || goes || others || runs > 1 ? (
-				<div className="fo-versions-badges">
-					{runs > 1 ? (
-						<button
-							type="button"
-							className="fo-versions-badge fo-review-together"
-							onClick={(e) => {
-								e.stopPropagation();
-								const list = e.currentTarget.closest<HTMLElement>(".fo-blocks");
-								review.getShown()?.session.goOn(item, (next) => {
-									const row = list && rowOf(list, next.key);
-									if (row)
-										row.scrollIntoView({
-											block: "center",
-											behavior: moves() ? "smooth" : "auto",
-										});
-									else store.scrollToBlock(next.at, "auto");
-								});
-							}}
-						>
-							{t("review.together", { index: item.run + 1, count: runs })}
-							{item.run + 1 < runs ? (
-								<VersionIcons.ChevronDown size={13} />
-							) : (
-								<VersionIcons.ChevronUp size={13} />
-							)}
-						</button>
-					) : null}
-					{comes ? <MoveTag item={comes} place="between" /> : null}
-					{goes ? <MoveTag item={goes} place="leaves" /> : null}
-					{others && other ? (
-						<button
-							type="button"
-							className="fo-versions-badge fo-review-others"
-							onClick={(e) => {
-								e.stopPropagation();
-								review.getShown()?.session.goTo(other, false);
-							}}
-						>
-							{t("review.others", { count: others })}
-						</button>
-					) : null}
-					{notes.map((note) => (
-						<span key={note} className="fo-versions-badge">
-							{note}
-						</span>
-					))}
-				</div>
-			) : null}
-		</>
-	);
-}
-
-/** Decide on this one, right where it is. */
-export function RowTools({ group }: { group: string }) {
-	const { t, review } = useRuntime();
-	return (
-		// Without the caret what one writes in is drawn anew, and the press is lost.
-		// biome-ignore lint/a11y/noStaticElementInteractions: only keeps the caret
-		<div className="fo-review-row-tools" onMouseDown={keepCaret}>
-			<button
-				type="button"
-				className="fo-icon-btn sm"
-				title={t("review.reject")}
-				aria-label={t("review.reject")}
-				onClick={(e) => {
-					e.stopPropagation();
-					review.decide(false, group);
-				}}
-			>
-				<VersionIcons.Close size={15} />
-			</button>
-			<button
-				type="button"
-				className="fo-icon-btn sm"
-				title={t("review.accept")}
-				aria-label={t("review.accept")}
-				onClick={(e) => {
-					e.stopPropagation();
-					review.decide(true, group);
-				}}
-			>
-				<VersionIcons.Check size={15} />
-			</button>
-		</div>
+/** On the box of a to-do, or right beside it. It is only drawn here, and gets no press of its own. */
+function ticks({ currentTarget, clientX, clientY }: React.MouseEvent) {
+	const boxes = currentTarget.querySelectorAll(".fo-todo-box");
+	const box = boxes[boxes.length - 1]?.getBoundingClientRect();
+	return Boolean(
+		box &&
+			clientX > box.left - 8 &&
+			clientX < box.right + 6 &&
+			clientY > box.top - 8 &&
+			clientY < box.bottom + 8,
 	);
 }
 
@@ -373,8 +133,6 @@ export const Row = memo(function Row({
 	go,
 	leaves,
 	linked,
-	others,
-	other,
 	coming,
 	held,
 }: RowProps) {
@@ -398,8 +156,12 @@ export const Row = memo(function Row({
 			element.focus({ preventScroll: true });
 		const box = element.getBoundingClientRect();
 		const port = scrolledIn(element);
-		// The bar is at the bottom.
-		if (box.top < port.top + 60 || box.bottom > port.bottom - 90)
+		// The bar is at the bottom, and what is said about it may be above that.
+		const bar = runtime.root.current
+			?.querySelector(".fo-review-controls")
+			?.getBoundingClientRect();
+		const end = bar?.height ? Math.min(bar.top, port.bottom) : port.bottom;
+		if (box.top < port.top + 60 || box.bottom > end - 12)
 			element.scrollIntoView({ block: "center", behavior: "instant" });
 	}, [current, lead, go]);
 
@@ -409,7 +171,8 @@ export const Row = memo(function Row({
 	let body: ReactNode;
 	if (place === "leaves") body = plain(fit.before);
 	// The block itself is right above; what it was told to say is what is new.
-	else if (fit.state === "conflict" && !change.after) body = null;
+	else if (fit.state === "conflict" && !change.after)
+		body = <p className="fo-review-why">{t("review.changedRemoval")}</p>;
 	else if (fit.state === "gone") body = plain(fit.after);
 	else if (kind === "modified" && fit.before && fit.after)
 		body = (
@@ -418,6 +181,7 @@ export const Row = memo(function Row({
 				after={fit.after}
 				index={0}
 				ordinal={ordinal}
+				quiet
 			/>
 		);
 	else body = plain(fit.after ?? fit.before);
@@ -435,6 +199,17 @@ export const Row = memo(function Row({
 	const goOn = write
 		? (position: FocusPosition) => store.focus(at, position)
 		: take;
+	const box = change.after?.type === "todo" ? fit.after : undefined;
+	/** The box of a to-do is ticked as anywhere: it need not be the current one. */
+	const tick =
+		box && (write || take)
+			? () => {
+					const { session } = review.getShown() ?? {};
+					session?.goTo(group, false, { key: item.key, leaves: false });
+					if (take) review.take(group, box.id, null);
+					store.updateProps(box.id, { checked: !box.props.checked });
+				}
+			: null;
 	// The caret comes here as to any block, by a click or with the arrow keys:
 	// then the block is drawn again, and takes it.
 	useEffect(() => {
@@ -470,6 +245,7 @@ export const Row = memo(function Row({
 			data-review-state={fit.state}
 			data-review-key={item.key}
 			data-own={(own && !taken) || undefined}
+			data-ticks={tick ? "" : undefined}
 			data-writes={(current && goOn && "") ?? undefined}
 			data-review-held={held}
 			data-part={place === "leaves" ? undefined : part}
@@ -481,8 +257,13 @@ export const Row = memo(function Row({
 			}}
 			onClick={(e) => {
 				e.stopPropagation();
-				if (goOn && current) goOn(caretAt(e));
-				else review.getShown()?.session.goTo(group, false);
+				if (ticks(e)) tick?.();
+				else if (goOn && current) goOn(caretAt(e));
+				else
+					review.getShown()?.session.goTo(group, false, {
+						key: item.key,
+						leaves: place === "leaves",
+					});
 			}}
 			onKeyDown={(e) => {
 				if (e.key !== "Enter" || e.metaKey || e.ctrlKey || !goOn) return;
@@ -491,17 +272,7 @@ export const Row = memo(function Row({
 				goOn("end");
 			}}
 		>
-			<span className="fo-versions-mark" aria-hidden="true">
-				{MARKS[kind]}
-			</span>
-			<Says
-				item={item}
-				place={place}
-				current={current}
-				leaves={leaves}
-				others={others}
-				other={other}
-			/>
+			<Mark item={item} leaves={goes} />
 			{body ? (
 				<div className="fo-versions-row-body">
 					<RuntimeContext.Provider value={shadowRuntime(runtime)}>
@@ -695,7 +466,7 @@ export function Slot({
 			{move?.number ? (
 				<span className="fo-review-number">{move.number}</span>
 			) : (
-				<b>{move ? MARKS.moved : "+"}</b>
+				<b>{move ? "↕" : "+"}</b>
 			)}
 			<span>
 				{move
@@ -708,34 +479,6 @@ export function Slot({
 		</div>
 	);
 }
-
-/** Where a move ends, or starts. */
-const endOf = (
-	list: HTMLElement,
-	{ key, move }: ReviewItem,
-	place: "leaves" | "between",
-) => {
-	const rows = [...list.querySelectorAll<HTMLElement>(".fo-review-row")];
-	if (place === "between")
-		return (
-			rows.find(
-				({ dataset }) =>
-					dataset.reviewKey === key && dataset.reviewPlace === "between",
-			) ??
-			// It is about to be there.
-			[...list.querySelectorAll<HTMLElement>(".fo-review-slot")].find(
-				({ dataset }) => dataset.reviewSlot?.endsWith(` ${key}`),
-			)
-		);
-	return (
-		rows.find(({ dataset }) => dataset.reviewLeaves === key) ??
-		// One writes in it.
-		list.querySelector<HTMLElement>(
-			`.fo-blk[data-block-id="${CSS.escape(move?.from ?? "")}"]`,
-		) ??
-		undefined
-	);
-};
 
 /** The way the current one moves, beside the text: from where it was to where it goes. */
 export function MoveLine({ view }: { view: ReviewView }) {
@@ -1315,65 +1058,68 @@ export function Bar({ view }: { view: ReviewView }) {
 	if (open && look === "after") return <Whole view={view} />;
 	if (!open || look !== "diff") return null;
 	return (
-		<div
-			className="fo-review-bar"
-			role="toolbar"
-			aria-label={t("review.title")}
-			onMouseDown={keepCaret}
-			onKeyDown={(e) => {
-				if (e.key === "Enter" || e.key === " ") e.stopPropagation();
-			}}
-		>
-			{options.readOnly ? null : (
-				<>
-					{/* Always there: the others must not move under the finger. */}
-					<BackButton view={view} />
-					<span className="fo-review-sep" />
-				</>
-			)}
-			<button
-				type="button"
-				className="fo-icon-btn fo-review-prev"
-				disabled={count < 2}
-				title={`${t("versions.prevChange")}  ${alt}↑`}
-				aria-label={t("versions.prevChange")}
-				onClick={() => review.previous()}
+		<>
+			{options.readOnly ? null : view.missed ? (
+				<Missed count={view.missed} />
+			) : count > 1 && !typing ? (
+				<HoldTip />
+			) : null}
+			<Below view={view} />
+			<div
+				className="fo-review-bar"
+				role="toolbar"
+				aria-label={t("review.title")}
+				onMouseDown={keepCaret}
+				onKeyDown={(e) => {
+					if (e.key === "Enter" || e.key === " ") e.stopPropagation();
+				}}
 			>
-				<VersionIcons.ChevronUp size={18} />
-			</button>
-			<output className="fo-review-count">
-				{t("versions.position", { current: index + 1, total: count })}
-			</output>
-			<button
-				type="button"
-				className="fo-icon-btn fo-review-next"
-				disabled={count < 2}
-				title={`${t("versions.nextChange")}  ${alt}↓`}
-				aria-label={t("versions.nextChange")}
-				onClick={() => review.next()}
-			>
-				<VersionIcons.ChevronDown size={18} />
-			</button>
-			{options.readOnly ? null : (
-				<>
-					<span className="fo-review-sep" />
-					<DecideButton
-						accepted={false}
-						label={t("review.reject")}
-						count={count}
-					>
-						<VersionIcons.Close size={18} />
-					</DecideButton>
-					<DecideButton accepted label={t("review.accept")} count={count}>
-						<VersionIcons.Check size={18} />
-					</DecideButton>
-					{view.missed ? (
-						<Missed count={view.missed} />
-					) : count > 1 && !typing ? (
-						<HoldTip />
-					) : null}
-				</>
-			)}
-		</div>
+				{options.readOnly ? null : (
+					<>
+						{/* Always there: the others must not move under the finger. */}
+						<BackButton view={view} />
+						<span className="fo-review-sep" />
+					</>
+				)}
+				<button
+					type="button"
+					className="fo-icon-btn fo-review-prev"
+					disabled={count < 2}
+					title={`${t("versions.prevChange")}  ${alt}↑`}
+					aria-label={t("versions.prevChange")}
+					onClick={() => review.previous()}
+				>
+					<VersionIcons.ChevronUp size={18} />
+				</button>
+				<output className="fo-review-count">
+					{t("versions.position", { current: index + 1, total: count })}
+				</output>
+				<button
+					type="button"
+					className="fo-icon-btn fo-review-next"
+					disabled={count < 2}
+					title={`${t("versions.nextChange")}  ${alt}↓`}
+					aria-label={t("versions.nextChange")}
+					onClick={() => review.next()}
+				>
+					<VersionIcons.ChevronDown size={18} />
+				</button>
+				{options.readOnly ? null : (
+					<>
+						<span className="fo-review-sep" />
+						<DecideButton
+							accepted={false}
+							label={t("review.reject")}
+							count={count}
+						>
+							<VersionIcons.Close size={18} />
+						</DecideButton>
+						<DecideButton accepted label={t("review.accept")} count={count}>
+							<VersionIcons.Check size={18} />
+						</DecideButton>
+					</>
+				)}
+			</div>
+		</>
 	);
 }

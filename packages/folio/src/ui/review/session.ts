@@ -91,6 +91,12 @@ export interface ReviewMove {
 	down: boolean;
 }
 
+export interface ReviewSpot {
+	item: ReviewItem;
+	/** Where the block leaves, not where it goes. */
+	leaves: boolean;
+}
+
 export interface ReviewGroup {
 	key: string;
 	set: ReviewSet;
@@ -193,6 +199,8 @@ export interface ReviewView {
 	landed: ReadonlySet<string>;
 	/** Bumps when the current one should come into view. */
 	go: number;
+	/** Which change of the current group one is at, and at which end of a move. */
+	spot: ReviewSpot | null;
 	/** The block one writes in after it was drawn as a change: all around it stays. */
 	entered: string | null;
 }
@@ -297,6 +305,8 @@ export class ReviewSession {
 	private go = 0;
 	private arrived = 0;
 	private entered: string | null = null;
+	/** In the current group: the key of the change. */
+	private spot: { key: string; leaves: boolean } | null = null;
 
 	/** The document as it would be without what the user wrote; null: that is not marked. */
 	private base: Block[] | null = null;
@@ -666,7 +676,12 @@ export class ReviewSession {
 	 * as if they had written it, still marked, and is decided on as before.
 	 * Until something is written it can leave without a trace.
 	 */
-	take(key: string, blockId: string, position: FocusPosition = "end") {
+	take(
+		key: string,
+		blockId: string,
+		/** Null: it is changed without the caret in it. */
+		position: FocusPosition | null = "end",
+	) {
 		const { store } = this;
 		const group = this.view.groups.find((each) => each.key === key);
 		if (!group || group.conflict || group.set === this.own) return;
@@ -696,8 +711,10 @@ export class ReviewSession {
 		}
 		this.taken = taken;
 		this.current = `${OWN}\u0000${key}`;
-		this.entered = blockId;
+		this.spot = { key: `${OWN}\u0000${blockId}`, leaves: false };
+		if (position !== null) this.entered = blockId;
 		this.commit(blocks, "own", false);
+		if (position === null) return;
 		store.setActive(blockId);
 		store.focus(blockId, position);
 	}
@@ -706,6 +723,7 @@ export class ReviewSession {
 	enter(key: string, blockId: string) {
 		this.entered = blockId;
 		this.current = key;
+		this.spot = { key: `${OWN}\u0000${blockId}`, leaves: false };
 		this.update();
 	}
 
@@ -1110,7 +1128,17 @@ export class ReviewSession {
 			landed: this.landed,
 			go: this.go,
 			entered: this.entered,
+			spot: this.spotOf(sorted[index]),
 		};
+	}
+
+	private spotOf(group: ReviewGroup | undefined): ReviewSpot | null {
+		if (!group) return null;
+		const { spot } = this;
+		const item = group.items.find(({ key }) => key === spot?.key);
+		return item && spot
+			? { item, leaves: spot.leaves && Boolean(item.move) }
+			: { item: group.items[0], leaves: false };
 	}
 
 	/** What happens to several blocks in a row is said once, in one frame. */
@@ -1253,8 +1281,14 @@ export class ReviewSession {
 		return true;
 	}
 
-	goTo(key: string, scroll = true) {
+	/** `spot`: the change of the group that was pressed. */
+	goTo(
+		key: string,
+		scroll = true,
+		spot: { key: string; leaves: boolean } | null = null,
+	) {
 		this.current = key;
+		this.spot = spot;
 		this.look = "diff";
 		if (scroll) this.show();
 		else this.update();
@@ -1263,7 +1297,7 @@ export class ReviewSession {
 	/** From one end of a move to the other. */
 	goAlong(item: ReviewItem, to: "from" | "to", scroll: (id: string) => void) {
 		if (!item.move) return;
-		this.goTo(item.group, false);
+		this.goTo(item.group, false, { key: item.key, leaves: to === "from" });
 		scroll(item.move[to]);
 	}
 
@@ -1272,7 +1306,7 @@ export class ReviewSession {
 		const group = this.view.groups.find(({ key }) => key === item.group);
 		const next = group?.runs[(item.run + 1) % group.runs.length];
 		if (!next) return;
-		this.goTo(item.group, false);
+		this.goTo(item.group, false, { key: next.key, leaves: false });
 		scroll(next);
 	}
 

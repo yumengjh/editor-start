@@ -57,7 +57,7 @@ import {
 import { placeItems } from "../plugins/place";
 import { useButtons } from "../plugins/useButtons";
 import { richControllers, scrollCaretIntoView } from "../RichText";
-import { ReviewSwitch } from "../review";
+import { ReviewDock } from "../review";
 import {
 	type Align,
 	BG_COLORS,
@@ -130,6 +130,14 @@ const PULL = 28;
 /** What a press puts the focus in, or does something of its own with. */
 const TAKES_FOCUS =
 	"[data-rich], input, textarea, select, button, a, summary, video, audio, [contenteditable='true'], [data-select-on-click], [data-tap]";
+
+/** The top of the dock at `top`, or of what lies above it while changes are reviewed. */
+const clearOf = (dock: HTMLElement, top: number) => {
+	const more = dock.querySelector(".fo-review-dock")?.getBoundingClientRect();
+	return more?.height
+		? top - (dock.getBoundingClientRect().top - more.top)
+		: top;
+};
 
 const fieldOf = (root: HTMLElement | null) => {
 	const active = document.activeElement;
@@ -463,7 +471,7 @@ export default function KeyboardToolbar({
 				window.scrollTo(0, 0);
 			const field = fieldOf(editor);
 			if (field?.matches("[data-rich]")) scrollCaretIntoView(field);
-			reveal(field, top);
+			reveal(field, clearOf(el, top));
 		},
 		[root],
 	);
@@ -532,8 +540,12 @@ export default function KeyboardToolbar({
 			if (frame || !dock.current) return;
 			frame = requestAnimationFrame(() => {
 				frame = 0;
-				const top = dock.current?.getBoundingClientRect().top;
-				if (top !== undefined) reveal(fieldOf(root.current), top);
+				const el = dock.current;
+				if (el)
+					reveal(
+						fieldOf(root.current),
+						clearOf(el, el.getBoundingClientRect().top),
+					);
 			});
 		};
 		vv?.addEventListener("resize", onResize);
@@ -585,7 +597,7 @@ export default function KeyboardToolbar({
 				onMouseDown={keepFocus}
 			>
 				{content}
-				<ReviewSwitch />
+				<ReviewDock />
 			</div>,
 			layer,
 		);

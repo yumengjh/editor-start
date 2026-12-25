@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { rangeForOffsets } from "../../dom/selection";
 import { textOf } from "../../model/inline";
 import { hasContent } from "../../model/schema";
@@ -10,16 +10,9 @@ import {
 } from "../../versions/inlineDiff";
 import { RuntimeContext, useRuntime } from "../context";
 import { shadowRuntime } from "../shadow";
-import {
-	Badges,
-	codeOf,
-	inlineDiffHtml,
-	isRewritten,
-	ModifiedBlock,
-	propBadges,
-} from "../versions/DiffBlocks";
-import { MARKS, RowTools, Says } from "./layer";
-import type { ReviewItem, ReviewRows } from "./session";
+import { codeOf, isRewritten, ModifiedBlock } from "../versions/DiffBlocks";
+import { Mark } from "./card";
+import type { ReviewItem } from "./session";
 
 /*
  * One writes in a change. The block takes the place of the row, and the caret
@@ -30,14 +23,13 @@ import type { ReviewItem, ReviewRows } from "./session";
 
 export interface WritingProps {
 	item: ReviewItem;
-	rows: ReviewRows;
 	current: boolean;
-	/** It was drawn as a change before: all that was said there stays. Not while one only begins to write. */
+	/** It was drawn as a change before: it keeps its measures. Not while one only begins to write. */
 	whole: boolean;
 }
 
 /** Both states of a text, code or table that is changed, not new. */
-function statesOf({ fit, kind }: ReviewItem) {
+export function statesOf({ fit, kind }: ReviewItem) {
 	const { before, after } = fit;
 	if (kind !== "modified" || !before || !after) return null;
 	const alike =
@@ -49,7 +41,7 @@ function statesOf({ fit, kind }: ReviewItem) {
 }
 
 /** As it was when one came: the text must not jump while one writes. */
-const useRewritten = (item: ReviewItem) =>
+export const useRewritten = (item: ReviewItem) =>
 	useState(() => {
 		const states = statesOf(item);
 		return Boolean(
@@ -62,72 +54,11 @@ const useRewritten = (item: ReviewItem) =>
 		);
 	})[0];
 
-/** The block as it was, if something of it is gone. */
-function Was({ item, whole }: { item: ReviewItem; whole: boolean }) {
+/** Around the text, and the old one above it where all of it is new. */
+export function Over({ item, current, whole }: WritingProps) {
 	const runtime = useRuntime();
 	const states = statesOf(item);
-	const { t } = runtime;
-	const { before, after } = states ?? {};
-	const gone = useMemo(() => {
-		if (!before || !after) return false;
-		if (after.type === "code")
-			return diffLines(codeOf(before), codeOf(after)).some(
-				({ kind }) => kind === "delete",
-			);
-		const { content, table } = diffBlock(before, after);
-		return after.type === "table"
-			? Boolean(table?.cells.some(({ kind }) => kind !== "added"))
-			: content.some(({ kind }) => kind === "delete");
-	}, [before, after]);
-	if (!before || !after || !(gone || whole)) return null;
-	const text = !whole && hasContent(before);
-	return (
-		// biome-ignore lint/a11y/noStaticElementInteractions: a press here must not take the caret away
-		<div
-			className={`fo-review-was${whole ? " is-whole" : text ? " is-text" : ""}`}
-			onPointerDown={(e) => e.stopPropagation()}
-			onMouseDown={(e) => {
-				e.stopPropagation();
-				e.preventDefault();
-			}}
-		>
-			{whole ? null : text ? (
-				<p className="fo-review-why">
-					{t("review.was")}：
-					<span
-						// biome-ignore lint/security/noDangerouslySetInnerHtml: built from escaped runs (runsToHtml)
-						dangerouslySetInnerHTML={{
-							__html: inlineDiffHtml(diffBlock(before, after).content, "base"),
-						}}
-					/>
-				</p>
-			) : (
-				<p className="fo-review-why">{t("review.was")}</p>
-			)}
-			{text ? null : (
-				<RuntimeContext.Provider value={shadowRuntime(runtime)}>
-					<ModifiedBlock
-						before={before}
-						after={after}
-						index={0}
-						ordinal={0}
-						side="base"
-					/>
-				</RuntimeContext.Provider>
-			)}
-		</div>
-	);
-}
-
-/** Around the text and above it. */
-export function Over({ item, rows, current, whole }: WritingProps) {
-	const { t } = useRuntime();
 	const rewritten = useRewritten(item);
-	const { before, after } = item.fit;
-	const badges =
-		whole && item.kind === "modified" && before && after
-			? propBadges(diffBlock(before, after), before, after, t)
-			: [];
 	return (
 		<>
 			<div
@@ -135,49 +66,39 @@ export function Over({ item, rows, current, whole }: WritingProps) {
 				data-part={item.part}
 				aria-hidden="true"
 			>
-				<span className="fo-versions-mark">{MARKS[item.kind]}</span>
+				<Mark item={item} />
 			</div>
-			{whole ? (
+			{whole && rewritten && states ? (
 				// biome-ignore lint/a11y/noStaticElementInteractions: a press here must not take the caret away
 				<div
-					className="fo-review-says"
+					className="fo-review-was"
 					onPointerDown={(e) => e.stopPropagation()}
 					onMouseDown={(e) => {
 						e.stopPropagation();
 						e.preventDefault();
 					}}
 				>
-					<Says
-						item={item}
-						place="own"
-						current={current}
-						leaves={rows.leaves}
-						others={rows.others.length}
-						other={rows.others[0]}
-						writing
-					/>
-					<Badges badges={badges} />
+					<RuntimeContext.Provider value={shadowRuntime(runtime)}>
+						<ModifiedBlock
+							before={states.before}
+							after={states.after}
+							index={0}
+							ordinal={0}
+							side="base"
+						/>
+					</RuntimeContext.Provider>
 				</div>
 			) : null}
-			{whole && rewritten ? <Was item={item} whole /> : null}
 		</>
 	);
 }
 
-/** On the text and below it. */
-export function Under({ item, whole }: WritingProps) {
-	const rewritten = useRewritten(item);
-	const head = !item.part || item.part === "first";
-	return (
-		<>
-			<Words item={item} whole={rewritten} />
-			{whole && !rewritten ? <Was item={item} whole={false} /> : null}
-			{whole && head ? <RowTools group={item.group} /> : null}
-		</>
-	);
-}
+/** On the text. */
+export const Under = ({ item }: WritingProps) => (
+	<Words item={item} whole={useRewritten(item)} />
+);
 
-type Mark = (rect: DOMRect, kind: "word" | "block" | "format") => void;
+type Draw = (rect: DOMRect, kind: "word" | "block" | "format" | "box") => void;
 
 /** What is new in a text, where it is on the screen. */
 function markText(
@@ -185,7 +106,7 @@ function markText(
 	before: Run[],
 	after: Run[],
 	edits: (content: Run[]) => readonly InlineEdit[],
-	mark: Mark,
+	mark: Draw,
 ) {
 	// While an input method is at it, the text is ahead of the document.
 	const written = text.textContent ?? "";
@@ -208,7 +129,7 @@ function markBlock(
 	before: Block,
 	after: Block,
 	whole: boolean,
-	mark: Mark,
+	mark: Draw,
 ) {
 	const body = block.querySelector<HTMLElement>(":scope > .fo-blk-body");
 	if (!body) return;
@@ -246,6 +167,9 @@ function markBlock(
 		}
 		return;
 	}
+	const box = body.querySelector(".fo-todo-box");
+	if (box && Boolean(before.props.checked) !== Boolean(after.props.checked))
+		mark(box.getBoundingClientRect(), "box");
 	const text = body.querySelector<HTMLElement>("[data-rich]");
 	if (!text) return;
 	if (whole) mark(text.getBoundingClientRect(), "block");

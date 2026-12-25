@@ -5269,40 +5269,23 @@ button.fo-code-lang[aria-expanded="true"] {
 .fo-blk:hover > .fo-blk-gutter ~ .fo-review-on > .fo-versions-mark {
 	opacity: 0;
 }
-.fo-review-says {
+/* All of it is new: the old text stays above it. */
+.fo-blk > .fo-review-was {
 	position: relative;
-	margin-left: calc(var(--indent, 0) * -1.65em);
-	text-align: start;
-}
-.fo-review-was {
-	position: relative;
-	margin-block: 0.1rem 0.2rem;
+	border-radius: 4px;
+	background: var(--fo-ver-del-bg);
 	color: var(--fo-text-2);
+	text-decoration: line-through;
+	text-decoration-color: var(--fo-ver-del);
 	user-select: none;
 	-webkit-user-select: none;
 }
-.fo-review-was > .fo-blk {
+.fo-blk > .fo-review-was > .fo-blk {
 	margin-block: 0;
 	/* The block around it is moved in already. */
 	padding-left: 0;
 }
-/* A text in a line of its own, as small as what is said above it. */
-.fo-review-was.is-text {
-	margin: 0 0 0 calc(var(--indent, 0) * -1.65em);
-	text-align: start;
-}
-.fo-review-was.is-text .fo-review-why {
-	padding: 0.1rem 0 0.25rem;
-	white-space: pre-wrap;
-}
-.fo-review-was.is-whole {
-	margin: 0;
-	border-radius: 4px;
-	background: var(--fo-ver-del-bg);
-	text-decoration: line-through;
-	text-decoration-color: var(--fo-ver-del);
-}
-.fo-review-was.is-whole .fo-versions-del {
+.fo-blk > .fo-review-was .fo-versions-del {
 	background: none;
 	color: inherit;
 }
@@ -5331,15 +5314,18 @@ button.fo-code-lang[aria-expanded="true"] {
 		opacity: 0.45;
 	}
 }
-.fo-blk > .fo-review-row-tools {
-	right: -0.35rem;
+/* The box of a to-do that is ticked, or no longer is. */
+:is(.fo-versions-row, .fo-versions-cell) [data-ticked] .fo-todo-box,
+.fo-review-words > i.is-box {
+	border-radius: 5px;
+	box-shadow: 0 0 0 2px var(--fo-ver-add);
 }
-@media (hover: hover) and (pointer: fine) {
-	/* Only beside what is said: not over what one writes. */
-	.fo-blk > .fo-review-says:not(:empty) ~ .fo-review-row-tools {
-		opacity: 1;
-		pointer-events: auto;
-	}
+.fo-review-words > i.is-box {
+	background: none;
+}
+/* What is only drawn here takes no press of its own: it is one on the row. */
+:is(.fo-review-row, .fo-review-after) :disabled {
+	pointer-events: none;
 }
 .fo-review-row:not(.is-current, .is-linked) {
 	cursor: pointer;
@@ -5366,16 +5352,98 @@ button.fo-code-lang[aria-expanded="true"] {
 }
 .fo-review-why {
 	margin: 0;
-	padding: 0.25rem 0 0.1rem;
 	color: var(--fo-text-2);
-	font-family: var(--fo-font-sans);
-	font-size: 0.8125rem;
-	line-height: 1.45;
+	font: 400 0.8125rem / 1.45 var(--fo-font-sans);
 	overflow-wrap: anywhere;
 }
-.fo-review-why.is-own {
+/* What is said about the current one: never in the text, which would move. */
+.fo-review-beside {
+	position: absolute;
+	top: 0;
+	left: 0;
+	z-index: 2;
+	width: 100%;
+	height: 0;
+}
+.fo-review-beside > div {
+	position: absolute;
+}
+.fo-review-card {
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	gap: 0.3rem;
+	padding: 0.5rem 0.7rem;
+	border: 1px solid var(--fo-border);
+	border-radius: 10px;
+	background: var(--fo-elev);
+	color: var(--fo-text);
+	font: 400 0.8125rem / 1.45 var(--fo-font-sans);
+	text-align: start;
+	animation: fo-review-in 0.15s ease-out;
+}
+.fo-review-card p {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+.fo-review-card .fo-review-why > b {
+	color: var(--fo-text);
+	font-weight: 600;
+}
+.fo-review-card .fo-review-why.is-own {
 	display: flex;
 	align-items: baseline;
+}
+.fo-review-card .fo-review-why.is-own > b {
+	flex: none;
+}
+.fo-review-card .fo-versions-badges {
+	padding: 0;
+}
+.fo-review-card .fo-versions-badge {
+	height: auto;
+	min-height: 1.4rem;
+	line-height: 1.3;
+}
+.fo-review-card .fo-review-row-tools {
+	position: static;
+	align-self: flex-end;
+	order: 1;
+	margin: 0.1rem -0.3rem -0.2rem 0;
+	padding: 0;
+	background: none;
+	box-shadow: none;
+	opacity: 1;
+	pointer-events: auto;
+}
+.fo-review-clashes {
+	color: var(--fo-ver-mod);
+}
+.fo-review-card .fo-review-was {
+	color: var(--fo-text-2);
+}
+.fo-review-card .fo-review-was > span + span {
+	display: block;
+}
+.fo-review-card .fo-review-was[data-code] > span {
+	display: block;
+	font-family: var(--fo-font-mono);
+	white-space: pre-wrap;
+}
+.fo-review-below:empty {
+	display: none;
+}
+.fo-review-card.is-below {
+	width: max-content;
+	max-width: min(30rem, calc(100vw - 1.5rem));
+	max-height: 9.5rem;
+	overflow: auto;
+	box-shadow: var(--fo-shadow);
+	pointer-events: auto;
+}
+/* Little room is left above a keyboard. */
+.fo-review-dock .fo-review-card {
+	max-height: 5.6rem;
 }
 .fo-review-note {
 	flex: 1;
@@ -5387,9 +5455,24 @@ button.fo-code-lang[aria-expanded="true"] {
 	color: var(--fo-text);
 	font: inherit;
 }
+.fo-review-card.is-below .fo-review-note {
+	width: 14rem;
+}
 .fo-review-note::placeholder {
 	color: var(--fo-text-2);
 	opacity: 0.8;
+}
+.fo-versions-mark > .fo-review-number {
+	display: flex;
+	min-width: 0;
+	width: 0.75rem;
+	height: 0.75rem;
+	margin-top: 0.2rem;
+	padding: 0;
+	font-size: 0.625rem;
+}
+.fo-review-clash {
+	color: var(--fo-ver-mod);
 }
 @media (pointer: coarse) {
 	/* Smaller, and iOS zooms in on it. */
@@ -5495,7 +5578,7 @@ button.fo-code-lang[aria-expanded="true"] {
 	pointer-events: none;
 }
 @media (hover: hover) and (pointer: fine) {
-	.fo-review-row:is(:hover, .is-current) > .fo-review-row-tools {
+	.fo-review-row:not(.is-current):hover > .fo-review-row-tools {
 		opacity: 1;
 		pointer-events: auto;
 	}
@@ -5882,7 +5965,12 @@ button.fo-code-lang[aria-expanded="true"] {
 	flex-direction: column;
 	align-items: center;
 	gap: 0.5rem;
-	transform: translateX(-50%);
+	transform: translate(-50%, calc(-1 * var(--fo-review-keyboard, 0px)));
+}
+/* Said for a moment, above all that is there. */
+.fo-review-controls > .fo-review-tip {
+	position: static;
+	transform: none;
 }
 .fo-review-switch {
 	display: flex;
@@ -6044,13 +6132,19 @@ button.fo-review-rest::after,
 	flex: none;
 }
 /* While one writes it is above the keyboard's toolbar, whose own parts move by their transform. */
-.fo-dock > .fo-review-switch {
+.fo-dock > .fo-review-dock {
 	position: absolute;
 	right: 0;
 	bottom: calc(100% + 0.4rem);
 	left: 0;
-	width: max-content;
-	margin-inline: auto;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 0.4rem;
+	pointer-events: none;
+}
+.fo-review-dock > * {
+	pointer-events: auto;
 }
 .fo-review-over {
 	bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));

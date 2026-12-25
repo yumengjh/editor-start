@@ -426,13 +426,16 @@ export const en = {
 			here: "Will move here",
 		},
 		changed:
-			"Conflict: this was edited since; accepting replaces what is above",
+			"Conflict: this was edited since. In the frame it is above as it is now; accepting takes the text below it",
 		changedRemoval: "Would remove what is above, which was edited since",
 		gone: "Conflict: this was removed since; accepting brings it back, changed",
 		over: "Back to writing, nothing is marked",
 		me: "Me",
 		edited: "Edited by me",
 		was: "Before",
+		ticked: "Ticked",
+		unticked: "No longer ticked",
+		about: "About this change",
 		editedBy: "{{name}} (edited by me)",
 		addNote: "Add a note (optional)",
 		records: {

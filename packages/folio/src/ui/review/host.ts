@@ -215,7 +215,7 @@ export class ReviewHost implements ReviewAPI {
 	}
 
 	/** Go on writing in what is proposed. */
-	take(group: string, blockId: string, position?: FocusPosition) {
+	take(group: string, blockId: string, position?: FocusPosition | null) {
 		if (!this.isReadOnly()) this.shown?.session.take(group, blockId, position);
 	}
 
