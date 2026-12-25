@@ -62,6 +62,8 @@ export interface ReviewItem {
 	run: number;
 	/** The block goes elsewhere: both ends say so. */
 	move?: ReviewMove;
+	/** All that is proposed for the block when only one of them can be, this one among them. */
+	choices?: readonly ReviewItem[];
 	/** It was proposed, and is in the document because the user writes in it. */
 	taken?: Taken;
 	/** Which is what they did. */
@@ -92,6 +94,8 @@ export interface ReviewMove {
 	to: string;
 	/** The new place is further down. */
 	down: boolean;
+	/** How the block begins it is put after; none at the very start. */
+	after?: string;
 }
 
 export interface ReviewSpot {
@@ -111,6 +115,8 @@ export interface ReviewGroup {
 	runs: ReviewItem[];
 	/** Something in it no longer fits; only by itself. */
 	conflict: boolean;
+	/** The keys of those it cannot be together with: to accept it is to reject them. */
+	rivals: readonly string[];
 	/** The block it is at. */
 	at: string;
 	position: number;
@@ -171,6 +177,15 @@ export interface ReviewOutcome {
 	ordinals: ReadonlyMap<string, number>;
 	/** The groups that are in it; the others no longer fit. */
 	taken: ReadonlySet<string>;
+	/** Where the user has to choose, once for each place. */
+	left: readonly ReviewLeft[];
+}
+
+export interface ReviewLeft {
+	item: ReviewItem;
+	/** The block it is shown at, or right before. */
+	at: string;
+	before: boolean;
 }
 
 export interface ReviewView {
@@ -349,6 +364,47 @@ const withAll = (
 	fit: { state: "adjusted", before: all[0].fit.before as Block, after },
 });
 
+/** Accepted one after the other, in either order, nothing of them is lost. */
+const together = (a: ReviewItem, b: ReviewItem) => {
+	// It cannot be at two places.
+	if (a.move && b.move) return false;
+	const after = (one: ReviewItem, next: ReviewItem) =>
+		partsOf(next).every(({ change }) => {
+			const fit = fitChange(change, one.fit.after);
+			return fits(fit) || fit.state === "done";
+		});
+	return after(a, b) && after(b, a);
+};
+
+/** Which of them contradict each other: one ticks a block, the other removes it. */
+function findRivals(groups: readonly ReviewGroup[]) {
+	const byBlock = new Map<string, Array<[ReviewGroup, ReviewItem]>>();
+	for (const group of groups)
+		if (group.set.id !== OWN && !group.conflict)
+			for (const item of group.items) {
+				const id = blockIdOf(item.change);
+				const there = byBlock.get(id);
+				if (there) there.push([group, item]);
+				else byBlock.set(id, [[group, item]]);
+			}
+	for (const all of byBlock.values()) {
+		if (all.length < 2) continue;
+		for (const [group, item] of all) {
+			const against = all.filter(
+				([other, its]) => other !== group && !together(item, its),
+			);
+			if (!against.length) continue;
+			group.rivals = [
+				...new Set([...group.rivals, ...against.map(([{ key }]) => key)]),
+			];
+			// In the order they came, whichever one is looked at.
+			item.choices = all
+				.filter((one) => one[0] === group || against.includes(one))
+				.map(([, its]) => its);
+		}
+	}
+}
+
 /** From the top, and which of them are right next to each other. */
 function arrange(
 	group: ReviewGroup,
@@ -373,6 +429,27 @@ function arrange(
 	});
 	group.at = items[0].at;
 	group.position = at(items[0]);
+}
+
+/** One of each place where nothing was taken: what one chooses from is one place. */
+function leftOf(
+	groups: readonly ReviewGroup[],
+	taken: readonly ReviewGroup[],
+): ReviewItem[] {
+	const has = new Set(taken);
+	const said = new Set<string>();
+	return groups.flatMap((group) => {
+		if (has.has(group)) return [];
+		const { items } = group;
+		const item =
+			items.find(({ choices }) => choices) ??
+			items.find(({ fit }) => !fits(fit)) ??
+			items[0];
+		const id = blockIdOf(item.change);
+		if (item.choices && said.has(id)) return [];
+		if (item.choices) said.add(id);
+		return [item];
+	});
 }
 
 /** A change among all the others. */
@@ -1172,6 +1249,7 @@ export class ReviewSession {
 						from: id,
 						to: at,
 						down: position > leaves,
+						after: target === null ? undefined : begins(store.get(at)),
 					};
 					item.move = move;
 					moved.push({ item, move, position });
@@ -1186,6 +1264,7 @@ export class ReviewSession {
 					items: [],
 					runs: [],
 					conflict: false,
+					rivals: [],
 					at,
 					position,
 				};
@@ -1214,6 +1293,7 @@ export class ReviewSession {
 			arrange(group, positions);
 		}
 		sorted.sort((a, b) => a.position - b.position);
+		findRivals(sorted);
 		const index = sorted.findIndex(({ keys }) =>
 			keys.includes(this.current ?? ""),
 		);
@@ -1333,7 +1413,8 @@ export class ReviewSession {
 		return {
 			open: this.open,
 			look: this.look,
-			outcome: this.open && this.look === "after" ? this.outcome(sorted) : null,
+			outcome:
+				this.open && this.look === "after" ? this.outcome(sorted, rows) : null,
 			bar: this.options.bar !== false,
 			temporary: Boolean(this.options.temporary),
 			wide: this.wide && this.look === "after",
@@ -1408,13 +1489,25 @@ export class ReviewSession {
 		}
 	}
 
-	private outcome(groups: readonly ReviewGroup[]): ReviewOutcome {
+	private outcome(
+		groups: readonly ReviewGroup[],
+		rows: ReadonlyMap<string, ReviewRows>,
+	): ReviewOutcome {
 		const { blocks, taken } = this.carryOut(groups, true);
 		const numbers = listOrdinals(blocks, true);
 		return {
 			blocks: new Map(blocks.map((block) => [block.id, block])),
 			ordinals: new Map(blocks.map((block, i) => [block.id, numbers[i]])),
 			taken: new Set(taken.map(({ key }) => key)),
+			left: leftOf(groups, taken).map((item) => {
+				// What one chooses for a block is said there, also when it would go elsewhere.
+				const at = item.choices ? blockIdOf(item.change) : item.at;
+				return {
+					item,
+					at,
+					before: rows.get(at)?.before.includes(item) ?? false,
+				};
+			}),
 		};
 	}
 
@@ -1566,7 +1659,8 @@ export class ReviewSession {
 				taken.push(group);
 				continue;
 			}
-			if (all && group.conflict) continue;
+			// Nobody chooses for the user.
+			if (all && (group.conflict || group.rivals.length)) continue;
 			const bySet = new Map<ReviewSet, ReviewChange[]>();
 			for (const { set, change } of group.items.flatMap(partsOf))
 				bySet.set(set, [...(bySet.get(set) ?? []), change]);
@@ -1604,9 +1698,11 @@ export class ReviewSession {
 		return { blocks, taken };
 	}
 
-	/** How many accepting all would take; the others are for a decision of their own. */
-	fitting(): number {
-		return this.carryOut(this.view.groups, true).taken.length;
+	/** How many accepting all would take, and at how many places one has to choose. */
+	fitting(): { count: number; left: number } {
+		const { groups } = this.view;
+		const { taken } = this.carryOut(groups, true);
+		return { count: taken.length, left: leftOf(groups, taken).length };
 	}
 
 	/** Decide on one group, by default the current one, or on all. */
@@ -1650,6 +1746,20 @@ export class ReviewSession {
 				if (accepted && change.after) touched.push(change.after.id);
 			}
 		}
+		// To choose one is to turn down what cannot be together with it.
+		const turned = new Map<ReviewSet, ReviewChange[]>();
+		if (accepted && which !== "all")
+			for (const group of taken)
+				for (const rival of groups) {
+					if (!group.rivals.includes(rival.key)) continue;
+					for (const { set, change, key } of rival.items.flatMap(partsOf)) {
+						turned.set(set, [...(turned.get(set) ?? []), change]);
+						this.decided.set(key, false);
+						this.drop([key]);
+						// It is one decision, and is taken back as one.
+						about.push({ set, change, group: group.key });
+					}
+				}
 		if (accepted && blocks !== this.store.state.blocks) {
 			this.land(touched);
 			this.commit(blocks, "proposed");
@@ -1697,6 +1807,7 @@ export class ReviewSession {
 		}
 		for (const [set, made] of bySet)
 			if (made.length) this.tell(set, made, accepted);
+		for (const [set, made] of turned) this.tell(set, made, false);
 	}
 
 	/** These are no longer decided: there is nothing to take back. */

@@ -12,6 +12,7 @@ import { codeOf, inlineDiffHtml, propBadges } from "../versions/DiffBlocks";
 import { VersionIcons } from "../versions/icons";
 import type { RowPlace } from "./layer";
 import {
+	begins,
 	moves,
 	partsOf,
 	type ReviewGroup,
@@ -48,7 +49,8 @@ export function Mark({
 	leaves?: ReviewItem;
 }) {
 	const { fit, kind } = item;
-	const clash = fit.state === "conflict" || fit.state === "gone";
+	const clash =
+		fit.state === "conflict" || fit.state === "gone" || item.choices;
 	const number = item.move?.number;
 	const other = leaves !== item ? leaves?.move?.number : undefined;
 	return (
@@ -102,6 +104,28 @@ export const endOf = (
 		undefined
 	);
 };
+
+/** In a few words, what it does: to choose by. */
+export function whatOf(
+	{ change, kind, move, fit }: ReviewItem,
+	t: (key: string, values?: Record<string, string | number>) => string,
+): string {
+	const { before } = change;
+	const after = fit.after ?? change.after;
+	if (!after || kind === "removed") return t("review.what.remove");
+	if (move && move.after === undefined) return t("review.what.first");
+	if (move?.after)
+		return t("review.what.moveTo", { text: short(move.after, 12) });
+	if (move || kind === "moved") return t("review.what.move");
+	if (before && textOf(before.content) === textOf(after.content)) {
+		const ticked = Boolean(after.props.checked);
+		if (ticked !== Boolean(before.props.checked))
+			return t(ticked ? "review.what.tick" : "review.what.untick");
+		return t("review.what.change");
+	}
+	const text = begins(after);
+	return text ? t("review.what.become", { text }) : t("review.what.change");
+}
 
 /** One end of a move: which one it is, and a way to the other. */
 function MoveTag({ item, place }: { item: ReviewItem; place: RowPlace }) {
@@ -497,11 +521,16 @@ function Card({
 	const note = current && own && !taken && !options.readOnly;
 	const row = view.rows.get(blockIdOf(change));
 	const here = !leaves && row?.own?.key === item.key ? row : undefined;
+	const { choices } = item;
 	const others = [
 		...new Set(
-			here?.others.map(
-				({ set, taken }) =>
-					nameOf(taken?.from[0].set ?? set) ?? t("review.someone"),
+			here?.others.flatMap((other) =>
+				choices?.some(({ key }) => key === other.key)
+					? []
+					: [
+							nameOf(other.taken?.from[0].set ?? other.set) ??
+								t("review.someone"),
+						],
 			),
 		),
 	];
@@ -547,6 +576,7 @@ function Card({
 	if (
 		!note &&
 		!clash &&
+		!choices &&
 		!badges.length &&
 		!others.length &&
 		!tags &&
@@ -558,7 +588,7 @@ function Card({
 		// biome-ignore lint/a11y/noStaticElementInteractions: a press on it leaves the caret in the text
 		// biome-ignore lint/a11y/useKeyWithClickEvents: as above
 		<aside
-			className={`fo-review-card is-${where}${current ? " is-current" : ""}${open ? " is-open" : ""}`}
+			className={`fo-review-card is-${where}${current ? " is-current" : ""}${open ? " is-open" : ""}${choices ? " has-choices" : ""}`}
 			aria-label={t("review.about")}
 			onMouseDown={keepCaret}
 			onPointerDown={(e) => e.stopPropagation()}
@@ -643,6 +673,44 @@ function Card({
 							{badge}
 						</span>
 					))}
+				</div>
+			) : null}
+			{choices ? (
+				<div className="fo-review-choices">
+					<p className="fo-review-clashes">
+						{t("review.choose", { count: choices.length })}
+					</p>
+					{choices.map((each) => {
+						const why =
+							each.change.why ??
+							partsOf(each).find(({ change }) => change.why)?.change.why;
+						// By whom, where that is not the same for all.
+						const name = choices.every(({ set }) => set.by === each.set.by)
+							? undefined
+							: nameOf(each.set);
+						const chosen = each.key === item.key;
+						return (
+							<button
+								key={each.key}
+								type="button"
+								className="fo-review-choice"
+								aria-pressed={chosen}
+								onClick={(e) => {
+									e.stopPropagation();
+									review.getShown()?.session.goTo(each.group, true, {
+										key: each.key,
+										leaves: false,
+									});
+								}}
+							>
+								<b>{whatOf(each, t)}</b>
+								{!chosen && (name || why) ? (
+									<span>{[name, why].filter(Boolean).join("：")}</span>
+								) : null}
+							</button>
+						);
+					})}
+					<p>{t("review.chooseHow")}</p>
 				</div>
 			) : null}
 			{others.length ? (
@@ -851,7 +919,9 @@ function aboutAll(view: ReviewView, all: boolean): About[] {
 			if (current && item.key === spot?.item.key) continue;
 			const why = reasons(item);
 			const chooses =
-				item.fit.state === "gone" || item.fit.state === "conflict";
+				item.fit.state === "gone" ||
+				item.fit.state === "conflict" ||
+				Boolean(item.choices);
 			// It is said once for all that belongs together.
 			if (!chooses && (said.has(why) || !why.replaceAll("\u0000", ""))) {
 				if (!view.rows.get(blockIdOf(item.change))?.others.length) continue;

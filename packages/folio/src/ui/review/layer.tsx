@@ -18,10 +18,9 @@ import { keepCaret } from "../domView";
 import { shadowRuntime } from "../shadow";
 import { ModifiedBlock, PlainBlock } from "../versions/DiffBlocks";
 import { VersionIcons } from "../versions/icons";
-import { Below, endOf, Mark, RowTools } from "./card";
+import { Below, endOf, Mark, RowTools, whatOf } from "./card";
 import { Coming, Frame } from "./Frame";
 import {
-	begins,
 	canTake,
 	moves,
 	type ReviewGap,
@@ -329,10 +328,11 @@ export const AfterRow = memo(function AfterRow({
 	);
 });
 
-/** In the text as it would be: here is one that is not in it, and waits for a decision of its own. */
+/** In the text as it would be: here one has to choose, between what, and a way to do so. */
 export function ApartRow({ item, at }: { item: ReviewItem; at: string }) {
 	const { t, review } = useRuntime();
-	const { before, after } = item.change;
+	const { choices, fit, set } = item;
+	const what = whatOf(item, t);
 	return (
 		<button
 			type="button"
@@ -342,14 +342,38 @@ export function ApartRow({ item, at }: { item: ReviewItem; at: string }) {
 			onMouseDown={(e) => e.stopPropagation()}
 			onClick={(e) => {
 				e.stopPropagation();
-				keepPlace(e.currentTarget, () =>
-					review.getShown()?.session.goTo(item.group, false),
-				);
+				const go = (scroll: boolean) =>
+					review.getShown()?.session.goTo(item.group, scroll, {
+						key: item.key,
+						leaves: false,
+					});
+				keepPlace(e.currentTarget, () => go(false));
+				// Now it is drawn; and in sight, should it be elsewhere.
+				go(true);
 			}}
 		>
-			<b>{t("review.notIn")}</b>
-			<span>{begins(after ?? before)}</span>
-			<VersionIcons.ChevronDown size={13} />
+			<span>
+				<b>
+					{choices
+						? t("review.choose", { count: choices.length })
+						: t(fit.state === "gone" ? "review.leftGone" : "review.leftNow")}
+				</b>
+				{choices ? (
+					choices.map((each) => (
+						<span key={each.key} className="fo-review-choice">
+							{whatOf(each, t)}
+						</span>
+					))
+				) : (
+					<span>
+						{set.by ? t("review.wants", { name: set.by, what }) : what}
+					</span>
+				)}
+			</span>
+			<em>
+				{t("review.toChoose")}
+				<VersionIcons.ChevronDown size={13} />
+			</em>
 		</button>
 	);
 }
@@ -804,8 +828,9 @@ function DecideButton({
 			onPress={() => review.decide(accepted, null)}
 		>
 			{(close) => {
-				const fitting = accepted ? review.fitting() : count;
-				const rest = count - fitting;
+				const { count: fitting, left: rest } = accepted
+					? review.fitting()
+					: { count, left: 0 };
 				return (
 					<MenuItem
 						icon={children}
@@ -979,7 +1004,7 @@ function Whole({ view }: { view: ReviewView }) {
 	).length;
 	const count = groups.length;
 	const fitting = outcome?.taken.size ?? 0;
-	const apart = groups.find(({ key }) => !outcome?.taken.has(key));
+	const left = outcome?.left ?? [];
 	if (options.readOnly || count === own) return null;
 	return (
 		<div
@@ -990,13 +1015,18 @@ function Whole({ view }: { view: ReviewView }) {
 				if (e.key === "Enter" || e.key === " ") e.stopPropagation();
 			}}
 		>
-			{apart ? (
+			{left.length ? (
 				<button
 					type="button"
 					className="fo-review-tip fo-review-rest"
-					onClick={() => review.getShown()?.session.goTo(apart.key)}
+					onClick={() =>
+						review.getShown()?.session.goTo(left[0].item.group, true, {
+							key: left[0].item.key,
+							leaves: false,
+						})
+					}
 				>
-					{t("review.rest", { count: count - fitting })}
+					{t("review.rest", { count: left.length })}
 					<VersionIcons.ChevronDown size={13} />
 				</button>
 			) : wide ? (

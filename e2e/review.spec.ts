@@ -418,7 +418,7 @@ test("reading before and after, a long text stays where it was", async ({
 	expect(Math.abs((await top()) - was)).toBeLessThan(40);
 });
 
-test("two about the same words take turns", async ({ page }) => {
+test("of two about the same words one is chosen", async ({ page }) => {
 	await open(page);
 	await page.evaluate(`(async () => {
 		const say = (text, id) => window.propose((b, at) => { b[at("next week")].content = [{ text }]; }, {}, id);
@@ -427,10 +427,17 @@ test("two about the same words take turns", async ({ page }) => {
 	})()`);
 	expect(await state(page)).toMatchObject({ count: 2 });
 	await expect(page.locator(".is-modified")).toHaveCount(1);
+	const [shown, other] = (await page.locator(".is-modified ins").textContent())?.includes("Friday")
+		? ["Friday", "Sunday"]
+		: ["Sunday", "Friday"];
+	await run(page, (w) => w.a.review.next());
+	await expect(page.locator(".is-modified ins")).toContainText(other);
+	await run(page, (w) => w.a.review.previous());
+	await expect(page.locator(".is-modified ins")).toContainText(shown);
+	// To take one is to turn down the other.
 	await run(page, (w) => w.a.review.accept());
-	await expect(page.locator(".is-modified ins")).toContainText("Sunday");
-	await run(page, (w) => w.a.review.accept());
-	expect(await markdown(page)).toContain("The meeting is on Sunday.");
+	expect(await markdown(page)).toContain(`The meeting is on ${shown}.`);
+	expect(await state(page)).toMatchObject({ count: 0 });
 });
 
 test("who and why are text, whatever they say", async ({ page }) => {
@@ -1068,7 +1075,9 @@ test("what has to be decided by itself is not left out in silence", async ({
 	await expect(apart).toHaveCount(2);
 	await expect(apart.nth(0)).toContainText("Fifth line");
 	await expect(apart.nth(1)).toContainText("Eighth line");
-	await expect(page.locator(".fo-review-rest")).toContainText("2 conflict with later edits");
+	await expect(page.locator(".fo-review-rest")).toHaveText("2 left for you to choose, not included");
+	await expect(apart.nth(0)).toContainText("Edited since: left as it is now");
+	await expect(apart.nth(1)).toContainText("Removed since: not brought back");
 	// One of them leads to it.
 	await apart.nth(1).click();
 	await expect(back).toHaveClass(/is-current/);
@@ -2034,17 +2043,91 @@ test.describe("writing in what is proposed", () => {
 			expect((await kept(page)).map((r: unknown[]) => r[0])).toEqual(["Ann", "Ben"]);
 		});
 
-		test("the same words are decided on one after the other, and it says so", async ({ page }) => {
+		test("the same words: one is chosen, and it says so", async ({ page }) => {
 			await open(page, TEXT, KEEPS);
 			await two(page, "The meeting is on Friday.", "The meeting is on Sunday.");
 			await expect(page.locator(".is-modified")).toHaveCount(1);
 			expect(await state(page)).toMatchObject({ count: 2 });
-			await expect(card(page).locator(".fo-review-others")).toHaveText(
-				/^(Ann|Ben) also changed this block/,
-			);
+			await expect(page.locator(".fo-review-clash")).toHaveText("!");
+			await expect(card(page).locator(".fo-review-choices button b")).toHaveText([
+				"change to “The meeting is on Friday…”",
+				"change to “The meeting is on Sunday…”",
+			]);
+			// Without one of them there is nothing to choose.
 			await bar(page).getByRole("button", { name: "Reject" }).click();
 			await expect(rows(page)).toHaveCount(1);
-			await expect(card(page).locator(".fo-review-others")).toHaveCount(0);
+			await expect(card(page).locator(".fo-review-choices")).toHaveCount(0);
+			await expect(page.locator(".fo-review-clash")).toHaveCount(0);
+		});
+
+		test("a block cannot go to two places", async ({ page }) => {
+			await open(page, "Top.\n\nFirst.\n\nSecond.\n\nMoves.\n", KEEPS);
+			await page.evaluate(`(async () => {
+				await window.propose((b) => { b.splice(1, 0, b.pop()); }, {}, "one", { by: "Ann" });
+				await window.propose((b) => { b.splice(2, 0, b.pop()); }, {}, "two", { by: "Ben" });
+			})()`);
+			await view(page, "After").click();
+			await expect(page.locator(".fo-blocks").getByText("Moves.", { exact: true })).toHaveCount(1);
+			await expect(page.locator(".fo-review-apart .fo-review-choice")).toHaveText([
+				"move it below “Top.”",
+				"move it below “First.”",
+			]);
+			await page.locator(".fo-review-rest").click();
+			await card(page).locator(".fo-review-choices button").last().click();
+			await bar(page).getByRole("button", { name: "Accept" }).click();
+			await expect(rows(page)).toHaveCount(0);
+			expect((await markdown(page)).trim()).toBe("Top.\n\nFirst.\n\nMoves.\n\nSecond.");
+		});
+
+		test("one ticks what the other removes: both views say so, and one is chosen", async ({ page }) => {
+			await open(page, "- [ ] Tell the team\n- [ ] Pay the rent\n\nThe end.\n", KEEPS);
+			const before = await markdown(page);
+			await page.evaluate(`(async () => {
+				await window.propose((b) => { b[2].content = [{ text: "The very end." }]; }, {}, "zero", { by: "Cat" });
+				await window.propose((b) => { b.splice(0, 1); }, {}, "one", { by: "Ann", why: "It is there twice" });
+				await window.propose((b) => { b[0].props.checked = true; }, {}, "two", { by: "Ben", why: "It is done" });
+			})()`);
+			const choices = card(page).locator(".fo-review-choices button");
+			// The one that is not chosen for the user is not in what one reads.
+			await view(page, "After").click();
+			await expect(page.locator(".fo-blocks")).toContainText("Tell the team");
+			await expect(page.locator(".fo-blocks")).toContainText("The very end.");
+			const apart = page.locator(".fo-review-apart");
+			await expect(apart).toHaveCount(1);
+			await expect(apart).toContainText("2 changes here; only one of them can be");
+			await expect(apart.locator(".fo-review-choice")).toHaveText(["remove this", "tick it"]);
+			await expect(page.locator(".fo-review-rest")).toHaveText("1 left for you to choose, not included");
+			await expect(page.getByRole("button", { name: "Accept all 1" })).toBeVisible();
+			// It leads there, where the same is said.
+			await apart.click();
+			expect(await state(page)).toMatchObject({ look: "diff" });
+			await expect(page.locator(".fo-review-row.is-current")).toBeInViewport();
+			await expect(page.locator(".fo-review-row.is-current .fo-review-clash")).toHaveText("!");
+			await expect(choices.locator("b")).toHaveText(["remove this", "tick it"]);
+			await expect(choices.first()).toHaveAttribute("aria-pressed", "true");
+			// The other one, in its place; the order stays.
+			await choices.last().click();
+			await expect(page.locator(".fo-review-row.is-current")).toHaveClass(/is-modified/);
+			await expect(choices.locator("b")).toHaveText(["remove this", "tick it"]);
+			await expect(choices.last()).toHaveAttribute("aria-pressed", "true");
+			// All that fits leaves it for the user.
+			await run(page, (w) => w.a.review.accept(true));
+			expect(await markdown(page)).toContain("- [ ] Tell the team");
+			expect(await state(page)).toMatchObject({ count: 2 });
+			await choices.last().click();
+			await bar(page).getByRole("button", { name: "Accept" }).click();
+			expect(await markdown(page)).toContain("- [x] Tell the team");
+			await expect(rows(page)).toHaveCount(0);
+			expect((await kept(page)).map((r: unknown[]) => r.slice(0, 2)).sort()).toEqual([
+				["Ann", false],
+				["Ben", true],
+				["Cat", true],
+			]);
+			// One decision, one to take back: there are two again.
+			await page.evaluate("window.a.review.takeBack(1)");
+			expect(await state(page)).toMatchObject({ count: 2 });
+			expect(await markdown(page)).toBe(before.replace("The end.", "The very end."));
+			await expect(choices).toHaveCount(2);
 		});
 
 		test("what belongs to other places brings those along", async ({ page }) => {

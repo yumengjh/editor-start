@@ -784,24 +784,37 @@ export function BlockList(props: Props) {
 		const left = rows.leaves && outcome.taken.has(rows.leaves.group);
 		// What is not in it is not left out in silence.
 		const apart = (start: boolean) =>
-			(reviewed?.groups ?? [])
+			outcome.left
 				.filter(
-					({ key, at, items }) =>
-						at === block.id &&
-						!outcome.taken.has(key) &&
-						rows.before.includes(items[0]) === start,
+					({ at, before, item }) =>
+						at === block.id && before === start && !item.choices,
 				)
-				.map(({ key, items }) => (
-					<ApartRow key={`review:apart:${key}`} item={items[0]} at={block.id} />
+				.map(({ item }) => (
+					<ApartRow
+						key={`review:apart:${item.key}`}
+						item={item}
+						at={block.id}
+					/>
 				));
+		const choice = outcome.left.find(
+			({ at, item }) => at === block.id && item.choices,
+		);
 		return [
 			...apart(true),
 			...rows.before.map(arrives),
 			left
 				? null
 				: stays === block || !rows.own
-					? blockView(index, rows.own?.kind)
+					? blockView(index, choice ? "modified" : rows.own?.kind)
 					: row(rows.own, stays),
+			// About this block: right below it.
+			choice && (
+				<ApartRow
+					key={`review:apart:${choice.item.key}`}
+					item={choice.item}
+					at={block.id}
+				/>
+			),
 			...rows.after.map(arrives),
 			...apart(false),
 		];

@@ -230,8 +230,8 @@ export class ReviewHost implements ReviewAPI {
 	}
 
 	/** How many accepting all would take. */
-	fitting(): number {
-		return this.shown?.session.fitting() ?? 0;
+	fitting(): { count: number; left: number } {
+		return this.shown?.session.fitting() ?? { count: 0, left: 0 };
 	}
 
 	/** By the key of a group; null for the current one. */
