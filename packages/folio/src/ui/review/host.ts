@@ -119,7 +119,8 @@ export class ReviewHost implements ReviewAPI {
 			},
 			(change) => this.glide(change, true),
 			(run) => layer.whenStill(this.root, run),
-			(ids) => layer.inSight(this.root(), ids),
+			() => layer.inSight(this.root()),
+			(run) => layer.whenScrolled(this.root(), run),
 			own === true ? {} : own,
 			previous,
 		);

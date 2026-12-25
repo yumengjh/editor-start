@@ -22,8 +22,8 @@ import {
 } from "../../review/types";
 import type { ChangeOrigin, EditorStore } from "../../store/store";
 
-/** How long it shows where changes are about to appear: two slow pulses, as in the stylesheet. */
-const COMING_MS = 1600;
+/** How long it shows where a change is about to appear. */
+const COMING_MS = 1700;
 
 /** Whether things may move. */
 export const moves = () =>
@@ -95,6 +95,8 @@ export interface ReviewView {
 	rows: ReadonlyMap<string, ReviewRows>;
 	/** Where changes are about to appear: the kind of the one at a block, `before` or `after` it, or its `mark`. */
 	coming: ReadonlyMap<string, string>;
+	/** Where some will be pointed out once one sees the place; a mark in the margin until then. */
+	later: ReadonlyMap<string, string>;
 	/** Blocks that just changed. */
 	landed: ReadonlySet<string>;
 	/** Bumps when the current one should come into view. */
@@ -123,15 +125,19 @@ export class ReviewSession {
 	private current: string | null = null;
 	private open: boolean;
 	private look: ReviewLook;
-	/** Every group that was on the screen, and those that are about to be. */
 	/** Those that were pointed out in the text; the marks in the margin do not count. */
 	private readonly seen: Set<string>;
 	private readonly marked: Set<string>;
 	/** Not drawn yet; `pulsing`: it shows where. */
-	private coming: ReadonlySet<string> = new Set();
-	private pulsing = false;
-	private waiting: () => void = () => {};
-	private announcing: ReturnType<typeof setTimeout> | undefined;
+	private coming = new Set<string>();
+	private pulsing = new Set<string>();
+	/** Where they will be. */
+	private places = new Map<string, Array<[id: string, how: string]>>();
+	/** Someone went to this one: its place counts as seen. */
+	private wanted: string | null = null;
+	private stopWaiting: () => void = () => {};
+	private stopWatching: () => void = () => {};
+	private readonly timers = new Set<ReturnType<typeof setTimeout>>();
 	private landed: ReadonlySet<string> = new Set();
 	private landing: ReturnType<typeof setTimeout> | undefined;
 	private go = 0;
@@ -160,8 +166,10 @@ export class ReviewSession {
 		private readonly glide: (change: () => void) => void,
 		/** Once the page has come to rest; returns how to call it off. */
 		private readonly whenStill: (run: () => void) => () => void,
-		/** Which of these blocks are on the screen. */
-		private readonly inSight: (ids: Iterable<string>) => ReadonlySet<string>,
+		/** Tells of a block, or of the gap `before` or `after` it, whether one can see it now. */
+		private readonly inSight: () => (id: string, how: string) => boolean,
+		/** Each time it was scrolled, and came to rest; returns how to stop that. */
+		private readonly whenScrolled: (run: () => void) => () => void,
 		/** Mark what the user writes, under this name. */
 		own: false | { by?: string },
 		/** What was shown until now: the reader stays where they are in it. */
@@ -200,8 +208,7 @@ export class ReviewSession {
 	/** `replaced`: another one goes on with it. Else what the user wrote stays. */
 	dispose(replaced = false) {
 		this.off();
-		this.waiting();
-		clearTimeout(this.announcing);
+		this.calm();
 		const { changes } = this.own;
 		if (!replaced && changes.length) this.tell(this.own, changes, true);
 		clearTimeout(this.landing);
@@ -209,58 +216,82 @@ export class ReviewSession {
 
 	/** Say first where something is about to appear: what is suddenly there is easily missed. */
 	private announce() {
-		const fresh = this.view.groups.filter(
-			({ key, set }) =>
+		this.calm();
+		if (this.look !== "diff" || !moves()) return;
+		for (const { key, set } of this.view.groups)
+			if (
 				set !== this.own &&
 				!this.seen.has(key) &&
-				(this.open || !this.marked.has(key)),
-		);
-		if (!fresh.length || this.look !== "diff" || !moves()) return;
-		this.waiting();
-		clearTimeout(this.announcing);
-		this.coming = new Set(fresh.map(({ key }) => key));
-		this.pulsing = false;
-		this.view = this.compute();
-		// Not while the page is still sliding in: nobody would see it.
-		this.waiting = this.whenStill(() => {
-			this.pulsing = true;
-			this.update();
-			this.announcing = setTimeout(() => this.appear(true), COMING_MS);
-		});
-	}
-
-	/** Whether this one still has to be pointed out: it was not on the screen before. */
-	notice(group: string): boolean {
-		if (this.seen.has(group)) return false;
-		this.seen.add(group);
-		return true;
-	}
-
-	isNew = (group: string) => !this.seen.has(group);
-
-	/** They are there; at once when someone goes on before that. */
-	private appear(announced = false) {
+				(this.open || !this.marked.has(key))
+			)
+				this.coming.add(key);
 		if (!this.coming.size) return;
-		this.waiting();
-		clearTimeout(this.announcing);
-		if (!this.open) for (const key of this.coming) this.marked.add(key);
-		else if (announced) {
-			const near = this.inSight(this.view.coming.keys());
-			for (const { key, at, items } of this.view.groups)
-				if (
-					this.coming.has(key) &&
-					(near.has(at) ||
-						items.some(({ change }) => near.has(blockIdOf(change))))
-				)
-					this.seen.add(key);
-		}
+		this.view = this.compute();
+		if (this.open) this.stopWatching = this.whenScrolled(() => this.point());
+		this.pointSoon();
+	}
+
+	/** Not while the page is still sliding in, or on its way to a place. */
+	private pointSoon() {
+		this.stopWaiting();
+		if (this.coming.size) this.stopWaiting = this.whenStill(() => this.point());
+	}
+
+	/** Show the places one can see; the others wait until one gets there. */
+	private point() {
+		const sees = this.open ? this.inSight() : () => true;
+		const now = [...this.coming].filter(
+			(key) =>
+				!this.pulsing.has(key) &&
+				(key === this.wanted ||
+					this.places.get(key)?.some(([id, how]) => sees(id, how))),
+		);
+		this.wanted = null;
+		if (!now.length) return;
+		const show = () => {
+			for (const key of now) this.pulsing.add(key);
+			this.update();
+		};
+		if (this.open) this.glide(show);
+		else show();
+		const timer = setTimeout(() => {
+			this.timers.delete(timer);
+			this.appear(now);
+		}, COMING_MS);
+		this.timers.add(timer);
+	}
+
+	/** They are there. */
+	private appear(keys: readonly string[]) {
+		const left = keys.filter((key) => this.coming.has(key));
+		if (!left.length) return;
 		const done = () => {
-			this.coming = new Set();
-			this.pulsing = false;
+			this.drop(left);
 			this.update();
 		};
 		if (this.open) this.glide(done);
 		else done();
+		if (!this.coming.size) this.calm();
+	}
+
+	/** These have been pointed out. */
+	private drop(keys: Iterable<string>) {
+		for (const key of [...keys]) {
+			(this.open ? this.seen : this.marked).add(key);
+			this.coming.delete(key);
+			this.pulsing.delete(key);
+		}
+	}
+
+	/** Nothing is about to appear any more. */
+	private calm() {
+		this.stopWaiting();
+		this.stopWatching();
+		for (const timer of this.timers) clearTimeout(timer);
+		this.timers.clear();
+		this.coming.clear();
+		this.pulsing.clear();
+		this.wanted = null;
 	}
 
 	/* ------------------------------ the user's own ------------------------ */
@@ -521,8 +552,17 @@ export class ReviewSession {
 		const index = sorted.findIndex((group) => group.key === current);
 
 		const coming = new Map<string, string>();
+		const later = new Map<string, string>();
+		this.places.clear();
 		const point = (group: string, id: string, how: string) => {
-			if (!this.pulsing || !this.coming.has(group)) return;
+			if (!this.coming.has(group)) return;
+			const places = this.places.get(group);
+			if (places) places.push([id, how]);
+			else this.places.set(group, [[id, how]]);
+			if (!this.pulsing.has(group)) {
+				if (this.open && !later.has(id)) later.set(id, how);
+				return;
+			}
 			const known = coming.get(id);
 			if (!this.open) coming.set(id, "mark");
 			else if (!known) coming.set(id, how);
@@ -530,7 +570,7 @@ export class ReviewSession {
 				coming.set(id, `${known} ${how}`);
 		};
 		for (const { item, id } of [...owns, ...leaving])
-			if (!coming.has(id)) point(item.group, id, item.kind);
+			point(item.group, id, item.kind);
 		for (const { item, at: id, start } of ghosts)
 			point(item.group, id, start ? "before" : "after");
 		/** Out of sight, the marks in the margin are all there is. */
@@ -572,6 +612,7 @@ export class ReviewSession {
 			current: index < 0 ? null : current,
 			rows,
 			coming,
+			later,
 			landed: this.landed,
 			go: this.go,
 		};
@@ -601,9 +642,7 @@ export class ReviewSession {
 	setOpen(open: boolean) {
 		if (this.open === open) return;
 		// What was only marked is about to appear in the text.
-		this.waiting();
-		clearTimeout(this.announcing);
-		this.coming = new Set();
+		this.calm();
 		this.open = open;
 		this.look = "diff";
 		if (open) {
@@ -613,7 +652,9 @@ export class ReviewSession {
 	}
 
 	setLook(look: ReviewLook) {
-		this.appear();
+		// Now one has seen all of it.
+		this.drop(this.coming);
+		this.calm();
 		if (this.look === look && this.open) return;
 		this.look = look;
 		this.open = true;
@@ -635,6 +676,7 @@ export class ReviewSession {
 	private show() {
 		const { store } = this;
 		this.go++;
+		this.wanted = this.current;
 		if (store.state.mode !== "wysiwyg" && store.state.mode !== "split")
 			store.setMode("wysiwyg");
 		this.update();
@@ -645,6 +687,7 @@ export class ReviewSession {
 		if (store.state.activeId === group.at) this.arrived = this.go;
 		store.reveal(group.at);
 		store.scrollToBlock(group.at, "auto");
+		this.pointSoon();
 	}
 
 	/** Whether the current row has to come into view: once, not each time it is drawn. */
@@ -655,7 +698,6 @@ export class ReviewSession {
 	}
 
 	goTo(key: string, scroll = true) {
-		this.appear();
 		this.current = key;
 		this.look = "diff";
 		if (scroll) this.show();
@@ -666,8 +708,10 @@ export class ReviewSession {
 		const { groups, index } = this.view;
 		if (!groups.length) return;
 		const next = (index + by + groups.length) % groups.length;
+		const opening = !this.open;
 		this.open = true;
 		this.look = "diff";
+		if (opening) this.announce();
 		this.goTo(groups[next].key);
 	}
 
@@ -708,13 +752,13 @@ export class ReviewSession {
 
 	/** Decide on one group, by default the current one, or on all. */
 	decide(accepted: boolean, which: string | "all" | null = null) {
-		this.coming = new Set();
 		const { groups, index } = this.view;
 		const chosen =
 			which === "all"
 				? groups
 				: groups.filter((group) => group.key === (which ?? this.current));
 		if (!chosen.length) return;
+		this.drop(chosen.map(({ key }) => key));
 		const from = which && which !== "all" ? -1 : index;
 		const own = new Set<string>();
 		const proposed = chosen.filter((group) => {

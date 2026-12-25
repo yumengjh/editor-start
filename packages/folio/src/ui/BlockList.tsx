@@ -794,8 +794,20 @@ export function BlockList(props: Props) {
 		const rows = reviewed?.rows.get(block.id);
 		const landed = review?.view.landed.has(block.id);
 		const coming = reviewed?.coming.get(block.id);
+		/** A gap that is about to be filled. */
+		const slot = (how: "before" | "after") => {
+			if (!review || !reviewed?.open || !coming?.split(" ").includes(how))
+				return [];
+			const { Slot } = review.layer;
+			return [<Slot key={`slot:${how}:${block.id}`} at={block.id} how={how} />];
+		};
+		const later = reviewed?.later.get(block.id);
 		if (!reviewed || !rows)
-			return [blockView(index, landed ? "landed" : undefined, coming)];
+			return [
+				...slot("before"),
+				blockView(index, landed ? "landed" : later, coming),
+				...slot("after"),
+			];
 		if (reviewed.outcome) return outcomeOf(index, rows, reviewed.outcome);
 		if (!reviewed.open || reviewed.look === "before")
 			return [
@@ -817,11 +829,17 @@ export function BlockList(props: Props) {
 			return reviewRow(item, block.id, "between", number);
 		};
 		return [
+			...slot("before"),
 			...rows.before.map(between),
 			own
 				? reviewRow(own, block.id, rows.own ? "own" : "leaves", ordinal)
-				: blockView(index, landed ? "landed" : rows.own?.kind, coming),
+				: blockView(
+						index,
+						landed ? "landed" : (rows.own?.kind ?? later),
+						coming,
+					),
 			...rows.after.map(between),
+			...slot("after"),
 		];
 	};
 	const blockView = (index: number, mark?: string, coming?: string) => {

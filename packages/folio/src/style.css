@@ -5427,117 +5427,85 @@ button.fo-code-lang[aria-expanded="true"] {
 	top: -3px;
 	bottom: auto;
 }
-/* Something is about to appear here: two slow pulses, as long as COMING_MS. */
+/* Something is about to change here: the block steps back from the others, and
+   a dashed frame runs around it, clear of all that is next to it. */
 .fo-blk:is(
 		[data-coming~="added"],
 		[data-coming~="modified"],
 		[data-coming~="removed"],
 		[data-coming~="moved"]
-	)::after,
-.fo-review-ring {
+	) {
+	border-block: 10px solid transparent;
+	background-clip: padding-box;
+}
+.fo-review-frame {
 	--ring: var(--fo-ver-mod);
 	--ring-bg: var(--fo-ver-mod-bg);
-	content: "";
 	position: absolute;
-	inset: 0 -0.5rem;
+	top: -4px;
+	left: -0.5rem;
 	z-index: 1;
-	border-radius: 8px;
-	background: var(--ring-bg);
-	box-shadow:
-		0 0 0 2px var(--ring),
-		0 0 0 6px var(--ring-bg),
-		0 0 18px 4px var(--ring-bg);
-	opacity: 0;
+	width: calc(100% + 1rem);
+	height: calc(100% + 8px);
+	overflow: visible;
 	pointer-events: none;
-	animation: fo-review-coming 1.6s ease-in-out both;
+	animation: fo-review-in 0.25s ease-out both;
 }
-.fo-blk[data-coming~="removed"]::after,
-.fo-review-row.is-removed > .fo-review-ring {
+.fo-review-frame rect {
+	fill: var(--ring-bg);
+	stroke: var(--ring);
+	stroke-width: 2.5px;
+	stroke-linecap: round;
+	stroke-dasharray: 9 8;
+	animation:
+		fo-review-run 0.9s linear infinite,
+		fo-review-breathe 0.85s ease-in-out infinite alternate;
+}
+.fo-blk[data-coming~="removed"] > .fo-review-frame {
 	--ring: var(--fo-ver-del);
 	--ring-bg: var(--fo-ver-del-bg);
 }
-.fo-blk[data-coming~="moved"]::after,
-.fo-review-row.is-moved > .fo-review-ring {
+.fo-blk[data-coming~="moved"] > .fo-review-frame {
 	--ring: var(--fo-ver-move);
 	--ring-bg: var(--fo-ver-move-bg);
 }
-.fo-review-row.is-added > .fo-review-ring {
+.fo-review-slot > .fo-review-frame {
 	--ring: var(--fo-ver-add);
 	--ring-bg: var(--fo-ver-add-bg);
+	top: 0;
+	height: 100%;
 }
-.fo-review-ring {
-	inset: 0;
-	animation-name: fo-review-ring;
-}
-/* Between two blocks: a line with a plus, where they are about to part. */
-.fo-blk:is([data-coming~="before"], [data-coming~="after"])::before {
-	content: "+";
-	position: absolute;
-	inset: auto -0.5rem -11px;
-	z-index: 2;
-	height: 20px;
+/* Something new comes here: the others make room for it. */
+.fo-review-slot {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	height: 32px;
+	margin-block: 8px;
 	color: var(--fo-ver-add);
-	background:
-		linear-gradient(currentColor, currentColor) center / 100% 4px no-repeat;
-	border-radius: 10px;
-	font: 700 18px / 20px var(--fo-font-sans);
-	text-align: center;
-	text-shadow:
-		0 0 3px var(--fo-bg, Canvas),
-		0 0 3px var(--fo-bg, Canvas),
-		0 0 3px var(--fo-bg, Canvas);
-	opacity: 0;
+	font: 600 20px / 1 var(--fo-font-sans);
+	user-select: none;
+	-webkit-user-select: none;
 	pointer-events: none;
-	animation: fo-review-gap 1.6s ease-in-out both;
-}
-.fo-blk[data-coming~="before"]::before {
-	inset: -11px -0.5rem auto;
 }
 /* Out of sight, it is the mark in the margin. */
 .fo-blk[data-coming="mark"]::before {
-	animation: fo-review-mark 1.6s ease-in-out both;
+	animation: fo-review-mark 1.7s ease-in-out both;
 }
-@keyframes fo-review-coming {
-	22% {
-		opacity: 1;
-	}
-	50% {
-		opacity: 0.15;
-	}
-	78%,
-	100% {
-		opacity: 1;
-	}
-}
-@keyframes fo-review-ring {
-	22% {
-		opacity: 1;
-	}
-	50% {
-		opacity: 0.1;
-	}
-	75% {
-		opacity: 1;
-	}
-	100% {
+@keyframes fo-review-in {
+	from {
 		opacity: 0;
 	}
 }
-@keyframes fo-review-gap {
-	0% {
-		transform: scaleX(0.2);
+@keyframes fo-review-run {
+	to {
+		stroke-dashoffset: -51px;
 	}
-	22% {
-		opacity: 1;
-		transform: none;
-	}
-	50% {
-		opacity: 0.25;
-	}
-	78%,
-	100% {
-		opacity: 1;
-		transform: none;
+}
+@keyframes fo-review-breathe {
+	from {
+		fill-opacity: 0.25;
 	}
 }
 @keyframes fo-review-mark {

@@ -830,44 +830,58 @@ test("what is written is marked while proposals wait, and it says so", async ({
 /** Where something is about to change is shown before it does. */
 test.describe("in motion", () => {
 	test.use({ contextOptions: { reducedMotion: "no-preference" } });
-	const coming = (page: Page) => page.locator(".fo-blk[data-coming]");
-	const sliding = (page: Page) =>
+	const framed = (page: Page) => page.locator(".fo-review-frame");
+	const slot = (page: Page) => page.locator(".fo-review-slot");
+	const moving = (page: Page) =>
 		page.evaluate(
 			() =>
 				document.querySelector(".fo-blocks")?.getAnimations({ subtree: true })
 					.length ?? 0,
 		);
+	const long = (page: Page) =>
+		page.evaluate(() => {
+			(window as any).a.setMarkdown(
+				Array.from({ length: 60 }, (_, i) => `Paragraph ${i}.`).join("\n\n"),
+			);
+		});
 
-	test("a pulse shows where, then the text parts", async ({ page }) => {
+	test("frames run around the places, clear of each other; then it is there", async ({
+		page,
+	}) => {
 		await open(page);
 		await three(page);
-		await expect(coming(page)).toHaveCount(2);
+		await expect(slot(page)).toHaveCount(1);
+		await expect(framed(page)).toHaveCount(3);
 		await expect(rows(page)).toHaveCount(0);
-		const last = text(page, "last paragraph");
-		const before = (await last.boundingBox())?.y as number;
-		await page.waitForFunction(() => document.querySelector(".fo-review-row"));
-		expect(await sliding(page)).toBeGreaterThan(1);
-		// It sets out from where it was.
-		expect(
-			Math.abs(((await last.boundingBox())?.y as number) - before),
-		).toBeLessThan(40);
-		await expect(coming(page)).toHaveCount(0);
-		await expect.poll(() => sliding(page)).toBe(0);
+		await page.waitForTimeout(700);
+		const boxes = await framed(page).evaluateAll((all) =>
+			all
+				.map((element) => element.getBoundingClientRect())
+				.map(({ top, bottom }) => ({ top, bottom }))
+				.sort((a, b) => a.top - b.top),
+		);
+		for (let i = 1; i < boxes.length; i++)
+			expect(boxes[i].top - boxes[i - 1].bottom).toBeGreaterThan(5);
+		await expect(rows(page)).toHaveCount(3);
+		await expect(framed(page)).toHaveCount(0);
+		await expect.poll(() => moving(page)).toBe(0);
 		// Shown once more they are just there.
 		await three(page);
-		await expect(coming(page)).toHaveCount(0);
+		await expect(rows(page)).toHaveCount(3);
+		await expect(framed(page)).toHaveCount(0);
 		await bar(page).getByRole("button", { name: "Accept" }).click();
-		await expect.poll(() => sliding(page)).toBe(0);
+		await expect.poll(() => moving(page)).toBe(0);
 		expect(await markdown(page)).toContain("on Friday");
 	});
 
-	test("nobody has to wait for it", async ({ page }) => {
+	test("nobody has to wait to decide", async ({ page }) => {
 		await open(page);
 		await three(page);
-		await expect(coming(page)).toHaveCount(2);
-		await bar(page).getByRole("button", { name: "Next change" }).click();
-		await expect(rows(page)).toHaveCount(3, { timeout: 300 });
-		await expect(bar(page)).toContainText("2 / 2");
+		await expect(slot(page)).toHaveCount(1);
+		await bar(page).getByRole("button", { name: "Accept" }).click();
+		expect(await markdown(page)).toContain("on Friday");
+		await expect(rows(page)).toHaveCount(2);
+		await expect(framed(page)).toHaveCount(0);
 	});
 
 	test("put away, only the marks pulse; the places do when it is opened", async ({
@@ -875,42 +889,64 @@ test.describe("in motion", () => {
 	}) => {
 		await open(page);
 		await three(page, "{ open: false }");
-		await expect(page.locator('.fo-blk[data-coming="mark"]')).toHaveCount(2);
-		await expect(coming(page)).toHaveCount(0);
-		await expect(page.locator('.fo-blk[data-review="modified"]')).toHaveCount(1);
+		await expect(page.locator('.fo-blk[data-coming="mark"]')).not.toHaveCount(0);
+		await expect(framed(page)).toHaveCount(0);
+		await expect(page.locator(".fo-blk[data-coming]")).toHaveCount(0);
 		await page.evaluate("window.a.review.setOpen(true)");
-		await expect(page.locator('.fo-blk[data-coming~="modified"]')).toHaveCount(1);
+		await expect(framed(page)).toHaveCount(3);
 		await expect(rows(page)).toHaveCount(0);
 		await expect(rows(page)).toHaveCount(3);
-		await expect(coming(page)).toHaveCount(0);
-		// Those were pointed out.
-		await page.waitForTimeout(500);
-		await expect(page.locator(".fo-review-ring")).toHaveCount(0);
+		await expect(framed(page)).toHaveCount(0);
 	});
 
-	test("what was not on the screen is pointed out once it is", async ({
+	test("what is not on the screen waits until one gets there", async ({
 		page,
 	}) => {
 		await open(page);
-		await page.evaluate(() => {
-			(window as any).a.setMarkdown(
-				Array.from({ length: 60 }, (_, i) => `Paragraph ${i}.`).join("\n\n"),
-			);
-		});
+		await long(page);
 		await page.evaluate(`window.propose((b, at) => {
 			b[at("Paragraph 1.")].content = [{ text: "Paragraph one." }];
+			b.splice(at("Paragraph 30.") + 1, 0, { ...structuredClone(b[2]), id: "new", content: [{ text: "Between." }] });
 			b[at("Paragraph 55.")].content = [{ text: "Paragraph fifty-five." }];
 		})`);
-		const ring = page.locator(".fo-review-ring");
-		await expect(rows(page).first()).toBeVisible();
-		await page.waitForTimeout(500);
-		await expect(ring).toHaveCount(0);
-		await bar(page).getByRole("button", { name: "Next change" }).click();
-		await expect(ring).toHaveCount(1);
-		await expect(ring).toHaveCount(0);
-		await bar(page).getByRole("button", { name: "Next change" }).click();
-		await bar(page).getByRole("button", { name: "Next change" }).click();
-		await page.waitForTimeout(500);
-		await expect(ring).toHaveCount(0);
+		await expect(framed(page)).toHaveCount(1);
+		await expect(rows(page)).toHaveCount(1);
+		await page.waitForTimeout(400);
+		await expect(framed(page)).toHaveCount(0);
+		// By scrolling: a place opens, and is filled.
+		await text(page, "Paragraph 30.").evaluate((element) =>
+			element.scrollIntoView({ block: "center" }),
+		);
+		await expect(slot(page)).toBeInViewport();
+		await expect(slot(page)).toHaveCount(0);
+		await expect(rows(page).filter({ hasText: "Between." })).toBeInViewport();
+		// By the button.
+		await bar(page).getByRole("button", { name: "Previous change" }).click();
+		await expect(framed(page)).toHaveCount(1);
+		await expect(framed(page)).toBeInViewport();
+		await expect(rows(page).filter({ hasText: "fifty-five" })).toBeInViewport();
+	});
+
+	test("a place behind the buttons is not one that was seen", async ({
+		page,
+	}) => {
+		await open(page);
+		await long(page);
+		const hidden = await page.evaluate(() => {
+			const bottom = innerHeight - 60;
+			return [...document.querySelectorAll(".fo-blocks > .fo-blk")].findIndex(
+				(element) => element.getBoundingClientRect().bottom > bottom,
+			);
+		});
+		await page.evaluate(`window.propose((b) => {
+			b[1].content = [{ text: "Paragraph one." }];
+			b.splice(${hidden} + 1, 0, { ...structuredClone(b[2]), id: "new", content: [{ text: "Between." }] });
+		})`);
+		await expect(rows(page)).toHaveCount(1);
+		await expect(slot(page)).toHaveCount(0);
+		await page.mouse.move(400, 300);
+		await page.mouse.wheel(0, 200);
+		await expect(slot(page)).toHaveCount(1);
+		await expect(rows(page).filter({ hasText: "Between." })).toBeInViewport();
 	});
 });

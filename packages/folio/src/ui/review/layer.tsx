@@ -8,6 +8,7 @@ import {
 	useState,
 } from "react";
 import { flushSync } from "react-dom";
+import { NO_ROOM, scrollRoom } from "../../dom/scrollRoom";
 import type { Block, FocusPosition } from "../../model/types";
 import { OWN, type ReviewLook } from "../../review/types";
 import { RuntimeContext, useEditor, useRuntime } from "../context";
@@ -17,6 +18,7 @@ import { Icons } from "../icons";
 import { shadowRuntime } from "../shadow";
 import { ModifiedBlock, PlainBlock } from "../versions/DiffBlocks";
 import { VersionIcons } from "../versions/icons";
+import { Frame } from "./Frame";
 import { ReviewSign } from "./index";
 import { moves, type ReviewItem, type ReviewView } from "./session";
 
@@ -133,31 +135,6 @@ export const Row = memo(function Row({
 		if (asked !== null) take(asked);
 		return off;
 	}, [write, at, store]);
-	// It was not there while the places pulsed: pointed out once it is seen.
-	const [fresh, setFresh] = useState(false);
-	useEffect(() => {
-		const element = ref.current;
-		const session = review.getShown()?.session;
-		if (!element || own || !moves() || !session?.isNew(group)) return;
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		const observer = new IntersectionObserver(
-			([{ isIntersecting }]) => {
-				clearTimeout(timer);
-				if (isIntersecting)
-					timer = setTimeout(() => {
-						observer.disconnect();
-						review.getShown()?.session.notice(group);
-						setFresh(true);
-					}, 180);
-			},
-			{ rootMargin: "-10% 0px" },
-		);
-		observer.observe(element);
-		return () => {
-			clearTimeout(timer);
-			observer.disconnect();
-		};
-	}, [group, own, review]);
 	let said: ReactNode = why ? (by ? `${by}：${why}` : why) : null;
 	if (own && current && lead && !options.readOnly)
 		said = (
@@ -226,13 +203,6 @@ export const Row = memo(function Row({
 			<span className="fo-versions-mark" aria-hidden="true">
 				{MARKS[kind]}
 			</span>
-			{fresh ? (
-				<span
-					className="fo-review-ring"
-					aria-hidden="true"
-					onAnimationEnd={() => setFresh(false)}
-				/>
-			) : null}
 			{said ? (
 				<p
 					className={`fo-review-why${typeof said === "string" ? "" : " is-own"}`}
@@ -328,6 +298,11 @@ export const AfterRow = memo(function AfterRow({
 const DRAWN =
 	".fo-blk[data-block-id], [data-review-at]:not([data-review-place=between])";
 
+/** Scrolling that has stopped that long is over. */
+const SCROLLED_MS = 140;
+/** What the empty place for something new takes. */
+const SLOT = 40;
+
 /** As long as things move to their place, and how: quick at first. */
 const GLIDE = { duration: 340, easing: "cubic-bezier(0.22, 0.8, 0.3, 1)" };
 /** When changes appear by themselves: to be followed with the eyes. */
@@ -353,24 +328,86 @@ export function whenStill(root: () => HTMLElement | null, run: () => void) {
 	return () => cancelAnimationFrame(frame);
 }
 
-/** Those of the blocks that are on the screen, by more than an edge. */
-export function inSight(root: HTMLElement | null, ids: Iterable<string>) {
-	const found = new Set<string>();
+/** Run it each time the text was scrolled and stopped, or its box changed. */
+export function whenScrolled(root: HTMLElement | null, run: () => void) {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const soon = () => {
+		clearTimeout(timer);
+		timer = setTimeout(run, SCROLLED_MS);
+	};
+	// The page may be what scrolls.
+	const targets = root ? [root, document] : [document];
+	for (const target of targets) target.addEventListener("scroll", soon, true);
+	window.addEventListener("resize", soon);
+	return () => {
+		clearTimeout(timer);
+		for (const target of targets)
+			target.removeEventListener("scroll", soon, true);
+		window.removeEventListener("resize", soon);
+	};
+}
+
+/** Tells of a block, or of the gap next to it, whether one can see it: not behind the buttons. */
+export function inSight(root: HTMLElement | null) {
 	const list = root?.querySelector<HTMLElement>(".fo-blocks");
-	if (!list) return found;
-	const wanted = new Set(ids);
+	if (!root || !list) return () => false;
+	const scroller = list.closest<HTMLElement>("[data-scroller]");
 	const port = scrolledIn(list);
-	const [top, bottom] = [
-		Math.max(port.top, 0),
-		Math.min(port.bottom, window.innerHeight),
+	const room = scroller ? scrollRoom(scroller) : NO_ROOM;
+	const top = Math.max(port.top, 0) + room.top;
+	let bottom = Math.min(port.bottom, window.innerHeight);
+	const page = scroller ?? document.documentElement;
+	const bar = root.querySelector(".fo-review-bar")?.getBoundingClientRect();
+	// At the end there is nothing to wait for.
+	if (page.scrollHeight - page.scrollTop - page.clientHeight > 2)
+		bottom = Math.min(bottom - room.bottom, bar?.height ? bar.top : bottom);
+	return (id: string, how: string) => {
+		const box = list
+			.querySelector(`.fo-blk[data-block-id="${CSS.escape(id)}"]`)
+			?.getBoundingClientRect();
+		if (!box) return false;
+		if (how === "before") return box.top >= top - 8 && box.top < bottom;
+		if (how === "after") return box.bottom > top && box.bottom + SLOT < bottom;
+		const seen = Math.min(box.bottom, bottom) - Math.max(box.top, top);
+		return seen >= Math.min(60, box.height * 0.6);
+	};
+}
+
+/** The empty place something new is about to take. */
+export const Slot = ({ at, how }: { at: string; how: "before" | "after" }) => (
+	<div
+		className="fo-review-slot"
+		data-review-slot={`${at} ${how}`}
+		aria-hidden="true"
+	>
+		<Frame />
+		<span>+</span>
+	</div>
+);
+
+/** It takes its place: it springs up, and a ring goes out from it. */
+function arrives(row: HTMLElement) {
+	const kind = row.className.match(/ is-(added|removed|modified|moved)/)?.[1];
+	const name = { added: "add", removed: "del", modified: "mod", moved: "move" }[
+		kind ?? "modified"
 	];
-	for (const element of list.querySelectorAll<HTMLElement>("[data-coming]")) {
-		const box = element.getBoundingClientRect();
-		const id = element.dataset.blockId;
-		if (id && wanted.has(id) && box.bottom > top + 20 && box.top < bottom - 20)
-			found.add(id);
-	}
-	return found;
+	const color = getComputedStyle(row).getPropertyValue(`--fo-ver-${name}`);
+	row.animate(
+		[
+			{ boxShadow: `0 0 0 2px ${color}` },
+			{ boxShadow: `0 0 0 3px ${color}`, offset: 0.3 },
+			{ boxShadow: "0 0 0 14px transparent" },
+		],
+		{ duration: 800, easing: "ease-out" },
+	);
+	row.querySelector(".fo-versions-row-body")?.animate(
+		[
+			{ opacity: 0, filter: "blur(10px)", transform: "scale(0.94)" },
+			{ opacity: 1, filter: "blur(0)", transform: "scale(1.02)", offset: 0.6 },
+			{ opacity: 1, filter: "blur(0)", transform: "none" },
+		],
+		{ duration: 760, easing: "ease-out" },
+	);
 }
 
 /**
@@ -391,14 +428,18 @@ export function glide(root: HTMLElement, change: () => void, slow = false) {
 	const drawn = () => {
 		const found = new Map<string, { element: HTMLElement; box: DOMRect }>();
 		for (const element of list.querySelectorAll<HTMLElement>(
-			".fo-blk[data-block-id], .fo-review-row",
+			".fo-blk[data-block-id], .fo-review-row, .fo-review-slot",
 		)) {
 			if (element.parentElement?.closest(".fo-review-row")) continue;
-			const { blockId, reviewAt, reviewPlace, reviewKey } = element.dataset;
+			const { blockId, reviewAt, reviewPlace, reviewKey, reviewSlot } =
+				element.dataset;
 			const own = blockId ?? (reviewPlace === "between" ? null : reviewAt);
 			const box = element.getBoundingClientRect();
 			if (inSight(box))
-				found.set(own ? `b${own}` : `r${reviewKey}`, { element, box });
+				found.set(own ? `b${own}` : `r${reviewKey ?? reviewSlot}`, {
+					element,
+					box,
+				});
 		}
 		return found;
 	};
@@ -423,6 +464,7 @@ export function glide(root: HTMLElement, change: () => void, slow = false) {
 					],
 					pace,
 				);
+			if (slow && element.matches(".fo-review-row")) arrives(element);
 			continue;
 		}
 		const moved = old.box.top - box.top - by;
@@ -431,16 +473,11 @@ export function glide(root: HTMLElement, change: () => void, slow = false) {
 				[{ transform: `translateY(${moved}px)` }, { transform: "none" }],
 				pace,
 			);
-		const row = element.matches(".fo-review-row");
-		if (row && !old.element.matches(".fo-review-row"))
-			// The text turns into what it would be, out of a light mist.
-			element.querySelector(".fo-versions-row-body")?.animate(
-				[
-					{ opacity: 0.15, filter: "blur(7px)" },
-					{ opacity: 1, filter: "blur(0)" },
-				],
-				{ duration: slow ? 800 : 420, easing: "ease-out" },
-			);
+		if (
+			element.matches(".fo-review-row") &&
+			!old.element.matches(".fo-review-row")
+		)
+			arrives(element);
 	}
 }
 
