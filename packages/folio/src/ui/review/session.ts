@@ -22,8 +22,8 @@ import {
 } from "../../review/types";
 import type { ChangeOrigin, EditorStore } from "../../store/store";
 
-/** How long it shows where changes are about to appear: one slow pulse, as in the stylesheet. */
-const COMING_MS = 900;
+/** How long it shows where changes are about to appear: two slow pulses, as in the stylesheet. */
+const COMING_MS = 1600;
 
 /** Whether things may move. */
 export const moves = () =>
@@ -84,13 +84,17 @@ export interface ReviewView {
 	outcome: ReviewOutcome | null;
 	bar: boolean;
 	temporary: boolean;
+	/** Proposed changes are shown and wait: else one just writes. */
+	reviewing: boolean;
+	/** What the user writes is marked meanwhile. */
+	marking: boolean;
 	groups: readonly ReviewGroup[];
 	index: number;
 	/** The key of the current group. */
 	current: string | null;
 	rows: ReadonlyMap<string, ReviewRows>;
-	/** Where changes are about to appear: at a block, or before or after it. */
-	coming: ReadonlyMap<string, ReviewKind | "before" | "after">;
+	/** Where changes are about to appear: the kind of the one at a block, `before` or `after` it, or its `mark`. */
+	coming: ReadonlyMap<string, string>;
 	/** Blocks that just changed. */
 	landed: ReadonlySet<string>;
 	/** Bumps when the current one should come into view. */
@@ -120,8 +124,13 @@ export class ReviewSession {
 	private open: boolean;
 	private look: ReviewLook;
 	/** Every group that was on the screen, and those that are about to be. */
+	/** Those that were pointed out in the text; the marks in the margin do not count. */
 	private readonly seen: Set<string>;
+	private readonly marked: Set<string>;
+	/** Not drawn yet; `pulsing`: it shows where. */
 	private coming: ReadonlySet<string> = new Set();
+	private pulsing = false;
+	private waiting: () => void = () => {};
 	private announcing: ReturnType<typeof setTimeout> | undefined;
 	private landed: ReadonlySet<string> = new Set();
 	private landing: ReturnType<typeof setTimeout> | undefined;
@@ -149,6 +158,10 @@ export class ReviewSession {
 		private readonly notify: () => void,
 		/** Run a change of what is drawn so that all moves to its new place. */
 		private readonly glide: (change: () => void) => void,
+		/** Once the page has come to rest; returns how to call it off. */
+		private readonly whenStill: (run: () => void) => () => void,
+		/** Which of these blocks are on the screen. */
+		private readonly inSight: (ids: Iterable<string>) => ReadonlySet<string>,
 		/** Mark what the user writes, under this name. */
 		own: false | { by?: string },
 		/** What was shown until now: the reader stays where they are in it. */
@@ -169,6 +182,7 @@ export class ReviewSession {
 		}
 		this.settle(null);
 		this.seen = previous?.seen ?? new Set();
+		this.marked = previous?.marked ?? new Set();
 		if (previous) this.current = previous.current;
 		this.view = this.compute();
 		if (this.view.index < 0) {
@@ -186,6 +200,7 @@ export class ReviewSession {
 	/** `replaced`: another one goes on with it. Else what the user wrote stays. */
 	dispose(replaced = false) {
 		this.off();
+		this.waiting();
 		clearTimeout(this.announcing);
 		const { changes } = this.own;
 		if (!replaced && changes.length) this.tell(this.own, changes, true);
@@ -195,23 +210,57 @@ export class ReviewSession {
 	/** Say first where something is about to appear: what is suddenly there is easily missed. */
 	private announce() {
 		const fresh = this.view.groups.filter(
-			({ key, set }) => set !== this.own && !this.seen.has(key),
+			({ key, set }) =>
+				set !== this.own &&
+				!this.seen.has(key) &&
+				(this.open || !this.marked.has(key)),
 		);
-		for (const { key } of fresh) this.seen.add(key);
 		if (!fresh.length || this.look !== "diff" || !moves()) return;
+		this.waiting();
+		clearTimeout(this.announcing);
 		this.coming = new Set(fresh.map(({ key }) => key));
+		this.pulsing = false;
 		this.view = this.compute();
-		this.announcing = setTimeout(() => this.appear(), COMING_MS);
+		// Not while the page is still sliding in: nobody would see it.
+		this.waiting = this.whenStill(() => {
+			this.pulsing = true;
+			this.update();
+			this.announcing = setTimeout(() => this.appear(true), COMING_MS);
+		});
 	}
 
+	/** Whether this one still has to be pointed out: it was not on the screen before. */
+	notice(group: string): boolean {
+		if (this.seen.has(group)) return false;
+		this.seen.add(group);
+		return true;
+	}
+
+	isNew = (group: string) => !this.seen.has(group);
+
 	/** They are there; at once when someone goes on before that. */
-	private appear() {
+	private appear(announced = false) {
 		if (!this.coming.size) return;
+		this.waiting();
 		clearTimeout(this.announcing);
-		this.glide(() => {
+		if (!this.open) for (const key of this.coming) this.marked.add(key);
+		else if (announced) {
+			const near = this.inSight(this.view.coming.keys());
+			for (const { key, at, items } of this.view.groups)
+				if (
+					this.coming.has(key) &&
+					(near.has(at) ||
+						items.some(({ change }) => near.has(blockIdOf(change))))
+				)
+					this.seen.add(key);
+		}
+		const done = () => {
 			this.coming = new Set();
+			this.pulsing = false;
 			this.update();
-		});
+		};
+		if (this.open) this.glide(done);
+		else done();
 	}
 
 	/* ------------------------------ the user's own ------------------------ */
@@ -226,7 +275,7 @@ export class ReviewSession {
 		const known = undoing ? this.bases.get(now) : undefined;
 		const written =
 			undoing || origin === "edit" || origin === "source"
-				? this.open && this.view.groups.length > 0
+				? this.view.reviewing
 				: false;
 		if (known) this.base = known;
 		else if (this.deciding === "own") {
@@ -471,16 +520,24 @@ export class ReviewSession {
 		const current = this.current;
 		const index = sorted.findIndex((group) => group.key === current);
 
-		const coming = new Map<string, ReviewKind | "before" | "after">();
+		const coming = new Map<string, string>();
+		const point = (group: string, id: string, how: string) => {
+			if (!this.pulsing || !this.coming.has(group)) return;
+			const known = coming.get(id);
+			if (!this.open) coming.set(id, "mark");
+			else if (!known) coming.set(id, how);
+			else if (!known.split(" ").includes(how))
+				coming.set(id, `${known} ${how}`);
+		};
 		for (const { item, id } of [...owns, ...leaving])
-			if (this.coming.has(item.group)) coming.set(id, item.kind);
+			if (!coming.has(id)) point(item.group, id, item.kind);
 		for (const { item, at: id, start } of ghosts)
-			if (this.coming.has(item.group) && !coming.has(id))
-				coming.set(id, start ? "before" : "after");
+			point(item.group, id, start ? "before" : "after");
 		/** Out of sight, the marks in the margin are all there is. */
 		const drawn = ({ item }: { item: ReviewItem }) =>
 			!this.open || !this.coming.has(item.group);
 
+		const reviewing = this.open && sorted.some(({ set }) => set !== this.own);
 		const rows = new Map<string, ReviewRows>();
 		const at = (id: string) => {
 			let row = rows.get(id);
@@ -508,6 +565,8 @@ export class ReviewSession {
 			outcome: this.open && this.look === "after" ? this.outcome(sorted) : null,
 			bar: this.options.bar !== false,
 			temporary: Boolean(this.options.temporary),
+			reviewing,
+			marking: reviewing && this.base !== null,
 			groups: sorted,
 			index,
 			current: index < 0 ? null : current,
@@ -541,10 +600,16 @@ export class ReviewSession {
 
 	setOpen(open: boolean) {
 		if (this.open === open) return;
+		// What was only marked is about to appear in the text.
+		this.waiting();
+		clearTimeout(this.announcing);
+		this.coming = new Set();
 		this.open = open;
 		this.look = "diff";
-		if (open) this.show();
-		else this.update();
+		if (open) {
+			this.announce();
+			this.show();
+		} else this.update();
 	}
 
 	setLook(look: ReviewLook) {

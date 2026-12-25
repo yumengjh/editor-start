@@ -117,7 +117,9 @@ export class ReviewHost implements ReviewAPI {
 				this.shown = { layer, session, view: session.view };
 				this.publish();
 			},
-			(change) => this.glide(change),
+			(change) => this.glide(change, true),
+			(run) => layer.whenStill(this.root, run),
+			(ids) => layer.inSight(this.root(), ids),
 			own === true ? {} : own,
 			previous,
 		);
@@ -148,9 +150,9 @@ export class ReviewHost implements ReviewAPI {
 	}
 
 	/** Let what is drawn move to where a change puts it. */
-	private glide(change: () => void) {
+	private glide(change: () => void, slow = false) {
 		const root = this.root();
-		if (this.shown && root) this.shown.layer.glide(root, change);
+		if (this.shown && root) this.shown.layer.glide(root, change, slow);
 		else change();
 	}
 

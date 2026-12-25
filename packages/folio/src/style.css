@@ -395,7 +395,7 @@
 }
 .fo-swatch.on {
 	box-shadow:
-		0 0 0 1.5px var(--fo-bg),
+		0 0 0 1.5px var(--fo-bg, Canvas),
 		0 0 0 3px var(--fo-primary);
 }
 .fo-swatch.none {
@@ -895,7 +895,7 @@ body.fo-dragging-blocks * {
 	border-radius: 8px;
 	background: var(--fo-bg);
 	box-shadow:
-		0 0 0 6px var(--fo-bg),
+		0 0 0 6px var(--fo-bg, Canvas),
 		0 0 0 7px var(--fo-border),
 		0 12px 28px rgba(0, 0, 0, 0.12);
 }
@@ -5427,43 +5427,128 @@ button.fo-code-lang[aria-expanded="true"] {
 	top: -3px;
 	bottom: auto;
 }
-/* Something is about to appear here: one slow pulse, as long as COMING_MS. */
-.fo-blk[data-coming]::after {
+/* Something is about to appear here: two slow pulses, as long as COMING_MS. */
+.fo-blk:is(
+		[data-coming~="added"],
+		[data-coming~="modified"],
+		[data-coming~="removed"],
+		[data-coming~="moved"]
+	)::after,
+.fo-review-ring {
+	--ring: var(--fo-ver-mod);
+	--ring-bg: var(--fo-ver-mod-bg);
 	content: "";
 	position: absolute;
 	inset: 0 -0.5rem;
-	border-radius: 7px;
-	background: var(--fo-ver-mod-bg);
-	box-shadow: 0 0 0 1.5px var(--fo-ver-mod);
+	z-index: 1;
+	border-radius: 8px;
+	background: var(--ring-bg);
+	box-shadow:
+		0 0 0 2px var(--ring),
+		0 0 0 6px var(--ring-bg),
+		0 0 18px 4px var(--ring-bg);
 	opacity: 0;
 	pointer-events: none;
-	animation: fo-review-coming 0.9s ease-in-out both;
+	animation: fo-review-coming 1.6s ease-in-out both;
 }
-.fo-blk[data-coming="removed"]::after {
-	background: var(--fo-ver-del-bg);
-	box-shadow: 0 0 0 1.5px var(--fo-ver-del);
+.fo-blk[data-coming~="removed"]::after,
+.fo-review-row.is-removed > .fo-review-ring {
+	--ring: var(--fo-ver-del);
+	--ring-bg: var(--fo-ver-del-bg);
 }
-.fo-blk[data-coming="moved"]::after {
-	background: var(--fo-ver-move-bg);
-	box-shadow: 0 0 0 1.5px var(--fo-ver-move);
+.fo-blk[data-coming~="moved"]::after,
+.fo-review-row.is-moved > .fo-review-ring {
+	--ring: var(--fo-ver-move);
+	--ring-bg: var(--fo-ver-move-bg);
 }
-/* Between two blocks: a line, where they are about to part. */
-.fo-blk:is([data-coming="before"], [data-coming="after"])::after {
-	top: auto;
-	bottom: -2px;
-	height: 3px;
-	border-radius: 2px;
-	background: var(--fo-ver-add);
-	box-shadow: 0 0 10px 1px var(--fo-ver-add-bg);
+.fo-review-row.is-added > .fo-review-ring {
+	--ring: var(--fo-ver-add);
+	--ring-bg: var(--fo-ver-add-bg);
 }
-.fo-blk[data-coming="before"]::after {
-	top: -2px;
-	bottom: auto;
+.fo-review-ring {
+	inset: 0;
+	animation-name: fo-review-ring;
+}
+/* Between two blocks: a line with a plus, where they are about to part. */
+.fo-blk:is([data-coming~="before"], [data-coming~="after"])::before {
+	content: "+";
+	position: absolute;
+	inset: auto -0.5rem -11px;
+	z-index: 2;
+	height: 20px;
+	color: var(--fo-ver-add);
+	background:
+		linear-gradient(currentColor, currentColor) center / 100% 4px no-repeat;
+	border-radius: 10px;
+	font: 700 18px / 20px var(--fo-font-sans);
+	text-align: center;
+	text-shadow:
+		0 0 3px var(--fo-bg, Canvas),
+		0 0 3px var(--fo-bg, Canvas),
+		0 0 3px var(--fo-bg, Canvas);
+	opacity: 0;
+	pointer-events: none;
+	animation: fo-review-gap 1.6s ease-in-out both;
+}
+.fo-blk[data-coming~="before"]::before {
+	inset: -11px -0.5rem auto;
+}
+/* Out of sight, it is the mark in the margin. */
+.fo-blk[data-coming="mark"]::before {
+	animation: fo-review-mark 1.6s ease-in-out both;
 }
 @keyframes fo-review-coming {
-	45%,
-	60% {
-		opacity: 0.7;
+	22% {
+		opacity: 1;
+	}
+	50% {
+		opacity: 0.15;
+	}
+	78%,
+	100% {
+		opacity: 1;
+	}
+}
+@keyframes fo-review-ring {
+	22% {
+		opacity: 1;
+	}
+	50% {
+		opacity: 0.1;
+	}
+	75% {
+		opacity: 1;
+	}
+	100% {
+		opacity: 0;
+	}
+}
+@keyframes fo-review-gap {
+	0% {
+		transform: scaleX(0.2);
+	}
+	22% {
+		opacity: 1;
+		transform: none;
+	}
+	50% {
+		opacity: 0.25;
+	}
+	78%,
+	100% {
+		opacity: 1;
+		transform: none;
+	}
+}
+@keyframes fo-review-mark {
+	22%,
+	78% {
+		opacity: 1;
+		transform: scaleX(2.4);
+	}
+	50% {
+		opacity: 0.2;
+		transform: none;
 	}
 }
 /* What was accepted, for a moment. */
@@ -5537,6 +5622,39 @@ button.fo-code-lang[aria-expanded="true"] {
 	white-space: nowrap;
 	pointer-events: none;
 	transform: translateX(-50%);
+}
+/* What is written now is marked: above the keyboard's toolbar, or the bar. */
+.fo-review-sign::before {
+	content: "";
+	display: inline-block;
+	width: 7px;
+	height: 7px;
+	margin-inline-end: 0.4rem;
+	border-radius: 50%;
+	background: var(--fo-primary);
+}
+/* The toolbar's own parts move by their transform. */
+.fo-dock > .fo-review-sign {
+	right: 0;
+	left: 0;
+	width: max-content;
+	margin-inline: auto;
+	transform: none;
+}
+.fo-review-over {
+	bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+	z-index: 20;
+	animation: fo-review-over 2.4s ease both;
+}
+@keyframes fo-review-over {
+	from,
+	to {
+		opacity: 0;
+	}
+	10%,
+	85% {
+		opacity: 1;
+	}
 }
 /* Holding a button must not select or call up anything. */
 .fo-review-bar button {

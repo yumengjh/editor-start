@@ -57,6 +57,7 @@ import {
 import { placeItems } from "../plugins/place";
 import { useButtons } from "../plugins/useButtons";
 import { richControllers, scrollCaretIntoView } from "../RichText";
+import { ReviewSign } from "../review";
 import {
 	type Align,
 	BG_COLORS,
@@ -584,6 +585,7 @@ export default function KeyboardToolbar({
 				onMouseDown={keepFocus}
 			>
 				{content}
+				<ReviewSign />
 			</div>,
 			layer,
 		);

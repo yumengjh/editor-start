@@ -785,6 +785,48 @@ test.describe("one's own changes", () => {
 	});
 });
 
+/** Whether one just writes, or reviews, can be told. */
+test("what is written is marked while proposals wait, and it says so", async ({
+	page,
+}) => {
+	await open(page, TEXT, "{ review: { own: true } }");
+	const sign = page.locator(".fo-review-sign");
+	const mine = page.locator(".fo-review-row[data-own]");
+	const write = async (into: string, more: string) => {
+		await text(page, into).last().click();
+		await page.keyboard.press("ControlOrMeta+ArrowRight");
+		await page.keyboard.type(more);
+	};
+	await write("last paragraph", "x");
+	await expect(sign).toHaveCount(0);
+	await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+	await three(page);
+	await expect(rows(page)).toHaveCount(3);
+	await expect(mine).toHaveCount(0);
+	await write("last paragraph", "y");
+	await expect(sign).toHaveText("Reviewing · what you write is marked");
+	await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+	await expect(mine).toHaveCount(1);
+	await expect(sign).toHaveCount(0);
+	// The proposals are decided: what is written from now on is just written.
+	for (let i = 0; i < 2; i++) {
+		await page
+			.locator(".fo-review-row:not([data-own])")
+			.first()
+			.click({ position: { x: 5, y: 5 } });
+		await bar(page).getByRole("button", { name: "Accept" }).click();
+	}
+	await expect(page.locator(".fo-review-over")).toHaveText(
+		"Back to writing, nothing is marked",
+	);
+	await expect(mine).toHaveCount(1);
+	await write("Book the room", "z");
+	await expect(sign).toHaveCount(0);
+	await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+	await expect(mine).toHaveCount(1);
+	await expect(page.locator(".fo-review-over")).toHaveCount(0);
+});
+
 /** Where something is about to change is shown before it does. */
 test.describe("in motion", () => {
 	test.use({ contextOptions: { reducedMotion: "no-preference" } });
@@ -828,11 +870,47 @@ test.describe("in motion", () => {
 		await expect(bar(page)).toContainText("2 / 2");
 	});
 
-	test("out of sight, the margin marks pulse", async ({ page }) => {
+	test("put away, only the marks pulse; the places do when it is opened", async ({
+		page,
+	}) => {
 		await open(page);
 		await three(page, "{ open: false }");
-		await expect(coming(page)).toHaveCount(2);
+		await expect(page.locator('.fo-blk[data-coming="mark"]')).toHaveCount(2);
 		await expect(coming(page)).toHaveCount(0);
 		await expect(page.locator('.fo-blk[data-review="modified"]')).toHaveCount(1);
+		await page.evaluate("window.a.review.setOpen(true)");
+		await expect(page.locator('.fo-blk[data-coming~="modified"]')).toHaveCount(1);
+		await expect(rows(page)).toHaveCount(0);
+		await expect(rows(page)).toHaveCount(3);
+		await expect(coming(page)).toHaveCount(0);
+		// Those were pointed out.
+		await page.waitForTimeout(500);
+		await expect(page.locator(".fo-review-ring")).toHaveCount(0);
+	});
+
+	test("what was not on the screen is pointed out once it is", async ({
+		page,
+	}) => {
+		await open(page);
+		await page.evaluate(() => {
+			(window as any).a.setMarkdown(
+				Array.from({ length: 60 }, (_, i) => `Paragraph ${i}.`).join("\n\n"),
+			);
+		});
+		await page.evaluate(`window.propose((b, at) => {
+			b[at("Paragraph 1.")].content = [{ text: "Paragraph one." }];
+			b[at("Paragraph 55.")].content = [{ text: "Paragraph fifty-five." }];
+		})`);
+		const ring = page.locator(".fo-review-ring");
+		await expect(rows(page).first()).toBeVisible();
+		await page.waitForTimeout(500);
+		await expect(ring).toHaveCount(0);
+		await bar(page).getByRole("button", { name: "Next change" }).click();
+		await expect(ring).toHaveCount(1);
+		await expect(ring).toHaveCount(0);
+		await bar(page).getByRole("button", { name: "Next change" }).click();
+		await bar(page).getByRole("button", { name: "Next change" }).click();
+		await page.waitForTimeout(500);
+		await expect(ring).toHaveCount(0);
 	});
 });

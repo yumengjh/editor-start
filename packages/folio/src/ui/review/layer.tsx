@@ -17,6 +17,7 @@ import { Icons } from "../icons";
 import { shadowRuntime } from "../shadow";
 import { ModifiedBlock, PlainBlock } from "../versions/DiffBlocks";
 import { VersionIcons } from "../versions/icons";
+import { ReviewSign } from "./index";
 import { moves, type ReviewItem, type ReviewView } from "./session";
 
 export { ReviewSession } from "./session";
@@ -132,6 +133,31 @@ export const Row = memo(function Row({
 		if (asked !== null) take(asked);
 		return off;
 	}, [write, at, store]);
+	// It was not there while the places pulsed: pointed out once it is seen.
+	const [fresh, setFresh] = useState(false);
+	useEffect(() => {
+		const element = ref.current;
+		const session = review.getShown()?.session;
+		if (!element || own || !moves() || !session?.isNew(group)) return;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const observer = new IntersectionObserver(
+			([{ isIntersecting }]) => {
+				clearTimeout(timer);
+				if (isIntersecting)
+					timer = setTimeout(() => {
+						observer.disconnect();
+						review.getShown()?.session.notice(group);
+						setFresh(true);
+					}, 180);
+			},
+			{ rootMargin: "-10% 0px" },
+		);
+		observer.observe(element);
+		return () => {
+			clearTimeout(timer);
+			observer.disconnect();
+		};
+	}, [group, own, review]);
 	let said: ReactNode = why ? (by ? `${by}：${why}` : why) : null;
 	if (own && current && lead && !options.readOnly)
 		said = (
@@ -200,6 +226,13 @@ export const Row = memo(function Row({
 			<span className="fo-versions-mark" aria-hidden="true">
 				{MARKS[kind]}
 			</span>
+			{fresh ? (
+				<span
+					className="fo-review-ring"
+					aria-hidden="true"
+					onAnimationEnd={() => setFresh(false)}
+				/>
+			) : null}
 			{said ? (
 				<p
 					className={`fo-review-why${typeof said === "string" ? "" : " is-own"}`}
@@ -297,13 +330,56 @@ const DRAWN =
 
 /** As long as things move to their place, and how: quick at first. */
 const GLIDE = { duration: 340, easing: "cubic-bezier(0.22, 0.8, 0.3, 1)" };
+/** When changes appear by themselves: to be followed with the eyes. */
+const PART = { duration: 620, easing: "cubic-bezier(0.3, 0.9, 0.3, 1)" };
+
+/** Run it when the text has stopped moving, as after a page slid in; soon in any case. */
+export function whenStill(root: () => HTMLElement | null, run: () => void) {
+	let frame = 0;
+	let same = 0;
+	let was = "";
+	let since = 0;
+	const look = (now: number) => {
+		since ||= now;
+		const list = root()?.querySelector(".fo-blocks");
+		const box = list?.getBoundingClientRect();
+		const place = box ? `${Math.round(box.left)} ${Math.round(box.top)}` : "";
+		same = place && place === was ? same + 1 : 0;
+		was = place;
+		if (same >= 6 || now - since > 1500) run();
+		else frame = requestAnimationFrame(look);
+	};
+	frame = requestAnimationFrame(look);
+	return () => cancelAnimationFrame(frame);
+}
+
+/** Those of the blocks that are on the screen, by more than an edge. */
+export function inSight(root: HTMLElement | null, ids: Iterable<string>) {
+	const found = new Set<string>();
+	const list = root?.querySelector<HTMLElement>(".fo-blocks");
+	if (!list) return found;
+	const wanted = new Set(ids);
+	const port = scrolledIn(list);
+	const [top, bottom] = [
+		Math.max(port.top, 0),
+		Math.min(port.bottom, window.innerHeight),
+	];
+	for (const element of list.querySelectorAll<HTMLElement>("[data-coming]")) {
+		const box = element.getBoundingClientRect();
+		const id = element.dataset.blockId;
+		if (id && wanted.has(id) && box.bottom > top + 20 && box.top < bottom - 20)
+			found.add(id);
+	}
+	return found;
+}
 
 /**
  * Change what is drawn, and let it be seen: what stays slides to its new
  * place, what is new comes up in the gap. Only by transform, opacity and one
  * filter, so nothing is laid out while it moves.
  */
-export function glide(root: HTMLElement, change: () => void) {
+export function glide(root: HTMLElement, change: () => void, slow = false) {
+	const pace = slow ? PART : GLIDE;
 	const list = root.querySelector<HTMLElement>(".fo-blocks");
 	if (!list || !moves() || typeof list.animate !== "function") return change();
 	const scroller = list.closest<HTMLElement>("[data-scroller]");
@@ -337,15 +413,15 @@ export function glide(root: HTMLElement, change: () => void) {
 			if (element.matches(".fo-review-row") || !by)
 				element.animate(
 					[
-						{ opacity: 0, transform: "translateY(-10px) scale(0.98)" },
+						{ opacity: 0, transform: "translateY(-14px) scale(0.95)" },
 						{
 							opacity: 0,
-							transform: "translateY(-8px) scale(0.98)",
+							transform: "translateY(-12px) scale(0.95)",
 							offset: 0.2,
 						},
 						{ opacity: 1, transform: "none" },
 					],
-					GLIDE,
+					pace,
 				);
 			continue;
 		}
@@ -353,17 +429,17 @@ export function glide(root: HTMLElement, change: () => void) {
 		if (Math.abs(moved) >= 1)
 			element.animate(
 				[{ transform: `translateY(${moved}px)` }, { transform: "none" }],
-				GLIDE,
+				pace,
 			);
 		const row = element.matches(".fo-review-row");
 		if (row && !old.element.matches(".fo-review-row"))
 			// The text turns into what it would be, out of a light mist.
 			element.querySelector(".fo-versions-row-body")?.animate(
 				[
-					{ opacity: 0.25, filter: "blur(4px)" },
+					{ opacity: 0.15, filter: "blur(7px)" },
 					{ opacity: 1, filter: "blur(0)" },
 				],
-				{ duration: 420, easing: "ease-out" },
+				{ duration: slow ? 800 : 420, easing: "ease-out" },
 			);
 	}
 }
@@ -658,7 +734,7 @@ export function Bar({ view }: { view: ReviewView }) {
 					<DecideButton accepted label={t("review.accept")} count={count}>
 						<VersionIcons.Check size={18} />
 					</DecideButton>
-					{count > 1 && !typing ? <HoldTip /> : null}
+					{typing ? <ReviewSign /> : count > 1 ? <HoldTip /> : null}
 				</>
 			)}
 		</div>

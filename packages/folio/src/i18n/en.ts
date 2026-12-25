@@ -402,6 +402,9 @@ export const en = {
 		changed: "This was edited since; accepting replaces what is above",
 		changedRemoval: "Would remove what is above, which was edited since",
 		gone: "The original is gone; accepting adds this here",
+		reviewing: "Reviewing",
+		marking: "Reviewing · what you write is marked",
+		over: "Back to writing, nothing is marked",
 		me: "Me",
 		addNote: "Add a note (optional)",
 		records: {

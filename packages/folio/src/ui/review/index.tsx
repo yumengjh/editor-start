@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useEditor, useRuntime } from "../context";
 import type { ShownRecords, ShownReview } from "./host";
 
@@ -12,8 +12,51 @@ export function useReview(): ShownReview | null {
 	);
 }
 
+/** That what is written now is marked, or at least that changes are shown: said while one writes. */
+export function ReviewSign() {
+	const { t } = useRuntime();
+	const view = useReview()?.view;
+	if (!view?.reviewing) return null;
+	return (
+		<output className="fo-review-tip fo-review-sign">
+			{t(view.marking ? "review.marking" : "review.reviewing")}
+		</output>
+	);
+}
+
+/** As long as it says that one just writes again. */
+const OVER_MS = 2400;
+
+/** The last one was decided, or they were put away. */
+function ReviewOver() {
+	const { t } = useRuntime();
+	const marking = useReview()?.view.marking ?? false;
+	const was = useRef(marking);
+	const [over, setOver] = useState(false);
+	useEffect(() => {
+		const ended = was.current && !marking;
+		was.current = marking;
+		setOver(ended);
+		if (!ended) return;
+		const timer = setTimeout(() => setOver(false), OVER_MS);
+		return () => clearTimeout(timer);
+	}, [marking]);
+	return over ? (
+		<output className="fo-review-tip fo-review-over">{t("review.over")}</output>
+	) : null;
+}
+
 /** The buttons to go through the changes, while there are some. */
 export function ReviewControls() {
+	return (
+		<>
+			<ReviewButtons />
+			<ReviewOver />
+		</>
+	);
+}
+
+function ReviewButtons() {
 	const review = useReview();
 	const mode = useEditor((s) => s.mode);
 	if (!review?.view.bar || !review.view.groups.length) return null;

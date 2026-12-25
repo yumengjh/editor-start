@@ -403,6 +403,9 @@ export const zh: Messages = {
 		changed: "这一段后来改过，接受会换掉上面的内容",
 		changedRemoval: "想删掉上面这一段，但它后来改过",
 		gone: "原来的那一段已经没有了，接受会加在这里",
+		reviewing: "对照中",
+		marking: "对照中 · 你写的会标出来",
+		over: "已回到普通编辑，写的不再标出",
 		me: "我",
 		addNote: "加备注（可以不写）",
 		records: {
