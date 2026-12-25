@@ -1816,6 +1816,70 @@
 	outline: 2px solid var(--ui-accent);
 }
 
+/* An island where the keyboard's toolbar is while one writes. */
+.folio[data-skin="float-glass"] > .fo-review-bar {
+	bottom: calc(14px + var(--ui-safe-bottom));
+	gap: 0;
+	height: 44px;
+	padding: 0 2px;
+	border: 0;
+	border-radius: 22px;
+	background: var(--ui-glass);
+	box-shadow: var(--fg-island);
+	-webkit-backdrop-filter: var(--ui-blur);
+	backdrop-filter: var(--ui-blur);
+	font-family: var(--ui-font);
+	animation: float-glass-fade 0.18s;
+}
+.folio[data-skin="float-glass"] .fo-review-bar .fo-icon-btn {
+	min-width: 44px;
+	height: 40px;
+	border-radius: 20px;
+	color: var(--ui-ink);
+}
+.folio[data-skin="float-glass"] .fo-review-bar .fo-segmented {
+	margin-inline: 2px;
+	padding: 0;
+	background: none;
+}
+.folio[data-skin="float-glass"] .fo-review-bar .fo-segmented button {
+	min-width: 68px;
+	height: 40px;
+	border-radius: 20px;
+	font-size: 15px;
+}
+.folio[data-skin="float-glass"] .fo-review-bar .fo-segmented button.on {
+	background: var(--ui-fill);
+	box-shadow: none;
+}
+.folio[data-skin="float-glass"] .fo-review-bar .fo-review-accept {
+	color: var(--fo-ver-add);
+}
+.folio[data-skin="float-glass"] .fo-review-bar .fo-review-reject {
+	color: var(--ui-danger);
+}
+.folio[data-skin="float-glass"] .fo-review-bar svg {
+	width: 21px;
+	height: 21px;
+}
+.folio[data-skin="float-glass"] .fo-review-bar > .fo-text-btn {
+	gap: 7px;
+	height: 40px;
+	padding: 0 16px 0 13px;
+	border-radius: 20px;
+	background: none;
+	color: var(--ui-ink);
+	font-size: 15px;
+}
+.folio[data-skin="float-glass"] .fo-review-count {
+	color: var(--ui-soft);
+	font-size: 14px;
+}
+.folio[data-skin="float-glass"] .fo-review-row-tools {
+	border-radius: 16px;
+	background: var(--ui-solid);
+	box-shadow: var(--ui-shadow);
+}
 :is(.folio, .folio-layer)[data-skin="float-glass"] .fo-load-card {
 	gap: 10px;
 	min-height: 44px;
@@ -2785,6 +2849,19 @@
 }
 .folio[data-skin="float-glass"] .fo-versions-row-restore {
 	background: var(--ui-fill);
+}
+/* The same changes among the text (editor.review): one frame around all of a
+   group, and no tint under words that have their own. */
+.folio[data-skin="float-glass"] .fo-review-row {
+	border-radius: 8px;
+}
+.folio[data-skin="float-glass"] .fo-review-row.is-current {
+	outline: none;
+}
+.folio[data-skin="float-glass"] .fo-review-row.is-modified:not(.is-split) {
+	border-radius: 0;
+	background: none;
+	box-shadow: inset 3px 0 0 var(--fo-ver-mod);
 }
 .folio[data-skin="float-glass"] .fo-versions-badge {
 	height: 22px;

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { diffBlock, diffInline, diffText, type TextEdit } from "./inlineDiff";
+import {
+	diffBlock,
+	diffInline,
+	diffLines,
+	diffText,
+	type TextEdit,
+} from "./inlineDiff";
 
 function project(edits: TextEdit[], ignored: "insert" | "delete"): string {
 	return edits
@@ -118,24 +124,24 @@ describe("diffInline", () => {
 	});
 
 	it("absorbs short equalities between changes in the display diff", () => {
-		const before = [{ text: "AXbYC", marks: { bold: true as const } }];
-		const after = [{ text: "AUbVC", marks: { bold: true as const } }];
+		const before = [{ text: "甲子丑寅乙", marks: { bold: true as const } }];
+		const after = [{ text: "甲卯丑辰乙", marks: { bold: true as const } }];
 		const edits = diffInline(before, after);
 		expect(
 			edits.filter(({ kind }) => kind === "equal").map(({ text }) => text),
-		).toEqual(["A", "C"]);
+		).toEqual(["甲", "乙"]);
 		expect(
 			edits
 				.filter(({ kind }) => kind === "delete")
 				.map(({ text }) => text)
 				.join(""),
-		).toBe("XbY");
+		).toBe("子丑寅");
 		expect(
 			edits
 				.filter(({ kind }) => kind === "insert")
 				.map(({ text }) => text)
 				.join(""),
-		).toBe("UbV");
+		).toBe("卯丑辰");
 		expect(
 			edits.every((edit) => edit.kind !== "format" && edit.marks?.bold),
 		).toBe(true);
@@ -143,12 +149,37 @@ describe("diffInline", () => {
 
 	it("keeps format changes between nearby text edits", () => {
 		const edits = diffInline(
-			[{ text: "XbY" }],
-			[{ text: "U" }, { text: "b", marks: { italic: true } }, { text: "V" }],
+			[{ text: "子丑寅" }],
+			[{ text: "卯" }, { text: "丑", marks: { italic: true } }, { text: "辰" }],
 		);
 		expect(edits.filter((edit) => edit.kind === "format")).toEqual([
-			{ kind: "format", text: "b", before: undefined, after: { italic: true } },
+			{
+				kind: "format",
+				text: "丑",
+				before: undefined,
+				after: { italic: true },
+			},
 		]);
+	});
+
+	it("changes a word as a whole, what goes before what comes", () => {
+		const edits = diffInline(
+			[{ text: "The meeting is next week." }],
+			[{ text: "The meeting is on Friday." }],
+		);
+		expect(edits.map(({ kind }) => kind)).toEqual([
+			"equal",
+			...edits.filter(({ kind }) => kind === "delete").map(() => "delete"),
+			...edits.filter(({ kind }) => kind === "insert").map(() => "insert"),
+			"equal",
+		]);
+		const said = (of: string) =>
+			edits
+				.filter(({ kind }) => kind === of)
+				.map(({ text }) => text)
+				.join("");
+		expect(said("delete")).toBe("next week");
+		expect(said("insert")).toBe("on Friday");
 	});
 });
 
@@ -243,5 +274,49 @@ describe("diffBlock", () => {
 			},
 			{ kind: "added", row: 1, column: 0, after: [{ text: "A" }] },
 		]);
+	});
+});
+
+describe("diffLines", () => {
+	const lines = (before: string, after: string) =>
+		diffLines(before, after).map(
+			({ kind, edits }) =>
+				`${{ equal: " ", delete: "-", insert: "+" }[kind]}${edits.map(({ text }) => text).join("")}`,
+		);
+
+	it("compares whole lines", () => {
+		expect(lines("a\nb\nc", "a\nx y\nc\nd")).toEqual([
+			" a",
+			"-b",
+			"+x y",
+			" c",
+			"+d",
+		]);
+		expect(lines("a", "a")).toEqual([" a"]);
+		expect(lines("", "a")).toEqual(["-", "+a"]);
+	});
+
+	it("gives both texts back, whatever they are", () => {
+		let seed = 7;
+		const random = (n: number) => {
+			seed = (seed * 48271) % 2147483647;
+			return seed % n;
+		};
+		const text = () =>
+			Array.from(
+				{ length: random(9) },
+				() => ["", "a", "b", "let x = 1;", "let y = 1;", "好"][random(6)],
+			).join("\n");
+		for (let i = 0; i < 500; i++) {
+			const [before, after] = [text(), text()];
+			const all = lines(before, after);
+			const side = (without: string) =>
+				all
+					.filter((line) => line[0] !== without)
+					.map((line) => line.slice(1))
+					.join("\n");
+			expect(side("+")).toBe(before);
+			expect(side("-")).toBe(after);
+		}
 	});
 });

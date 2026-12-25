@@ -1,0 +1,457 @@
+import {
+	memo,
+	type KeyboardEvent as ReactKeyboardEvent,
+	type ReactNode,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+} from "react";
+import { flushSync } from "react-dom";
+import type { Block } from "../../model/types";
+import type { ReviewLook } from "../../review/types";
+import { RuntimeContext, useEditor, useRuntime } from "../context";
+import { keepCaret } from "../domView";
+import { Icons } from "../icons";
+import { shadowRuntime } from "../shadow";
+import { ModifiedBlock, PlainBlock } from "../versions/DiffBlocks";
+import { VersionIcons } from "../versions/icons";
+import type { ReviewItem, ReviewView } from "./session";
+
+export { ReviewSession } from "./session";
+
+const MARKS = { added: "+", removed: "−", modified: "~", moved: "↕" };
+/** Holding the button that long means all of them. */
+const HOLD_MS = 500;
+const EDITABLE =
+	"input, textarea, select, [contenteditable]:not([contenteditable=false])";
+
+/** The nearest box the row can be scrolled in. */
+function scrolledIn(element: HTMLElement) {
+	const own = element.closest<HTMLElement>("[data-scroller]");
+	if (own) return own.getBoundingClientRect();
+	return { top: 0, bottom: window.innerHeight };
+}
+
+/** Where a row is drawn: in place of its block, where the block leaves, or between blocks. */
+export type RowPlace = "own" | "leaves" | "between";
+
+interface RowProps {
+	item: ReviewItem;
+	/** The block it is drawn at. */
+	at: string;
+	place: RowPlace;
+	/** Its number in a numbered list. */
+	ordinal: number;
+	current: boolean;
+	go: number;
+}
+
+/** One proposed change, in the text. */
+export const Row = memo(function Row({
+	item,
+	at,
+	place,
+	ordinal,
+	current,
+	go,
+}: RowProps) {
+	const runtime = useRuntime();
+	const { t, options, review } = runtime;
+	const ref = useRef<HTMLDivElement>(null);
+	const { fit, change, kind, set, first, last, group } = item;
+	// The buttons are where the change ends up.
+	const lead = first && place !== "leaves";
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `go` asks for it again
+	useLayoutEffect(() => {
+		const element = ref.current;
+		if (!element || !current || !lead) return;
+		if (!review.getShown()?.session.arrive()) return;
+		const { activeElement } = document;
+		if (!activeElement?.matches(EDITABLE))
+			element.focus({ preventScroll: true });
+		const box = element.getBoundingClientRect();
+		const port = scrolledIn(element);
+		// The bar is at the bottom.
+		if (box.top < port.top + 60 || box.bottom > port.bottom - 90)
+			element.scrollIntoView({ block: "center", behavior: "instant" });
+	}, [current, lead, go]);
+
+	const plain = (block: Block | undefined) =>
+		block ? <PlainBlock block={block} index={0} ordinal={ordinal} /> : null;
+
+	const notes: string[] = [];
+	if (fit.state === "conflict")
+		notes.push(t(change.after ? "review.changed" : "review.changedRemoval"));
+	else if (fit.state === "gone") notes.push(t("review.gone"));
+	else if (fit.state === "adjusted") notes.push(t("review.adjusted"));
+	if (place === "leaves") notes.push(t("review.leaves"));
+	else if (change.moved && fit.state !== "gone")
+		notes.push(t("review.arrives"));
+
+	let body: ReactNode;
+	if (place === "leaves") body = plain(fit.before);
+	// The block itself is right above; what it was told to say is what is new.
+	else if (fit.state === "conflict" && !change.after) body = null;
+	else if (fit.state === "gone") body = plain(fit.after);
+	else if (kind === "modified" && fit.before && fit.after)
+		body = (
+			<ModifiedBlock
+				before={fit.before}
+				after={fit.after}
+				index={0}
+				ordinal={ordinal}
+			/>
+		);
+	else body = plain(fit.after ?? fit.before);
+
+	const why = current && lead ? change.why : undefined;
+	return (
+		// biome-ignore lint/a11y/useSemanticElements: a group of what changed, not of fields
+		// biome-ignore lint/a11y/useKeyWithClickEvents: with the keyboard one goes through them by ⌥ ↑ and ⌥ ↓ (see Bar)
+		<div
+			ref={ref}
+			role="group"
+			aria-label={t(`versions.status.${kind}`)}
+			className={`fo-versions-row fo-review-row is-${kind}${current ? " is-current" : ""}`}
+			data-review-at={at}
+			data-review-place={place}
+			data-review-state={fit.state}
+			data-part={
+				first === last
+					? first
+						? undefined
+						: "middle"
+					: first
+						? "first"
+						: "last"
+			}
+			tabIndex={-1}
+			onPointerDown={(e) => e.stopPropagation()}
+			onMouseDown={(e) => {
+				// The row takes the focus, for its keys; not the text around it.
+				e.stopPropagation();
+			}}
+			onClick={(e) => {
+				e.stopPropagation();
+				review.getShown()?.session.goTo(group, false);
+			}}
+		>
+			<span className="fo-versions-mark" aria-hidden="true">
+				{MARKS[kind]}
+			</span>
+			{why ? (
+				<p className="fo-review-why">{set.by ? `${set.by}：${why}` : why}</p>
+			) : null}
+			{notes.length ? (
+				<div className="fo-versions-badges">
+					{notes.map((note) => (
+						<span key={note} className="fo-versions-badge">
+							{note}
+						</span>
+					))}
+				</div>
+			) : null}
+			{body ? (
+				<div className="fo-versions-row-body">
+					<RuntimeContext.Provider value={shadowRuntime(runtime)}>
+						{body}
+					</RuntimeContext.Provider>
+				</div>
+			) : null}
+			{lead && !options.readOnly ? (
+				<div className="fo-review-row-tools">
+					<button
+						type="button"
+						className="fo-icon-btn sm"
+						title={t("review.reject")}
+						aria-label={t("review.reject")}
+						onClick={(e) => {
+							e.stopPropagation();
+							review.decide(false, group);
+						}}
+					>
+						<VersionIcons.Close size={15} />
+					</button>
+					<button
+						type="button"
+						className="fo-icon-btn sm"
+						title={t("review.accept")}
+						aria-label={t("review.accept")}
+						onClick={(e) => {
+							e.stopPropagation();
+							review.decide(true, group);
+						}}
+					>
+						<VersionIcons.Check size={15} />
+					</button>
+				</div>
+			) : null}
+		</div>
+	);
+});
+
+/** A changed block as it would be, without marks but for one in the margin. */
+export const AfterRow = memo(function AfterRow({
+	item,
+	block,
+	at,
+	ordinal,
+}: {
+	item: ReviewItem;
+	block: Block;
+	at: string;
+	ordinal: number;
+}) {
+	const runtime = useRuntime();
+	return (
+		// biome-ignore lint/a11y/noStaticElementInteractions: a way to what changed; the buttons of the bar go there as well
+		// biome-ignore lint/a11y/useKeyWithClickEvents: as above
+		<div
+			className={`fo-review-after is-${item.kind}`}
+			data-review-at={at}
+			data-review-place={block.id === at ? "own" : "between"}
+			onPointerDown={(e) => e.stopPropagation()}
+			onMouseDown={(e) => e.stopPropagation()}
+			onClick={(e) => {
+				e.stopPropagation();
+				keepPlace(e.currentTarget, () =>
+					runtime.review.getShown()?.session.goTo(item.group, false),
+				);
+			}}
+		>
+			<RuntimeContext.Provider value={shadowRuntime(runtime)}>
+				<PlainBlock block={block} index={0} ordinal={ordinal} />
+			</RuntimeContext.Provider>
+		</div>
+	);
+});
+
+/** What stands for a block of the document; what is new next to it does not. */
+const DRAWN =
+	".fo-blk[data-block-id], [data-review-at]:not([data-review-place=between])";
+
+/** Change how the text is shown while what is being read stays where it is. */
+function keepPlace(within: HTMLElement, change: () => void) {
+	const root = within.closest<HTMLElement>(".folio");
+	const list = root?.querySelector<HTMLElement>(".fo-blocks");
+	if (!root || !list) return change();
+	const port = scrolledIn(list);
+	const idOf = (element: HTMLElement) =>
+		element.dataset.blockId ?? element.dataset.reviewAt;
+	const drawn = () =>
+		[...list.querySelectorAll<HTMLElement>(DRAWN)].filter(
+			(element) => !element.parentElement?.closest("[data-review-at]"),
+		);
+	const seen = drawn()
+		.map((element) => ({
+			id: idOf(element),
+			box: element.getBoundingClientRect(),
+		}))
+		.filter(({ box }) => box.bottom > port.top + 60 && box.top < port.bottom);
+	flushSync(change);
+	const now = new Map(drawn().map((element) => [idOf(element), element]));
+	for (const { id, box } of seen) {
+		const element = now.get(id);
+		if (!element) continue;
+		const moved = element.getBoundingClientRect().top - box.top;
+		const scroller = list.closest<HTMLElement>("[data-scroller]");
+		if (scroller) scroller.scrollTop += moved;
+		else window.scrollBy(0, moved);
+		return;
+	}
+}
+
+/** A press decides on one, holding it on all that are left. */
+function DecideButton({
+	accepted,
+	label,
+	many,
+	children,
+}: {
+	accepted: boolean;
+	label: string;
+	many: boolean;
+	children: ReactNode;
+}) {
+	const { review, t } = useRuntime();
+	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+	const held = useRef(false);
+	const stop = () => clearTimeout(timer.current);
+	useEffect(() => () => clearTimeout(timer.current), []);
+	const title = many
+		? `${label}（${t(accepted ? "review.holdAccept" : "review.holdReject")}）`
+		: label;
+	return (
+		<button
+			type="button"
+			className={`fo-icon-btn fo-review-${accepted ? "accept" : "reject"}`}
+			title={title}
+			aria-label={label}
+			onPointerDown={() => {
+				held.current = false;
+				stop();
+				if (!many) return;
+				timer.current = setTimeout(() => {
+					held.current = true;
+					review.decide(accepted, "all");
+				}, HOLD_MS);
+			}}
+			onPointerUp={stop}
+			onPointerLeave={stop}
+			onPointerCancel={stop}
+			onContextMenu={(e) => e.preventDefault()}
+			onClick={() => {
+				if (held.current) held.current = false;
+				else review.decide(accepted, null);
+			}}
+		>
+			{children}
+		</button>
+	);
+}
+
+/** Going through the changes, at the bottom of the editor. */
+export function Bar({ view }: { view: ReviewView }) {
+	const { t, options, review, root, mac } = useRuntime();
+	const typing = useEditor((s) => s.activeId !== null);
+	const { groups, index, open, look, temporary } = view;
+	const count = groups.length;
+
+	useEffect(() => {
+		const element = root.current;
+		if (!element || !open) return;
+		const onKeyDown = (event: KeyboardEvent) => {
+			const { target, key, altKey, shiftKey } = event;
+			if (event.defaultPrevented || !(target instanceof HTMLElement)) return;
+			// In text these keys are for the text.
+			if (target.closest(EDITABLE) || target.closest(".fo-versions")) return;
+			const mod = mac ? event.metaKey : event.ctrlKey;
+			if (key === "Escape" && !target.closest("[role=dialog]")) review.leave();
+			else if (altKey && !mod && key === "ArrowDown") review.next();
+			else if (altKey && !mod && key === "ArrowUp") review.previous();
+			else if (mod && !altKey && key === "Enter") review.accept(shiftKey);
+			else if (mod && !altKey && (key === "Backspace" || key === "Delete"))
+				review.reject(shiftKey);
+			else return;
+			event.preventDefault();
+			event.stopPropagation();
+		};
+		element.addEventListener("keydown", onKeyDown, true);
+		return () => element.removeEventListener("keydown", onKeyDown, true);
+	}, [root, review, open, mac]);
+
+	const alt = mac ? "⌥" : "Alt+";
+	const attributes = {
+		className: "fo-review-bar",
+		// On a phone the keyboard's toolbar has this place.
+		"data-typing": typing ? "" : undefined,
+		onMouseDown: keepCaret,
+		onKeyDown: (e: ReactKeyboardEvent) => {
+			if (e.key === "Enter" || e.key === " ") e.stopPropagation();
+		},
+	};
+	if (!open)
+		return (
+			// biome-ignore lint/a11y/noStaticElementInteractions: only keeps the caret in the text
+			<div {...attributes} data-closed="">
+				<button
+					type="button"
+					className="fo-text-btn"
+					title={t("review.show")}
+					aria-label={t("review.showCount", { count })}
+					onClick={() => review.setOpen(true)}
+				>
+					<VersionIcons.Compare size={17} />
+					{count}
+				</button>
+			</div>
+		);
+	const see = (element: HTMLElement, next: ReviewLook) => {
+		// To read it all; what is being written would stay as it is.
+		const { activeElement } = document;
+		if (activeElement instanceof HTMLElement && activeElement.matches(EDITABLE))
+			activeElement.blur();
+		keepPlace(element, () => review.setLook(next));
+	};
+	if (look !== "diff")
+		return (
+			<div {...attributes} role="toolbar" aria-label={t("review.title")}>
+				<div className="fo-segmented">
+					{(["before", "diff", "after"] as const).map((each) => (
+						<button
+							key={each}
+							type="button"
+							className={look === each ? "on" : ""}
+							aria-pressed={look === each}
+							onClick={(e) => see(e.currentTarget, each)}
+						>
+							{t(`review.look.${each}`)}
+						</button>
+					))}
+				</div>
+			</div>
+		);
+	const leave = t(temporary ? "review.end" : "review.hide");
+	return (
+		<div {...attributes} role="toolbar" aria-label={t("review.title")}>
+			<button
+				type="button"
+				className="fo-icon-btn"
+				title={`${leave}  Esc`}
+				aria-label={leave}
+				onClick={() => review.leave()}
+			>
+				<VersionIcons.ChevronDown size={18} />
+			</button>
+			<button
+				type="button"
+				className="fo-icon-btn"
+				title={t("review.preview")}
+				aria-label={t("review.preview")}
+				onClick={(e) => see(e.currentTarget, "after")}
+			>
+				<Icons.Eye size={18} />
+			</button>
+			<span className="fo-review-sep" />
+			<button
+				type="button"
+				className="fo-icon-btn fo-review-prev"
+				disabled={count < 2}
+				title={`${t("versions.prevChange")}  ${alt}↑`}
+				aria-label={t("versions.prevChange")}
+				onClick={() => review.previous()}
+			>
+				<VersionIcons.ChevronUp size={18} />
+			</button>
+			<output className="fo-review-count">
+				{t("versions.position", { current: index + 1, total: count })}
+			</output>
+			<button
+				type="button"
+				className="fo-icon-btn fo-review-next"
+				disabled={count < 2}
+				title={`${t("versions.nextChange")}  ${alt}↓`}
+				aria-label={t("versions.nextChange")}
+				onClick={() => review.next()}
+			>
+				<VersionIcons.ChevronDown size={18} />
+			</button>
+			{options.readOnly ? null : (
+				<>
+					<span className="fo-review-sep" />
+					<DecideButton
+						accepted={false}
+						label={t("review.reject")}
+						many={count > 1}
+					>
+						<VersionIcons.Close size={18} />
+					</DecideButton>
+					<DecideButton accepted label={t("review.accept")} many={count > 1}>
+						<VersionIcons.Check size={18} />
+					</DecideButton>
+				</>
+			)}
+		</div>
+	);
+}

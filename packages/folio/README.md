@@ -744,6 +744,7 @@ ESM 构建（`@yumg/yueditor`、`@yumg/yueditor/react`）把较重的部分拆�
 | --- | --- | --- |
 | 版本控制器（自动保存、IndexedDB） | 挂载后立即开始；此前调用 `saveVersion()` 等方法会等它下载完 | `versions: false` |
 | 版本历史面板与对比 | 第一次打开历史时；鼠标移到历史按钮上会提前下载 | 不打开历史 |
+| 审阅改动 | 第一次调用 `editor.review.show()`，或在历史里点“逐处恢复”时 | 不用就不下载 |
 | 虚拟滚动 | 默认超过 200 块空闲时提前下载，超过 300 块启用 | `virtualize: false`，或始终未达到下载条件 |
 | 源码与双栏视图 | 首次进入时下载。默认在模式按钮悬停或聚焦时提前下载，也可配置为空闲提前下载 | 始终未进入源码和双栏模式，且未触发提前下载 |
 | 大文档源码编辑器（CodeMirror） | 默认超过 1,000 块时，进入源码或双栏模式会下载，悬停或聚焦模式按钮可提前下载 | `virtualSource: false`，或始终未达到下载条件 |
@@ -1168,6 +1169,7 @@ React 中通过 `ref` 获取，原生用法由 `createEditor` 返回（另有 `u
 | `selectAll()` | 选中整篇的所有块，和连按两次 `Ctrl/⌘ + A` 相同；键盘会收起，手机上工具栏换成复制、删除等。只在所见即所得和分栏模式下有效，只读时不起作用 |
 | `saveVersion(name?)`、`listVersions()`、`openHistory()`、`restoreVersion(id)` | 版本历史：保存版本（可命名）、列出版本（新的在前）、打开历史面板、恢复版本（算一个撤销步骤；文档已经和这个版本相同时返回 `false`）。关闭了版本历史时，异步方法都会 reject |
 | `updateVersion(id, { name?, note?, pinned? })`、`deleteVersion(id)`、`exportVersion(id)` | 管理版本：命名、备注、保留（空字符串清除名称或备注；返回更新后的版本，不存在时为 `undefined`），删除任意版本，把版本导出为 Markdown 文本 |
+| `review` | 把提议的改动显示在正文里，一处一处接受或拒绝，见[审阅改动](#审阅改动) |
 | `subscribe(listener)` | 监听文档变化，`listener(change)` 的参数与 `onChange` 相同；返回取消函数 |
 | `store` | 底层 `EditorStore`，需要更细的控制时使用 |
 
@@ -1217,6 +1219,7 @@ createEditor(el, {
   - **单栏**：新增的块标绿、`+`，删除的块标红并加删除线、`−`，修改的块标 `~` 并在行内标出增删。
   - 两种布局里，属性变化（标题级别、待办勾选、代码语言、单元格的合并和背景色等）显示为标签，表格标出变化的单元格；连续未变化的块折叠成一行，可以展开；勾选“仅看改动”则完全隐藏未变化的块。用“上一处 / 下一处”或 `Alt/⌥+↑/↓` 在改动之间跳转。
 - **恢复**：“恢复此版本”把整篇文档恢复成这个版本，算一个撤销步骤，撤销一次就回到恢复之前。和当前文档对比时，每个改动的块上还有“恢复此块”：放回删掉的块，把修改过的块恢复原样，删掉新加的块，把移动过的块放回原处。
+- **逐处恢复**：双栏和单栏的顶部有“逐处恢复”，手机上在版本的“⋯”里。历史面板收起，和这个版本不同的地方直接显示在正文里，一处一处接受或拒绝，中间可以照常写字。接受一处是一个撤销步骤。见[审阅改动](#审阅改动)。
 - **只读**：`readOnly` 时可以查看、对比和导出版本，不能保存、恢复、命名、保留或删除。
 
 ```ts
@@ -1227,6 +1230,47 @@ const markdown = await editor.exportVersion(version.id);
 await editor.restoreVersion(version.id);
 await editor.deleteVersion(versions[versions.length - 1].id);
 ```
+
+### 审阅改动
+
+别人（一个 AI 助手、一位同事、一个旧版本）提议的改动，直接显示在正文里：红的是要删的，绿的是要加的，黄的改过，蓝的换了位置，左边另有 `−` `+` `~` `↕`。没接受之前文档不变，`getBlocks()`、导出和同步里都没有它们。
+
+```ts
+import { makeChanges } from "@yumg/yueditor/review";
+
+const before = editor.getBlocks();
+const after = await assistant.rewrite(before); // 没改的块保持原来的 id
+
+await editor.review.show(
+	[{ id: "request-1", by: "写作助手", changes: makeChanges(before, after) }],
+	{
+		onDecide: ({ set, changes, accepted }) => report(set, changes, accepted),
+	},
+);
+```
+
+| `editor.review` | 说明 |
+| --- | --- |
+| `show(sets, options?)` | 显示几组改动，换掉正在显示的。再次调用时停在原来看的那一处，展开还是收起也不变；已经决定过的由宿主从 `sets` 里拿掉 |
+| `close()` | 全部拿掉，不算决定 |
+| `next()`、`previous()` | 下一处、上一处，滚动过去 |
+| `accept(all?)`、`reject(all?)` | 接受、拒绝当前这一处；`true` 是全部 |
+| `setOpen(open)` | 展开，或收起成边上的彩条 |
+| `setLook(look)` | `"after"`：假设全部接受以后的样子；`"before"`：现在的样子；`"diff"`：回到对照。只是看，不算决定 |
+| `leave()` | 返回键该做的事：看改前改后时先回到对照；收起；`temporary` 的则结束 |
+| `getState()`、`subscribe(listener)` | `{ open, look, count, index, conflict }`，没有时为 `null`；手机 app 用它接上返回键 |
+
+`options`：`open`（默认 `true`；`false` 时先收起）、`temporary`（离开就结束，不留彩条）、`bar`（`false` 时不显示底部的按钮，宿主自己画）、`onDecide`（`accepted` 为 `null` 表示撤销了，重新等人决定）。
+
+- **一处是什么**：改过的、移动过的块各算一处；连在一起的删和加算一处。改动自己的 `why` 显示在当前这一处的上面，当作纯文本，不解析。
+- **改前和改后**：底部的眼睛按钮换成不带标记的全文，在「改前」「对照」「改后」之间切换，正在看的地方不动，只在页边留一条彩条。「改后」就是全部接受的结果，后来改过原文、合不了的不算在内。点一下改过的段落，回到那一处的对照。
+- **按钮**：底部是收起、改前改后、上一处、下一处、拒绝、接受，按住拒绝或接受是全部。用鼠标时，指着的那一处右边也有。手机上开始写字后底部的按钮让开。
+- **键盘**：`Alt/⌥ + ↑/↓` 换一处，`Ctrl/⌘ + Enter` 接受，`Ctrl/⌘ + Backspace` 拒绝，加 `Shift` 是全部，`Esc` 收起。光标在正文里时，这些键还是正文的。
+- **撤销**：接受一次（全部接受也是一次）是一个撤销步骤；撤销后这些改动重新出现。
+- **后来又改了原文**：改的是别的字，两边合在一起，标“已按后来的改动调整”；改的是同样的字，现在的内容留在上面，提议显示在下面，要单独接受，“全部接受”会跳过它。正在写的那一块不会被换成对照，离开后才显示。
+- **只读**时只能看。
+
+`@yumg/yueditor/review` 不碰页面，在 Node 和 Web Worker 里也能用：`makeChanges(before, after)`、`applyChanges(blocks, changes, chosen?)`、`fitChange(change, current)`（现在还合不合适）、`mergeBlock`（一块的三方合并）；`keepIds(before, after)` 给重新解析的 Markdown 找回没改的块的 id，否则整篇都会算作改动。改动是普通的 JSON，可以存起来，以后在别的设备上再决定。
 
 ### 存进自己的数据库
 

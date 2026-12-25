@@ -3,6 +3,9 @@ export const MOUNTED_BLOCKS = ":scope > .fo-blk, :scope > ul > li > .fo-blk";
 
 export function blockIdAtNode(root: HTMLElement, node: Node | null) {
 	const element = node instanceof Element ? node : node?.parentElement;
+	// What a proposed change draws is at a block of the document.
+	const row = element?.closest<HTMLElement>("[data-review-at]");
+	if (row && root.contains(row)) return row.dataset.reviewAt ?? null;
 	const block = element?.closest<HTMLElement>(".fo-blk[data-block-id]");
 	return block && root.contains(block) ? (block.dataset.blockId ?? null) : null;
 }

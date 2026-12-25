@@ -1,5 +1,6 @@
 import { serializeMarkdown } from "../../markdown";
 import type { Block } from "../../model/types";
+import { makeChanges, type ReviewChange } from "../../review/changes";
 import type { EditorChange, EditorStore } from "../../store/store";
 import type { BlockChange } from "../diff";
 import { createRestorePlan } from "../restore";
@@ -89,6 +90,8 @@ export interface VersionController {
 	 * added one. Resolves false when the comparison is out of date.
 	 */
 	restoreChange(comparison: Comparison, change: BlockChange): Promise<boolean>;
+	/** What would restore a version, to accept one by one; empty when nothing would. */
+	changesTo(id: string): Promise<ReviewChange[]>;
 	/** Save edits not in a version yet; call when the page is hidden. */
 	pageHidden(): Promise<void>;
 	subscribe(listener: (event: VersionEvent) => void): () => void;
@@ -309,6 +312,16 @@ export function createVersionController({
 		throw new Error("Folio: the document kept changing during the restore");
 	}
 
+	async function changesTo(id: string): Promise<ReviewChange[]> {
+		const current = store.state.blocks;
+		const { target } = await comparer.restoreTarget(
+			id,
+			current,
+			indexer(current),
+		);
+		return makeChanges(current, target);
+	}
+
 	async function restoreChange(
 		comparison: Comparison,
 		change: BlockChange,
@@ -388,6 +401,7 @@ export function createVersionController({
 				: comparer.compareVersions(base, target);
 		},
 		restore,
+		changesTo,
 		restoreChange,
 		async pageHidden() {
 			if (!runner) return;

@@ -1,9 +1,9 @@
 import { type CSSProperties, useMemo } from "react";
-import { getDecoration } from "../../blocks/registry";
+import { getBlockView, getDecoration } from "../../blocks/registry";
 import { openBorders } from "../../blocks/schemas";
 import { cleanMarks, writeMarks } from "../../code/marks";
 import type { Translate } from "../../i18n";
-import { runsToHtml } from "../../model/inline";
+import { runsToHtml, textOf } from "../../model/inline";
 import { hasContent, indentOf } from "../../model/schema";
 import {
 	nameAreas,
@@ -17,7 +17,10 @@ import { tableRows } from "../../versions/canonical";
 import {
 	type BlockDiff,
 	diffBlock,
+	diffLines,
 	type InlineEdit,
+	type LineEdit,
+	likeness,
 	type TableDiff,
 	type TextEdit,
 } from "../../versions/inlineDiff";
@@ -97,6 +100,43 @@ export function textDiffHtml(
 	}
 	return html;
 }
+
+const codeOf = (block: Block) =>
+	typeof block.props.code === "string" ? block.props.code : "";
+
+/** Code, line by line: what goes over what comes instead. */
+export function linesDiffHtml(
+	lines: readonly LineEdit[],
+	side: DiffSide = "both",
+): string {
+	let html = "";
+	for (const { kind, edits } of lines) {
+		if (!shows(kind, side)) continue;
+		const state =
+			kind === "insert" ? " is-added" : kind === "delete" ? " is-removed" : "";
+		html += `<span class="fo-versions-line${state}">${textDiffHtml(edits)}\n</span>`;
+	}
+	return html;
+}
+
+/** Less of a text than this is left: marks in it would be harder to read than both. */
+const READABLE = 0.4;
+/** Short texts are easy to read either way. */
+const SHORT = 12;
+
+/** Blocks one looks at rather than reads: both are shown. */
+function isPicture(before: Block, after: Block): boolean {
+	if (before.type !== after.type || !getBlockView(after.type)) return false;
+	if (["code", "table", "divider"].includes(after.type)) return false;
+	const { type } = after;
+	if (type !== "image" && type !== "sticker") return true;
+	return before.props.src !== after.props.src;
+}
+
+/** Too long to be read in a badge, such as a picture or a drawing. */
+const unreadable = (value: unknown) =>
+	(typeof value === "object" && value !== null) ||
+	(typeof value === "string" && value.length > 80);
 
 /** The inline style BlockView gives a block (indent, alignment, line height). */
 function blockStyle(block: Block): CSSProperties | undefined {
@@ -226,14 +266,17 @@ function TextDiff({
 
 function CodeDiff({
 	after,
-	edits,
+	before,
 	side,
 }: {
 	after: Block;
-	edits: TextEdit[];
+	before: Block;
 	side: DiffSide;
 }) {
-	const html = useMemo(() => textDiffHtml(edits, side), [edits, side]);
+	const html = useMemo(
+		() => linesDiffHtml(diffLines(codeOf(before), codeOf(after)), side),
+		[before, after, side],
+	);
 	return (
 		<div className="fo-blk fo-blk-code">
 			<div className="fo-blk-body">
@@ -344,11 +387,38 @@ export function ModifiedBlock({
 }: DiffProps & { extra?: string; side?: DiffSide }) {
 	const t = useT();
 	const diff = useMemo(() => diffBlock(before, after), [before, after]);
-	const badges = side === "base" ? [] : propBadges(diff, before, after, t);
+	const picture = side === "both" && isPicture(before, after);
+	const named = picture
+		? {
+				...diff,
+				props: diff.props.filter(
+					(prop) => !unreadable(prop.before) && !unreadable(prop.after),
+				),
+			}
+		: diff;
+	const badges = side === "base" ? [] : propBadges(named, before, after, t);
 	if (extra) badges.unshift(extra);
 	const shown = side === "base" ? before : after;
 	let body: React.ReactNode;
-	if (hasContent(shown))
+	const apart =
+		side === "both" &&
+		hasContent(before) &&
+		hasContent(after) &&
+		textOf(before.content).length >= SHORT &&
+		textOf(after.content).length >= SHORT &&
+		likeness(diff.content) < READABLE;
+	if (picture || apart)
+		body = (
+			<div className={picture ? "fo-versions-pair" : "fo-versions-both"}>
+				<div className="fo-versions-part is-removed">
+					<PlainBlock block={before} index={index} ordinal={ordinal} />
+				</div>
+				<div className="fo-versions-part is-added">
+					<PlainBlock block={after} index={index} ordinal={ordinal} />
+				</div>
+			</div>
+		);
+	else if (hasContent(shown))
 		body = (
 			<TextDiff
 				after={shown}
@@ -359,7 +429,7 @@ export function ModifiedBlock({
 			/>
 		);
 	else if (diff.code)
-		body = <CodeDiff after={shown} edits={diff.code} side={side} />;
+		body = <CodeDiff before={before} after={after} side={side} />;
 	else if (diff.table?.cells.length)
 		body = (
 			<TableDiffView

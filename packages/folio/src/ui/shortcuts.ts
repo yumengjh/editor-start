@@ -123,6 +123,7 @@ export function shortcutGroups({
 				...only(keys && saves, `${mod} S`, "help.save"),
 				...only(versions, `${mod} ${alt} ⇧ H`, "versions.title"),
 				...only(versions, `${alt} ↑ / ↓`, "help.changes"),
+				...only(versions, `${mod} ↵ / ⌫`, "help.decide"),
 				...only(keys, `${mod} /`, "help.title"),
 				...extras.shortcuts.flatMap(({ keys, label }) =>
 					only(Boolean(label), keyLabel(keys, mac), label ?? ""),

@@ -192,8 +192,13 @@ function matchSimilar(
 	}
 }
 
-/** Mark matched positions outside a longest increasing subsequence as moves. */
-function movedPositions(beforeAtAfter: Int32Array): Uint8Array | undefined {
+/**
+ * Mark matched positions outside a longest increasing subsequence as moves.
+ * Takes, for every position after, the one before (-1 for none).
+ */
+export function movedPositions(
+	beforeAtAfter: Int32Array,
+): Uint8Array | undefined {
 	let last = UNMATCHED;
 	let ordered = true;
 	for (const before of beforeAtAfter) {
@@ -393,4 +398,15 @@ export function reconcileSourceBlocks(
 		changes,
 	);
 	return { blocks, plan };
+}
+
+/**
+ * A document that was written anew as a whole, with the ids of the blocks it is
+ * recognizably made of. Without them all of it would count as changed.
+ */
+export function keepIds(
+	before: readonly Block[],
+	parsed: readonly Block[],
+): Block[] {
+	return reconcileSourceBlocks(before, parsed, [], undefined).blocks;
 }

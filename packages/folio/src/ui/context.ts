@@ -17,6 +17,7 @@ import type { ResolvedVirtual } from "../virtualConfig";
 import type { Anchor } from "./floating";
 import type { Extras } from "./plugins/extras";
 import type { PanelController } from "./plugins/panels";
+import type { ReviewHost } from "./review/host";
 import type { Uploads } from "./uploads";
 
 /** Imperative bridge so the focused text block can drive the open slash menu. */
@@ -78,6 +79,8 @@ export interface Runtime {
 	extras: Extras;
 	/** Which of the plugins' panels is open. */
 	panels: PanelController;
+	/** Proposed changes, shown in the text. */
+	review: ReviewHost;
 	/** The editor's root element. */
 	root: { current: HTMLElement | null };
 	/** Container for menus and popovers (carries the theme variables). */

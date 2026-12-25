@@ -4,6 +4,7 @@ import type { DeepPartial, Messages, Translate } from "./i18n";
 import type { Block, BlockProps, Run, ViewMode } from "./model/types";
 import type { DocumentOutline } from "./outline";
 import type { FolioPlugin } from "./plugin";
+import type { ReviewAPI } from "./review/types";
 import type { Skin } from "./skin";
 import type { TextStats } from "./stats";
 import type { EditorSelection } from "./store/selection";
@@ -23,6 +24,15 @@ import type { VirtualSwitch } from "./virtualConfig";
 
 export type { CodeBlockOptions } from "./code/info";
 export type { DocumentOutline } from "./outline";
+export type { ReviewChange } from "./review/changes";
+export type {
+	ReviewAPI,
+	ReviewDecision,
+	ReviewLook,
+	ReviewOptions,
+	ReviewSet,
+	ReviewState,
+} from "./review/types";
 export type { Skin, SkinDefaults } from "./skin";
 export type { SelectionStats, TextStats } from "./stats";
 export type { Typography, TypographyOptions } from "./typography";
@@ -854,6 +864,8 @@ export interface FolioAPI {
 	readonly root: HTMLElement | null;
 	/** The sync session when the `sync` option is set: status, `pull()`, `flush()`. */
 	readonly sync: SyncSession | null;
+	/** Changes someone proposes, shown in the text to accept or reject. */
+	readonly review: ReviewAPI;
 	readonly t: Translate;
 	/** The `locale` option, to write dates and numbers by. */
 	readonly locale: string;

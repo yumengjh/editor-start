@@ -225,6 +225,7 @@ export interface HistoryPagesProps {
 	notice: string | null;
 	busy: boolean;
 	onRestore(): void;
+	onRestoreSome(): void;
 	confirm(message: string): Promise<boolean>;
 }
 
@@ -343,6 +344,7 @@ export function HistoryPages(props: HistoryPagesProps) {
 					notice={notice}
 					busy={props.busy}
 					onRestore={props.onRestore}
+					onRestoreSome={props.onRestoreSome}
 					onSheet={setSheet}
 				/>
 			) : null}
@@ -817,6 +819,7 @@ function VersionPage({
 	notice,
 	busy,
 	onRestore,
+	onRestoreSome,
 	onSheet,
 }: {
 	ref: RefObject<HTMLElement | null>;
@@ -833,6 +836,7 @@ function VersionPage({
 	notice: string | null;
 	busy: boolean;
 	onRestore(): void;
+	onRestoreSome(): void;
 	onSheet(sheet: Sheet): void;
 }) {
 	const { t } = useRuntime();
@@ -904,6 +908,11 @@ function VersionPage({
 							/>
 							{readOnly ? null : (
 								<>
+									<MenuItem
+										icon={<VersionIcons.Restore size={16} />}
+										label={t("versions.restoreSome")}
+										onClick={item(onRestoreSome)}
+									/>
 									<MenuItem
 										icon={<VersionIcons.Pen size={16} />}
 										label={t("versions.edit")}

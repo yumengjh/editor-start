@@ -115,6 +115,7 @@ export default defineConfig(({ mode }) => {
 							react: src("react.ts"),
 							core: src("core.ts"),
 							versions: src("versions.ts"),
+							review: src("review.ts"),
 							sync: src("sync.ts"),
 							modular: src("modular.ts"),
 							extensions: src("extensions.ts"),

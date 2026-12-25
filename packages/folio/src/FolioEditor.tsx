@@ -88,6 +88,8 @@ import { PanelController } from "./ui/plugins/panels";
 import { placeItems } from "./ui/plugins/place";
 import { useButtons } from "./ui/plugins/useButtons";
 import { richControllers } from "./ui/RichText";
+import { ReviewControls } from "./ui/review";
+import { ReviewHost } from "./ui/review/host";
 import { SlashMenu } from "./ui/SlashMenu";
 import { StickerToolbar } from "./ui/StickerToolbar";
 import { isMac, shortcutGroups } from "./ui/shortcuts";
@@ -492,6 +494,10 @@ function EditorRoot({
 	useEffect(() => () => uploads.dispose(), [uploads]);
 
 	const [panels] = useState(() => new PanelController(store));
+	const [review] = useState(
+		() => new ReviewHost(store, () => Boolean(propsRef.current.readOnly)),
+	);
+	useEffect(() => () => review.close(), [review]);
 	const [help, setHelp] = useState(false);
 	const openFind = useRef<(() => void) | null>(null);
 	const fileInput = useRef<HTMLInputElement>(null);
@@ -534,6 +540,7 @@ function EditorRoot({
 			get sync() {
 				return syncRef.current;
 			},
+			review,
 			get t() {
 				return tRef.current;
 			},
@@ -703,6 +710,7 @@ function EditorRoot({
 			options: viewOptions,
 			extras,
 			panels,
+			review,
 			root: rootRef,
 			layer,
 			slash,
@@ -738,6 +746,7 @@ function EditorRoot({
 			viewOptions,
 			extras,
 			panels,
+			review,
 			layer,
 			slash,
 			uploads,
@@ -974,6 +983,7 @@ function EditorRoot({
 						onClose={() => setHelp(false)}
 					/>
 				) : null}
+				<ReviewControls />
 				<VersionsOverlay
 					confirm={confirmAction}
 					shortcuts={props.shortcuts !== false}

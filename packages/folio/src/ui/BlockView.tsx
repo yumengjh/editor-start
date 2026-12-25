@@ -75,6 +75,8 @@ interface BlockViewProps {
 	sourceCursor?: boolean;
 	/** In the editor itself: it may be hidden, and rows of plugins follow it. */
 	live?: boolean;
+	/** What is proposed here, for the style sheet. */
+	mark?: string;
 	onHandleDown(e: ReactPointerEvent, id: string): void;
 }
 
@@ -85,6 +87,7 @@ function BlockViewImpl({
 	readOnly,
 	sourceCursor,
 	live = false,
+	mark,
 	onHandleDown,
 }: BlockViewProps) {
 	const { t, options } = useRuntime();
@@ -163,6 +166,7 @@ function BlockViewImpl({
 			className={`fo-blk fo-blk-${block.type}${selected ? " selected" : ""}${active ? " active" : ""}${sourceCursor ? " fo-source-cursor" : ""}${extra.length ? ` ${extra.join(" ")}` : ""}`}
 			data-block-id={block.id}
 			data-lh={lineHeight ? "" : undefined}
+			data-review={mark}
 			data-floats={floats(block) ? "" : undefined}
 			style={style}
 			onPointerEnter={

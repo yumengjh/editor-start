@@ -90,7 +90,7 @@ export function OpenOverlay({
 	view: VersionsView;
 	confirm(message: string): Promise<boolean>;
 }) {
-	const { t, options, store, root } = useRuntime();
+	const { t, options, store, root, review } = useRuntime();
 	const readOnly = options.readOnly;
 	const list = useVersionList(controller);
 	const ref = useRef<HTMLDivElement>(null);
@@ -185,6 +185,25 @@ export function OpenOverlay({
 		}
 	};
 
+	/** Back in the text, where each change is accepted or left. */
+	const restoreSome = async () => {
+		if (!selected || busy) return;
+		setBusy(true);
+		setNotice(null);
+		try {
+			const changes = await controller.changesTo(selected);
+			if (!changes.length) return setNotice(t("versions.alreadyCurrent"));
+			host.close();
+			await review.show([{ id: `version:${selected}`, changes }], {
+				temporary: true,
+			});
+		} catch (reason) {
+			setNotice(t("versions.error", { message: message(reason) }));
+		} finally {
+			setBusy(false);
+		}
+	};
+
 	const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
 		if (e.key === "Escape" && !e.defaultPrevented) {
 			e.preventDefault();
@@ -214,6 +233,7 @@ export function OpenOverlay({
 					notice={notice}
 					busy={busy}
 					onRestore={() => void restore()}
+					onRestoreSome={() => void restoreSome()}
 					confirm={confirm}
 				/>
 			) : null}
@@ -244,6 +264,17 @@ export function OpenOverlay({
 						<span className="fo-versions-grow" />
 						{notice ? (
 							<output className="fo-versions-notice">{notice}</output>
+						) : null}
+						{selected && !readOnly ? (
+							<button
+								type="button"
+								className="fo-text-btn fo-versions-some"
+								title={t("versions.restoreSomeHint")}
+								disabled={busy}
+								onClick={() => void restoreSome()}
+							>
+								{t("versions.restoreSome")}
+							</button>
 						) : null}
 						{selected && !readOnly ? (
 							<button

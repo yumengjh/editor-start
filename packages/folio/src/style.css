@@ -3896,7 +3896,8 @@ button.fo-code-lang[aria-expanded="true"] {
 /* Version history                                                       */
 /* ==================================================================== */
 
-.fo-versions {
+/* The versions, and changes that are proposed in the text. */
+.folio {
 	--fo-ver-add: var(--fo-callout-tip-fg);
 	--fo-ver-add-bg: color-mix(
 		in srgb,
@@ -3921,6 +3922,8 @@ button.fo-code-lang[aria-expanded="true"] {
 		var(--fo-callout-note-fg) 11%,
 		transparent
 	);
+}
+.fo-versions {
 	position: absolute;
 	inset: 0;
 	z-index: 60;
@@ -3951,7 +3954,7 @@ button.fo-code-lang[aria-expanded="true"] {
 
 /* Browsers without color-mix(): the tints of the notes. */
 @supports not (color: color-mix(in srgb, red, red)) {
-	.fo-versions {
+	.folio {
 		--fo-ver-add-bg: var(--fo-callout-tip);
 		--fo-ver-del-bg: var(--fo-callout-danger);
 		--fo-ver-mod-bg: var(--fo-callout-warning);
@@ -4421,6 +4424,53 @@ button.fo-code-lang[aria-expanded="true"] {
 	font-size: 0.86em;
 	line-height: 1.6;
 	white-space: pre;
+}
+.fo-versions-line {
+	display: block;
+	box-sizing: border-box;
+	width: max-content;
+	min-width: calc(100% + 2rem);
+	margin-inline: -1rem;
+	padding-inline: 1rem;
+}
+.fo-versions-line.is-added {
+	background: var(--fo-ver-add-bg);
+}
+.fo-versions-line.is-removed {
+	background: var(--fo-ver-del-bg);
+}
+/* The line has the color already. */
+.fo-versions-line .fo-versions-ins,
+.fo-versions-line .fo-versions-del {
+	color: inherit;
+}
+/* Both states of a block, one under the other or side by side. */
+.fo-versions-part {
+	min-width: 0;
+	border-radius: 4px;
+}
+.fo-versions-part > .fo-blk {
+	margin-block: 0;
+}
+.fo-versions-part.is-added {
+	background: var(--fo-ver-add-bg);
+}
+.fo-versions-part.is-removed {
+	background: var(--fo-ver-del-bg);
+}
+.fo-versions-both > .is-removed {
+	color: var(--fo-text-2);
+	text-decoration: line-through;
+	text-decoration-color: var(--fo-ver-del);
+}
+.fo-versions-pair {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 0.5rem;
+	align-items: start;
+}
+.fo-versions-pair > .fo-versions-part {
+	padding: 0.4rem;
 }
 .fo-versions-fold {
 	display: flex;
@@ -5324,6 +5374,216 @@ button.fo-code-lang[aria-expanded="true"] {
 }
 .fo-blocks-single .fo-tb-paragraph .fo-rich[data-empty]::before {
 	content: attr(data-placeholder);
+}
+
+/* Proposed changes, in the text (ui/review). The text stays where it is when
+   they are shown: the row reaches out into the margin instead. */
+.fo-review-row {
+	margin: 2px -0.5rem;
+	padding-inline: 0.5rem;
+}
+.fo-review-row.is-current {
+	outline: none;
+}
+/* One frame around all of a group. */
+.fo-review-row.is-current::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	z-index: 1;
+	border: 1.5px solid var(--fo-primary);
+	border-radius: inherit;
+	opacity: 0.7;
+	pointer-events: none;
+}
+.fo-review-row.is-current:is([data-part="first"], [data-part="middle"])::after {
+	bottom: -2px;
+	border-bottom: 0;
+	border-end-start-radius: 0;
+	border-end-end-radius: 0;
+}
+.fo-review-row.is-current:is([data-part="last"], [data-part="middle"])::after {
+	top: -1px;
+	border-top: 0;
+	border-start-start-radius: 0;
+	border-start-end-radius: 0;
+}
+.fo-review-row:not(.is-current) {
+	cursor: pointer;
+}
+/* Where it leaves: the block is still here, and less so. */
+.fo-review-row[data-review-place="leaves"] .fo-versions-row-body {
+	opacity: 0.5;
+}
+.fo-review-row:is([data-review-state="conflict"], [data-review-state="gone"]) {
+	background: none;
+	box-shadow: inset 3px 0 0 var(--fo-ver-mod);
+}
+.fo-review-row:is([data-review-state="conflict"], [data-review-state="gone"])
+	.fo-versions-mark {
+	color: var(--fo-ver-mod);
+}
+.fo-review-row .fo-versions-mark {
+	/* A page on a phone has little margin. */
+	left: -0.75rem;
+	width: 0.75rem;
+	font-size: 0.8125rem;
+}
+.fo-review-why {
+	margin: 0;
+	padding: 0.25rem 0 0.1rem;
+	color: var(--fo-text-2);
+	font-family: var(--fo-font-sans);
+	font-size: 0.8125rem;
+	line-height: 1.45;
+	overflow-wrap: anywhere;
+}
+.fo-review-row-tools {
+	position: absolute;
+	top: 0.15rem;
+	right: 0.15rem;
+	display: flex;
+	gap: 1px;
+	padding: 2px;
+	border-radius: 7px;
+	background: var(--fo-elev);
+	box-shadow: var(--fo-shadow);
+	opacity: 0;
+	pointer-events: none;
+}
+@media (hover: hover) and (pointer: fine) {
+	.fo-review-row:is(:hover, .is-current) > .fo-review-row-tools {
+		opacity: 1;
+		pointer-events: auto;
+	}
+}
+/* Only where they are, while they are out of sight. */
+.fo-blk:is(
+		[data-review="modified"],
+		[data-review="removed"],
+		[data-review="moved"]
+	)::before {
+	content: "";
+	position: absolute;
+	top: 0.3em;
+	bottom: 0.3em;
+	left: -0.8rem;
+	width: 3px;
+	border-radius: 2px;
+	background: var(--fo-ver-mod);
+}
+.fo-blk[data-review="removed"]::before {
+	background: var(--fo-ver-del);
+}
+.fo-blk[data-review="moved"]::before {
+	background: var(--fo-ver-move);
+}
+/* The text as it would be: the same marks, on what would be new. */
+.fo-review-after {
+	position: relative;
+	cursor: pointer;
+}
+.fo-review-after::before {
+	content: "";
+	position: absolute;
+	top: 0.3em;
+	bottom: 0.3em;
+	left: -0.8rem;
+	width: 3px;
+	border-radius: 2px;
+	background: var(--fo-ver-mod);
+}
+.fo-review-after.is-added::before {
+	background: var(--fo-ver-add);
+}
+.fo-review-after.is-moved::before {
+	background: var(--fo-ver-move);
+}
+/* Something new would go here. */
+.fo-blk:is([data-review="after"], [data-review="before"])::before {
+	content: "";
+	position: absolute;
+	bottom: -3px;
+	left: -1.05rem;
+	width: 0.8rem;
+	height: 3px;
+	border-radius: 2px;
+	background: var(--fo-ver-add);
+}
+.fo-blk[data-review="before"]::before {
+	top: -3px;
+	bottom: auto;
+}
+/* What was accepted, for a moment. */
+.fo-blk[data-review="landed"]::before {
+	content: "";
+	position: absolute;
+	inset: 0 -0.4rem;
+	border-radius: 6px;
+	background: var(--fo-ver-add-bg);
+	pointer-events: none;
+	animation: fo-review-landed 0.7s ease-out both;
+}
+@keyframes fo-review-landed {
+	to {
+		opacity: 0;
+	}
+}
+.fo-review-bar {
+	position: absolute;
+	bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+	left: 50%;
+	z-index: 20;
+	display: flex;
+	align-items: center;
+	gap: 0.15rem;
+	padding: 0.25rem;
+	border: 1px solid var(--fo-border);
+	border-radius: 10px;
+	background: var(--fo-elev);
+	box-shadow: var(--fo-shadow);
+	color: var(--fo-text);
+	transform: translateX(-50%);
+	animation: fo-versions-in 0.15s ease-out;
+}
+.fo-review-count {
+	min-width: 3.2rem;
+	color: var(--fo-text-2);
+	font-size: 0.8125rem;
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+	white-space: nowrap;
+}
+.fo-review-sep {
+	width: 1px;
+	height: 1.1rem;
+	margin-inline: 0.2rem;
+	background: var(--fo-border);
+}
+.fo-review-bar .fo-review-accept {
+	color: var(--fo-ver-add);
+}
+.fo-review-bar .fo-review-reject {
+	color: var(--fo-ver-del);
+}
+/* Holding a button must not select or call up anything. */
+.fo-review-bar button {
+	touch-action: manipulation;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+}
+@media (pointer: coarse) {
+	.fo-review-bar .fo-icon-btn {
+		min-width: 44px;
+		height: 44px;
+	}
+	.fo-review-bar[data-typing] {
+		visibility: hidden;
+	}
+	.fo-review-bar .fo-segmented button {
+		min-width: 64px;
+	}
 }
 
 /* Search */

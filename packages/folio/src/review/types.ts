@@ -1,0 +1,80 @@
+import type { ReviewChange } from "./changes";
+
+/** Changes that belong together: of one assistant, one person, one version. */
+export interface ReviewSet {
+	/** Unique among those shown. */
+	id: string;
+	/** Who or what proposes them. Shown as plain text. */
+	by?: string;
+	changes: readonly ReviewChange[];
+}
+
+export interface ReviewDecision {
+	set: string;
+	/** The ids of the changes. */
+	changes: string[];
+	/** Null: undone, it is to be decided on again. */
+	accepted: boolean | null;
+}
+
+export interface ReviewOptions {
+	/** Show the changes in the text at once (default), or only mark where they are. */
+	open?: boolean;
+	/** Leaving puts them away for good, instead of only out of sight. */
+	temporary?: boolean;
+	/** The editor's own buttons at the bottom. Default true. */
+	bar?: boolean;
+	/** What was decided, right after the document has it. */
+	onDecide?(decision: ReviewDecision): void;
+}
+
+/** The changes marked, or the text by itself: as it is, or with all of them. */
+export type ReviewLook = "diff" | "before" | "after";
+
+export interface ReviewState {
+	/** The changes are shown in the text. */
+	open: boolean;
+	/** Marked, or the text before or after them. */
+	look: ReviewLook;
+	/** What is left to decide on. */
+	count: number;
+	/** Which one is current, from 0; -1 for none. */
+	index: number;
+	/** The current one is about words that were changed since. */
+	conflict: boolean;
+}
+
+/**
+ * Changes someone proposes, shown in the text and decided on one by one. The
+ * document has none of them until they are accepted; that is one step to undo,
+ * and undoing it asks again.
+ */
+export interface ReviewAPI {
+	/**
+	 * Show proposed changes in place of those shown so far. Those the document
+	 * has already count as accepted.
+	 */
+	show(sets: readonly ReviewSet[], options?: ReviewOptions): Promise<void>;
+	/** Put them away without deciding. */
+	close(): void;
+	/** Null when there are none. */
+	getState(): ReviewState | null;
+	subscribe(listener: () => void): () => void;
+	/** Show them in the text, or only mark where they are. */
+	setOpen(open: boolean): void;
+	/**
+	 * Read the text without marks, before the changes or with all of them; those
+	 * whose words were changed since are left out. Nothing is decided by it.
+	 */
+	setLook(look: ReviewLook): void;
+	/** What going back does: from a text without marks to the marks, out of sight, or away when they are temporary. */
+	leave(): void;
+	next(): void;
+	previous(): void;
+	/**
+	 * The current one, or all that are left. All of them leaves out those whose
+	 * words were changed since: they are decided on one by one.
+	 */
+	accept(all?: boolean): void;
+	reject(all?: boolean): void;
+}

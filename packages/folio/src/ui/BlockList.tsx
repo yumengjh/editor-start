@@ -1,5 +1,6 @@
 import {
 	type KeyboardEvent,
+	type ReactNode,
 	type PointerEvent as ReactPointerEvent,
 	useCallback,
 	useEffect,
@@ -11,6 +12,7 @@ import { readCaret } from "../dom/caret";
 import { isMarkdownFile, type PastePayload, readClipboard } from "../dom/paste";
 import { caretRect } from "../dom/selection";
 import { createBlock, hasContent, newId } from "../model/schema";
+import type { Block } from "../model/types";
 import {
 	deleteSelectedBlocks,
 	duplicateBlocks,
@@ -27,6 +29,9 @@ import { startBlockDrag } from "./blockDrag";
 import { useEditor, useRuntime } from "./context";
 import { LoadNotice } from "./LazyPart";
 import { transformPasted } from "./plugins/extras";
+import { useReview } from "./review";
+import type { RowPlace } from "./review/layer";
+import type { ReviewItem, ReviewOutcome, ReviewRows } from "./review/session";
 import { TextSelectionController } from "./selection/controller";
 import { stickerBehind } from "./stickers";
 import { TouchSelection } from "./TouchSelection";
@@ -134,7 +139,7 @@ export function BlockList(props: Props) {
 				return true;
 			}
 			const block = root.current?.querySelector<HTMLElement>(
-				`.fo-blocks > .fo-blk[data-block-id="${CSS.escape(id)}"]`,
+				`.fo-blocks > .fo-blk[data-block-id="${CSS.escape(id)}"], .fo-blocks > [data-review-place="own"][data-review-at="${CSS.escape(id)}"]`,
 			);
 			if (!block) return false;
 			block.scrollIntoView({
@@ -717,17 +722,121 @@ export function BlockList(props: Props) {
 		if (e.clientY > bottom) focusEnd(store);
 	};
 
-	const renderBlock = (index: number) => {
+	const review = useReview();
+	const reviewed = review?.view.groups.length ? review.view : null;
+
+	/** A proposed change, drawn at a block. */
+	const reviewRow = (
+		item: ReviewItem,
+		at: string,
+		place: RowPlace,
+		ordinal: number,
+	) => {
+		if (!review) return null;
+		const { Row } = review.layer;
+		const { view } = review;
+		return (
+			<Row
+				key={`review:${place}:${item.key}`}
+				item={item}
+				at={at}
+				place={place}
+				ordinal={ordinal}
+				current={item.group === view.current}
+				go={view.go}
+			/>
+		);
+	};
+
+	/** What is at a block once the changes are accepted. */
+	const outcomeOf = (
+		index: number,
+		rows: ReviewRows,
+		outcome: ReviewOutcome,
+	): ReactNode[] => {
+		if (!review) return [];
+		const { AfterRow } = review.layer;
+		const block = blocks[index];
+		const row = (item: ReviewItem, shown: Block | undefined) =>
+			shown ? (
+				<AfterRow
+					key={`review:after:${item.key}`}
+					item={item}
+					block={shown}
+					at={block.id}
+					ordinal={outcome.ordinals.get(shown.id) ?? 0}
+				/>
+			) : null;
+		const arrives = (item: ReviewItem) =>
+			outcome.taken.has(item.group) && item.change.after
+				? row(item, outcome.blocks.get(item.change.after.id))
+				: null;
+		const stays = outcome.blocks.get(block.id);
+		const left = rows.leaves && outcome.taken.has(rows.leaves.group);
+		return [
+			...rows.before.map(arrives),
+			left
+				? null
+				: stays === block || !rows.own
+					? blockView(index)
+					: row(rows.own, stays),
+			...rows.after.map(arrives),
+		];
+	};
+
+	/**
+	 * A block, among the changes proposed next to it. All of them lie side by
+	 * side, each with a key: one that comes or goes leaves the block, and the
+	 * caret in it, alone.
+	 */
+	const renderBlock = (index: number): ReactNode[] => {
+		const block = blocks[index];
+		const rows = reviewed?.rows.get(block.id);
+		const landed = review?.view.landed.has(block.id);
+		if (!reviewed || !rows)
+			return [blockView(index, landed ? "landed" : undefined)];
+		if (reviewed.outcome) return outcomeOf(index, rows, reviewed.outcome);
+		if (!reviewed.open || reviewed.look === "before")
+			return [
+				blockView(
+					index,
+					rows.own?.kind ??
+						(rows.leaves ? "moved" : undefined) ??
+						(rows.before.length ? "before" : "after"),
+				),
+			];
+		const ordinal = ordinals.get(blocks, index);
+		// Not under the caret: a block that is being written stays one.
+		const own = activeId === block.id ? undefined : (rows.own ?? rows.leaves);
+		let number = block.type === "numbered" ? ordinal : 0;
+		const between = (item: ReviewItem) => {
+			const type = (item.change.after ?? item.change.before)?.type;
+			number = type === "numbered" ? number + 1 : 0;
+			return reviewRow(item, block.id, "between", number);
+		};
+		return [
+			...rows.before.map(between),
+			own
+				? reviewRow(own, block.id, rows.own ? "own" : "leaves", ordinal)
+				: blockView(index, landed ? "landed" : (rows.own?.kind ?? undefined)),
+			...rows.after.map(between),
+		];
+	};
+	const blockView = (index: number, mark?: string) => {
 		const block = blocks[index];
 		return (
 			<BlockView
 				key={block.id}
 				block={block}
 				index={index}
-				ordinal={ordinals.get(blocks, index)}
+				ordinal={
+					reviewed?.outcome?.ordinals.get(block.id) ??
+					ordinals.get(blocks, index)
+				}
 				readOnly={readOnly}
 				sourceCursor={props.sourceCursor === block.id}
 				live
+				mark={mark}
 				onHandleDown={onHandleDown}
 			/>
 		);
@@ -797,7 +906,7 @@ export function BlockList(props: Props) {
 					className="fo-blocks"
 					data-single={blocks.length === 1 ? "" : undefined}
 				>
-					{blocks.map((_, index) => renderBlock(index))}
+					{blocks.flatMap((_, index) => renderBlock(index))}
 				</div>
 			)}
 			<div ref={overlay} className="fo-selection-overlay" aria-hidden="true" />

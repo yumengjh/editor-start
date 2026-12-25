@@ -334,6 +334,130 @@ export function diffText(before: string, after: string): TextEdit[] {
 	return alignBoundaries(edits);
 }
 
+/** Words of letters and digits, and single characters of everything else. */
+const WORDS =
+	/[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Arabic}\p{Script=Hebrew}\p{M}\p{N}_]+|[\s\S]/gu;
+
+/** Compare two lists of parts, each part as a whole. */
+function diffParts(
+	before: string[],
+	after: string[],
+): Array<{ kind: TextEdit["kind"]; parts: string[] }> {
+	// One character stands for each different part.
+	const known = new Map<string, string>();
+	const parts: string[] = [];
+	const encode = (list: string[]) => {
+		let encoded = "";
+		for (const part of list) {
+			let character = known.get(part);
+			if (!character) {
+				character = String.fromCodePoint(0x10000 + parts.length);
+				known.set(part, character);
+				parts.push(part);
+			}
+			encoded += character;
+		}
+		return encoded;
+	};
+	return diffText(encode(before), encode(after)).map(({ kind, text }) => ({
+		kind,
+		parts: Array.from(
+			text,
+			(character) => parts[(character.codePointAt(0) as number) - 0x10000],
+		),
+	}));
+}
+
+/**
+ * As `diffText`, for people to read: a word is changed as a whole, not some of
+ * its letters. Chinese and Japanese are compared by character.
+ */
+export function diffWords(before: string, after: string): TextEdit[] {
+	if (before === after) return diffText(before, after);
+	const edits: TextEdit[] = [];
+	for (const { kind, parts } of diffParts(
+		before.match(WORDS) ?? [],
+		after.match(WORDS) ?? [],
+	))
+		appendText(edits, kind, parts.join(""));
+	return alignBoundaries(edits);
+}
+
+export interface LineEdit {
+	kind: "equal" | "insert" | "delete";
+	/** The line; where one line became another, what changed in it. */
+	edits: TextEdit[];
+}
+
+/** Lines that are less alike than this did not become each other. */
+const LINE_LIKENESS = 0.4;
+
+/** Compare line by line, and lines that became others by what is in them. */
+export function diffLines(before: string, after: string): LineEdit[] {
+	const whole = (kind: LineEdit["kind"], text: string): LineEdit => ({
+		kind,
+		edits: text ? [{ kind: "equal", text }] : [],
+	});
+	const out: LineEdit[] = [];
+	let removed: string[] = [];
+	let added: string[] = [];
+	const flush = () => {
+		const pairs = removed.slice(0, added.length).map((line, i) => {
+			const edits = cleanupEqualities(
+				diffWords(line, added[i]),
+				(edit, kind) => ({ ...edit, kind }),
+			);
+			let same = 0;
+			for (const { kind, text } of edits)
+				if (kind === "equal") same += text.trim().length;
+			const longest = Math.max(line.trim().length, added[i].trim().length);
+			return longest && same / longest >= LINE_LIKENESS ? edits : null;
+		});
+		const part = (kind: "delete" | "insert") => (line: string, i: number) => {
+			const edits = pairs[i];
+			out.push(
+				edits
+					? {
+							kind,
+							edits: edits.filter((e) => e.kind === "equal" || e.kind === kind),
+						}
+					: whole(kind, line),
+			);
+		};
+		removed.forEach(part("delete"));
+		added.forEach(part("insert"));
+		removed = [];
+		added = [];
+	};
+	for (const { kind, parts } of diffParts(
+		before.split("\n"),
+		after.split("\n"),
+	)) {
+		if (kind === "delete") removed.push(...parts);
+		else if (kind === "insert") added.push(...parts);
+		else {
+			flush();
+			for (const line of parts) out.push(whole("equal", line));
+		}
+	}
+	flush();
+	return out;
+}
+
+/** How much of a text is left in the other, from 0 to 1. */
+export function likeness(edits: readonly InlineEdit[]): number {
+	let before = 0;
+	let after = 0;
+	let same = 0;
+	for (const { kind, text } of edits) {
+		if (kind !== "insert") before += text.length;
+		if (kind !== "delete") after += text.length;
+		if (kind === "equal" || kind === "format") same += text.length;
+	}
+	const longest = Math.max(before, after);
+	return longest ? same / longest : 1;
+}
+
 type Edit = TextEdit | InlineEdit;
 type ChangeKind = "delete" | "insert";
 
@@ -384,7 +508,21 @@ function cleanupEqualities<T extends Edit>(
 		}
 		index = end - 1;
 	}
-	return cleaned;
+	// In one place what goes is read before what comes, not word by word.
+	const ordered: T[] = [];
+	let inserts: T[] = [];
+	for (const edit of cleaned) {
+		if (edit.kind === "insert") {
+			inserts.push(edit);
+			continue;
+		}
+		if (edit.kind !== "delete") {
+			ordered.push(...inserts);
+			inserts = [];
+		}
+		ordered.push(edit);
+	}
+	return ordered.concat(inserts);
 }
 
 class RunCursor {
@@ -443,7 +581,7 @@ export function diffInline(
 	const left = new RunCursor(previous);
 	const right = new RunCursor(current);
 	const edits: InlineEdit[] = [];
-	for (const { kind, text } of diffText(textOf(previous), textOf(current))) {
+	for (const { kind, text } of diffWords(textOf(previous), textOf(current))) {
 		let offset = 0;
 		while (offset < text.length) {
 			let length = text.length - offset;

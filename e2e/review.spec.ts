@@ -1,0 +1,548 @@
+import { readFileSync } from "node:fs";
+import { devices, expect, type Page, test } from "@playwright/test";
+
+/*
+ * Changes proposed to a document (`editor.review`): shown in the text, decided
+ * on one by one, and none of it in the document before that.
+ */
+
+const { defaultBrowserType: _, ...phone } = devices["iPhone 13"];
+const MOD = process.platform === "darwin" ? "Meta" : "Control";
+const dist = new URL("../packages/folio/dist/", import.meta.url);
+const TEXT = `# Plan
+
+The meeting is next week.
+
+- [ ] Book the room
+
+Old notes nobody needs.
+
+The last paragraph.
+`;
+
+let errors: string[] = [];
+test.beforeEach(() => {
+	errors = [];
+});
+test.afterEach(() => {
+	expect(errors).toEqual([]);
+});
+
+async function open(page: Page, value = TEXT, options = "{}") {
+	page.on("pageerror", (e) => errors.push(e.message));
+	await page.route("https://folio.test/**", (route) => {
+		const file = new URL(route.request().url()).pathname.slice(1);
+		if (!file)
+			return route.fulfill({
+				contentType: "text/html",
+				body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"></head><body style="margin:0"><div id="a" style="height:100vh"></div><script type="module">
+import { createEditor } from "/folio.standalone.js";
+import { makeChanges } from "/review.js";
+window.decisions = [];
+window.a = createEditor("#a", { locale: "en", defaultValue: ${JSON.stringify(value)}, ...(${options}) });
+/** Propose what \`edit\` does to a copy of the blocks. */
+window.propose = async (edit, options = {}, id = "one", more = {}) => {
+	const before = window.a.getBlocks();
+	const after = structuredClone(before);
+	const at = (text) => after.findIndex((b) => JSON.stringify(b).includes(text));
+	edit(after, at);
+	const changes = makeChanges(before, after).map((c) => ({ ...c, ...more }));
+	const set = { id, by: "Helper", changes };
+	window.sets = [...(window.sets ?? []).filter((s) => s.id !== id), set];
+	await window.a.review.show(window.sets, { onDecide: (d) => window.decisions.push([d.set, d.changes.length, d.accepted]), ...options });
+};
+</script></body></html>`,
+			});
+		return route.fulfill({
+			contentType: file.endsWith(".css") ? "text/css" : "text/javascript",
+			body: readFileSync(new URL(file, dist)),
+		});
+	});
+	await page.goto("https://folio.test/");
+	await page.locator(".fo-blocks .fo-blk").first().waitFor();
+}
+
+// biome-ignore lint/suspicious/noExplicitAny: the page's globals
+const run = <T>(page: Page, fn: (w: any) => T) =>
+	page.evaluate(`(${fn.toString()})(window)`) as Promise<Awaited<T>>;
+const markdown = (page: Page) =>
+	run(page, (w) => w.a.getMarkdown() as string);
+const state = (page: Page) => run(page, (w) => w.a.review.getState());
+const rows = (page: Page) => page.locator(".fo-review-row");
+const bar = (page: Page) => page.locator(".fo-review-bar");
+const text = (page: Page, content: string) =>
+	page.locator(".fo-blocks > .fo-blk .fo-rich", { hasText: content });
+
+/** Rewrites one block, adds one, removes one. */
+const three = (page: Page, options = "{}") =>
+	page.evaluate(`window.propose((b, at) => {
+		const meeting = at("next week");
+		if (meeting >= 0) b[meeting].content = [{ text: b[meeting].content[0].text.replace("next week", "on Friday") }];
+		b.splice(at("Book") + 1, 0, { id: "fresh", type: "todo", props: { checked: false }, content: [{ text: "Invite everyone" }] });
+		b.splice(at("Old notes"), 1);
+	}, ${options})`);
+
+test("changes are in the text and not in the document until they are accepted", async ({
+	page,
+}) => {
+	await open(page);
+	const before = await markdown(page);
+	await three(page);
+	await expect(rows(page)).toHaveCount(3);
+	const said = async (tag: string) =>
+		(await page.locator(`.is-modified ${tag}`).allTextContents()).join("");
+	expect(await said("del")).toBe("next week");
+	expect(await said("ins")).toBe("on Friday");
+	await expect(page.locator(".is-removed")).toContainText("Old notes");
+	await expect(page.locator(".is-added")).toContainText("Invite everyone");
+	// What goes and what comes there is one decision.
+	await expect(bar(page)).toContainText("1 / 2");
+	expect(await markdown(page)).toBe(before);
+
+	await bar(page).getByRole("button", { name: "Accept" }).click();
+	expect(await markdown(page)).toBe(before.replace("next week", "on Friday"));
+	await expect(bar(page)).toContainText("1 / 1");
+	await bar(page).getByRole("button", { name: "Reject" }).click();
+	await expect(rows(page)).toHaveCount(0);
+	await expect(bar(page)).toHaveCount(0);
+	expect(await markdown(page)).toBe(before.replace("next week", "on Friday"));
+	expect(await run(page, (w) => w.decisions)).toEqual([
+		["one", 1, true],
+		["one", 2, false],
+	]);
+});
+
+test("undoing an accepted change asks again, and redoing it does not", async ({
+	page,
+}) => {
+	await open(page);
+	const before = await markdown(page);
+	await three(page);
+	await run(page, (w) => w.a.review.accept(true));
+	const after = await markdown(page);
+	expect(after).toContain("on Friday");
+	expect(after).toContain("Invite everyone");
+	expect(after).not.toContain("Old notes");
+	expect(await state(page)).toMatchObject({ count: 0, open: false });
+	// All of them were one step.
+	await run(page, (w) => w.a.undo());
+	expect(await markdown(page)).toBe(before);
+	expect(await state(page)).toMatchObject({ count: 2, open: true });
+	await run(page, (w) => w.a.redo());
+	expect(await markdown(page)).toBe(after);
+	expect(await state(page)).toMatchObject({ count: 0 });
+	expect(await run(page, (w) => w.decisions.map((d: unknown[]) => d[2]))).toEqual([
+		true,
+		null,
+		true,
+	]);
+});
+
+test("words written since are never replaced along with all the others", async ({
+	page,
+}) => {
+	await open(page);
+	await three(page);
+	await run(page, (w) => {
+		const block = w.a
+			.getBlocks()
+			.find((b: object) => JSON.stringify(b).includes("next week"));
+		w.a.store.update(block.id, (b: object) => ({
+			...b,
+			content: [{ text: "The meeting is next month, I asked." }],
+		}));
+	});
+	const conflict = page.locator('[data-review-state="conflict"]');
+	await expect(conflict).toHaveCount(1);
+	// What there is now is still there to be read, and written.
+	await expect(text(page, "next month, I asked")).toBeVisible();
+	await run(page, (w) => w.a.review.accept(true));
+	expect(await markdown(page)).toContain("next month, I asked");
+	expect(await markdown(page)).toContain("Invite everyone");
+	expect(await state(page)).toMatchObject({ count: 1, conflict: true });
+	// By itself it can be chosen over them.
+	await run(page, (w) => w.a.review.accept());
+	expect(await markdown(page)).toContain("on Friday");
+	expect(await markdown(page)).not.toContain("I asked");
+});
+
+test("both edits of a block are kept when they are to different words", async ({
+	page,
+}) => {
+	await open(page);
+	await three(page);
+	await run(page, (w) => {
+		const block = w.a
+			.getBlocks()
+			.find((b: object) => JSON.stringify(b).includes("next week"));
+		w.a.store.update(block.id, (b: object) => ({
+			...b,
+			content: [{ text: "Our meeting is next week." }],
+		}));
+	});
+	await expect(page.locator('[data-review-state="adjusted"]')).toBeVisible();
+	await run(page, (w) => w.a.review.accept());
+	expect(await markdown(page)).toContain("Our meeting is on Friday.");
+});
+
+test("writing goes on while changes come, are shown and are accepted", async ({
+	page,
+}) => {
+	await open(page);
+	await text(page, "next week").click();
+	await page.keyboard.press("End");
+	await page.keyboard.type(" Really");
+	await three(page);
+	await expect(page.locator(".is-added")).toBeVisible();
+	await page.keyboard.type(" so.");
+	// The block that is being written is not taken away.
+	await expect(text(page, "next week. Really so.")).toBeFocused();
+	await text(page, "last paragraph").click();
+	await page.keyboard.press("End");
+	await expect(page.locator(".is-modified")).toBeVisible();
+	await bar(page).getByRole("button", { name: "Accept" }).click();
+	await page.keyboard.type(" Yes");
+	expect(await markdown(page)).toContain("The last paragraph. Yes");
+	expect(await markdown(page)).toContain("on Friday. Really so.");
+});
+
+test("keys go through the changes, but in text they are for the text", async ({
+	page,
+}) => {
+	await open(page);
+	await three(page);
+	await expect(rows(page).first()).toBeFocused();
+	await page.keyboard.press("Alt+ArrowDown");
+	expect(await state(page)).toMatchObject({ index: 1 });
+	await page.keyboard.press("Alt+ArrowUp");
+	await page.keyboard.press(`${MOD}+Enter`);
+	expect(await markdown(page)).toContain("on Friday");
+	await page.keyboard.press(`${MOD}+Backspace`);
+	expect(await state(page)).toMatchObject({ count: 0 });
+	expect(await markdown(page)).toContain("Old notes");
+
+	await run(page, (w) => {
+		w.sets = [];
+	});
+	await three(page);
+	await expect(rows(page)).toHaveCount(2);
+	await text(page, "Book the room").click();
+	await page.keyboard.press(`${MOD}+Enter`);
+	expect(await markdown(page)).toContain("- [x] Book the room");
+	expect(await state(page)).toMatchObject({ count: 1 });
+	// Out of sight, and back.
+	await rows(page).first().click();
+	await page.keyboard.press("Escape");
+	await expect(rows(page)).toHaveCount(0);
+	await expect(page.locator('.fo-blk[data-review="removed"]')).toHaveCount(1);
+	await bar(page).getByRole("button").click();
+	await expect(rows(page)).toHaveCount(2);
+});
+
+test("more that comes in leaves the reader where they are", async ({ page }) => {
+	await open(page);
+	await three(page);
+	await bar(page).getByRole("button", { name: "Next change" }).click();
+	await page.evaluate(
+		`window.propose((b) => { b[0].content = [{ text: "The plan" }]; }, {}, "two")`,
+	);
+	await expect(bar(page)).toContainText("3 / 3");
+	await run(page, (w) => w.a.review.setOpen(false));
+	await page.evaluate(
+		`window.propose((b, at) => { b[at("last paragraph")].content = [{ text: "The end." }]; }, {}, "three")`,
+	);
+	expect(await state(page)).toMatchObject({ open: false, count: 4 });
+});
+
+test("the text can be read before and after, without marks", async ({ page }) => {
+	await page.setViewportSize({ width: 700, height: 300 });
+	await open(page, `${TEXT}\n1. One\n2. Two\n`);
+	const before = await markdown(page);
+	await page.evaluate(`window.propose((b, at) => {
+		b[at("next week")].content = [{ text: "The meeting is on Friday." }];
+		b.splice(at("Old notes"), 1);
+		b.splice(at("One"), 0, { id: "zero", type: "numbered", props: {}, content: [{ text: "Zero" }] });
+		const [last] = b.splice(at("last paragraph"), 1);
+		b.splice(1, 0, last);
+	})`);
+	const shown = () =>
+		run(page, () =>
+			[...document.querySelectorAll(".fo-blocks > *")].map((row) =>
+				(row as HTMLElement).innerText.replace(/\s+/g, " ").trim(),
+			),
+		);
+	await bar(page).getByRole("button", { name: "See it before and after" }).click();
+	await expect(rows(page)).toHaveCount(0);
+	await expect(page.locator(".fo-blocks :is(ins, del)")).toHaveCount(0);
+	expect(await shown()).toEqual([
+		"Plan",
+		"The last paragraph.",
+		"The meeting is on Friday.",
+		"Book the room",
+		"1. Zero",
+		"2. One",
+		"3. Two",
+	]);
+	expect(await markdown(page)).toBe(before);
+	await bar(page).getByRole("button", { name: "Before" }).click();
+	expect(await shown()).toEqual([
+		"Plan",
+		"The meeting is next week.",
+		"Book the room",
+		"Old notes nobody needs.",
+		"The last paragraph.",
+		"1. One",
+		"2. Two",
+	]);
+	// Going to and fro moves nothing, also with something new under the title.
+	const title = page.locator(".fo-blk-heading");
+	const top = (await title.boundingBox())?.y;
+	for (const name of ["After", "Before", "After"]) {
+		await bar(page).getByRole("button", { name }).click();
+		expect((await title.boundingBox())?.y).toBe(top);
+	}
+	// A press on what is new goes to what changed there.
+	await page.locator(".fo-review-after", { hasText: "Zero" }).click();
+	await expect(page.locator(".is-added.is-current")).toContainText("Zero");
+	await bar(page).getByRole("button", { name: "See it before and after" }).click();
+	// Going back is to the changes first.
+	await run(page, (w) => w.a.review.leave());
+	expect(await state(page)).toMatchObject({ open: true, look: "diff", count: 3 });
+	// It was what accepting all of them comes to.
+	await run(page, (w) => w.a.review.setLook("after"));
+	const read = await shown();
+	await run(page, (w) => w.a.review.accept(true));
+	expect(await shown()).toEqual(read);
+});
+
+test("what no longer fits is not in the text after", async ({ page }) => {
+	await open(page);
+	await three(page);
+	await run(page, (w) => {
+		const block = w.a
+			.getBlocks()
+			.find((b: object) => JSON.stringify(b).includes("next week"));
+		w.a.store.update(block.id, (b: object) => ({
+			...b,
+			content: [{ text: "The meeting is next month, I asked." }],
+		}));
+	});
+	await run(page, (w) => w.a.review.setLook("after"));
+	await expect(text(page, "next month, I asked")).toBeVisible();
+	await expect(page.locator(".fo-blocks")).not.toContainText("Friday");
+	await expect(page.locator(".fo-blocks")).toContainText("Invite everyone");
+});
+
+test("reading before and after, a long text stays where it was", async ({
+	page,
+}) => {
+	const long = Array.from({ length: 2000 }, (_, i) => `Line ${i} of many.`);
+	await open(page, long.join("\n\n"), "{ virtualize: true }");
+	await page.evaluate(`window.propose((b) => {
+		for (let i = 1480; i < 1500; i++) b[i] = { ...b[i], id: "new" + i, content: [{ text: "Other " + i }] };
+		b[1510].content = [{ text: "Line 1510 of many, changed." }];
+	})`);
+	await bar(page).getByRole("button", { name: "Next change" }).click();
+	const row = page.locator('.fo-blocks [data-review-at]', { hasText: "1510 of many" });
+	await expect(row).toBeInViewport();
+	const top = () => row.evaluate((el) => el.getBoundingClientRect().top);
+	const was = await top();
+	await bar(page).getByRole("button", { name: "See it before and after" }).click();
+	await expect(row).toContainText("changed");
+	await page.waitForTimeout(200);
+	expect(Math.abs((await top()) - was)).toBeLessThan(40);
+});
+
+test("two about the same block take turns", async ({ page }) => {
+	await open(page);
+	await page.evaluate(`(async () => {
+		const say = (text, id) => window.propose((b, at) => { b[at("next week")].content = [{ text }]; }, {}, id);
+		await say("The meeting is on Friday.", "one");
+		await say("The meeting is next week. Bring snacks.", "two");
+	})()`);
+	expect(await state(page)).toMatchObject({ count: 2 });
+	await expect(page.locator(".is-modified")).toHaveCount(1);
+	await run(page, (w) => w.a.review.accept());
+	await expect(page.locator(".is-modified ins")).toContainText("Bring snacks");
+	await run(page, (w) => w.a.review.accept());
+	expect(await markdown(page)).toContain("on Friday. Bring snacks.");
+});
+
+test("who and why are text, whatever they say", async ({ page }) => {
+	await open(page);
+	await page.evaluate(`window.propose((b, at) => { b.splice(at("Old notes"), 1); }, {}, "one", { why: "<b id=bad>no</b> **use**" })`);
+	await expect(page.locator(".fo-review-why")).toHaveText(
+		"Helper：<b id=bad>no</b> **use**",
+	);
+	await expect(page.locator("#bad")).toHaveCount(0);
+});
+
+test("a press on a change selects no block, and moves are shown at both ends", async ({
+	page,
+}) => {
+	await open(page);
+	await page.evaluate(`window.propose((b, at) => {
+		const [last] = b.splice(at("last paragraph"), 1);
+		b.splice(1, 0, last);
+	})`);
+	await expect(page.locator('[data-review-place="leaves"]')).toHaveCount(1);
+	const arrives = page.locator('.is-moved[data-review-place="between"]');
+	await arrives.click();
+	expect(await run(page, (w) => w.a.getSelection())).toBeNull();
+	await arrives.hover();
+	await arrives.getByRole("button", { name: "Accept" }).click();
+	expect(await markdown(page)).toMatch(/^# Plan\n\nThe last paragraph\./);
+	await expect(rows(page)).toHaveCount(0);
+});
+
+test("read-only, they are only shown", async ({ page }) => {
+	await open(page, TEXT, "{ readOnly: true }");
+	const before = await markdown(page);
+	await three(page);
+	await expect(rows(page)).toHaveCount(3);
+	await expect(page.getByRole("button", { name: "Accept" })).toHaveCount(0);
+	await run(page, (w) => w.a.review.accept(true));
+	expect(await markdown(page)).toBe(before);
+});
+
+test("in a long document the next change is found and drawn", async ({
+	page,
+}) => {
+	const long = Array.from({ length: 3000 }, (_, i) => `Line ${i} of many.`);
+	await open(page, long.join("\n\n"), '{ virtualize: true }');
+	await page.evaluate(`window.propose((b) => {
+		b[10].content = [{ text: "Line 10 of many, changed." }];
+		b[2900].content = [{ text: "Line 2900 of many, changed." }];
+		b.splice(1500, 0, { id: "fresh", type: "paragraph", props: {}, content: [{ text: "In the middle" }] });
+	})`);
+	const inView = async (content: string) => {
+		const row = rows(page).filter({ hasText: content });
+		await expect(row).toBeInViewport();
+		await expect(row).toHaveClass(/is-current/);
+	};
+	await inView("Line 10 of");
+	await bar(page).getByRole("button", { name: "Next change" }).click();
+	await inView("In the middle");
+	await bar(page).getByRole("button", { name: "Next change" }).click();
+	await inView("Line 2900 of");
+	await bar(page).getByRole("button", { name: "Accept" }).click();
+	// The next one left, from the start again or the one before.
+	await inView("In the middle");
+	const lines = (await markdown(page)).split("\n\n");
+	expect(lines[2900].trim()).toBe("Line 2900 of many, changed.");
+	expect(lines).toHaveLength(3000);
+});
+
+test("code is compared by lines, a rewritten text shown twice, a picture beside the other", async ({
+	page,
+}) => {
+	const image = (color: string) =>
+		`data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='60' height='40'><rect width='60' height='40' fill='${color}'/></svg>`)}`;
+	await open(
+		page,
+		`Nobody wanted to say it out loud in the end.\n\n\`\`\`js\nlet a = 1;\nlet b = 2;\nrun(a, b);\n\`\`\`\n\n![p](${image("red")})\n`,
+	);
+	await page.evaluate(`window.propose((b) => {
+		b[0].content = [{ text: "Launch moves back by seven days." }];
+		b[1].props.code = "let a = 1;\\nlet b = 20;\\nlet c = 3;\\nrun(a, b);";
+		b[2].props.src = ${JSON.stringify(image("blue"))};
+	})`);
+	await expect(page.locator(".fo-versions-both > div")).toHaveText([
+		/Nobody wanted/,
+		/Launch moves/,
+	]);
+	await expect(page.locator(".fo-versions-line.is-removed")).toHaveText([
+		"let b = 2;",
+	]);
+	await expect(page.locator(".fo-versions-line.is-added")).toHaveText([
+		"let b = 20;",
+		"let c = 3;",
+	]);
+	await expect(page.locator(".fo-versions-pair img")).toHaveCount(2);
+	await run(page, (w) => w.a.review.accept(true));
+	expect(await markdown(page)).toContain("let c = 3;");
+});
+
+test("a version is restored change by change, in the text", async ({ page }) => {
+	await open(page);
+	await run(page, (w) => w.a.saveVersion("Before"));
+	await run(page, (w) => {
+		const blocks = w.a.getBlocks().slice();
+		blocks[1] = { ...blocks[1], content: [{ text: "Cancelled." }] };
+		blocks.splice(3, 1);
+		w.a.setBlocks(blocks);
+	});
+	await run(page, (w) => w.a.openHistory());
+	await page.getByRole("button", { name: "Restore some" }).click();
+	await expect(page.locator(".fo-versions")).toHaveCount(0);
+	await expect(rows(page)).toHaveCount(2);
+	const back = page.locator(".is-added", { hasText: "Old notes" });
+	await back.hover();
+	await back.getByRole("button", { name: "Accept" }).click();
+	expect(await markdown(page)).toContain("Old notes nobody needs.");
+	expect(await markdown(page)).toContain("Cancelled.");
+	await bar(page).getByRole("button", { name: "Stop comparing" }).click();
+	await expect(rows(page)).toHaveCount(0);
+	expect(await state(page)).toBeNull();
+});
+
+test.describe("on a phone", () => {
+	test.use(phone);
+
+	test("a tap goes to a change, holding accepts all, and writing has the bottom for itself", async ({
+		page,
+	}) => {
+		await open(page);
+		await three(page, "{ open: false }");
+		await expect(rows(page)).toHaveCount(0);
+		await expect(page.locator('.fo-blk[data-review="modified"]')).toHaveCount(1);
+		await bar(page).getByRole("button", { name: "Show 2 changes" }).tap();
+		await expect(rows(page)).toHaveCount(3);
+		await page.locator(".is-added").tap();
+		await expect(bar(page)).toContainText("2 / 2");
+		await text(page, "last paragraph").tap();
+		await expect(bar(page)).toBeHidden();
+		await run(page, () => (document.activeElement as HTMLElement).blur());
+		await expect(bar(page)).toBeVisible();
+		// The text did not move when they were shown.
+		const left = (selector: string) =>
+			page
+				.locator(selector)
+				.first()
+				.evaluate((el) => {
+					const range = document.createRange();
+					range.selectNodeContents(el);
+					return range.getBoundingClientRect().left;
+				});
+		expect(
+			Math.abs(
+				(await left(".is-modified .fo-rich")) -
+					(await left(".fo-blocks > .fo-blk-paragraph .fo-rich")),
+			),
+		).toBeLessThan(1);
+		const accept = bar(page).getByRole("button", { name: "Accept" });
+		const box = await accept.boundingBox();
+		expect(box?.width).toBeGreaterThanOrEqual(44);
+		await accept.dispatchEvent("pointerdown", { isPrimary: true });
+		await expect(bar(page)).toHaveCount(0);
+		expect(await markdown(page)).toContain("Invite everyone");
+		expect(await markdown(page)).toContain("on Friday");
+	});
+
+	test("the versions offer it in their menu", async ({ page }) => {
+		await open(page);
+		await run(page, (w) => w.a.saveVersion("Before"));
+		await run(page, (w) => {
+			const blocks = w.a.getBlocks().slice();
+			blocks.splice(3, 1);
+			w.a.setBlocks(blocks);
+		});
+		await run(page, (w) => w.a.openHistory());
+		await page.getByText("Before", { exact: true }).tap();
+		await page.locator(".is-version").getByRole("button", { name: "More" }).tap();
+		await page.getByText("Restore some").tap();
+		await expect(page.locator(".is-added")).toContainText("Old notes");
+		await bar(page).getByRole("button", { name: "Accept" }).tap();
+		expect(await markdown(page)).toContain("Old notes");
+	});
+});

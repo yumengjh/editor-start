@@ -8,10 +8,9 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { createBlock, indentOf, isListBlock } from "../../model/schema";
+import { indentOf, isListBlock } from "../../model/schema";
 import { floats } from "../../model/sticker";
 import type { Block } from "../../model/types";
-import { EditorStore } from "../../store/store";
 import type { BlockChange } from "../../versions/diff";
 import {
 	type CompareSide,
@@ -26,7 +25,8 @@ import {
 	type SplitCell,
 	splitRow,
 } from "../../versions/integration/rows";
-import { type Runtime, RuntimeContext, useRuntime } from "../context";
+import { RuntimeContext, useRuntime } from "../context";
+import { shadowRuntime } from "../shadow";
 import { FenwickHeights } from "../virtual/fenwick";
 import type { Measurement } from "../virtual/types";
 import { VirtualList, type VirtualListHandle } from "../virtual/VirtualList";
@@ -559,28 +559,7 @@ export function CompareView({
 			});
 	});
 
-	// Blocks render read-only against a store of their own, so their focus
-	// and selection hooks never reach the editor.
-	const [shadowStore] = useState(
-		() => new EditorStore([createBlock("paragraph")], store.state.settings),
-	);
-	const shadow = useMemo<Runtime>(
-		() => ({
-			...runtime,
-			id: `${runtime.id}-versions`,
-			store: shadowStore,
-			options: {
-				...runtime.options,
-				readOnly: true,
-				slashMenu: false,
-				inlineToolbar: false,
-				blockHandles: false,
-				markdownShortcuts: false,
-			},
-			slash: { current: null },
-		}),
-		[runtime, shadowStore],
-	);
+	const shadow = shadowRuntime(runtime);
 
 	const canRestore =
 		!readOnly &&

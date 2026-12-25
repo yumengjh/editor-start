@@ -21,7 +21,7 @@ function isBlockOp(op: RestoreOp): op is BlockOp {
 }
 
 /** Block order as a linked list, so each structural op costs O(1). */
-class Order {
+export class BlockOrder {
 	private first: Node | null = null;
 	private readonly byId = new Map<string, Node>();
 
@@ -32,6 +32,17 @@ class Order {
 
 	get(id: string): Node | undefined {
 		return this.byId.get(id);
+	}
+
+	get start(): Node | null {
+		return this.first;
+	}
+
+	/** Walks the list. */
+	get end(): Node | null {
+		let node = this.first;
+		while (node?.next) node = node.next;
+		return node;
 	}
 
 	insert(block: Block, after: Node | null): Node {
@@ -86,7 +97,7 @@ export function applyPlan(
 	plan: readonly RestoreOp[],
 ): Block[] {
 	if (!plan.length) return blocks.slice();
-	const order = new Order(blocks);
+	const order = new BlockOrder(blocks);
 	let index = 0;
 	while (index < plan.length) {
 		const op = plan[index];
