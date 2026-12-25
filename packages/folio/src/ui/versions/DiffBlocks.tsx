@@ -101,7 +101,7 @@ export function textDiffHtml(
 	return html;
 }
 
-const codeOf = (block: Block) =>
+export const codeOf = (block: Block) =>
 	typeof block.props.code === "string" ? block.props.code : "";
 
 /** Code, line by line: what goes over what comes instead. */
@@ -137,6 +137,14 @@ function isPicture(before: Block, after: Block): boolean {
 const unreadable = (value: unknown) =>
 	(typeof value === "object" && value !== null) ||
 	(typeof value === "string" && value.length > 80);
+
+/** So little is left of a text that both are shown, one after the other. */
+export const isRewritten = (before: Block, after: Block, diff: BlockDiff) =>
+	hasContent(before) &&
+	hasContent(after) &&
+	textOf(before.content).length >= SHORT &&
+	textOf(after.content).length >= SHORT &&
+	likeness(diff.content) < READABLE;
 
 /** The inline style BlockView gives a block (indent, alignment, line height). */
 function blockStyle(block: Block): CSSProperties | undefined {
@@ -214,6 +222,17 @@ export function propBadges(
 	}
 	return badges;
 }
+
+export const Badges = ({ badges }: { badges: readonly string[] }) =>
+	badges.length ? (
+		<div className="fo-versions-badges">
+			{badges.map((badge) => (
+				<span key={badge} className="fo-versions-badge">
+					{badge}
+				</span>
+			))}
+		</div>
+	) : null;
 
 const noop = () => {};
 
@@ -400,13 +419,7 @@ export function ModifiedBlock({
 	if (extra) badges.unshift(extra);
 	const shown = side === "base" ? before : after;
 	let body: React.ReactNode;
-	const apart =
-		side === "both" &&
-		hasContent(before) &&
-		hasContent(after) &&
-		textOf(before.content).length >= SHORT &&
-		textOf(after.content).length >= SHORT &&
-		likeness(diff.content) < READABLE;
+	const apart = side === "both" && isRewritten(before, after, diff);
 	if (picture || apart)
 		body = (
 			<div className={picture ? "fo-versions-pair" : "fo-versions-both"}>
@@ -451,15 +464,7 @@ export function ModifiedBlock({
 		);
 	return (
 		<>
-			{badges.length ? (
-				<div className="fo-versions-badges">
-					{badges.map((badge) => (
-						<span key={badge} className="fo-versions-badge">
-							{badge}
-						</span>
-					))}
-				</div>
-			) : null}
+			<Badges badges={badges} />
 			{body}
 		</>
 	);

@@ -432,6 +432,7 @@ export const en = {
 		over: "Back to writing, nothing is marked",
 		me: "Me",
 		edited: "Edited by me",
+		was: "Before",
 		editedBy: "{{name}} (edited by me)",
 		addNote: "Add a note (optional)",
 		records: {

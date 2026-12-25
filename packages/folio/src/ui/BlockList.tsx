@@ -13,6 +13,7 @@ import { isMarkdownFile, type PastePayload, readClipboard } from "../dom/paste";
 import { caretRect } from "../dom/selection";
 import { createBlock, hasContent, newId } from "../model/schema";
 import type { Block } from "../model/types";
+import { OWN } from "../review/types";
 import {
 	deleteSelectedBlocks,
 	duplicateBlocks,
@@ -32,6 +33,7 @@ import { transformPasted } from "./plugins/extras";
 import { useReview } from "./review";
 import type { Held, RowPlace } from "./review/layer";
 import type { ReviewItem, ReviewOutcome, ReviewRows } from "./review/session";
+import type { WritingProps } from "./review/writing";
 import { TextSelectionController } from "./selection/controller";
 import { stickerBehind } from "./stickers";
 import { TouchSelection } from "./TouchSelection";
@@ -865,6 +867,9 @@ export function BlockList(props: Props) {
 		const ordinal = ordinals.get(blocks, index);
 		// Not under the caret: a block that is being written stays one.
 		const own = activeId === block.id ? undefined : (rows.own ?? rows.leaves);
+		/** But all around it stays, when what one writes is the change. */
+		const writes =
+			activeId === block.id && rows.own?.set.id === OWN ? rows.own : undefined;
 		/** What is right below is about this block: one frame around both. */
 		const clash =
 			rows.after[0]?.fit.state === "conflict" ? rows.after[0] : undefined;
@@ -899,11 +904,19 @@ export function BlockList(props: Props) {
 					)
 				: blockView(
 						index,
-						landed
-							? "landed"
-							: (rows.own?.kind ?? (rows.leaves ? "moved" : later)),
+						writes
+							? undefined
+							: landed
+								? "landed"
+								: (rows.own?.kind ?? (rows.leaves ? "moved" : later)),
 						coming,
 						held,
+						writes && {
+							item: writes,
+							rows,
+							current: writes.group === reviewed.current,
+							whole: reviewed.entered === block.id,
+						},
 					),
 			...rows.after.map(between),
 			...slot("after"),
@@ -914,8 +927,10 @@ export function BlockList(props: Props) {
 		mark?: string,
 		coming?: string,
 		held?: Held,
+		writes?: WritingProps,
 	) => {
 		const block = blocks[index];
+		const layer = writes && review?.layer;
 		return (
 			<BlockView
 				key={block.id}
@@ -931,6 +946,9 @@ export function BlockList(props: Props) {
 				mark={mark}
 				coming={coming}
 				held={held}
+				writing={layer && (writes.whole ? "whole" : "only")}
+				over={layer && <layer.Over {...writes} />}
+				under={layer && <layer.Under {...writes} />}
 				onHandleDown={onHandleDown}
 			/>
 		);

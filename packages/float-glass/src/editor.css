@@ -2879,6 +2879,14 @@
 	background: none;
 	box-shadow: inset 3px 0 0 var(--fo-ver-mod);
 }
+/* While one writes in it, the block has the measures of the row. */
+.folio[data-skin="float-glass"] .fo-blk[data-review-writing="whole"] {
+	border-block: 1px solid transparent;
+}
+.folio[data-skin="float-glass"] .fo-review-on.is-added {
+	border-radius: 8px;
+	box-shadow: none;
+}
 .folio[data-skin="float-glass"] .fo-versions-badge {
 	height: 22px;
 	padding: 0 9px;

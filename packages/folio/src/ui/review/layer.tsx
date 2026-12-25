@@ -8,6 +8,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { NO_ROOM, scrollRoom } from "../../dom/scrollRoom";
+import { offsetFromPoint, rangeForOffsets } from "../../dom/selection";
 import type { Block, FocusPosition } from "../../model/types";
 import { blockIdOf } from "../../review/changes";
 import { OWN } from "../../review/types";
@@ -28,8 +29,9 @@ import {
 } from "./session";
 
 export { ReviewSession } from "./session";
+export { Over, Under } from "./writing";
 
-const MARKS = { added: "+", removed: "−", modified: "~", moved: "↕" };
+export const MARKS = { added: "+", removed: "−", modified: "~", moved: "↕" };
 /** Holding the button that long means all of them. */
 const HOLD_MS = 500;
 const EDITABLE =
@@ -51,7 +53,7 @@ export type RowPlace = "own" | "leaves" | "between";
  */
 export type Held = "current" | "also" | "below";
 
-interface RowProps {
+export interface RowProps {
 	held?: Held;
 	item: ReviewItem;
 	/** The block it is drawn at. */
@@ -128,50 +130,29 @@ function MoveTag({ item, place }: { item: ReviewItem; place: RowPlace }) {
 const reasonOf = (item: ReviewItem | undefined) =>
 	item && (item.taken ?? item).change.why;
 
-/** One proposed change, in the text. */
-export const Row = memo(function Row({
+/** What is said about a change: by whom and why, and what else there is to know. */
+export function Says({
 	item,
-	at,
 	place,
-	ordinal,
 	current,
-	go,
 	leaves,
-	linked,
 	others,
 	other,
-	coming,
-	held,
-}: RowProps) {
-	const runtime = useRuntime();
-	const { t, options, review, store } = runtime;
-	const ref = useRef<HTMLDivElement>(null);
-	const { fit, change, kind, set, group, part } = item;
-	// The buttons are where the change ends up.
+	writing = false,
+}: Pick<
+	RowProps,
+	"item" | "place" | "current" | "leaves" | "others" | "other"
+> & {
+	/** One writes in it right now. */
+	writing?: boolean;
+}) {
+	const { t, options, review, store } = useRuntime();
+	const { fit, change, set, group, part } = item;
 	const lead = item.lead && place !== "leaves";
 	/** The first at each place its group is at. */
 	const head = (!part || part === "first") && place !== "leaves";
 	const whole = head ? groupOf(review.getShown()?.view, group) : undefined;
 	const runs = whole?.runs.length ?? 1;
-
-	// biome-ignore lint/correctness/useExhaustiveDependencies: `go` asks for it again
-	useLayoutEffect(() => {
-		const element = ref.current;
-		if (!element || !current || !lead) return;
-		if (!review.getShown()?.session.arrive()) return;
-		const { activeElement } = document;
-		if (!activeElement?.matches(EDITABLE))
-			element.focus({ preventScroll: true });
-		const box = element.getBoundingClientRect();
-		const port = scrolledIn(element);
-		// The bar is at the bottom.
-		if (box.top < port.top + 60 || box.bottom > port.bottom - 90)
-			element.scrollIntoView({ block: "center", behavior: "instant" });
-	}, [current, lead, go]);
-
-	const plain = (block: Block | undefined) =>
-		block ? <PlainBlock block={block} index={0} ordinal={ordinal} /> : null;
-
 	const notes: string[] = [];
 	if (fit.state === "conflict")
 		notes.push(t(change.after ? "review.changed" : "review.changedRemoval"));
@@ -182,22 +163,6 @@ export const Row = memo(function Row({
 	const goes = place === "between" ? null : leaves;
 	if (!move && change.moved && fit.state !== "gone")
 		notes.push(t("review.arrives"));
-
-	let body: ReactNode;
-	if (place === "leaves") body = plain(fit.before);
-	// The block itself is right above; what it was told to say is what is new.
-	else if (fit.state === "conflict" && !change.after) body = null;
-	else if (fit.state === "gone") body = plain(fit.after);
-	else if (kind === "modified" && fit.before && fit.after)
-		body = (
-			<ModifiedBlock
-				before={fit.before}
-				after={fit.after}
-				index={0}
-				ordinal={ordinal}
-			/>
-		);
-	else body = plain(fit.after ?? fit.before);
 
 	const own = set.id === OWN;
 	const { taken } = item;
@@ -213,36 +178,23 @@ export const Row = memo(function Row({
 		current && (lead || (head && reasonOf(item) !== reasonOf(whole?.items[0])))
 			? reasonOf(item)
 			: undefined;
-	/** It is in the document, to go on writing. */
-	const write = Boolean(own && change.after && !options.readOnly);
-	/** Or it can be, to write in it. */
-	const take =
-		!options.readOnly && place !== "leaves" && canTake(item)
-			? () => review.take(group, blockIdOf(change))
-			: null;
-	const goOn = write ? () => store.focus(at, "end") : take;
-	// The caret comes here as to any block, by a click or with the arrow keys:
-	// then the block is drawn again, and takes it.
-	useEffect(() => {
-		if (!write) return;
-		let off: (() => void) | null = null;
-		let asked: FocusPosition | null = null;
-		const take = (position: FocusPosition) => {
-			off?.();
-			store.setActive(at);
-			store.focus(at, position);
-		};
-		off = store.registerFocus(at, (position) => {
-			// Asked for before this was drawn: it comes while registering.
-			if (off) take(position);
-			else asked = position;
-			return true;
+	/** From the text to what is said about it: the row is drawn again, and with it this. */
+	const toNote = (input: HTMLElement) => {
+		const list = input.closest<HTMLElement>(".fo-blocks");
+		flushSync(() => {
+			(document.activeElement as HTMLElement | null)?.blur();
+			store.setActive(null);
 		});
-		if (asked !== null) take(asked);
-		return off;
-	}, [write, at, store]);
+		if (list)
+			rowOf(list, item.key)
+				?.querySelector<HTMLElement>(".fo-review-note")
+				?.focus();
+	};
 	let said: ReactNode = why ? (by ? `${by}：${why}` : why) : null;
-	if (item.edited && current && lead && !why) said = by;
+	// No line comes above the text while one writes in it.
+	const known = useRef(item.edited);
+	if (item.edited && current && lead && !why && (known.current || !writing))
+		said = by;
 	if (own && !taken && current && lead && !options.readOnly)
 		said = (
 			<>
@@ -252,8 +204,14 @@ export const Row = memo(function Row({
 					defaultValue={change.why}
 					placeholder={t("review.addNote")}
 					aria-label={t("review.addNote")}
-					onMouseDown={(e) => e.stopPropagation()}
-					onClick={(e) => e.stopPropagation()}
+					onMouseDown={(e) => {
+						e.stopPropagation();
+						if (writing) e.preventDefault();
+					}}
+					onClick={(e) => {
+						e.stopPropagation();
+						if (writing) toNote(e.currentTarget);
+					}}
 					onChange={(e) =>
 						review.getShown()?.session.setNote(group, e.target.value)
 					}
@@ -261,7 +219,9 @@ export const Row = memo(function Row({
 						if (e.nativeEvent.isComposing) return;
 						if (e.key === "Enter" || e.key === "Escape") {
 							e.preventDefault();
-							ref.current?.focus({ preventScroll: true });
+							e.currentTarget
+								.closest<HTMLElement>(".fo-review-row")
+								?.focus({ preventScroll: true });
 						}
 						e.stopPropagation();
 					}}
@@ -269,42 +229,7 @@ export const Row = memo(function Row({
 			</>
 		);
 	return (
-		// biome-ignore lint/a11y/useSemanticElements: a group of what changed, not of fields
-		<div
-			ref={ref}
-			role="group"
-			aria-label={t(`versions.status.${kind}`)}
-			className={`fo-versions-row fo-review-row is-${kind}${current ? " is-current" : ""}${linked && !current ? " is-linked" : ""}`}
-			data-review-at={at}
-			data-review-place={place}
-			data-review-leaves={goes?.key}
-			data-review-state={fit.state}
-			data-review-key={item.key}
-			data-own={(own && !taken) || undefined}
-			data-writes={(current && goOn && "") ?? undefined}
-			data-review-held={held}
-			data-part={place === "leaves" ? undefined : part}
-			tabIndex={-1}
-			onPointerDown={(e) => e.stopPropagation()}
-			onMouseDown={(e) => {
-				// The row takes the focus, for its keys; not the text around it.
-				e.stopPropagation();
-			}}
-			onClick={(e) => {
-				e.stopPropagation();
-				if (goOn && current) goOn();
-				else review.getShown()?.session.goTo(group, false);
-			}}
-			onKeyDown={(e) => {
-				if (e.key !== "Enter" || e.metaKey || e.ctrlKey || !goOn) return;
-				if (e.target !== e.currentTarget) return;
-				e.preventDefault();
-				goOn();
-			}}
-		>
-			<span className="fo-versions-mark" aria-hidden="true">
-				{MARKS[kind]}
-			</span>
+		<>
 			{said ? (
 				<p
 					className={`fo-review-why${typeof said === "string" ? "" : " is-own"}`}
@@ -361,6 +286,222 @@ export const Row = memo(function Row({
 					))}
 				</div>
 			) : null}
+		</>
+	);
+}
+
+/** Decide on this one, right where it is. */
+export function RowTools({ group }: { group: string }) {
+	const { t, review } = useRuntime();
+	return (
+		// Without the caret what one writes in is drawn anew, and the press is lost.
+		// biome-ignore lint/a11y/noStaticElementInteractions: only keeps the caret
+		<div className="fo-review-row-tools" onMouseDown={keepCaret}>
+			<button
+				type="button"
+				className="fo-icon-btn sm"
+				title={t("review.reject")}
+				aria-label={t("review.reject")}
+				onClick={(e) => {
+					e.stopPropagation();
+					review.decide(false, group);
+				}}
+			>
+				<VersionIcons.Close size={15} />
+			</button>
+			<button
+				type="button"
+				className="fo-icon-btn sm"
+				title={t("review.accept")}
+				aria-label={t("review.accept")}
+				onClick={(e) => {
+					e.stopPropagation();
+					review.decide(true, group);
+				}}
+			>
+				<VersionIcons.Check size={15} />
+			</button>
+		</div>
+	);
+}
+
+/** Where in the new text one pressed: what is struck out in between is not in it. */
+function caretAt({
+	target,
+	clientX,
+	clientY,
+}: React.MouseEvent): FocusPosition {
+	const text =
+		target instanceof Element &&
+		target.closest<HTMLElement>(
+			".fo-versions-row-body .fo-rich:not(.fo-versions-part.is-removed *, td *, th *)",
+		);
+	if (!text) return "end";
+	const all = document.createRange();
+	all.selectNodeContents(text);
+	// Above or below the letters the browser would say: at the start.
+	const away = ({ top, bottom }: DOMRect) =>
+		Math.max(top - clientY, clientY - bottom, 0);
+	const [line] = [...all.getClientRects()].sort((a, b) => away(a) - away(b));
+	if (!line) return "end";
+	const offset = offsetFromPoint(
+		text,
+		clientX,
+		Math.min(Math.max(clientY, line.top + 2), line.bottom - 2),
+	);
+	if (offset === null) return "end";
+	let struck = 0;
+	const range = rangeForOffsets(text, 0, offset);
+	for (const gone of text.querySelectorAll("del.fo-versions-del")) {
+		const inIt = document.createRange();
+		inIt.selectNodeContents(gone);
+		if (range.compareBoundaryPoints(Range.START_TO_END, inIt) <= 0) break;
+		if (range.compareBoundaryPoints(Range.END_TO_END, inIt) < 0)
+			inIt.setEnd(range.endContainer, range.endOffset);
+		struck += inIt.toString().length;
+	}
+	return offset - struck;
+}
+
+/** One proposed change, in the text. */
+export const Row = memo(function Row({
+	item,
+	at,
+	place,
+	ordinal,
+	current,
+	go,
+	leaves,
+	linked,
+	others,
+	other,
+	coming,
+	held,
+}: RowProps) {
+	const runtime = useRuntime();
+	const { t, options, review, store } = runtime;
+	const ref = useRef<HTMLDivElement>(null);
+	const { fit, change, kind, set, group, part } = item;
+	// The buttons are where the change ends up.
+	const lead = item.lead && place !== "leaves";
+	/** The first at each place its group is at. */
+	const head = (!part || part === "first") && place !== "leaves";
+	const goes = place === "between" ? undefined : leaves;
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `go` asks for it again
+	useLayoutEffect(() => {
+		const element = ref.current;
+		if (!element || !current || !lead) return;
+		if (!review.getShown()?.session.arrive()) return;
+		const { activeElement } = document;
+		if (!activeElement?.matches(EDITABLE))
+			element.focus({ preventScroll: true });
+		const box = element.getBoundingClientRect();
+		const port = scrolledIn(element);
+		// The bar is at the bottom.
+		if (box.top < port.top + 60 || box.bottom > port.bottom - 90)
+			element.scrollIntoView({ block: "center", behavior: "instant" });
+	}, [current, lead, go]);
+
+	const plain = (block: Block | undefined) =>
+		block ? <PlainBlock block={block} index={0} ordinal={ordinal} /> : null;
+
+	let body: ReactNode;
+	if (place === "leaves") body = plain(fit.before);
+	// The block itself is right above; what it was told to say is what is new.
+	else if (fit.state === "conflict" && !change.after) body = null;
+	else if (fit.state === "gone") body = plain(fit.after);
+	else if (kind === "modified" && fit.before && fit.after)
+		body = (
+			<ModifiedBlock
+				before={fit.before}
+				after={fit.after}
+				index={0}
+				ordinal={ordinal}
+			/>
+		);
+	else body = plain(fit.after ?? fit.before);
+
+	const own = set.id === OWN;
+	const { taken } = item;
+	/** It is in the document, to go on writing. */
+	const write = Boolean(own && change.after && !options.readOnly);
+	/** Or it can be, to write in it. */
+	const take =
+		!options.readOnly && place !== "leaves" && canTake(item)
+			? (position: FocusPosition) =>
+					review.take(group, blockIdOf(change), position)
+			: null;
+	const goOn = write
+		? (position: FocusPosition) => store.focus(at, position)
+		: take;
+	// The caret comes here as to any block, by a click or with the arrow keys:
+	// then the block is drawn again, and takes it.
+	useEffect(() => {
+		if (!write) return;
+		let off: (() => void) | null = null;
+		let asked: FocusPosition | null = null;
+		const take = (position: FocusPosition) => {
+			off?.();
+			store.setActive(at);
+			store.focus(at, position);
+		};
+		off = store.registerFocus(at, (position) => {
+			// Asked for before this was drawn: it comes while registering.
+			if (off) {
+				review.getShown()?.session.enter(group, at);
+				take(position);
+			} else asked = position;
+			return true;
+		});
+		if (asked !== null) take(asked);
+		return off;
+	}, [write, at, group, review, store]);
+	return (
+		// biome-ignore lint/a11y/useSemanticElements: a group of what changed, not of fields
+		<div
+			ref={ref}
+			role="group"
+			aria-label={t(`versions.status.${kind}`)}
+			className={`fo-versions-row fo-review-row is-${kind}${current ? " is-current" : ""}${linked && !current ? " is-linked" : ""}`}
+			data-review-at={at}
+			data-review-place={place}
+			data-review-leaves={goes?.key}
+			data-review-state={fit.state}
+			data-review-key={item.key}
+			data-own={(own && !taken) || undefined}
+			data-writes={(current && goOn && "") ?? undefined}
+			data-review-held={held}
+			data-part={place === "leaves" ? undefined : part}
+			tabIndex={-1}
+			onPointerDown={(e) => e.stopPropagation()}
+			onMouseDown={(e) => {
+				// The row takes the focus, for its keys; not the text around it.
+				e.stopPropagation();
+			}}
+			onClick={(e) => {
+				e.stopPropagation();
+				if (goOn && current) goOn(caretAt(e));
+				else review.getShown()?.session.goTo(group, false);
+			}}
+			onKeyDown={(e) => {
+				if (e.key !== "Enter" || e.metaKey || e.ctrlKey || !goOn) return;
+				if (e.target !== e.currentTarget) return;
+				e.preventDefault();
+				goOn("end");
+			}}
+		>
+			<span className="fo-versions-mark" aria-hidden="true">
+				{MARKS[kind]}
+			</span>
+			<Says
+				item={item}
+				place={place}
+				current={current}
+				leaves={leaves}
+				others={others}
+				other={other}
+			/>
 			{body ? (
 				<div className="fo-versions-row-body">
 					<RuntimeContext.Provider value={shadowRuntime(runtime)}>
@@ -368,34 +509,7 @@ export const Row = memo(function Row({
 					</RuntimeContext.Provider>
 				</div>
 			) : null}
-			{head && !options.readOnly ? (
-				<div className="fo-review-row-tools">
-					<button
-						type="button"
-						className="fo-icon-btn sm"
-						title={t("review.reject")}
-						aria-label={t("review.reject")}
-						onClick={(e) => {
-							e.stopPropagation();
-							review.decide(false, group);
-						}}
-					>
-						<VersionIcons.Close size={15} />
-					</button>
-					<button
-						type="button"
-						className="fo-icon-btn sm"
-						title={t("review.accept")}
-						aria-label={t("review.accept")}
-						onClick={(e) => {
-							e.stopPropagation();
-							review.decide(true, group);
-						}}
-					>
-						<VersionIcons.Check size={15} />
-					</button>
-				</div>
-			) : null}
+			{head && !options.readOnly ? <RowTools group={group} /> : null}
 			{coming ? <Coming coming={coming} /> : null}
 		</div>
 	);

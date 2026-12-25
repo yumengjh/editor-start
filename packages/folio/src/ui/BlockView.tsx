@@ -82,6 +82,11 @@ interface BlockViewProps {
 	coming?: string;
 	/** A change that conflicts with it is right below, in one frame with it. */
 	held?: string;
+	/** It is one of the changes, and written in: `whole` if all that is said about it stays. */
+	writing?: "whole" | "only";
+	/** What is drawn for that before the text and after it. */
+	over?: React.ReactNode;
+	under?: React.ReactNode;
 	onHandleDown(e: ReactPointerEvent, id: string): void;
 }
 
@@ -95,6 +100,9 @@ function BlockViewImpl({
 	mark,
 	coming,
 	held,
+	writing,
+	over,
+	under,
 	onHandleDown,
 }: BlockViewProps) {
 	const { t, options } = useRuntime();
@@ -126,8 +134,8 @@ function BlockViewImpl({
 		if (!el || !handle || !(selected || el.matches(":hover"))) return;
 		// Usually the style sheet has it right: many may be selected at once.
 		const gutter = el.firstElementChild as HTMLElement | null;
-		if (hasSizes(block) || gutter?.style.top) placeHandle(el);
-	}, [block, selected, handle]);
+		if (hasSizes(block) || gutter?.style.top || writing) placeHandle(el);
+	}, [block, selected, handle, writing]);
 
 	const slotProps = { block, index, ordinal, readOnly };
 	if (hidden)
@@ -176,6 +184,7 @@ function BlockViewImpl({
 			data-review={mark}
 			data-coming={coming}
 			data-review-held={held}
+			data-review-writing={writing}
 			data-floats={floats(block) ? "" : undefined}
 			style={style}
 			onPointerEnter={
@@ -199,6 +208,7 @@ function BlockViewImpl({
 					</button>
 				</div>
 			)}
+			{over}
 			{tap ? (
 				<CustomBody id={block.id} tap={tap} selected={selected}>
 					{body}
@@ -206,6 +216,7 @@ function BlockViewImpl({
 			) : (
 				<div className="fo-blk-body">{body}</div>
 			)}
+			{under}
 			{text ? null : slot("below", slotProps)}
 			{live ? slot("after", slotProps) : null}
 			{coming ? <Coming coming={coming} /> : null}

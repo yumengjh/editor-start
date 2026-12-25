@@ -1,5 +1,5 @@
 import { newId } from "../../model/schema";
-import type { Block } from "../../model/types";
+import type { Block, FocusPosition } from "../../model/types";
 import {
 	OWN,
 	type ReviewAPI,
@@ -215,8 +215,8 @@ export class ReviewHost implements ReviewAPI {
 	}
 
 	/** Go on writing in what is proposed. */
-	take(group: string, blockId: string) {
-		if (!this.isReadOnly()) this.shown?.session.take(group, blockId);
+	take(group: string, blockId: string, position?: FocusPosition) {
+		if (!this.isReadOnly()) this.shown?.session.take(group, blockId, position);
 	}
 
 	/** How many accepting all would take. */

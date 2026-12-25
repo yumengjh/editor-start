@@ -427,6 +427,7 @@ export const zh: Messages = {
 		over: "已回到普通编辑，写的不再标出",
 		me: "我",
 		edited: "我改过",
+		was: "原文",
 		editedBy: "{{name}}（我改过）",
 		addNote: "加备注（可以不写）",
 		records: {

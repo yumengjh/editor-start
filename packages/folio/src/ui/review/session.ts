@@ -1,5 +1,5 @@
 import { listOrdinals } from "../../model/schema";
-import type { Block } from "../../model/types";
+import type { Block, FocusPosition } from "../../model/types";
 import {
 	applyChanges,
 	blockIdOf,
@@ -193,6 +193,8 @@ export interface ReviewView {
 	landed: ReadonlySet<string>;
 	/** Bumps when the current one should come into view. */
 	go: number;
+	/** The block one writes in after it was drawn as a change: all around it stays. */
+	entered: string | null;
 }
 
 /** How it begins, to be known by. */
@@ -294,6 +296,7 @@ export class ReviewSession {
 	private missing: ReturnType<typeof setTimeout> | undefined;
 	private go = 0;
 	private arrived = 0;
+	private entered: string | null = null;
 
 	/** The document as it would be without what the user wrote; null: that is not marked. */
 	private base: Block[] | null = null;
@@ -370,7 +373,9 @@ export class ReviewSession {
 			this.letGoSoon();
 		});
 		this.offState = store.subscribe((changed) => {
-			if (changed.has("activeId")) this.letGoSoon();
+			if (!changed.has("activeId")) return;
+			if (this.entered !== store.state.activeId) this.entered = null;
+			this.letGoSoon();
 		});
 	}
 
@@ -661,7 +666,7 @@ export class ReviewSession {
 	 * as if they had written it, still marked, and is decided on as before.
 	 * Until something is written it can leave without a trace.
 	 */
-	take(key: string, blockId: string) {
+	take(key: string, blockId: string, position: FocusPosition = "end") {
 		const { store } = this;
 		const group = this.view.groups.find((each) => each.key === key);
 		if (!group || group.conflict || group.set === this.own) return;
@@ -691,9 +696,17 @@ export class ReviewSession {
 		}
 		this.taken = taken;
 		this.current = `${OWN}\u0000${key}`;
+		this.entered = blockId;
 		this.commit(blocks, "own", false);
 		store.setActive(blockId);
-		store.focus(blockId, "end");
+		store.focus(blockId, position);
+	}
+
+	/** The caret goes into a change that is in the document: it is the current one. */
+	enter(key: string, blockId: string) {
+		this.entered = blockId;
+		this.current = key;
+		this.update();
 	}
 
 	/** Not in the middle of what changes the caret, or the document. */
@@ -1096,6 +1109,7 @@ export class ReviewSession {
 			missed: this.missed,
 			landed: this.landed,
 			go: this.go,
+			entered: this.entered,
 		};
 	}
 

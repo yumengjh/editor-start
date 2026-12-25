@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { devices, expect, type Page, test } from "@playwright/test";
+import { devices, expect, type Locator, type Page, test } from "@playwright/test";
 
 /*
  * Changes proposed to a document (`editor.review`): shown in the text, decided
@@ -1216,6 +1216,181 @@ test.describe("writing in what is proposed", () => {
 		await text(page, "last paragraph").click();
 		await expect(rows(page).filter({ hasText: "Invite" })).toHaveCount(1);
 		expect(await markdown(page)).toBe(before);
+	});
+
+	const writing = (page: Page) => page.locator(".fo-blk[data-review-writing]");
+	/** Where the first line of a text is. */
+	const lineOf = (text: Locator) =>
+		text.evaluate((element) => {
+			const range = document.createRange();
+			range.selectNodeContents(element);
+			return range.getClientRects()[0].top;
+		});
+	/** The words that are coloured, by where their colour lies. */
+	const coloured = (page: Page) =>
+		writing(page).evaluate((block) => {
+			const text = block.querySelector("[data-rich]") as HTMLElement;
+			const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
+			const boxes = [...block.querySelectorAll(".fo-review-words > i")].map((box) =>
+				box.getBoundingClientRect(),
+			);
+			let found = "";
+			while (walker.nextNode()) {
+				const node = walker.currentNode as Text;
+				for (let i = 0; i < node.length; i++) {
+					const range = document.createRange();
+					range.setStart(node, i);
+					range.setEnd(node, i + 1);
+					const at = range.getBoundingClientRect();
+					const x = (at.left + at.right) / 2;
+					const y = (at.top + at.bottom) / 2;
+					if (boxes.some((b) => b.left < x && b.right > x && b.top < y && b.bottom > y))
+						found += node.data[i];
+				}
+			}
+			return found;
+		});
+
+	test("all around it stays while one writes, and the text where it was", async ({ page }) => {
+		await open(page, TEXT, KEEPS);
+		await propose(page);
+		await page.mouse.move(0, 0);
+		const row = friday(page);
+		await expect(row).toHaveClass(/is-current/);
+		const box = (await row.boundingBox())!;
+		const line = await lineOf(row.locator(".fo-rich"));
+		// Into the words that stay, before what is struck out.
+		await row.locator(".fo-rich").click({ position: { x: 30, y: 12 } });
+		const block = writing(page);
+		await expect(block).toHaveCount(1);
+		await expect(block.locator(".fo-review-on")).toHaveClass(/is-modified is-current/);
+		expect(await lineOf(block.locator("[data-rich]"))).toBeCloseTo(line, 0);
+		const now = (await block.locator(".fo-review-on").boundingBox())!;
+		expect(now.x).toBeCloseTo(box.x, 0);
+		expect(now.width).toBeCloseTo(box.width, 0);
+		expect(Math.abs(now.y - box.y)).toBeLessThanOrEqual(1);
+		await expect(block.locator(".fo-review-says")).toContainText("Helper：It was said");
+		await expect(block.locator(".fo-review-was")).toContainText("Before：The meeting is next week.");
+		await expect(block.locator(".fo-review-was del")).toContainText("next week");
+		expect(await coloured(page)).toContain("Friday");
+
+		// The caret is where one pressed, and what one writes there is new as well.
+		await page.keyboard.type("XY");
+		await expect(block.locator("[data-rich]")).toHaveText(/^The? ?.*XY.*is on Friday\.$/);
+		await expect(block.locator(".fo-review-says")).toContainText("(edited by me)：It was said");
+		await expect.poll(() => coloured(page)).toContain("XY");
+		expect(await lineOf(block.locator("[data-rich]"))).toBeCloseTo(line, 0);
+		await blur(page);
+		await expect(block).toHaveCount(0);
+		await expect(row).toContainText("XY");
+	});
+
+	test("a press after what is struck out counts only what is there", async ({ page }) => {
+		await open(page, TEXT, KEEPS);
+		await propose(page);
+		const at = await friday(page)
+			.locator("ins")
+			.last()
+			.evaluate((ins) => {
+				const { left, right, top, bottom } = ins.getBoundingClientRect();
+				return { x: right - 1, y: (top + bottom) / 2, wide: right - left };
+			});
+		await page.mouse.click(at.x, at.y);
+		await page.keyboard.type("!");
+		await expect(writing(page).locator("[data-rich]")).toHaveText("The meeting is on Friday!.");
+	});
+
+	test("rewritten, the old text stays above the new one", async ({ page }) => {
+		await open(page, TEXT, KEEPS);
+		await page.evaluate(
+			`window.propose((b, at) => { b[at("next week")].content = [{ text: "Nobody has time before summer, so write letters." }]; }, {}, "one")`,
+		);
+		const row = page.locator(".fo-review-row");
+		const words = row.locator(".fo-versions-part.is-added .fo-rich");
+		const line = await lineOf(words);
+		const box = (await words.boundingBox())!;
+		const wide = await words.evaluate((e) => {
+			const range = document.createRange();
+			range.selectNodeContents(e);
+			return range.getBoundingClientRect().width;
+		});
+		// At the upper edge, above the letters: still where one pressed.
+		await page.mouse.click(box.x + wide + 20, box.y + 1);
+		await page.keyboard.type("!");
+		await expect(writing(page).locator("[data-rich]")).toHaveText(/letters\.!$/);
+		expect(Math.abs((await lineOf(writing(page).locator("[data-rich]"))) - line)).toBeLessThan(1);
+		await expect(writing(page).locator(".fo-review-was.is-whole")).toContainText("next week");
+	});
+
+	test("what is new keeps its colour, and gets no line above while one writes", async ({ page }) => {
+		await open(page, TEXT, KEEPS);
+		await page.evaluate(
+			`window.propose((b) => { b.push({ id: "new", type: "todo", props: { checked: false }, content: [{ text: "Invite everyone" }] }); }, {}, "one")`,
+		);
+		const row = rows(page).filter({ hasText: "Invite" });
+		const colour = await row.evaluate((e) => getComputedStyle(e).backgroundColor);
+		await enter(page, row);
+		const block = writing(page);
+		const line = await lineOf(block.locator("[data-rich]"));
+		await expect(block.locator(".fo-review-on")).toHaveCSS("background-color", colour);
+		await page.keyboard.type(" soon");
+		expect(await lineOf(block.locator("[data-rich]"))).toBe(line);
+		await blur(page);
+		await expect(row).toContainText("Helper (edited by me)");
+		// Back in it the line is there, as it was.
+		const again = await lineOf(row.locator(".fo-rich"));
+		await enter(page, row);
+		await expect(block.locator(".fo-review-says")).toContainText("edited by me");
+		expect(await lineOf(block.locator("[data-rich]"))).toBeCloseTo(again, 0);
+	});
+
+	test("from what one writes to the note about it, and decided from there", async ({ page }) => {
+		await open(page, TEXT, KEEPS);
+		await propose(page);
+		await text(page, "last paragraph").click();
+		await page.keyboard.press("End");
+		await page.keyboard.type(" Mine.");
+		// Only begun: marked and coloured, and nothing comes above it.
+		await expect(writing(page)).toHaveAttribute("data-review-writing", "only");
+		expect(await coloured(page)).toContain("Mine.");
+		await blur(page);
+		const mine = page.locator(".fo-review-row[data-own]");
+		await enter(page, mine);
+		await expect(writing(page)).toHaveAttribute("data-review-writing", "whole");
+		await writing(page).locator(".fo-review-note").click();
+		await page.keyboard.type("because");
+		await expect(mine.locator(".fo-review-note")).toHaveValue("because");
+		await mine.locator(".fo-versions-row-body").click();
+		await expect(writing(page).locator(".fo-review-note")).toHaveValue("because");
+		await writing(page).getByRole("button", { name: "Reject" }).click();
+		await expect(mine).toHaveCount(0);
+		expect(await markdown(page)).not.toContain("Mine.");
+	});
+
+	test("in code its new lines are coloured, in a table its cells", async ({ page }) => {
+		await open(page, "```js\nlet a = 1;\nlet b = 2;\n```\n\n| a | b |\n| - | - |\n| one | two |\n", KEEPS);
+		await page.evaluate(
+			`window.propose((b) => {
+				b[0].props.code = b[0].props.code.replace("let b = 2;", "let b = 3;");
+				b[1].props.rows[1][1] = [{ text: "three" }];
+			}, {}, "one")`,
+		);
+		const code = rows(page).filter({ has: page.locator(".fo-code-block") });
+		await enter(page, code);
+		await expect(writing(page).locator(".fo-review-words > i")).toHaveCount(1);
+		const line = (await writing(page).locator(".fo-ln").nth(1).boundingBox())!;
+		const mark = (await writing(page).locator(".fo-review-words > i").boundingBox())!;
+		expect(mark.y).toBeCloseTo(line.y, 0);
+		await expect(writing(page).locator(".fo-review-was")).toContainText("let b = 2;");
+		await blur(page);
+		const table = rows(page).filter({ has: page.locator("table") });
+		await enter(page, table);
+		await expect(writing(page).locator(".fo-review-words > i")).toHaveCount(1);
+		const cell = (await writing(page).locator('[data-cell="1:1"]').boundingBox())!;
+		const word = (await writing(page).locator(".fo-review-words > i").boundingBox())!;
+		expect(word.x).toBeGreaterThanOrEqual(cell.x);
+		expect(word.y).toBeGreaterThanOrEqual(cell.y);
+		await expect(writing(page).locator(".fo-review-was")).toContainText("two");
 	});
 
 	test("undo goes back through it, and asks again", async ({ page }) => {
