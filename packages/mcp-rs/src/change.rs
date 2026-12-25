@@ -14,6 +14,7 @@ use crate::manage::Kept;
 use crate::policy::{Action, Decision};
 use crate::requests::{block_of, About, Request, Status, LIBRARY};
 use crate::script::{each_file, file_ref, Applied, Edited, Made, FILE};
+use crate::tools::TODOS_ADD;
 use crate::vault::{Place, Step};
 use crate::view::{said, Doc, Told, View};
 use crate::write::{new_id, NewItem, Writer};
@@ -36,6 +37,9 @@ const MOST_IN_BURST: usize = 10;
 const MOST_REMOVED: usize = 200;
 const FEW_REMOVED: usize = 50;
 const MOST_REMOVED_PART: f64 = 0.3;
+
+/// Of something that was done: there was more in it than what the agent wrote.
+const SHARED: &str = "shared";
 
 pub(crate) const BUSY: &str = "The document is being written at the moment. Try again.";
 const READ_ONLY: &str = "Nothing can be written on this server.";
@@ -319,12 +323,16 @@ impl View<'_> {
         Ok(())
     }
 
-    /// The agent made it, and nobody else has changed it since.
+    /// The agent made it, and nobody else has ever changed it: once somebody
+    /// did, what the agent writes later does not make it its own again.
     pub(crate) fn is_own(&self, doc: &Doc, own: &[Request]) -> bool {
         let of_it: Vec<_> =
             own.iter().filter(|it| it.about() == Some(About::Done) && it.document() == Some(doc.id())).collect();
         let made = of_it.iter().any(|it| it.field("do") == "create");
-        made && of_it.iter().any(|it| it.created() == doc.info.updated)
+        // To pin or to move it is not writing: that has the time of whoever wrote last.
+        let wrote = |it: &&Request| ["create", "change"].iter().any(|what| it.field("do") == *what);
+        let last = |it: &Request| it.created() == doc.info.updated && it.field(SHARED) != true;
+        made && of_it.into_iter().filter(wrote).any(last)
     }
 
     /// Does it, or asks for it.
@@ -423,7 +431,9 @@ impl View<'_> {
             return Err("This changes nothing.".into());
         }
         if !is_own {
-            if let Some(why) = self.too_much(doc, &current, &after, &changes)? {
+            // A to-do more is no surprise, whatever else is there.
+            let looked_at = wish.action != TODOS_ADD;
+            if let Some(why) = self.too_much(doc, &current, &after, &changes)?.filter(|_| looked_at) {
                 return Ok(Err(Stop::Ask(why)));
             }
             if !self.reader.source.ledger.burst(&self.agent.id, self.now).contains(doc.id()) {
@@ -444,7 +454,7 @@ impl View<'_> {
             .with("item", doc.id())
             .with("do", "change")
             .with_changes(changes, marks);
-        self.note_done(done)?;
+        self.note_done(if is_own { done } else { done.with(SHARED, true) })?;
         let item = Item { doc: Some(name), ..doc.item.clone() };
         let rev = self.reader.library(|library| library.head(&item))?.unwrap_or_default();
         Ok(Ok(Outcome::Applied { rev, changes: brief }))

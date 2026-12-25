@@ -11,6 +11,7 @@ mod manage;
 mod people;
 mod read;
 mod search;
+mod todos;
 mod write;
 
 use std::borrow::Cow;
@@ -25,6 +26,9 @@ use crate::policy::{format_date, parse_date, Action};
 use crate::view::{Doc, Folder, Reader, Source, Told, View};
 use crate::{Host, Json};
 
+pub(crate) use todos::ADD as TODOS_ADD;
+pub use todos::OWN as TODOS;
+
 /// Characters of content in one answer. About 15 000 tokens of English, and
 /// more of Chinese: a client that cannot take that asks for less with `limit`.
 const MOST: usize = 40_000;
@@ -37,11 +41,15 @@ pub struct Names {
     pub documents: &'static str,
     pub folder: &'static str,
     pub folders: &'static str,
+    /// With tools for to-dos: what the document is called that is begun for
+    /// them, in the language of the user. The [`Script`](crate::script::Script)
+    /// needs [`TODOS`](crate::script::TODOS), and the grants [`TODOS`].
+    pub todos: Option<&'static str>,
 }
 
 impl Default for Names {
     fn default() -> Self {
-        Self { document: "document", documents: "documents", folder: "folder", folders: "folders" }
+        Self { document: "document", documents: "documents", folder: "folder", folders: "folders", todos: None }
     }
 }
 
@@ -58,7 +66,6 @@ went. Say in `why`, in one short sentence in the language of the user, what a ch
 Change as little as is needed, and only the blocks it is about.";
 
 type Args = Map<String, Json>;
-type Work = fn(&View<'_>, &Args) -> Told<Answer>;
 
 /// The endpoint with all tools, and with the permissions of each key. The
 /// application may add tools of its own, but then it brings a
@@ -84,6 +91,9 @@ fn all(names: Names, writes: bool) -> Vec<(Action, Tool<Reader>)> {
     tools.extend(read::tools(names));
     tools.extend(history::tools(names));
     tools.extend(files::tools(names));
+    if let Some(inbox) = names.todos {
+        tools.extend(todos::tools(names, inbox, writes));
+    }
     if writes {
         tools.extend(write::tools(names));
         tools.extend(manage::tools(names));
@@ -100,7 +110,7 @@ fn tool(
     title: &str,
     about: &str,
     schema: Json,
-    work: Work,
+    work: impl Fn(&View<'_>, &Args) -> Told<Answer> + Send + Sync + 'static,
 ) -> (Action, Tool<Reader>) {
     let named = |text: &str| {
         text.replace("{documents}", names.documents)

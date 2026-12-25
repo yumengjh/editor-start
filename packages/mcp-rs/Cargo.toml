@@ -5,7 +5,7 @@ edition = "2021"
 rust-version = "1.88"
 description = "Lets AI agents read documents of Yueditor over MCP, with permissions for every key, also where they are end-to-end encrypted. Embedded in a Rust backend beside yueditor-server."
 license = "MIT"
-include = ["src", "js/core.js", "README.md"]
+include = ["src", "js/core.js", "js/todos.js", "README.md"]
 
 [dependencies]
 # Only for its feature: the ciphers of aes-gcm wipe their keys from memory as well.

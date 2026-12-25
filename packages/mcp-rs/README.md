@@ -71,7 +71,7 @@ let source = Source {
     keep: Some(Arc::new(synced)),                // 写 None 就只有读的工具
     ledger: Arc::default(),                      // 每天改了几次，记在内存里
 };
-let names = Names { document: "note", documents: "notes", folder: "notebook", folders: "notebooks" };
+let names = Names { document: "note", documents: "notes", folder: "notebook", folders: "notebooks", todos: None };
 let (endpoint, _) = tools::endpoint(Arc::new(app), source, names)?;
 let endpoint = endpoint.options(Options { instructions: Some(format!("{INSTRUCTIONS} {WRITING}")), proxies: 1, ..Options::default() });
 let router = router.nest("/mcp", endpoint.router());
@@ -80,6 +80,7 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 ```
 
 - 从反向代理后面来的请求，`proxies` 写代理有几层，否则按地址限制的密钥会看到代理的地址。写 0 时不相信 `X-Forwarded-For`。
+- 编辑器装了 `@yumg/yuetodo` 的，要三处一起写：`Names` 的 `todos: Some("待办")`（为待办新建的那篇叫什么），`Script::new(Some(script::TODOS))`，读权限用 `Grant::parse_with(…, tools::TODOS)`。少了脚本，agent 看不到日期，它写的 `📅` 也只是文字。
 - 自己的工具用 `endpoint.tool(…)` 加。这时要换一个认识它们的 `gate`：把 `tools::endpoint` 返回的列表加上自己的，交给 `Permissions::new`。不在列表里的工具，谁也看不到。
 - 正式构建不要设 `panic = "abort"`：工具里出错崩溃时，这里只让那一次调用失败；设了它，整个后端都会停。
 - 删掉一把密钥时想马上抹掉它打开的内容，用 `endpoint.build()`，它另外返回 `Sessions`，有 `forget`。不调用也会在 10 分钟没有请求后抹掉，而且密钥本身立刻就不能用了。
@@ -115,6 +116,23 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 - **表格**写成 Markdown 的表格。没有写对齐方式（`align`）的也一样；内容实在认不出来的块才退成 JSON。
 - **导出 HTML 会略过编辑器不认识的块**，例如应用自己的画板。略过了哪些写在 `omitted` 里。Markdown 里它们是一段 JSON，不会丢。
 - **搜索只按字面**，没有索引：第一次把看得到的都打开，之后只重新打开变过的。记在内存里的文字每把密钥最多 32 MB，超出的下次再打开。有一篇损坏时跳过它，别的照样搜。
+
+### 待办
+
+`Names::todos` 写了才有。待办的分法、日期的写法和 `@yumg/yuetodo` 是同一份代码。
+
+| 工具 | 做什么 | 权限 |
+| --- | --- | --- |
+| `list_todos` | 所有文档的待办。`view`：全部、今天（含过期）、重要、计划（按日期）；`done` 看做完的；可以只看一个文件夹或一篇 | `read` |
+| `add_todos` | 加到放待办的那篇，加在最后一条待办后面；没有就新建一篇。写了 `id` 就加到那一篇 | `todos.add`；写了 `id` 是 `blocks.append` |
+| `update_todos` | 勾选，改日期、时间、星、文字。没写的不变，`none` 是去掉 | `blocks.edit` |
+| `delete_todos` | 删除，连同它下面的步骤 | `blocks.edit` |
+
+- **`todos.add` 是单独的权限**，`ask` 里也是直接：只在专门放待办的那篇多一条，不碰别的内容。所以也不看“2 分钟内有人写过”这些。
+- **放待办的是哪篇**：`Info::inbox` 最早的那篇，没有就找标题叫那个名字的，再没有才新建（要有 `items.create`）。都只在这把密钥看得到的里面找。已经有一篇但它看不到时，新建的不标成 `inbox`，也不告诉它。
+- **不列出的**：`Info::no_todos` 的文档和文件夹。放待办的那篇总是列出，指明要看的那篇也列。
+- **今天是哪天由 agent 说**（`today`）：服务器不知道用户在哪个时区。不说就按 UTC，回答里写着用的是哪天。
+- 有日期的待办在 Markdown 里是 `- [ ] 浇花 📅 2026-12-30 ⏫`，读到的和写回去的一样。时间不能没有日期。
 
 ### 写
 
@@ -152,7 +170,7 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 - 去掉的字超过 200 个，或者超过 50 个而且占全文三成以上；
 - 10 分钟内已经直接改了 10 篇别的。
 
-它自己新建、还没有别人动过的，不管哪种权限都直接改。直接改别人的文档之前先留一个版本（同一篇 10 分钟内一次）。
+它自己新建、还没有别人动过的，不管哪种权限都直接改。人改过一次以后就不算它自己的了，它后来再加内容、置顶、移动，也不会变回来。直接改别人的文档之前先留一个版本（同一篇 10 分钟内一次）。
 
 ## OAuth
 

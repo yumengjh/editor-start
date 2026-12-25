@@ -169,7 +169,7 @@ pub(super) fn deed(deed: Deed, more: Json) -> Answer {
     Answer::data(said)
 }
 
-fn wish<'a>(args: &'a Args, action: Action, edits: Vec<Edit>) -> Wish<'a> {
+pub(super) fn wish<'a>(args: &'a Args, action: Action, edits: Vec<Edit>) -> Wish<'a> {
     Wish {
         action,
         edits,

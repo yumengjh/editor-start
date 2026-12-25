@@ -30,6 +30,10 @@ use crate::vault::Step;
 use crate::Json;
 
 const CORE: &str = include_str!("../js/core.js");
+/// For [`Script::new`], where the editor of the application has the plugin
+/// `@yumg/yuetodo`: dates and stars in Markdown, `📅 2026-12-30 ⏫`, and the
+/// lists of to-dos. Plugins of its own can be put after it.
+pub const TODOS: &str = include_str!("../js/todos.js");
 
 const MAX_MEMORY: usize = 64 << 20;
 const MAX_TIME: Duration = Duration::from_secs(2);
@@ -163,6 +167,16 @@ impl Script {
         let items: Vec<Item> = self.call("outline", without_files(blocks)?)?;
         let heading = |Item { id, level, text }| Heading { id, level: level.clamp(1.0, 6.0) as u8, text };
         Ok(items.into_iter().map(heading).collect())
+    }
+
+    /// The to-dos in it that say something. Only with [`TODOS`].
+    pub fn tasks(&self, blocks: &[Json]) -> Result<Vec<Json>> {
+        self.call("tasks", without_files(blocks)?)
+    }
+
+    /// The places of those that are in one of the plugin's lists, in its order.
+    pub fn tasks_in(&self, tasks: &[Json], list: &str, today: &str) -> Result<Vec<usize>> {
+        self.call("tasksIn", json!([tasks, list, today]))
     }
 
     pub fn count(&self, blocks: &[Json]) -> Result<Count> {

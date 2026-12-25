@@ -32,6 +32,10 @@ pub struct Info {
     pub read_only: bool,
     /// Thrown away, but still there.
     pub trashed: bool,
+    /// New to-dos go into this one.
+    pub inbox: bool,
+    /// The user does not want its to-dos in the lists; of a folder: of all in it.
+    pub no_todos: bool,
 }
 
 /// What an item is for the tools.

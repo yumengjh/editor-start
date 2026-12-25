@@ -8,6 +8,7 @@ use crate::host::{Info, Kind};
 use crate::library::{versions_of, Document, Item, Stand};
 use crate::policy::{Action, Decision, Place};
 use crate::requests::{About, Request, Status};
+use crate::tools::TODOS_ADD;
 use crate::view::{said, Doc, Told, View};
 use crate::write::{new_id, NewItem};
 use crate::Json;
@@ -122,10 +123,59 @@ impl View<'_> {
         why: &str,
         token: Option<&str>,
     ) -> Told<(Deed, String)> {
+        let edit = json!({ "do": "insert", "after": null, "markdown": markdown });
+        self.create_of(folder, &[edit], why, token, false)
+    }
+
+    /// Where new to-dos go: the oldest that is for them, or is called like that.
+    pub(crate) fn inbox(&self, name: &str) -> Told<Option<Doc>> {
+        let mut documents = self.documents()?;
+        documents.retain(|doc| !doc.info.trashed);
+        documents.sort_by(|a, b| (a.info.created, a.id()).cmp(&(b.info.created, b.id())));
+        if let Some(at) = documents.iter().position(|doc| doc.info.inbox) {
+            return Ok(Some(documents.swap_remove(at)));
+        }
+        for doc in documents {
+            self.go_on()?;
+            if self.title(&doc).is_ok_and(|title| title == name) {
+                return Ok(Some(doc));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The first to-dos, in a document of their own.
+    pub(crate) fn begin_inbox(
+        &self,
+        name: &str,
+        folder: Option<&str>,
+        todos: Json,
+        why: &str,
+        token: Option<&str>,
+    ) -> Told<(Deed, String)> {
+        let place = Place { item: None, folder };
+        if self.agent.grant.decide(TODOS_ADD, &place, self.now) == Decision::No {
+            return Err(Self::refused(TODOS_ADD));
+        }
+        // There may be one that this key does not see. That is not told, but two are not for it.
+        let is_one =
+            |item: &Item| matches!(self.host.kind(item), Kind::Document(info) if info.inbox && !info.trashed);
+        let first = !self.reader.index()?.items.iter().any(is_one);
+        let heading = json!({ "do": "insert", "after": null, "markdown": format!("# {name}") });
+        self.create_of(folder, &[heading, todos], why, token, first)
+    }
+
+    fn create_of(
+        &self,
+        folder: Option<&str>,
+        edits: &[Json],
+        why: &str,
+        token: Option<&str>,
+        inbox: bool,
+    ) -> Told<(Deed, String)> {
         let folder = self.folder_for(folder)?;
         let place = Place { item: None, folder: Some(&folder) };
-        let edit = json!({ "do": "insert", "after": null, "markdown": markdown });
-        let edited = self.script().edit(&[], &[edit]).map_err(|error| too_much(&error))??;
+        let edited = self.script().edit(&[], edits).map_err(|error| too_much(&error))??;
         let body = Body::default().after(edited)?;
         let id = self.id_for(token)?;
         match self.agent.grant.decide(Action::ItemsCreate, &place, self.now) {
@@ -145,7 +195,7 @@ impl View<'_> {
             return Ok((Deed::Done, id));
         }
         self.count_write(&id, true)?;
-        let info = Info { folder: Some(folder), created: self.now, updated: self.now, ..Info::default() };
+        let info = Info { folder: Some(folder), created: self.now, updated: self.now, inbox, ..Info::default() };
         let (kind, props) = self.host.item(&Kind::Document(info), None).ok_or("Nothing can be created here.")?;
         let name = format!("{id}.{}", new_id().map_err(|error| said(&error))?);
         let empty =

@@ -19,15 +19,18 @@ use serde_json::{json, Map, Value};
 use yueditor_mcp::host::{Agent, Host, Info, Kind};
 use yueditor_mcp::library::{Document, Index, Item, Library};
 use yueditor_mcp::policy::Grant;
-use yueditor_mcp::script::Script;
-use yueditor_mcp::tools::{endpoint, Names};
+use yueditor_mcp::script::{self, Script};
+use yueditor_mcp::tools::{endpoint, Names, TODOS};
 use yueditor_mcp::vault::ContentKeys;
 use yueditor_mcp::view::Source;
 use yueditor_mcp::write::{Keep, NewItem, Writer};
 use yueditor_server::storage::SqliteStore;
 use yueditor_server::{Action, Error, ErrorCode, Policy, Result, ServerCore};
 
-const NAMES: Names = Names { document: "note", documents: "notes", folder: "notebook", folders: "notebooks" };
+const NAMES: Names =
+    Names {
+        document: "note", documents: "notes", folder: "notebook", folders: "notebooks", todos: Some("待办")
+    };
 /// Long after everything in the fixture.
 const NOW: i64 = 1_800_000_000_000;
 
@@ -86,7 +89,7 @@ impl Host for App {
             name: "生活助手".into(),
             place: ME.into(),
             wrapped: self.wrapped.clone(),
-            grant: Grant::parse(&self.grant.lock().unwrap()).unwrap_or_default(),
+            grant: Grant::parse_with(&self.grant.lock().unwrap(), TODOS).unwrap_or_default(),
         }))
     }
 
@@ -100,6 +103,8 @@ impl Host for App {
             pinned: is("pinned"),
             read_only: is("readOnly"),
             trashed: is("trashed"),
+            inbox: is("inbox"),
+            no_todos: is("noTodos"),
             ..Info::default()
         };
         match item.kind.as_str() {
@@ -119,6 +124,9 @@ impl Host for App {
                     [("pinned", info.pinned), ("readOnly", info.read_only), ("trashed", info.trashed)]
                 {
                     props.insert(name.into(), is.into());
+                }
+                if info.inbox {
+                    props.insert("inbox".into(), true.into());
                 }
                 "note"
             }
@@ -175,7 +183,7 @@ impl Server {
                 let found = files.lock().unwrap().get(name).cloned();
                 found.ok_or_else(|| Error::new(ErrorCode::NotFound, "No such file"))
             }),
-            script: Arc::new(Script::with_threads(1, None).unwrap()),
+            script: Arc::new(Script::with_threads(1, Some(script::TODOS)).unwrap()),
             keep: Some(disk.clone()),
             ledger: Arc::default(),
         };
@@ -262,6 +270,20 @@ impl Server {
     fn write(&self, note: &str, block: &str, words: &str) {
         write(&self.disk, &self.keys, note, block, words, self.app.now());
     }
+
+    /// The blocks are others on a device; it says when.
+    fn edit(&self, note: &str, now: i64, work: impl FnOnce(&mut Vec<Value>)) {
+        edit(&self.disk, &self.keys, note, now, work);
+    }
+
+    /// Something is true of a note or a notebook.
+    fn set(&self, id: &str, name: &str, value: Value) {
+        let index = self.library(|library| library.index().unwrap());
+        let mut item = index.items.iter().find(|item| item.id == id).unwrap().clone();
+        item.props.insert(name.into(), value);
+        let new = NewItem { item: &item, cursor: None, marks: &[] };
+        self.library(|library| Writer { library, keep: &*self.disk }.items(&index, &[new]).unwrap().unwrap());
+    }
 }
 
 fn device<T>(disk: &Disk, keys: &ContentKeys, work: impl FnOnce(Library<'_>) -> T) -> T {
@@ -273,13 +295,18 @@ fn device<T>(disk: &Disk, keys: &ContentKeys, work: impl FnOnce(Library<'_>) -> 
 }
 
 fn write(disk: &Disk, keys: &ContentKeys, note: &str, block: &str, words: &str, now: i64) {
+    edit(disk, keys, note, now, |blocks| {
+        blocks.iter_mut().find(|it| it["id"] == block).unwrap()["content"] = json!([{ "text": words }]);
+    });
+}
+
+fn edit(disk: &Disk, keys: &ContentKeys, note: &str, now: i64, work: impl FnOnce(&mut Vec<Value>)) {
     device(disk, keys, |library| {
         let index = library.index().unwrap();
         let mut item = index.items.iter().find(|item| item.id == note).unwrap().clone();
         let was = library.document_light(&item).unwrap().unwrap();
         let mut blocks = was.blocks.clone();
-        let found = blocks.iter_mut().find(|it| it["id"] == block).unwrap();
-        found["content"] = json!([{ "text": words }]);
+        work(&mut blocks);
         let writer = Writer { library, keep: disk };
         let doc = item.doc.clone().unwrap();
         let cursor = writer.document(&doc, &was, &blocks, &was.marks).unwrap().unwrap();
@@ -597,6 +624,18 @@ async fn its_own_until_someone_else_writes_in_it() {
     let block = text(&document.blocks[1]["id"]).to_owned();
     server.write(&id, &block, "我加的");
     assert_eq!(server.ok("edit_note", edit("清单二", "清单三")).await["status"], "pending");
+    // Nor does it get it back with something else that it may do alone.
+    server.grant(
+        json!({ "preset": "ask", "rules": [{ "set": { "items.flags": "auto", "blocks.append": "auto" } }] }),
+    );
+    server.ok("update_notes", json!({ "ids": [id], "pinned": true, "why": "x" })).await;
+    assert_eq!(server.ok("edit_note", edit("清单三", "清单四")).await["status"], "pending");
+    server.later(10 * 60_000);
+    assert_eq!(
+        server.ok("append_to_note", json!({ "id": id, "markdown": "再一段", "why": "x" })).await["status"],
+        "applied"
+    );
+    assert_eq!(server.ok("edit_note", edit("清单四", "清单五")).await["status"], "pending");
     // Without a folder it has to say which, where there are several; there is one.
     assert_eq!(server.ok("create_note", json!({ "markdown": "x", "why": "x" })).await["status"], "applied");
     server.error("create_note", json!({ "folder": "nobody", "markdown": "x", "why": "x" })).await;
@@ -687,10 +726,10 @@ async fn who_may_not() {
     let server = Server::new(json!({ "preset": "read" })).await;
     let names =
         |tools: Vec<rmcp::model::Tool>| tools.into_iter().map(|it| it.name.to_string()).collect::<Vec<_>>();
-    assert_eq!(names(server.client.list_all_tools().await.unwrap()).len(), 11);
+    assert_eq!(names(server.client.list_all_tools().await.unwrap()).len(), 12);
     server.grant(ask());
     let all = names(server.client.list_all_tools().await.unwrap());
-    assert!(all.len() == 30 && all.contains(&"edit_note".into()), "{all:?}");
+    assert!(all.len() == 34 && all.contains(&"edit_note".into()), "{all:?}");
 
     server.grant(json!({ "preset": "ask", "limits": { "pending": 1, "writesPerDay": 2 } }));
     let edit = |id: &str, old: &str| json!({ "id": id, "why": "x", "edits": [{ "old": old, "new": "x" }] });
@@ -722,4 +761,145 @@ async fn who_may_not() {
         let error = server.error("trash_notes", json!({ "ids": [id], "why": "x" })).await;
         assert_eq!(error, "There is no such document, or this key may not see it.");
     }
+}
+
+/* ---------------------------------- to-dos ------------------------------- */
+
+const TODAY: &str = "2027-01-15";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn todos_have_dates_and_lists() {
+    let server = Server::new(json!({ "preset": "free" })).await;
+    let markdown = "- [ ] 浇花 📅 2027-01-15 ⏫\n- [ ] 交报告 ⏰ 2027-01-20 09:30 📅 2027-01-20\n  - [x] 写提纲\n  - [ ] 校对\n- [ ] 哪天都行\n- [x] 做完了";
+    let made = server
+        .ok("create_note", json!({ "folder": "b1", "markdown": format!("# 事情\n\n{markdown}"), "why": "x" }))
+        .await;
+    let id = text(&made["id"]).to_owned();
+    // What was written as words are facts, and come back as the same words.
+    let blocks = server.document(&id).blocks;
+    assert_eq!((&blocks[1]["props"]["due"], &blocks[1]["props"]["important"]), (&json!(TODAY), &json!(true)));
+    assert_eq!(words(&blocks[1]), "浇花");
+    let read = server.ok("read_note", json!({ "id": id })).await;
+    let whole: Vec<&str> = list(&read["blocks"]).iter().map(|it| text(&it["markdown"])).collect();
+    assert!(whole[2].contains("交报告 ⏰ 2027-01-20 09:30 📅 2027-01-20"), "{whole:?}");
+
+    let names =
+        |said: &Value| list(&said["todos"]).iter().map(|it| text(&it["text"]).to_owned()).collect::<Vec<_>>();
+    let here = |more: Value| {
+        let mut args = json!({ "id": id, "today": TODAY });
+        args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        args
+    };
+    let all = server.ok("list_todos", here(json!({}))).await;
+    assert_eq!(names(&all), ["浇花", "交报告", "校对", "哪天都行"]);
+    let report = &all["todos"][1];
+    assert_eq!(report["steps"], json!({ "done": 1, "total": 2 }));
+    assert_eq!(
+        (text(&report["due"]), text(&report["time"]), text(&report["title"])),
+        ("2027-01-20", "09:30", "事情")
+    );
+    assert_eq!(all["todos"][2]["parent"], report["todo"]);
+    assert_eq!(names(&server.ok("list_todos", here(json!({ "view": "today" }))).await), ["浇花"]);
+    assert_eq!(names(&server.ok("list_todos", here(json!({ "view": "planned" }))).await), ["浇花", "交报告"]);
+    assert_eq!(names(&server.ok("list_todos", here(json!({ "view": "important" }))).await), ["浇花"]);
+    assert_eq!(names(&server.ok("list_todos", here(json!({ "done": true }))).await), ["写提纲", "做完了"]);
+    let part = server.ok("list_todos", here(json!({ "limit": 1, "offset": 1 }))).await;
+    assert_eq!((names(&part), &part["total"], &part["next"]), (vec!["交报告".into()], &json!(4), &json!(2)));
+    assert!(server.error("list_todos", json!({ "today": "tomorrow" })).await.contains("today"));
+
+    // Left out by the user: only where it is asked for by its name.
+    let everywhere = names(&server.ok("list_todos", json!({})).await);
+    assert!(everywhere.contains(&"浇花".into()));
+    server.set(&id, "noTodos", json!(true));
+    assert!(!names(&server.ok("list_todos", json!({})).await).contains(&"浇花".into()));
+    assert_eq!(names(&server.ok("list_todos", here(json!({}))).await).len(), 4);
+    server.set(&id, "noTodos", json!(false));
+    server.set("b1", "noTodos", json!(true));
+    assert!(!names(&server.ok("list_todos", json!({})).await).contains(&"浇花".into()));
+    assert!(names(&server.ok("list_todos", json!({ "folder": "b1" })).await).contains(&"浇花".into()));
+    // The one that new ones go into always is there.
+    server.set(&id, "inbox", json!(true));
+    assert!(names(&server.ok("list_todos", json!({})).await).contains(&"浇花".into()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn todos_are_added_where_they_are_kept() {
+    let server = Server::new(ask()).await;
+    let one = json!([{ "text": "订**票**", "due": TODAY, "time": "09:30", "important": true }]);
+    // None is there yet: one is begun, for all agents and devices.
+    let first = server.ok("add_todos", json!({ "todos": one, "why": "出门" })).await;
+    assert_eq!(first["status"], "applied");
+    let id = text(&first["id"]).to_owned();
+    assert_eq!(server.item(&id).props["inbox"], true);
+    let blocks = server.document(&id).blocks;
+    assert_eq!((words(&blocks[0]).as_str(), words(&blocks[1]).as_str(), blocks.len()), ("待办", "订票", 2));
+    assert_eq!(
+        blocks[1]["props"],
+        json!({ "checked": false, "indent": 0, "due": TODAY, "time": "09:30", "important": true })
+    );
+
+    // A device writes in it, and at once there may be another: nothing that is there changes.
+    server.edit(&id, NOW + 1000, |blocks| {
+        blocks[1]["content"] = json!([{ "text": "订票", "marks": { "size": 20 } }]);
+    });
+    let more = json!({ "todos": [{ "text": "换钱" }, { "text": "带伞" }], "why": "出门", "request_id": "w1" });
+    let second = server.ok("add_todos", more.clone()).await;
+    assert_eq!((&second["status"], &second["id"]), (&json!("applied"), &json!(id)), "{second}");
+    server.ok("add_todos", more).await;
+    let blocks = server.document(&id).blocks;
+    assert_eq!(blocks.iter().map(words).collect::<Vec<_>>(), ["待办", "订票", "换钱", "带伞"]);
+    assert_eq!(blocks[3]["content"][0]["marks"]["size"], 20);
+
+    // Another document is a matter of its content, and to tick one as well.
+    let other = server.ok("add_todos", json!({ "id": "n1", "todos": [{ "text": "x" }], "why": "x" })).await;
+    assert_eq!(other["status"], "pending");
+    let tick = json!({ "id": id, "todos": [{ "todo": blocks[1]["id"], "checked": true }], "why": "x" });
+    assert_eq!(server.ok("update_todos", tick).await["status"], "pending");
+
+    for (wrong, what) in [
+        (json!({ "text": "x", "due": "2027-02-30" }), "due"),
+        (json!({ "text": "x", "due": TODAY, "time": "24:00" }), "time"),
+        (json!({ "text": "x", "time": "09:30" }), "due"),
+        (json!({ "text": "x\n\ny" }), "one line"),
+        (json!({ "text": "  " }), "one line"),
+    ] {
+        let error = server.error("add_todos", json!({ "todos": [wrong], "why": "x" })).await;
+        assert!(error.contains(what), "{what}: {error}");
+    }
+    server.grant(json!({ "preset": "read" }));
+    let left = server.client.list_all_tools().await.unwrap();
+    let todos: Vec<_> = left.iter().map(|tool| &*tool.name).filter(|name| name.contains("todos")).collect();
+    assert_eq!(todos, ["list_todos"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn todos_are_changed_and_deleted() {
+    let server = Server::new(json!({ "preset": "free" })).await;
+    let markdown = "# 事情\n\n- [ ] 浇花 📅 2027-01-15\n- [ ] 搬家\n  - [ ] 打包\n    - [ ] 书\n- [ ] 留着\n\n完";
+    let made = server.ok("create_note", json!({ "folder": "b1", "markdown": markdown, "why": "x" })).await;
+    let id = text(&made["id"]).to_owned();
+    let blocks = server.document(&id).blocks;
+    let of = |at: usize| blocks[at]["id"].clone();
+    let todos = json!([
+        { "todo": of(1), "checked": true, "due": "none", "important": true },
+        { "todo": of(5), "text": "留着 📅 2027-02-01", "time": "08:00" },
+    ]);
+    server.ok("update_todos", json!({ "id": id, "todos": todos, "why": "x" })).await;
+    let now = server.document(&id).blocks;
+    assert_eq!(now[1]["props"], json!({ "checked": true, "indent": 0, "important": true }));
+    assert_eq!(words(&now[1]), "浇花");
+    assert_eq!(
+        (words(&now[5]).as_str(), &now[5]["props"]["due"], &now[5]["props"]["time"]),
+        ("留着", &json!("2027-02-01"), &json!("08:00"))
+    );
+    assert_eq!((&now[1]["id"], &now[5]["id"]), (&of(1), &of(5)));
+
+    let error = server
+        .error("update_todos", json!({ "id": id, "todos": [{ "todo": of(0), "checked": true }], "why": "x" }))
+        .await;
+    assert!(error.contains("not a to-do"), "{error}");
+    // What is beneath it goes along, and may be named as well.
+    server.ok("delete_todos", json!({ "id": id, "todos": [of(2), of(3)], "why": "x" })).await;
+    let left: Vec<_> = server.document(&id).blocks.iter().map(words).collect();
+    assert_eq!(left, ["事情", "浇花", "留着", "完"]);
 }

@@ -132,6 +132,15 @@ class Editing {
 		this.splice(at, 0, blocks ?? this.fitted(markdown, near));
 	}
 
+	/** An empty line that a person left at the end stays the end. */
+	end(at = this.blocks.length) {
+		const isEmpty = (block) =>
+			block?.type === "paragraph" && !block.content?.some((run) => run.text);
+		let end = at;
+		while (end > 0 && isEmpty(this.blocks[end - 1])) end--;
+		return end;
+	}
+
 	append({ section, markdown }) {
 		let at = this.blocks.length;
 		if (section) {
@@ -145,10 +154,7 @@ class Editing {
 			);
 			if (next >= 0) at = next;
 		}
-		// An empty line that a person left at the end stays the end.
-		const isEmpty = (block) =>
-			block?.type === "paragraph" && !block.content?.some((run) => run.text);
-		while (at > 0 && isEmpty(this.blocks[at - 1])) at--;
+		at = this.end(at);
 		this.splice(at, 0, this.fitted(markdown, this.blocks[at - 1]));
 	}
 
@@ -172,6 +178,79 @@ class Editing {
 
 	delete({ delete: ids }) {
 		for (const id of ids) this.splice(this.at(id), 1, []);
+	}
+
+	/** The words and what stands after them, such as a date. */
+	line(markdown) {
+		const [todo, ...more] = this.parse(`- [ ] ${markdown.trim()}`);
+		if (todo?.type !== "todo" || more.length || !todo.content?.some((run) => run.text.trim()))
+			wrong("The text of a to-do is one line, without the box in front of it.");
+		const { checked: _, indent: __, ...props } = todo.props;
+		return { ...todo, props };
+	}
+
+	todoAt(id) {
+		const at = this.at(id);
+		return this.blocks[at].type === "todo" ? at : wrong(`${id} is not a to-do.`);
+	}
+
+	/** The index after it and what is beneath it. */
+	endOf(at) {
+		let end = at + 1;
+		while (end < this.blocks.length && levelOf(this.blocks[end]) > levelOf(this.blocks[at])) end++;
+		return end;
+	}
+
+	/** `null` takes a property away. */
+	withProps(old, more) {
+		const props = { ...old };
+		for (const [name, value] of Object.entries(more))
+			if (value === null) delete props[name];
+			else props[name] = value;
+		if (props.due === undefined) {
+			if (more.time) wrong("A time needs a day: say `due` as well.");
+			delete props.time;
+		}
+		return props;
+	}
+
+	todo({ todo: id, text, props }) {
+		const at = this.todoAt(id);
+		const old = this.blocks[at];
+		const line = text === undefined ? undefined : this.line(text);
+		const next = {
+			...old,
+			props: this.withProps(old.props, { ...line?.props, ...props }),
+			...(line && { content: line.content }),
+		};
+		if (!same(old, next)) this.splice(at, 1, [next]);
+	}
+
+	/** New ones after the last there, as large as that one, or at the end. */
+	todos({ todos }) {
+		let last = this.blocks.length - 1;
+		while (last >= 0 && this.blocks[last].type !== "todo") last--;
+		let at = last < 0 ? this.end() : this.endOf(last);
+		const runs = last < 0 ? [] : (this.blocks[last].content ?? []);
+		const size = runs[runs.length - 1]?.marks?.size;
+		for (const { text, props } of todos) {
+			const line = this.line(text);
+			const content = size
+				? line.content.map((run) => ({ ...run, marks: { ...run.marks, size } }))
+				: line.content;
+			const all = this.withProps({ checked: false, indent: 0 }, { ...line.props, ...props });
+			this.splice(at++, 0, [{ ...line, props: all, content }]);
+		}
+	}
+
+	/** With the steps beneath them. */
+	deleteTodos({ todos }) {
+		for (const id of todos) {
+			// It went with the one that it was a step of.
+			if (this.known.has(id) && !this.blocks.some((block) => block.id === id)) continue;
+			const at = this.todoAt(id);
+			this.splice(at, this.endOf(at) - at, []);
+		}
 	}
 
 	/** Words that are there once, for others; all in one block, or across some. */
