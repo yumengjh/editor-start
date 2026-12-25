@@ -421,6 +421,11 @@ export class ReviewSession {
 		return { blocks, taken };
 	}
 
+	/** How many accepting all would take; the others are for a decision of their own. */
+	fitting(): number {
+		return this.carryOut(this.view.groups, true).taken.length;
+	}
+
 	/** Decide on one group, by default the current one, or on all. */
 	decide(accepted: boolean, which: string | "all" | null = null) {
 		const { groups, index } = this.view;

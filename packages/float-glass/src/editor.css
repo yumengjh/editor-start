@@ -1852,10 +1852,16 @@
 	background: var(--ui-fill);
 	box-shadow: none;
 }
-.folio[data-skin="float-glass"] .fo-review-bar .fo-review-accept {
+.folio[data-skin="float-glass"] .fo-review-bar .fo-review-accept,
+.folio[data-skin="float-glass"]
+	.fo-review-bar
+	.fo-review-accept[aria-expanded="true"] {
 	color: var(--fo-ver-add);
 }
-.folio[data-skin="float-glass"] .fo-review-bar .fo-review-reject {
+.folio[data-skin="float-glass"] .fo-review-bar .fo-review-reject,
+.folio[data-skin="float-glass"]
+	.fo-review-bar
+	.fo-review-reject[aria-expanded="true"] {
 	color: var(--ui-danger);
 }
 .folio[data-skin="float-glass"] .fo-review-bar svg {

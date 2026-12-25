@@ -5367,6 +5367,26 @@ button.fo-code-lang[aria-expanded="true"] {
 .fo-review-bar .fo-review-reject {
 	color: var(--fo-ver-del);
 }
+.fo-review-all.is-accept .fo-menu-icon {
+	color: var(--fo-ver-add);
+}
+.fo-review-all.is-reject .fo-menu-icon {
+	color: var(--fo-ver-del);
+}
+.fo-review-tip {
+	position: absolute;
+	bottom: calc(100% + 0.5rem);
+	left: 50%;
+	padding: 0.3rem 0.65rem;
+	border-radius: 999px;
+	background: var(--fo-elev);
+	box-shadow: var(--fo-shadow);
+	color: var(--fo-text-2);
+	font-size: 0.8125rem;
+	white-space: nowrap;
+	pointer-events: none;
+	transform: translateX(-50%);
+}
 /* Holding a button must not select or call up anything. */
 .fo-review-bar button {
 	touch-action: manipulation;

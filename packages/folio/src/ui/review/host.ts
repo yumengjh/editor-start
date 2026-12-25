@@ -121,6 +121,10 @@ export class ReviewHost implements ReviewAPI {
 	}
 
 	/** By the key of a group; null for the current one. */
+	fitting(): number {
+		return this.shown?.session.fitting() ?? 0;
+	}
+
 	decide(accepted: boolean, which: string | "all" | null) {
 		if (!this.isReadOnly()) this.shown?.session.decide(accepted, which);
 	}

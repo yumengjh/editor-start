@@ -5,11 +5,13 @@ import {
 	useEffect,
 	useLayoutEffect,
 	useRef,
+	useState,
 } from "react";
 import { flushSync } from "react-dom";
 import type { Block } from "../../model/types";
 import type { ReviewLook } from "../../review/types";
 import { RuntimeContext, useEditor, useRuntime } from "../context";
+import { Dropdown, MenuItem } from "../Dropdown";
 import { keepCaret } from "../domView";
 import { Icons } from "../icons";
 import { shadowRuntime } from "../shadow";
@@ -262,16 +264,16 @@ function keepPlace(within: HTMLElement, change: () => void) {
 	}
 }
 
-/** A press decides on one, holding it on all that are left. */
+/** A press decides on the current one; holding it offers all that are left. */
 function DecideButton({
 	accepted,
 	label,
-	many,
+	count,
 	children,
 }: {
 	accepted: boolean;
 	label: string;
-	many: boolean;
+	count: number;
 	children: ReactNode;
 }) {
 	const { review, t } = useRuntime();
@@ -279,36 +281,107 @@ function DecideButton({
 	const held = useRef(false);
 	const stop = () => clearTimeout(timer.current);
 	useEffect(() => () => clearTimeout(timer.current), []);
-	const title = many
-		? `${label}（${t(accepted ? "review.holdAccept" : "review.holdReject")}）`
-		: label;
-	return (
-		<button
-			type="button"
-			className={`fo-icon-btn fo-review-${accepted ? "accept" : "reject"}`}
-			title={title}
-			aria-label={label}
-			onPointerDown={() => {
-				held.current = false;
-				stop();
-				if (!many) return;
-				timer.current = setTimeout(() => {
-					held.current = true;
+	const many = count > 1;
+	const all = (close: () => void) => {
+		const fitting = accepted ? review.fitting() : count;
+		const rest = count - fitting;
+		return (
+			<MenuItem
+				icon={children}
+				label={t(accepted ? "review.acceptAll" : "review.rejectAll", {
+					count: fitting,
+				})}
+				hint={rest ? t("review.apart", { count: rest }) : undefined}
+				disabled={!fitting}
+				onClick={() => {
+					close();
 					review.decide(accepted, "all");
-				}, HOLD_MS);
-			}}
-			onPointerUp={stop}
-			onPointerLeave={stop}
-			onPointerCancel={stop}
-			onContextMenu={(e) => e.preventDefault()}
-			onClick={() => {
-				if (held.current) held.current = false;
-				else review.decide(accepted, null);
+				}}
+			/>
+		);
+	};
+	return (
+		<Dropdown
+			className={`fo-review-all is-${accepted ? "accept" : "reject"}`}
+			trigger={({ ref, open, toggle }) => {
+				const offer = () => {
+					stop();
+					held.current = true;
+					if (!open) toggle();
+				};
+				return (
+					<button
+						ref={ref}
+						type="button"
+						className={`fo-icon-btn fo-review-${accepted ? "accept" : "reject"}`}
+						title={
+							many
+								? `${label}（${t(accepted ? "review.holdAccept" : "review.holdReject")}）`
+								: label
+						}
+						aria-label={label}
+						aria-haspopup={many ? "menu" : undefined}
+						aria-expanded={many ? open : undefined}
+						onPointerDown={(e) => {
+							held.current = false;
+							stop();
+							if (many && !open && e.button === 0)
+								timer.current = setTimeout(offer, HOLD_MS);
+						}}
+						onPointerUp={stop}
+						onPointerLeave={stop}
+						onPointerCancel={stop}
+						onContextMenu={(e) => {
+							e.preventDefault();
+							if (many) offer();
+						}}
+						onClick={() => {
+							// The end of holding it is no press.
+							if (held.current) held.current = false;
+							else if (open) toggle();
+							else review.decide(accepted, null);
+						}}
+					>
+						{children}
+					</button>
+				);
 			}}
 		>
-			{children}
-		</button>
+			{all}
+		</Dropdown>
 	);
+}
+
+const TIP_KEY = "folio:review-tip";
+const TIP_MS = 6000;
+
+/** Says once that holding a button is for all of them: nothing else shows it. */
+function HoldTip() {
+	const { t } = useRuntime();
+	const [shown, setShown] = useState(() => {
+		try {
+			return !localStorage.getItem(TIP_KEY);
+		} catch {
+			// It cannot be remembered, and must not come each time.
+			return false;
+		}
+	});
+	useEffect(() => {
+		if (!shown) return;
+		try {
+			localStorage.setItem(TIP_KEY, "1");
+		} catch {}
+		const hide = () => setShown(false);
+		const timer = setTimeout(hide, TIP_MS);
+		document.addEventListener("pointerdown", hide, true);
+		return () => {
+			clearTimeout(timer);
+			document.removeEventListener("pointerdown", hide, true);
+		};
+	}, [shown]);
+	return shown ? (
+		<output className="fo-review-tip">{t("review.holdTip")}</output>
+	) : null;
 }
 
 /** Going through the changes, at the bottom of the editor. */
@@ -443,13 +516,14 @@ export function Bar({ view }: { view: ReviewView }) {
 					<DecideButton
 						accepted={false}
 						label={t("review.reject")}
-						many={count > 1}
+						count={count}
 					>
 						<VersionIcons.Close size={18} />
 					</DecideButton>
-					<DecideButton accepted label={t("review.accept")} many={count > 1}>
+					<DecideButton accepted label={t("review.accept")} count={count}>
 						<VersionIcons.Check size={18} />
 					</DecideButton>
+					{count > 1 && !typing ? <HoldTip /> : null}
 				</>
 			)}
 		</div>

@@ -489,7 +489,7 @@ test("a version is restored change by change, in the text", async ({ page }) => 
 test.describe("on a phone", () => {
 	test.use(phone);
 
-	test("a tap goes to a change, holding accepts all, and writing has the bottom for itself", async ({
+	test("a tap goes to a change, holding offers all, and writing has the bottom for itself", async ({
 		page,
 	}) => {
 		await open(page);
@@ -498,6 +498,9 @@ test.describe("on a phone", () => {
 		await expect(page.locator('.fo-blk[data-review="modified"]')).toHaveCount(1);
 		await bar(page).getByRole("button", { name: "Show 2 changes" }).tap();
 		await expect(rows(page)).toHaveCount(3);
+		await expect(page.locator(".fo-review-tip")).toHaveText(
+			"Hold ✓ or ✕ for all of them",
+		);
 		await page.locator(".is-added").tap();
 		await expect(bar(page)).toContainText("2 / 2");
 		await text(page, "last paragraph").tap();
@@ -523,7 +526,26 @@ test.describe("on a phone", () => {
 		const accept = bar(page).getByRole("button", { name: "Accept" });
 		const box = await accept.boundingBox();
 		expect(box?.width).toBeGreaterThanOrEqual(44);
-		await accept.dispatchEvent("pointerdown", { isPrimary: true });
+		// Said once, until something is touched.
+		const tip = page.locator(".fo-review-tip");
+		await expect(tip).toHaveCount(0);
+		expect(
+			await page.evaluate(() => localStorage.getItem("folio:review-tip")),
+		).toBe("1");
+		// Holding only offers it; letting go is not a press.
+		await accept.dispatchEvent("pointerdown", { isPrimary: true, button: 0 });
+		const all = page.getByRole("menuitem", { name: "Accept all 2" });
+		await expect(all).toBeVisible();
+		await accept.dispatchEvent("pointerup", { isPrimary: true });
+		await accept.dispatchEvent("click");
+		await expect(all).toBeVisible();
+		await expect(bar(page)).toContainText("2 / 2");
+		// Pressing the button again only puts the menu away.
+		await accept.tap();
+		await expect(all).toHaveCount(0);
+		await expect(bar(page)).toContainText("2 / 2");
+		await accept.dispatchEvent("pointerdown", { isPrimary: true, button: 0 });
+		await all.tap();
 		await expect(bar(page)).toHaveCount(0);
 		expect(await markdown(page)).toContain("Invite everyone");
 		expect(await markdown(page)).toContain("on Friday");
