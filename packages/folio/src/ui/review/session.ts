@@ -166,6 +166,7 @@ interface Step extends ReviewStep {
 
 /** So many are remembered. */
 const STEPS = 50;
+const NO_NUMBERS: ReadonlyMap<string, number> = new Map();
 /** Blocks to go by for where one goes back to. */
 const NEAR = 8;
 /** How long it says that some could not be taken back. */
@@ -212,6 +213,8 @@ export interface ReviewView {
 	look: ReviewLook;
 	/** While that is what is read. */
 	outcome: ReviewOutcome | null;
+	/** Of items of numbered lists that are proposed: which number each will have. */
+	numbers: ReadonlyMap<string, number>;
 	bar: boolean;
 	temporary: boolean;
 	/** So much changes that one reads first how it would be. */
@@ -1593,11 +1596,14 @@ export class ReviewSession {
 		}
 		if (this.open) this.join(coming, rows, gaps);
 
+		const outcome =
+			this.open && this.look === "after" ? this.outcome(sorted, rows) : null;
+
 		return {
 			open: this.open,
 			look: this.look,
-			outcome:
-				this.open && this.look === "after" ? this.outcome(sorted, rows) : null,
+			outcome,
+			numbers: outcome?.ordinals ?? this.numbersOf(sorted),
 			bar: this.options.bar !== false,
 			temporary: Boolean(this.options.temporary),
 			wide: this.wide && this.look === "after",
@@ -1670,6 +1676,19 @@ export class ReviewSession {
 				coming.set(blocks[i].id, `${how} ${joins.join(" ")}`);
 			}
 		}
+	}
+
+	/** Counted in the document as it will be: beside what goes, a list is still one. */
+	private numbersOf(
+		groups: readonly ReviewGroup[],
+	): ReadonlyMap<string, number> {
+		const numbered = groups.some(({ items }) =>
+			items.some(({ change }) => change.after?.type === "numbered"),
+		);
+		if (!this.open || !numbered) return NO_NUMBERS;
+		const { blocks } = this.carryOut(groups, true);
+		const numbers = listOrdinals(blocks, true);
+		return new Map(blocks.map((block, i) => [block.id, numbers[i]]));
 	}
 
 	private outcome(

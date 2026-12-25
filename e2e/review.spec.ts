@@ -441,6 +441,44 @@ test("of two about the same words one is chosen", async ({ page }) => {
 	expect(await state(page)).toMatchObject({ count: 0 });
 });
 
+test("paragraphs that become a list have the numbers they will have", async ({
+	page,
+}) => {
+	await open(page, "# Soup\n\nBoil it.\n\nLess salt.\n\nEat.\n");
+	await run(page, (w) =>
+		w.propose((b: { id: string; type: string; props: object }[]) => {
+			const item = (block: object, id: string, text: string) => ({
+				...block,
+				id,
+				type: "numbered",
+				props: { indent: 0 },
+				content: [{ text }],
+			});
+			b.splice(
+				1,
+				2,
+				item(b[1], b[1].id, "Boil it well."),
+				item(b[1], "n2", "Stir."),
+				item(b[1], "n3", "Use less salt."),
+			);
+		}),
+	);
+	const numbers = () =>
+		page
+			.locator(".fo-blocks .fo-marker")
+			.evaluateAll((all) =>
+				all.map((it) => it.textContent?.trim()).filter(Boolean),
+			);
+	await expect(rows(page).first()).toBeVisible();
+	expect(await numbers()).toEqual(["1.", "2.", "3."]);
+	// To what is usual is no change.
+	await expect(card(page).first()).toContainText("→");
+	await expect(card(page).first()).not.toContainText("Indent");
+	await run(page, (w) => w.a.review.accept());
+	await expect(rows(page).filter({ hasText: "Stir." })).toBeVisible();
+	expect(await numbers()).toEqual(["1.", "2.", "3."]);
+});
+
 test("who and why are text, whatever they say", async ({ page }) => {
 	await open(page);
 	await page.evaluate(`window.propose((b, at) => { b.splice(at("Old notes"), 1); }, {}, "one", { why: "<b id=bad>no</b> **use**" })`);

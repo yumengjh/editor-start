@@ -191,6 +191,13 @@ function formatValue(value: unknown, t: Translate): string {
 	return text.length > 40 ? `${text.slice(0, 39)}…` : text;
 }
 
+/** What a block is that says nothing about it: that is no change to tell of. */
+const USUAL: Record<string, unknown> = {
+	checked: false,
+	collapsed: false,
+	indent: 0,
+};
+
 /** Short descriptions of a block's type and property changes. */
 export function propBadges(
 	diff: BlockDiff,
@@ -226,7 +233,12 @@ export function propBadges(
 		const usual =
 			after.type === "table"
 				? TABLE_OPTIONS[change.key as TableOption]
-				: undefined;
+				: USUAL[change.key];
+		if (
+			usual !== undefined &&
+			(change.before ?? usual) === (change.after ?? usual)
+		)
+			continue;
 		const name = label === key ? change.key : label;
 		const from = formatValue(change.before ?? usual, t);
 		const to = formatValue(change.after ?? usual, t);

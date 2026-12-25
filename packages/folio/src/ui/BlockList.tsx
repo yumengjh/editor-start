@@ -888,8 +888,11 @@ export function BlockList(props: Props) {
 			clash && (clash.group === reviewed.current ? "current" : "also");
 		let number = block.type === "numbered" ? ordinal : 0;
 		const between = (item: ReviewItem) => {
-			const type = (item.change.after ?? item.change.before)?.type;
-			number = type === "numbered" ? number + 1 : 0;
+			const { before, after } = item.change;
+			number =
+				(after ?? before)?.type === "numbered"
+					? ((after && reviewed.numbers.get(after.id)) ?? number + 1)
+					: 0;
 			return reviewRow(
 				item,
 				block.id,
@@ -908,7 +911,10 @@ export function BlockList(props: Props) {
 						own,
 						block.id,
 						rows.own ? "own" : "leaves",
-						ordinal,
+						// It becomes an item of a list: there is no number yet.
+						block.type === "numbered"
+							? ordinal
+							: (reviewed.numbers.get(block.id) ?? ordinal),
 						rows,
 						coming,
 						held,
