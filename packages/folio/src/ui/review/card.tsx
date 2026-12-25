@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { hasContent } from "../../model/schema";
 import { blockIdOf } from "../../review/changes";
-import { OWN } from "../../review/types";
+import { OWN, type ReviewSet } from "../../review/types";
 import {
 	diffBlock,
 	diffLines,
@@ -12,7 +12,7 @@ import { keepCaret } from "../domView";
 import { codeOf, inlineDiffHtml, propBadges } from "../versions/DiffBlocks";
 import { VersionIcons } from "../versions/icons";
 import type { RowPlace } from "./layer";
-import { moves, type ReviewItem, type ReviewView } from "./session";
+import { moves, partsOf, type ReviewItem, type ReviewView } from "./session";
 import { statesOf, useRewritten } from "./writing";
 
 /*
@@ -167,8 +167,7 @@ export function RowTools({ group }: { group: string }) {
 	);
 }
 
-const reasonOf = (item: ReviewItem | undefined) =>
-	item && (item.taken ?? item).change.why;
+const sourcesOf = (item: ReviewItem) => item.taken?.from ?? partsOf(item);
 
 /** The block as it was: in what one writes there is no place for what is gone. */
 function Was({ item }: { item: ReviewItem }) {
@@ -243,17 +242,43 @@ function Card({
 	const { item, leaves } = spot;
 	const { fit, change, set, taken, move } = item;
 	const own = set.id === OWN;
-	const from = taken?.set ?? set;
-	const name = from.by ?? (own && !taken ? t("review.me") : undefined);
-	const by = item.edited
-		? name
-			? t("review.editedBy", { name })
-			: t("review.edited")
-		: name;
-	const why = reasonOf(item) ?? reasonOf(group.items[0]);
+	const nameOf = (set: ReviewSet) =>
+		set.by ?? (set.id === OWN ? t("review.me") : undefined);
+	/** Each who proposed it, once for each reason. */
+	const voices: Array<{ by?: string; why?: string }> = [];
+	for (const source of sourcesOf(item)) {
+		const name = nameOf(source.set);
+		const by = item.edited
+			? name
+				? t("review.editedBy", { name })
+				: t("review.edited")
+			: name;
+		// It is said once for all that belongs together.
+		const why =
+			source.change.why ??
+			group.items
+				.flatMap(sourcesOf)
+				.find(
+					({ set, change }) =>
+						set.id === source.set.id && change.group === source.change.group,
+				)?.change.why;
+		if (
+			(by || why) &&
+			!voices.some((other) => other.by === by && other.why === why)
+		)
+			voices.push({ by, why });
+	}
 	const note = own && !taken && !options.readOnly;
 	const row = view.rows.get(blockIdOf(change));
-	const here = !leaves && row?.own === item ? row : undefined;
+	const here = !leaves && row?.own?.key === item.key ? row : undefined;
+	const others = [
+		...new Set(
+			here?.others.map(
+				({ set, taken }) =>
+					nameOf(taken?.from[0].set ?? set) ?? t("review.someone"),
+			),
+		),
+	];
 	/** What is changed here goes elsewhere as well. */
 	const goes = here?.leaves;
 	const runs = group.runs.length;
@@ -280,9 +305,17 @@ function Card({
 	if (tick) badges.push(t(tick.after ? "review.ticked" : "review.unticked"));
 	if (!move && change.moved && fit.state !== "gone")
 		badges.push(t("review.arrives"));
-	const tags = move || goes || here?.others.length || runs > 1;
+	const tags = move || goes || runs > 1;
 	const decides = where === "beside" && !options.readOnly;
-	if (!by && !why && !clash && !badges.length && !tags && !writing && !decides)
+	if (
+		!voices.length &&
+		!clash &&
+		!badges.length &&
+		!others.length &&
+		!tags &&
+		!writing &&
+		!decides
+	)
 		return null;
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: a press on it leaves the caret in the text
@@ -295,8 +328,11 @@ function Card({
 			onClick={(e) => e.stopPropagation()}
 		>
 			{decides ? <RowTools group={group.key} /> : null}
-			{by || why ? (
-				<p className={`fo-review-why${note ? " is-own" : ""}`}>
+			{voices.map(({ by, why }) => (
+				<p
+					key={note ? item.key : `${by}\u0000${why}`}
+					className={`fo-review-why${note ? " is-own" : ""}`}
+				>
 					{by ? <b>{by}</b> : null}
 					{by && (why || note) ? "：" : null}
 					{note ? (
@@ -325,7 +361,7 @@ function Card({
 						why
 					)}
 				</p>
-			) : null}
+			))}
 			{clash ? <p className="fo-review-clashes">{clash}</p> : null}
 			{tags || badges.length ? (
 				<div className="fo-versions-badges">
@@ -358,23 +394,17 @@ function Card({
 						<MoveTag item={item} place={leaves ? "leaves" : "between"} />
 					) : null}
 					{goes ? <MoveTag item={goes} place="leaves" /> : null}
-					{here?.others.length ? (
-						<button
-							type="button"
-							className="fo-versions-badge fo-review-others"
-							onClick={() =>
-								review.getShown()?.session.goTo(here.others[0], false)
-							}
-						>
-							{t("review.others", { count: here.others.length })}
-						</button>
-					) : null}
 					{badges.map((badge) => (
 						<span key={badge} className="fo-versions-badge">
 							{badge}
 						</span>
 					))}
 				</div>
+			) : null}
+			{others.length ? (
+				<p className="fo-review-others">
+					{t("review.others", { names: others.join(t("review.and")) })}
+				</p>
 			) : null}
 			{writing ? <Was key={item.key} item={item} /> : null}
 		</aside>

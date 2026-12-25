@@ -5419,6 +5419,9 @@ button.fo-code-lang[aria-expanded="true"] {
 .fo-review-clashes {
 	color: var(--fo-ver-mod);
 }
+.fo-review-card > .fo-review-others {
+	color: var(--fo-text-2);
+}
 .fo-review-card .fo-review-was {
 	color: var(--fo-text-2);
 }
@@ -5857,7 +5860,6 @@ button.fo-code-lang[aria-expanded="true"] {
 	background: none;
 }
 .fo-review-move,
-.fo-review-others,
 .fo-review-together {
 	position: relative;
 	gap: 0.25rem;
@@ -5870,7 +5872,6 @@ button.fo-code-lang[aria-expanded="true"] {
 }
 /* Room for a finger. */
 .fo-review-move::after,
-.fo-review-others::after,
 .fo-review-together::after {
 	content: "";
 	position: absolute;

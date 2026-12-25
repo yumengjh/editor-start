@@ -13,6 +13,7 @@ import {
 	type ReviewKind,
 	sameBlock,
 } from "../../review/changes";
+import { mergeBlock } from "../../review/merge";
 import {
 	OWN,
 	type ReviewDecision,
@@ -49,6 +50,8 @@ export interface ReviewItem {
 	change: ReviewChange;
 	kind: ReviewKind;
 	fit: PendingFit;
+	/** Several proposed to change this block, in other words each: all of them, and `fit` has them together. */
+	with?: readonly ReviewItem[];
 	/** The block it is at. */
 	at: string;
 	/** The first of its group. */
@@ -67,8 +70,8 @@ export interface ReviewItem {
 
 /** A proposed change the user began to write in. */
 export interface Taken {
-	set: ReviewSet;
-	change: ReviewChange;
+	/** More than one when several changed the block. */
+	from: ReadonlyArray<{ set: ReviewSet; change: ReviewChange }>;
 	group: string;
 	/** The block as it was then; none where it goes. */
 	after?: Block;
@@ -99,6 +102,9 @@ export interface ReviewSpot {
 
 export interface ReviewGroup {
 	key: string;
+	/** Of those that are in it because they change the same block. */
+	keys: readonly string[];
+	/** The first one's. */
 	set: ReviewSet;
 	items: ReviewItem[];
 	/** The first at each place the group is at. */
@@ -144,8 +150,8 @@ const MISSED_MS = 4000;
 export interface ReviewRows {
 	/** In place of the block. */
 	own?: ReviewItem;
-	/** The groups that would change the same block otherwise; the next one first. */
-	others: readonly string[];
+	/** What else would be done to the same block, and is decided on by itself. */
+	others: readonly ReviewItem[];
 	/** The block goes elsewhere, whatever else changes in it. */
 	leaves?: ReviewItem;
 	before: ReviewItem[];
@@ -242,6 +248,106 @@ export const canTake = ({ set, change, fit, kind }: ReviewItem) =>
 	kind !== "moved" &&
 	fits(fit) &&
 	Boolean(change.after && isText(change.after));
+
+/** What was proposed in one item. */
+export const partsOf = (item: ReviewItem): readonly ReviewItem[] =>
+	item.with ?? [item];
+
+/** One block with what each of these does to it; null when they are about the same words. */
+function combine(items: readonly ReviewItem[]): Block | null {
+	let block: Block | null = null;
+	for (const { fit } of items) {
+		if (!fit.before || !fit.after) return null;
+		block = block ? mergeBlock(fit.before, block, fit.after) : fit.after;
+		if (!block) return null;
+	}
+	return block;
+}
+
+/**
+ * Who changes the same block in other words is no alternative to choose from:
+ * all of it is shown at once and decided on as one. `merges`: the changes that
+ * are drawn in place of their block.
+ */
+function joinGroups(
+	groups: readonly ReviewGroup[],
+	merges: ReadonlySet<ReviewItem>,
+): ReviewGroup[] {
+	const can = ({ set, conflict }: ReviewGroup) => set.id !== OWN && !conflict;
+	const times = new Map<string, number>();
+	for (const group of groups.filter(can))
+		for (const { change } of group.items) {
+			const id = blockIdOf(change);
+			times.set(id, (times.get(id) ?? 0) + 1);
+		}
+	type Items = Map<string, readonly ReviewItem[]>;
+	interface Several {
+		groups: readonly ReviewGroup[];
+		items: Items;
+	}
+	/** All or nothing: in each block they share their words have to be others. */
+	const both = (a: Several, b: Several): Several | null => {
+		const items: Items = new Map(a.items);
+		let shares = false;
+		for (const [id, more] of b.items) {
+			const there = a.items.get(id);
+			if (there) {
+				shares = true;
+				const all = [...there, ...more];
+				if (!all.every((item) => merges.has(item)) || !combine(all))
+					return null;
+				items.set(id, all);
+			} else items.set(id, more);
+		}
+		return shares ? { groups: [...a.groups, ...b.groups], items } : null;
+	};
+	const out: Several[] = [];
+	for (const group of groups) {
+		let one: Several = {
+			groups: [group],
+			items: new Map(
+				group.items.map((item) => [blockIdOf(item.change), [item]]),
+			),
+		};
+		let at = out.length;
+		if (
+			can(group) &&
+			group.items.some(({ change }) => (times.get(blockIdOf(change)) ?? 0) > 1)
+		)
+			for (let i = out.length - 1; i >= 0; i--) {
+				if (!can(out[i].groups[0])) continue;
+				const joined = both(out[i], one);
+				if (!joined) continue;
+				if (at < out.length) out.splice(at, 1);
+				one = joined;
+				at = i;
+			}
+		out[at] = one;
+	}
+	return out.map(({ groups: [first, ...more], items }) => {
+		if (!more.length) return first;
+		const { key } = first;
+		return {
+			...first,
+			keys: [first, ...more].map((group) => group.key),
+			items: [...items.values()].map((all) => {
+				for (const item of all) item.group = key;
+				const after = all.length > 1 ? combine(all) : null;
+				return after ? withAll(all[0], all, after) : all[0];
+			}),
+		};
+	});
+}
+
+const withAll = (
+	first: ReviewItem,
+	all: readonly ReviewItem[],
+	after: Block,
+): ReviewItem => ({
+	...first,
+	with: all,
+	fit: { state: "adjusted", before: all[0].fit.before as Block, after },
+});
 
 /** From the top, and which of them are right next to each other. */
 function arrange(
@@ -437,7 +543,7 @@ export class ReviewSession {
 	/** All that wait, from the top. */
 	private items() {
 		return this.view.groups
-			.flatMap(({ items }) => items)
+			.flatMap(({ items }) => items.flatMap(partsOf))
 			.sort((a, b) => this.store.indexOf(a.at) - this.store.indexOf(b.at));
 	}
 
@@ -685,7 +791,7 @@ export class ReviewSession {
 		const { store } = this;
 		const group = this.view.groups.find((each) => each.key === key);
 		if (!group || group.conflict || group.set === this.own) return;
-		this.drop(group.items.map((item) => item.key));
+		this.drop(group.items.flatMap(partsOf).map((item) => item.key));
 		if (!this.base) {
 			this.base = store.state.blocks;
 			this.remember();
@@ -699,15 +805,15 @@ export class ReviewSession {
 				ids.has(id),
 			);
 		const taken = new Map(this.taken);
-		for (const { change, key: item } of group.items) {
-			const id = blockIdOf(change);
+		for (const item of group.items) {
+			const id = blockIdOf(item.change);
+			const from = partsOf(item);
 			taken.set(id, {
-				set: group.set,
-				change,
+				from: from.map(({ set, change }) => ({ set, change })),
 				group: key,
 				after: byId.get(id),
 			});
-			this.decided.set(item, true);
+			for (const each of from) this.decided.set(each.key, true);
 		}
 		this.taken = taken;
 		this.current = `${OWN}\u0000${key}`;
@@ -752,7 +858,8 @@ export class ReviewSession {
 				this.release(ids, false);
 				this.remember();
 				for (const id of ids) this.settled.add(id);
-				for (const [, { set, change }] of all) this.tell(set, [change], false);
+				for (const [, { from }] of all)
+					for (const { set, change } of from) this.tell(set, [change], false);
 				this.update();
 				continue;
 			}
@@ -771,17 +878,23 @@ export class ReviewSession {
 		for (const id of ids) {
 			const from = taken.get(id);
 			if (!from) continue;
-			const key = this.keyOf(from.set, from.change);
-			if (accepted === null) this.decided.delete(key);
-			else this.decided.set(key, accepted);
+			for (const { set, change } of from.from) {
+				const key = this.keyOf(set, change);
+				if (accepted === null) this.decided.delete(key);
+				else this.decided.set(key, accepted);
+			}
 			taken.delete(id);
 		}
 		this.taken = taken;
 	}
 
+	private proposedIn() {
+		return [...this.taken.values()].flatMap(({ from }) => from);
+	}
+
 	/** They are in the document: not to be shown as proposed as well. */
 	private holdTaken() {
-		for (const { set, change } of this.taken.values())
+		for (const { set, change } of this.proposedIn())
 			this.decided.set(this.keyOf(set, change), true);
 	}
 
@@ -845,9 +958,7 @@ export class ReviewSession {
 			{ done: ReviewChange[]; undone: ReviewChange[] }
 		>();
 		const held = new Set(
-			[...this.taken.values()].map(({ set, change }) =>
-				this.keyOf(set, change),
-			),
+			this.proposedIn().map(({ set, change }) => this.keyOf(set, change)),
 		);
 		for (const [set, change] of this.all(this.sets)) {
 			const key = this.keyOf(set, change);
@@ -909,11 +1020,13 @@ export class ReviewSession {
 				mine.push(change);
 				continue;
 			}
-			const of = theirs.get(from.set) ?? { made: [], edited: [] };
-			theirs.set(from.set, of);
-			const { id, group, why, place } = from.change;
-			of.made.push({ ...change, id, group, why, place });
-			if (wasEdited(from, change.after)) of.edited.push(id);
+			for (const { set, change: proposed } of from.from) {
+				const of = theirs.get(set) ?? { made: [], edited: [] };
+				theirs.set(set, of);
+				const { id, group, why, place } = proposed;
+				of.made.push({ ...change, id, group, why, place });
+				if (wasEdited(from, change.after)) of.edited.push(id);
+			}
 		}
 		if (mine.length) this.tell(this.own, mine, accepted);
 		for (const [set, { made, edited }] of theirs)
@@ -990,6 +1103,7 @@ export class ReviewSession {
 			if (!group) {
 				group = {
 					key: groupKey,
+					keys: [groupKey],
 					set,
 					items: [],
 					runs: [],
@@ -1005,10 +1119,28 @@ export class ReviewSession {
 			group.conflict ||= !fits(fit);
 		}
 
-		for (const group of groups.values()) arrange(group, positions);
-		const sorted = [...groups.values()].sort((a, b) => a.position - b.position);
-		const current = this.current;
-		const index = sorted.findIndex((group) => group.key === current);
+		const sorted = joinGroups(
+			[...groups.values()],
+			new Set(
+				owns.flatMap(({ item }) => (item.kind === "modified" ? [item] : [])),
+			),
+		);
+		/** What is drawn for a change that is there together with others. */
+		const joint = new Map<ReviewItem, ReviewItem>();
+		for (const group of sorted) {
+			for (const item of group.items)
+				for (const part of item.with ?? []) {
+					joint.set(part, item);
+					positions.set(item, positions.get(part) ?? 0);
+				}
+			arrange(group, positions);
+		}
+		sorted.sort((a, b) => a.position - b.position);
+		const index = sorted.findIndex(({ keys }) =>
+			keys.includes(this.current ?? ""),
+		);
+		if (index >= 0) this.current = sorted[index].key;
+		const { current } = this;
 
 		moved.sort((a, b) => a.position - b.position);
 		for (const { item } of moved)
@@ -1075,8 +1207,23 @@ export class ReviewSession {
 		// Several about the same block take turns: the current one, the one that
 		// just came, or the first.
 		const about = new Map<string, ReviewItem[]>();
-		for (const { item, id } of owns.filter(drawn))
-			about.set(id, [...(about.get(id) ?? []), item]);
+		const parts = new Map<ReviewItem, ReviewItem[]>();
+		for (const { item, id } of owns.filter(drawn)) {
+			const all = joint.get(item);
+			const known = all && parts.get(all);
+			if (known) {
+				known.push(item);
+				continue;
+			}
+			if (all) parts.set(all, [item]);
+			about.set(id, [...(about.get(id) ?? []), all ?? item]);
+		}
+		/** Without those that are still to be pointed out. */
+		const visible = (item: ReviewItem) => {
+			const some = parts.get(item);
+			const after = some && some.length < partsOf(item).length && combine(some);
+			return after ? withAll(item, some, after) : item;
+		};
 		for (const [id, items] of about) {
 			const row = at(id);
 			const front =
@@ -1087,10 +1234,8 @@ export class ReviewSession {
 						: one,
 				);
 			const from = items.indexOf(front);
-			row.own = front;
-			row.others = [...items.slice(from + 1), ...items.slice(0, from)].map(
-				({ group }) => group,
-			);
+			row.own = visible(front);
+			row.others = [...items.slice(from + 1), ...items.slice(0, from)];
 		}
 		for (const { item, id } of leaving.filter(drawn)) {
 			const row = at(id);
@@ -1333,19 +1478,30 @@ export class ReviewSession {
 				continue;
 			}
 			if (all && group.conflict) continue;
-			// One accepted before this may have changed the same words.
-			if (all && blocks !== now) {
-				const byId = new Map(blocks.map((block) => [block.id, block]));
-				if (
-					!group.items.every(({ change }) => {
+			const bySet = new Map<ReviewSet, ReviewChange[]>();
+			for (const { set, change } of group.items.flatMap(partsOf))
+				bySet.set(set, [...(bySet.get(set) ?? []), change]);
+			let next: Block[] | null = blocks;
+			for (const [set, changes] of bySet) {
+				// One accepted before this may have changed the same words.
+				if (all && next !== now) {
+					const byId: ReadonlyMap<string, Block> = new Map(
+						next.map((block) => [block.id, block]),
+					);
+					const fit = changes.every((change) => {
 						const fit = fitChange(change, byId.get(blockIdOf(change)));
 						return fits(fit) || fit.state === "done";
-					})
-				)
-					continue;
+					});
+					if (!fit) {
+						next = null;
+						break;
+					}
+				}
+				const ids = new Set(changes.map(({ id }) => id));
+				next = applyChanges(next, set.changes, ({ id }) => ids.has(id));
 			}
-			const ids = new Set(group.items.map(({ change }) => change.id));
-			blocks = applyChanges(blocks, group.set.changes, ({ id }) => ids.has(id));
+			if (!next) continue;
+			blocks = next;
 			taken.push(group);
 		}
 		return { blocks, taken };
@@ -1364,7 +1520,9 @@ export class ReviewSession {
 				? groups
 				: groups.filter((group) => group.key === (which ?? this.current));
 		if (!chosen.length) return;
-		this.drop(chosen.flatMap(({ items }) => items.map(({ key }) => key)));
+		this.drop(
+			chosen.flatMap(({ items }) => items.flatMap(partsOf).map((i) => i.key)),
+		);
 		const from = which && which !== "all" ? -1 : index;
 		const was = { doc: this.store.state.blocks, base: this.base };
 		const about: Step["made"] = [];
@@ -1382,16 +1540,16 @@ export class ReviewSession {
 		const bySet = new Map<ReviewSet, ReviewChange[]>();
 		const touched: string[] = [];
 		for (const group of taken) {
-			const made = bySet.get(group.set) ?? [];
-			bySet.set(group.set, made);
-			for (const { change, key, fit } of group.items) {
+			for (const { set, change, key, fit } of group.items.flatMap(partsOf)) {
+				const made = bySet.get(set) ?? [];
+				bySet.set(set, made);
 				made.push(
 					fit.state === "conflict"
 						? { ...change, before: fit.current }
 						: { ...change, before: fit.before, after: fit.after },
 				);
 				this.decided.set(key, accepted);
-				about.push({ set: group.set, change, group: group.key });
+				about.push({ set, change, group: group.key });
 				if (accepted && change.after) touched.push(change.after.id);
 			}
 		}

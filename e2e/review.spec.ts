@@ -44,13 +44,13 @@ import { makeChanges } from "/review.js";
 window.decisions = [];
 window.a = createEditor("#a", { locale: "en", defaultValue: ${JSON.stringify(value)}, ...(${options}) });
 /** Propose what \`edit\` does to a copy of the blocks. */
-window.propose = async (edit, options = {}, id = "one", more = {}) => {
+window.propose = async (edit, options = {}, id = "one", { by = "Helper", ...more } = {}) => {
 	const before = window.a.getBlocks();
 	const after = structuredClone(before);
 	const at = (text) => after.findIndex((b) => JSON.stringify(b).includes(text));
 	edit(after, at);
 	const changes = makeChanges(before, after).map((c) => ({ ...c, ...more }));
-	const set = { id, by: "Helper", changes };
+	const set = { id, by, changes };
 	window.sets = [...(window.sets ?? []).filter((s) => s.id !== id), set];
 	await window.a.review.show(window.sets, { onDecide: (d) => window.decisions.push([d.set, d.changes.length, d.accepted]), ...options });
 };
@@ -392,19 +392,19 @@ test("reading before and after, a long text stays where it was", async ({
 	expect(Math.abs((await top()) - was)).toBeLessThan(40);
 });
 
-test("two about the same block take turns", async ({ page }) => {
+test("two about the same words take turns", async ({ page }) => {
 	await open(page);
 	await page.evaluate(`(async () => {
 		const say = (text, id) => window.propose((b, at) => { b[at("next week")].content = [{ text }]; }, {}, id);
 		await say("The meeting is on Friday.", "one");
-		await say("The meeting is next week. Bring snacks.", "two");
+		await say("The meeting is on Sunday.", "two");
 	})()`);
 	expect(await state(page)).toMatchObject({ count: 2 });
 	await expect(page.locator(".is-modified")).toHaveCount(1);
 	await run(page, (w) => w.a.review.accept());
-	await expect(page.locator(".is-modified ins")).toContainText("Bring snacks");
+	await expect(page.locator(".is-modified ins")).toContainText("Sunday");
 	await run(page, (w) => w.a.review.accept());
-	expect(await markdown(page)).toContain("on Friday. Bring snacks.");
+	expect(await markdown(page)).toContain("The meeting is on Sunday.");
 });
 
 test("who and why are text, whatever they say", async ({ page }) => {
@@ -905,23 +905,6 @@ test("a block that is changed and moved shows both, and where it goes", async ({
 	await expect(arrives).toHaveClass(/is-current/);
 	await expect(own).toHaveClass(/is-linked/);
 	await expect(page.locator(".fo-review-line path")).toHaveCount(2);
-});
-
-test("a block with more than one proposal says so", async ({ page }) => {
-	await open(page);
-	await page.evaluate(`(async () => {
-		const say = (text, id) => window.propose((b, at) => { b[at("next week")].content = [{ text }]; }, {}, id);
-		await say("The meeting is on Friday.", "one");
-		await say("The meeting is next week. Bring snacks.", "two");
-	})()`);
-	const row = page.locator(".is-modified");
-	await expect(row).toHaveCount(1);
-	const others = card(page).locator(".fo-review-others");
-	await expect(others).toHaveText("1 more for this");
-	const first = await row.locator(".fo-versions-row-body").innerText();
-	await others.click();
-	await expect(row.locator(".fo-versions-row-body")).not.toHaveText(first);
-	await expect(others).toHaveText("1 more for this");
 });
 
 test("one that moves alone needs no number", async ({ page }) => {
@@ -1481,6 +1464,110 @@ test.describe("writing in what is proposed", () => {
 		await page.locator(".fo-review-bar").getByRole("button", { name: "Accept" }).click();
 		expect(await markdown(page)).toContain("- [x] Cancel the internet");
 		expect((await kept(page)).map((r: unknown[]) => r.slice(0, 3))).toEqual([["Helper", true, true]]);
+	});
+
+	test.describe("two change the same block", () => {
+		/** By two, each with a text for the block and a reason. */
+		const two = (page: Page, first: string, second: string) =>
+			page.evaluate(
+				`(async () => {
+					const say = (text, id, by, why) => window.propose((b, at) => { b[at("next week")].content = [{ text }]; }, {}, id, { by, why });
+					await say(${JSON.stringify(first)}, "one", "Ann", "It was said");
+					await say(${JSON.stringify(second)}, "two", "Ben", "They get hungry");
+				})()`,
+			);
+		const TOGETHER = [
+			"The meeting is on Friday.",
+			"The meeting is next week. Bring snacks.",
+		] as const;
+
+		test("other words are shown and decided on together", async ({ page }) => {
+			await open(page, TEXT, KEEPS);
+			const before = await markdown(page);
+			await two(page, ...TOGETHER);
+			const row = page.locator(".is-modified");
+			await expect(row).toHaveCount(1);
+			expect(await state(page)).toMatchObject({ count: 1 });
+			await expect(row.locator("del")).toHaveText(["next week"]);
+			await expect(row.locator("ins")).toHaveText(["on Friday. Bring snacks"]);
+			// Who and why, each.
+			await expect(card(page).locator(".fo-review-why")).toHaveText([
+				"Ann：It was said",
+				"Ben：They get hungry",
+			]);
+			await expect(card(page).locator(".fo-review-others")).toHaveCount(0);
+
+			await bar(page).getByRole("button", { name: "Accept" }).click();
+			expect(await markdown(page)).toContain("The meeting is on Friday. Bring snacks.");
+			await expect(rows(page)).toHaveCount(0);
+			expect((await kept(page)).map((r: unknown[]) => r.slice(0, 3))).toEqual([
+				["Ann", true, false],
+				["Ben", true, false],
+			]);
+			// One press, one to take back; both are asked again.
+			await page.locator(".fo-review-back").last().click();
+			expect(await markdown(page)).toBe(before);
+			await expect(row.locator("ins")).toHaveText(["on Friday. Bring snacks"]);
+			expect(await state(page)).toMatchObject({ count: 1 });
+			expect(await kept(page)).toEqual([]);
+			await bar(page).getByRole("button", { name: "Reject" }).click();
+			expect(await markdown(page)).toBe(before);
+			await expect(rows(page)).toHaveCount(0);
+			expect((await kept(page)).map((r: unknown[]) => r[1])).toEqual([false, false]);
+		});
+
+		test("one goes on writing in both", async ({ page }) => {
+			await open(page, TEXT, KEEPS);
+			const before = await markdown(page);
+			await two(page, ...TOGETHER);
+			await enter(page);
+			await blur(page);
+			expect(await markdown(page)).toBe(before);
+			await expect(card(page).locator(".fo-review-why")).toHaveCount(2);
+			await enter(page);
+			await page.keyboard.press("End");
+			await page.keyboard.type(" Please.");
+			await blur(page);
+			await expect(rows(page)).toHaveCount(1);
+			await expect(card(page).locator(".fo-review-why")).toHaveText([
+				"Ann (edited by me)：It was said",
+				"Ben (edited by me)：They get hungry",
+			]);
+			await bar(page).getByRole("button", { name: "Accept" }).click();
+			expect(await markdown(page)).toContain("on Friday. Bring snacks. Please.");
+			await expect(rows(page)).toHaveCount(0);
+			expect((await kept(page)).map((r: unknown[]) => r[0])).toEqual(["Ann", "Ben"]);
+		});
+
+		test("the same words are decided on one after the other, and it says so", async ({ page }) => {
+			await open(page, TEXT, KEEPS);
+			await two(page, "The meeting is on Friday.", "The meeting is on Sunday.");
+			await expect(page.locator(".is-modified")).toHaveCount(1);
+			expect(await state(page)).toMatchObject({ count: 2 });
+			await expect(card(page).locator(".fo-review-others")).toHaveText(
+				/^(Ann|Ben) also changed this block/,
+			);
+			await bar(page).getByRole("button", { name: "Reject" }).click();
+			await expect(rows(page)).toHaveCount(1);
+			await expect(card(page).locator(".fo-review-others")).toHaveCount(0);
+		});
+
+		test("what belongs to other places brings those along", async ({ page }) => {
+			await open(page, TEXT, KEEPS);
+			await page.evaluate(`(async () => {
+				await window.propose((b, at) => {
+					b[at("next week")].content = [{ text: "The meeting is on Friday." }];
+					b[at("last paragraph")].content = [{ text: "The last paragraph, on Friday." }];
+				}, {}, "one", { by: "Ann", group: "day" });
+				await window.propose((b, at) => { b[at("next week")].content = [{ text: "The meeting is next week. Bring snacks." }]; }, {}, "two", { by: "Ben" });
+			})()`);
+			await expect(rows(page)).toHaveCount(2);
+			expect(await state(page)).toMatchObject({ count: 1 });
+			await bar(page).getByRole("button", { name: "Accept" }).click();
+			expect(await markdown(page)).toContain("on Friday. Bring snacks.");
+			expect(await markdown(page)).toContain("The last paragraph, on Friday.");
+			await expect(rows(page)).toHaveCount(0);
+		});
 	});
 
 	test("without room beside the text it is said at the bottom", async ({ page }) => {
