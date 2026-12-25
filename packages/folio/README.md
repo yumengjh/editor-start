@@ -1259,6 +1259,7 @@ await editor.review.show(
 | `setOpen(open)` | 展开，或收起成边上的彩条 |
 | `setLook(look)` | `"after"`：假设全部接受以后的样子；`"before"`：现在的样子；`"diff"`：回到对照。只是看，不算决定 |
 | `leave()` | 返回键该做的事：看改前改后时先回到对照；收起；`temporary` 的则结束 |
+| `openRecords(blockId?)`、`closeRecords()` | 修改记录，要有选项 `review.records` |
 | `getState()`、`subscribe(listener)` | `{ open, look, count, index, conflict }`，没有时为 `null`；手机 app 用它接上返回键 |
 
 `options`：`open`（默认 `true`；`false` 时先收起）、`temporary`（离开就结束，不留彩条）、`bar`（`false` 时不显示底部的按钮，宿主自己画）、`onDecide`（`accepted` 为 `null` 表示撤销了，重新等人决定）。
@@ -1270,6 +1271,28 @@ await editor.review.show(
 - **撤销**：接受一次（全部接受也是一次）是一个撤销步骤；撤销后这些改动重新出现。
 - **后来又改了原文**：改的是别的字，两边合在一起，标“已按后来的改动调整”；改的是同样的字，现在的内容留在上面，提议显示在下面，要单独接受，“全部接受”会跳过它。正在写的那一块不会被换成对照，离开后才显示。
 - **只读**时只能看。
+- **出现之前**：要变的块（新加的则是两块之间）先慢慢闪约 0.9 秒，然后别的块滑开，改过的字从薄雾里显出来。正在写的块不动；这时点下一处或接受，马上就位。系统要求减少动态效果时没有这些。
+
+编辑器的选项 `review` 管两件事，都可以不写：
+
+```ts
+createEditor("#editor", {
+	review: {
+		own: { by: "小林" }, // 或 true，写作“我”
+		records: {
+			list: () => db.records(noteId),
+			add: (records) => db.addRecords(noteId, records),
+			remove: (ids) => db.removeRecords(noteId, ids), // 撤销了决定
+			onOpen: (close) => pushBack(close), // 和 versions 的一样
+			onClose: () => popBack(),
+		},
+	},
+});
+```
+
+- **`own`：自己的修改也标出来**（默认不标）。改动展开着的时候，人写的也用同样的红绿黄显示，可以加备注，和别的一起决定。字**已经在文档里**，不等批准：接受是去掉标记，拒绝是变回原来的样子，可以撤销。正在写的块不标，光标离开后才标，点它可以接着写。`onDecide` 收到的 `set` 是 `"own"`，`by` 是名字。结束审阅时还没决定的，写的内容留下。
+- **`records`：修改记录**。每决定一处存一条 `ReviewRecord`：`id`、`at`、`by`、`own`、`accepted`、`change`（带改前和改后的整块、备注），是普通的 JSON，存在哪里由宿主决定。`editor.review.openRecords(blockId?)` 打开整篇或一块的记录，`closeRecords()` 退一步；有记录的块，菜单里多一项“修改记录”。页面里可以按人筛选、变回改前、换成改后。超过 20,000 个字符的 `data:` 地址不存，这样的记录标着 `cut`，不能变回去。
+- `onDecide` 另有 `by` 和 `made`（这次决定的改动，按文档里现在的样子）。
 
 `@yumg/yueditor/review` 不碰页面，在 Node 和 Web Worker 里也能用：`makeChanges(before, after)`、`applyChanges(blocks, changes, chosen?)`、`fitChange(change, current)`（现在还合不合适）、`mergeBlock`（一块的三方合并）；`keepIds(before, after)` 给重新解析的 Markdown 找回没改的块的 id，否则整篇都会算作改动。改动是普通的 JSON，可以存起来，以后在别的设备上再决定。
 

@@ -194,9 +194,10 @@ export function OpenOverlay({
 			const changes = await controller.changesTo(selected);
 			if (!changes.length) return setNotice(t("versions.alreadyCurrent"));
 			host.close();
-			await review.show([{ id: `version:${selected}`, changes }], {
-				temporary: true,
-			});
+			await review.show(
+				[{ id: `version:${selected}`, by: t("versions.title"), changes }],
+				{ temporary: true },
+			);
 		} catch (reason) {
 			setNotice(t("versions.error", { message: message(reason) }));
 		} finally {

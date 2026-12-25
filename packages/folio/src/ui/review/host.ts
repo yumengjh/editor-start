@@ -1,9 +1,15 @@
-import type {
-	ReviewAPI,
-	ReviewLook,
-	ReviewOptions,
-	ReviewSet,
-	ReviewState,
+import { newId } from "../../model/schema";
+import type { Block } from "../../model/types";
+import {
+	OWN,
+	type ReviewAPI,
+	type ReviewDecision,
+	type ReviewLook,
+	type ReviewOptions,
+	type ReviewRecord,
+	type ReviewSet,
+	type ReviewSettings,
+	type ReviewState,
 } from "../../review/types";
 import type { EditorStore } from "../../store/store";
 import { retryableImport } from "../lazyImport";
@@ -14,6 +20,41 @@ export type ReviewLayer = typeof import("./layer");
 const loadLayer: () => Promise<ReviewLayer> = retryableImport(
 	() => import("./layer"),
 );
+
+type RecordsPage = typeof import("./records");
+const loadRecords: () => Promise<RecordsPage> = retryableImport(
+	() => import("./records"),
+);
+
+/** What was decided so far, on a page over the editor. */
+export interface ShownRecords {
+	page: RecordsPage;
+	records: ReviewRecord[];
+	/** Only those about this block. */
+	blockId?: string;
+}
+
+/** A picture in a block is longer than this; text that long is not. */
+const LONG = 20_000;
+
+/** A block without the files in it, for a record: those would be kept twice. */
+function withoutFiles(block: Block | undefined): [Block | undefined, boolean] {
+	if (!block) return [block, false];
+	let cut = false;
+	const copy = JSON.parse(
+		JSON.stringify(block, (_, value) => {
+			if (
+				typeof value !== "string" ||
+				value.length < LONG ||
+				!value.startsWith("data:")
+			)
+				return value;
+			cut = true;
+			return "";
+		}),
+	);
+	return [copy, cut];
+}
 
 /** What the block list draws of a review. */
 export interface ShownReview {
@@ -28,10 +69,17 @@ export class ReviewHost implements ReviewAPI {
 	private readonly listeners = new Set<() => void>();
 	/** Only what was asked for last is shown. */
 	private asked = 0;
+	private page: ShownRecords | null = null;
+	/** The records of what was decided here, by the change: undone, they go. */
+	private readonly kept = new Map<string, string>();
+	/** The blocks there are records about. */
+	private recorded: ReadonlySet<string> = new Set();
 
 	constructor(
 		private readonly store: EditorStore,
 		private readonly isReadOnly: () => boolean,
+		private readonly settings: () => ReviewSettings | undefined,
+		private readonly root: () => HTMLElement | null,
 	) {}
 
 	getShown = (): ShownReview | null => this.shown;
@@ -52,16 +100,25 @@ export class ReviewHost implements ReviewAPI {
 		const layer = await loadLayer();
 		if (asked !== this.asked) return;
 		const previous = options.temporary ? undefined : this.shown?.session;
-		this.shown?.session.dispose();
+		this.shown?.session.dispose(Boolean(previous));
+		const { own = false } = this.settings() ?? {};
 		const session: ReviewSession = new layer.ReviewSession(
 			this.store,
 			sets,
-			options,
+			{
+				...options,
+				onDecide: (decision) => {
+					this.keep(decision);
+					options.onDecide?.(decision);
+				},
+			},
 			() => {
 				if (this.shown?.session !== session) return;
 				this.shown = { layer, session, view: session.view };
 				this.publish();
 			},
+			(change) => this.glide(change),
+			own === true ? {} : own,
 			previous,
 		);
 		this.shown = { layer, session, view: session.view };
@@ -72,8 +129,9 @@ export class ReviewHost implements ReviewAPI {
 	close() {
 		this.asked++;
 		if (!this.shown) return;
-		this.shown.session.dispose();
+		const { session } = this.shown;
 		this.shown = null;
+		session.dispose();
 		this.publish();
 	}
 
@@ -89,8 +147,15 @@ export class ReviewHost implements ReviewAPI {
 		};
 	}
 
+	/** Let what is drawn move to where a change puts it. */
+	private glide(change: () => void) {
+		const root = this.root();
+		if (this.shown && root) this.shown.layer.glide(root, change);
+		else change();
+	}
+
 	setOpen(open: boolean) {
-		this.shown?.session.setOpen(open);
+		this.glide(() => this.shown?.session.setOpen(open));
 	}
 
 	setLook(look: ReviewLook) {
@@ -120,12 +185,83 @@ export class ReviewHost implements ReviewAPI {
 		this.decide(false, all ? "all" : null);
 	}
 
-	/** By the key of a group; null for the current one. */
+	/** How many accepting all would take. */
 	fitting(): number {
 		return this.shown?.session.fitting() ?? 0;
 	}
 
+	/** By the key of a group; null for the current one. */
 	decide(accepted: boolean, which: string | "all" | null) {
-		if (!this.isReadOnly()) this.shown?.session.decide(accepted, which);
+		if (!this.isReadOnly())
+			this.glide(() => this.shown?.session.decide(accepted, which));
+	}
+
+	/* ------------------------------- records ------------------------------ */
+
+	private keep({ set, by, made, accepted }: ReviewDecision) {
+		const store = this.settings()?.records;
+		if (!store) return;
+		const failed = (error: unknown) => console.error("[folio]", error);
+		const keyOf = (id: string) => `${set}\u0000${id}`;
+		if (accepted === null) {
+			const ids = made.flatMap(({ id }) => this.kept.get(keyOf(id)) ?? []);
+			for (const { id } of made) this.kept.delete(keyOf(id));
+			if (ids.length) store.remove(ids).catch(failed);
+			return;
+		}
+		const at = Date.now();
+		const records = made.map((change): ReviewRecord => {
+			const [before, less] = withoutFiles(change.before);
+			const [after, more] = withoutFiles(change.after);
+			const id = newId();
+			this.kept.set(keyOf(change.id), id);
+			return {
+				id,
+				at,
+				by,
+				own: set === OWN || undefined,
+				accepted,
+				change: { ...change, before, after },
+				cut: less || more || undefined,
+			};
+		});
+		this.recorded = new Set([...this.recorded, ...records.flatMap(blocksOf)]);
+		store.add(records).catch(failed);
+	}
+
+	/** Read which blocks there are records about, for their menu. */
+	async readRecords() {
+		const found = await this.settings()?.records?.list();
+		if (found) this.recorded = new Set(found.flatMap(blocksOf));
+	}
+
+	hasRecords = (blockId: string) =>
+		Boolean(this.settings()?.records) && this.recorded.has(blockId);
+
+	getPage = (): ShownRecords | null => this.page;
+
+	async openRecords(blockId?: string) {
+		const store = this.settings()?.records;
+		if (!store || this.page) return;
+		const [page, found] = await Promise.all([loadRecords(), store.list()]);
+		if (this.page) return;
+		const records = found
+			.filter((record) => !blockId || blocksOf(record).includes(blockId))
+			.sort((a, b) => b.at - a.at);
+		this.page = { page, records, blockId };
+		this.publish();
+		store.onOpen?.(() => this.closeRecords());
+	}
+
+	closeRecords() {
+		if (!this.page) return;
+		this.page = null;
+		this.publish();
+		this.settings()?.records?.onClose?.();
 	}
 }
+
+const blocksOf = ({ change }: ReviewRecord) => {
+	const block = change.before ?? change.after;
+	return block ? [block.id] : [];
+};

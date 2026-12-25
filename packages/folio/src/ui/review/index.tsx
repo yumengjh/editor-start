@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { useEditor, useRuntime } from "../context";
-import type { ShownReview } from "./host";
+import type { ShownRecords, ShownReview } from "./host";
 
 /** The changes to show, for the block list. */
 export function useReview(): ShownReview | null {
@@ -20,4 +20,17 @@ export function ReviewControls() {
 	if (mode !== "wysiwyg" && mode !== "split") return null;
 	const { Bar } = review.layer;
 	return <Bar view={review.view} />;
+}
+
+/** What was decided so far, while its page is open. */
+export function RecordsOverlay() {
+	const { review } = useRuntime();
+	const shown = useSyncExternalStore<ShownRecords | null>(
+		review.subscribe,
+		review.getPage,
+		review.getPage,
+	);
+	if (!shown) return null;
+	const { Records } = shown.page;
+	return <Records shown={shown} />;
 }

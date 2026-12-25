@@ -5239,6 +5239,114 @@ button.fo-code-lang[aria-expanded="true"] {
 	line-height: 1.45;
 	overflow-wrap: anywhere;
 }
+.fo-review-why.is-own {
+	display: flex;
+	align-items: baseline;
+}
+.fo-review-note {
+	flex: 1;
+	min-width: 0;
+	padding: 0;
+	border: 0;
+	outline: none;
+	background: none;
+	color: var(--fo-text);
+	font: inherit;
+}
+.fo-review-note::placeholder {
+	color: var(--fo-text-2);
+	opacity: 0.8;
+}
+@media (pointer: coarse) {
+	/* Smaller, and iOS zooms in on it. */
+	.fo-review-note {
+		font-size: 16px;
+	}
+}
+
+/* What was decided so far (ui/review/records.tsx): a page like the versions. */
+.fo-records .fo-versions-list {
+	flex: 1;
+}
+.fo-records-names {
+	display: flex;
+	gap: 0.4rem;
+	margin-top: 0.75rem;
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+.fo-versions.fo-records .fo-records-names .fo-text-btn {
+	height: 36px;
+	border-radius: 18px;
+	background: var(--fo-bg-2);
+}
+.fo-versions.fo-records .fo-records-names .fo-text-btn[aria-pressed="true"] {
+	background: var(--fo-primary);
+	color: #fff;
+}
+.fo-record {
+	padding: 0.75rem 0;
+	border-bottom: 1px solid var(--fo-border);
+}
+.fo-record:last-child {
+	border-bottom: 0;
+}
+.fo-record-head {
+	display: flex;
+	align-items: baseline;
+	gap: 0.5rem;
+	margin: 0;
+	color: var(--fo-text-2);
+	font-size: 0.8125rem;
+}
+.fo-record-head strong {
+	overflow: hidden;
+	color: var(--fo-text);
+	font-size: 0.9375rem;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.fo-record-head .is-accepted {
+	margin-inline-start: auto;
+	color: var(--fo-ver-add);
+}
+.fo-record-head .is-rejected {
+	margin-inline-start: auto;
+	color: var(--fo-ver-del);
+}
+.fo-record-head > span {
+	flex: none;
+}
+.fo-record-why {
+	margin: 0.15rem 0 0;
+	font-size: 0.875rem;
+	overflow-wrap: anywhere;
+}
+.fo-record .fo-versions-row {
+	margin: 0.5rem 0 0;
+	padding-inline: 1.25rem 0.5rem;
+}
+.fo-record .fo-versions-mark {
+	left: 0.3rem;
+	width: 0.75rem;
+}
+.fo-record-cut {
+	margin: 0;
+	padding: 0.4rem 0;
+	color: var(--fo-text-2);
+	font-size: 0.875rem;
+}
+.fo-record-tools {
+	margin-top: 0.4rem;
+	display: flex;
+	justify-content: flex-end;
+	gap: 0.25rem;
+}
+.fo-versions.fo-records .fo-record-tools .fo-text-btn {
+	padding: 0 0.75rem;
+	color: var(--fo-primary);
+	font-size: 0.875rem;
+}
 .fo-review-row-tools {
 	position: absolute;
 	top: 0.15rem;
@@ -5260,6 +5368,7 @@ button.fo-code-lang[aria-expanded="true"] {
 }
 /* Only where they are, while they are out of sight. */
 .fo-blk:is(
+		[data-review="added"],
 		[data-review="modified"],
 		[data-review="removed"],
 		[data-review="moved"]
@@ -5272,6 +5381,9 @@ button.fo-code-lang[aria-expanded="true"] {
 	width: 3px;
 	border-radius: 2px;
 	background: var(--fo-ver-mod);
+}
+.fo-blk[data-review="added"]::before {
+	background: var(--fo-ver-add);
 }
 .fo-blk[data-review="removed"]::before {
 	background: var(--fo-ver-del);
@@ -5314,6 +5426,45 @@ button.fo-code-lang[aria-expanded="true"] {
 .fo-blk[data-review="before"]::before {
 	top: -3px;
 	bottom: auto;
+}
+/* Something is about to appear here: one slow pulse, as long as COMING_MS. */
+.fo-blk[data-coming]::after {
+	content: "";
+	position: absolute;
+	inset: 0 -0.5rem;
+	border-radius: 7px;
+	background: var(--fo-ver-mod-bg);
+	box-shadow: 0 0 0 1.5px var(--fo-ver-mod);
+	opacity: 0;
+	pointer-events: none;
+	animation: fo-review-coming 0.9s ease-in-out both;
+}
+.fo-blk[data-coming="removed"]::after {
+	background: var(--fo-ver-del-bg);
+	box-shadow: 0 0 0 1.5px var(--fo-ver-del);
+}
+.fo-blk[data-coming="moved"]::after {
+	background: var(--fo-ver-move-bg);
+	box-shadow: 0 0 0 1.5px var(--fo-ver-move);
+}
+/* Between two blocks: a line, where they are about to part. */
+.fo-blk:is([data-coming="before"], [data-coming="after"])::after {
+	top: auto;
+	bottom: -2px;
+	height: 3px;
+	border-radius: 2px;
+	background: var(--fo-ver-add);
+	box-shadow: 0 0 10px 1px var(--fo-ver-add-bg);
+}
+.fo-blk[data-coming="before"]::after {
+	top: -2px;
+	bottom: auto;
+}
+@keyframes fo-review-coming {
+	45%,
+	60% {
+		opacity: 0.7;
+	}
 }
 /* What was accepted, for a moment. */
 .fo-blk[data-review="landed"]::before {

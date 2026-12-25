@@ -20,6 +20,9 @@ Old notes nobody needs.
 The last paragraph.
 `;
 
+// What moves has tests of its own, at the end.
+test.use({ contextOptions: { reducedMotion: "reduce" } });
+
 let errors: string[] = [];
 test.beforeEach(() => {
 	errors = [];
@@ -566,5 +569,270 @@ test.describe("on a phone", () => {
 		await expect(page.locator(".is-added")).toContainText("Old notes");
 		await bar(page).getByRole("button", { name: "Accept" }).tap();
 		expect(await markdown(page)).toContain("Old notes");
+	});
+});
+
+/** What the user writes meanwhile, with `review.own`, and what is remembered. */
+test.describe("one's own changes", () => {
+	const OWN = `{
+		review: {
+			own: true,
+			records: {
+				list: async () => structuredClone(window.records ?? []),
+				add: async (more) => { window.records = [...(window.records ?? []), ...structuredClone(more)]; },
+				remove: async (ids) => { window.records = window.records.filter((r) => !ids.includes(r.id)); },
+				onOpen: (close) => { window.closePage = close; },
+				onClose: () => { window.closePage = null; },
+			},
+		},
+	}`;
+	const mine = (page: Page) => page.locator(".fo-review-row[data-own]");
+	const records = (page: Page) =>
+		run(page, (w) =>
+			(w.records ?? []).map(
+				// biome-ignore lint/suspicious/noExplicitAny: plain records
+				(r: any) => [r.by ?? (r.own ? "own" : ""), r.change.why ?? "", r.accepted],
+			),
+		);
+	/** Three proposed changes, and a line written at the end. */
+	const write = async (page: Page) => {
+		await open(page, TEXT, OWN);
+		await three(page);
+		await text(page, "last paragraph").click();
+		await page.keyboard.press("End");
+		await page.keyboard.press("Enter");
+		await page.keyboard.type("Bring cake.");
+	};
+
+	test("a new line is written as ever, and marked once it is left", async ({
+		page,
+	}) => {
+		await write(page);
+		// Under the caret it stays a block.
+		await expect(mine(page)).toHaveCount(0);
+		expect(await markdown(page)).toContain("Bring cake.");
+		await page.keyboard.press("Enter");
+		await page.keyboard.type("And tea.");
+		await expect(mine(page)).toHaveCount(1);
+		await run(page, () => (document.activeElement as HTMLElement).blur());
+		await expect(mine(page)).toHaveCount(2);
+		await expect(mine(page).first()).toHaveClass(/is-added/);
+		await expect(mine(page).first()).toContainText("Bring cake.");
+		// Both lines are one decision, after the two that were proposed.
+		await expect(bar(page)).toContainText("1 / 3");
+
+		// A click selects it, another one goes on writing.
+		await mine(page).last().click();
+		await expect(bar(page)).toContainText("3 / 3");
+		await mine(page).last().click();
+		await page.keyboard.type(" And milk.");
+		expect(await markdown(page)).toContain("And tea. And milk.");
+		// Up into the line before, though it is drawn as a change.
+		await page.keyboard.press("ArrowUp");
+		await page.keyboard.press("End");
+		await page.keyboard.type("!");
+		expect(await markdown(page)).toContain("Bring cake.!");
+	});
+
+	test("accepted it stays, rejected it goes, and undo asks again", async ({
+		page,
+	}) => {
+		await write(page);
+		await run(page, () => (document.activeElement as HTMLElement).blur());
+		await mine(page).click();
+		const note = mine(page).getByRole("textbox", { name: "Add a note" });
+		await note.fill("It is a birthday");
+		await note.press("Enter");
+		await bar(page).getByRole("button", { name: "Reject" }).click();
+		await expect(mine(page)).toHaveCount(0);
+		expect(await markdown(page)).not.toContain("cake");
+		expect(await records(page)).toEqual([["own", "It is a birthday", false]]);
+
+		await run(page, (w) => w.a.undo());
+		await expect(mine(page)).toHaveCount(1);
+		expect(await records(page)).toEqual([]);
+		await mine(page).click();
+		await expect(note).toHaveValue("It is a birthday");
+		await bar(page).getByRole("button", { name: "Accept" }).click();
+		await expect(mine(page)).toHaveCount(0);
+		await expect(bar(page)).toContainText("/ 2");
+		expect(await markdown(page)).toContain("Bring cake.");
+		expect(await records(page)).toEqual([["own", "It is a birthday", true]]);
+	});
+
+	test("a changed block keeps its old words to go back to", async ({ page }) => {
+		await open(page, TEXT, OWN);
+		await three(page);
+		await text(page, "last paragraph").click();
+		await page.keyboard.press("End");
+		await page.keyboard.type(" Really");
+		await run(page, () => (document.activeElement as HTMLElement).blur());
+		await expect(mine(page).locator("ins")).toHaveText(" Really");
+		// Proposed changes are accepted around it, and it is still one's own.
+		const before = await markdown(page);
+		await bar(page).getByRole("button", { name: "Accept" }).click();
+		await expect(mine(page).locator("ins")).toHaveText(" Really");
+		await run(page, (w) => w.a.undo());
+		expect(await markdown(page)).toBe(before);
+		await expect(mine(page)).toHaveCount(1);
+		await expect(bar(page)).toContainText("/ 3");
+		await run(page, (w) => w.a.review.accept(true));
+		await expect(bar(page)).toHaveCount(0);
+		const after = await markdown(page);
+		expect(after).toContain("The last paragraph. Really");
+		expect(after).toContain("on Friday");
+	});
+
+	test("rejecting all brings back what was there", async ({ page }) => {
+		await open(page, TEXT, OWN);
+		const before = await markdown(page);
+		await three(page);
+		await text(page, "last paragraph").click();
+		await page.keyboard.press("End");
+		await page.keyboard.type(" Really");
+		await page.keyboard.press("Enter");
+		await page.keyboard.type("New");
+		await run(page, (w) => w.a.review.reject(true));
+		await expect(bar(page)).toHaveCount(0);
+		expect(await markdown(page)).toBe(before);
+		await run(page, (w) => w.a.undo());
+		expect(await markdown(page)).toContain("Really");
+	});
+
+	test("a block that was removed can come back", async ({ page }) => {
+		await open(page, TEXT, OWN);
+		const before = await markdown(page);
+		await page.evaluate(
+			`window.propose((b, at) => { b[at("next week")].content = [{ text: "Another" }]; })`,
+		);
+		await run(page, (w) => {
+			const { store } = w.a;
+			// biome-ignore lint/suspicious/noExplicitAny: a block
+			const rest = store.state.blocks.filter((b: any) => !JSON.stringify(b).includes("Old notes"));
+			store.commit(rest, { focus: null });
+		});
+		await expect(mine(page)).toHaveClass(/is-removed/);
+		await mine(page).click();
+		await bar(page).getByRole("button", { name: "Reject" }).click();
+		expect(await markdown(page)).toBe(before);
+	});
+
+	test("only while changes are shown, and not what comes from elsewhere", async ({
+		page,
+	}) => {
+		await open(page, TEXT, OWN);
+		await three(page, "{ open: false }");
+		await text(page, "last paragraph").click();
+		await page.keyboard.press("End");
+		await page.keyboard.type(" Quietly");
+		await run(page, () => (document.activeElement as HTMLElement).blur());
+		await run(page, (w) => w.a.review.setOpen(true));
+		await expect(rows(page)).toHaveCount(3);
+		await expect(mine(page)).toHaveCount(0);
+		await run(page, (w) => {
+			const blocks = structuredClone(w.a.getBlocks());
+			blocks[blocks.length - 1].content = [{ text: "From elsewhere" }];
+			w.a.setBlocks(blocks);
+		});
+		await expect(mine(page)).toHaveCount(0);
+		// Once all is decided, writing is only writing.
+		await run(page, (w) => w.a.review.accept(true));
+		await text(page, "From elsewhere").click();
+		await page.keyboard.type("x");
+		await run(page, () => (document.activeElement as HTMLElement).blur());
+		await expect(rows(page)).toHaveCount(0);
+	});
+
+	test("what was decided can be looked up, and taken back", async ({ page }) => {
+		await write(page);
+		await page.evaluate(
+			`window.propose((b, at) => { b[at("last paragraph")].content = [{ text: "The very last paragraph." }]; }, {}, "two", { why: "Clearer" })`,
+		);
+		await run(page, (w) => w.a.review.accept(true));
+		await expect(bar(page)).toHaveCount(0);
+		const all = await records(page);
+		expect(all).toHaveLength(5);
+		expect(all).toContainEqual(["Helper", "Clearer", true]);
+		expect(all).toContainEqual(["own", "", true]);
+
+		await run(page, (w) => w.a.review.openRecords());
+		const list = page.locator(".fo-records");
+		await expect(list.locator(".fo-record")).toHaveCount(5);
+		await list.getByRole("button", { name: "Helper" }).click();
+		await expect(list.locator(".fo-record")).toHaveCount(4);
+		await run(page, (w) => w.closePage());
+		await expect(page.locator(".fo-records:not([data-leaving])")).toHaveCount(0);
+
+		// From the menu of a block.
+		await text(page, "very last").click();
+		const id = await run(
+			page,
+			(w) =>
+				w.a.getBlocks().find(
+					// biome-ignore lint/suspicious/noExplicitAny: a block
+					(b: any) => JSON.stringify(b).includes("very last"),
+				).id,
+		);
+		await run(page, (w) => w.a.blur?.());
+		await page.evaluate(`window.a.review.openRecords(${JSON.stringify(id)})`);
+		await expect(list.locator(".fo-record")).toHaveCount(1);
+		await expect(list.locator(".fo-record-why")).toHaveText("Clearer");
+		await list.getByRole("button", { name: "Back to before" }).click();
+		await expect(page.locator(".fo-records:not([data-leaving])")).toHaveCount(0);
+		expect(await markdown(page)).toContain("The last paragraph.");
+		await run(page, (w) => w.a.undo());
+		expect(await markdown(page)).toContain("The very last paragraph.");
+	});
+});
+
+/** Where something is about to change is shown before it does. */
+test.describe("in motion", () => {
+	test.use({ contextOptions: { reducedMotion: "no-preference" } });
+	const coming = (page: Page) => page.locator(".fo-blk[data-coming]");
+	const sliding = (page: Page) =>
+		page.evaluate(
+			() =>
+				document.querySelector(".fo-blocks")?.getAnimations({ subtree: true })
+					.length ?? 0,
+		);
+
+	test("a pulse shows where, then the text parts", async ({ page }) => {
+		await open(page);
+		await three(page);
+		await expect(coming(page)).toHaveCount(2);
+		await expect(rows(page)).toHaveCount(0);
+		const last = text(page, "last paragraph");
+		const before = (await last.boundingBox())?.y as number;
+		await page.waitForFunction(() => document.querySelector(".fo-review-row"));
+		expect(await sliding(page)).toBeGreaterThan(1);
+		// It sets out from where it was.
+		expect(
+			Math.abs(((await last.boundingBox())?.y as number) - before),
+		).toBeLessThan(40);
+		await expect(coming(page)).toHaveCount(0);
+		await expect.poll(() => sliding(page)).toBe(0);
+		// Shown once more they are just there.
+		await three(page);
+		await expect(coming(page)).toHaveCount(0);
+		await bar(page).getByRole("button", { name: "Accept" }).click();
+		await expect.poll(() => sliding(page)).toBe(0);
+		expect(await markdown(page)).toContain("on Friday");
+	});
+
+	test("nobody has to wait for it", async ({ page }) => {
+		await open(page);
+		await three(page);
+		await expect(coming(page)).toHaveCount(2);
+		await bar(page).getByRole("button", { name: "Next change" }).click();
+		await expect(rows(page)).toHaveCount(3, { timeout: 300 });
+		await expect(bar(page)).toContainText("2 / 2");
+	});
+
+	test("out of sight, the margin marks pulse", async ({ page }) => {
+		await open(page);
+		await three(page, "{ open: false }");
+		await expect(coming(page)).toHaveCount(2);
+		await expect(coming(page)).toHaveCount(0);
+		await expect(page.locator('.fo-blk[data-review="modified"]')).toHaveCount(1);
 	});
 });

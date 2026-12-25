@@ -778,7 +778,7 @@ export function BlockList(props: Props) {
 			left
 				? null
 				: stays === block || !rows.own
-					? blockView(index)
+					? blockView(index, rows.own?.kind)
 					: row(rows.own, stays),
 			...rows.after.map(arrives),
 		];
@@ -793,8 +793,9 @@ export function BlockList(props: Props) {
 		const block = blocks[index];
 		const rows = reviewed?.rows.get(block.id);
 		const landed = review?.view.landed.has(block.id);
+		const coming = reviewed?.coming.get(block.id);
 		if (!reviewed || !rows)
-			return [blockView(index, landed ? "landed" : undefined)];
+			return [blockView(index, landed ? "landed" : undefined, coming)];
 		if (reviewed.outcome) return outcomeOf(index, rows, reviewed.outcome);
 		if (!reviewed.open || reviewed.look === "before")
 			return [
@@ -803,6 +804,7 @@ export function BlockList(props: Props) {
 					rows.own?.kind ??
 						(rows.leaves ? "moved" : undefined) ??
 						(rows.before.length ? "before" : "after"),
+					coming,
 				),
 			];
 		const ordinal = ordinals.get(blocks, index);
@@ -818,11 +820,11 @@ export function BlockList(props: Props) {
 			...rows.before.map(between),
 			own
 				? reviewRow(own, block.id, rows.own ? "own" : "leaves", ordinal)
-				: blockView(index, landed ? "landed" : (rows.own?.kind ?? undefined)),
+				: blockView(index, landed ? "landed" : rows.own?.kind, coming),
 			...rows.after.map(between),
 		];
 	};
-	const blockView = (index: number, mark?: string) => {
+	const blockView = (index: number, mark?: string, coming?: string) => {
 		const block = blocks[index];
 		return (
 			<BlockView
@@ -837,6 +839,7 @@ export function BlockList(props: Props) {
 				sourceCursor={props.sourceCursor === block.id}
 				live
 				mark={mark}
+				coming={coming}
 				onHandleDown={onHandleDown}
 			/>
 		);

@@ -77,6 +77,8 @@ interface BlockViewProps {
 	live?: boolean;
 	/** What is proposed here, for the style sheet. */
 	mark?: string;
+	/** A change is about to appear at it, and how. */
+	coming?: string;
 	onHandleDown(e: ReactPointerEvent, id: string): void;
 }
 
@@ -88,6 +90,7 @@ function BlockViewImpl({
 	sourceCursor,
 	live = false,
 	mark,
+	coming,
 	onHandleDown,
 }: BlockViewProps) {
 	const { t, options } = useRuntime();
@@ -167,6 +170,7 @@ function BlockViewImpl({
 			data-block-id={block.id}
 			data-lh={lineHeight ? "" : undefined}
 			data-review={mark}
+			data-coming={coming}
 			data-floats={floats(block) ? "" : undefined}
 			style={style}
 			onPointerEnter={

@@ -18,6 +18,7 @@ import { floatingPortal, useDismiss, useFloating } from "./floating";
 import { Icons } from "./icons";
 import { BackRow, KindRows } from "./Kinds";
 import { useButtons } from "./plugins/useButtons";
+import { VersionIcons } from "./versions/icons";
 
 const GROUPS: SlashItem["group"][] = ["basic", "list", "advanced", "media"];
 
@@ -28,7 +29,7 @@ interface Props {
 }
 
 export function BlockMenu({ id, rect, onClose }: Props) {
-	const { store, t, layer, options, api, panels, root } = useRuntime();
+	const { store, t, layer, options, api, panels, root, review } = useRuntime();
 	const buttons = useButtons().filter((button) => button.in.menu);
 	const ref = useRef<HTMLDivElement>(null);
 	useDismiss(ref, onClose);
@@ -205,6 +206,13 @@ export function BlockMenu({ id, rect, onClose }: Props) {
 				kbd="⌥⇧↓"
 				onClick={() => run(() => moveBy(store, ids, 1))}
 			/>
+			{ids.length === 1 && review.hasRecords(id) ? (
+				<MenuButton
+					icon={<VersionIcons.History size={16} />}
+					label={t("review.records.title")}
+					onClick={() => run(() => void review.openRecords(id))}
+				/>
+			) : null}
 			<div className="fo-menu-sep" />
 			<MenuButton
 				icon={<Icons.Trash size={16} />}

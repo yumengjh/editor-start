@@ -5,7 +5,7 @@ import type { ImageOptions } from "./model/media";
 import type { Block, BlockProps, Run, ViewMode } from "./model/types";
 import type { DocumentOutline } from "./outline";
 import type { FolioPlugin } from "./plugin";
-import type { ReviewAPI } from "./review/types";
+import type { ReviewAPI, ReviewSettings } from "./review/types";
 import type { Skin } from "./skin";
 import type { TextStats } from "./stats";
 import type { EditorSelection } from "./store/selection";
@@ -31,7 +31,10 @@ export type {
 	ReviewDecision,
 	ReviewLook,
 	ReviewOptions,
+	ReviewRecord,
+	ReviewRecords,
 	ReviewSet,
+	ReviewSettings,
 	ReviewState,
 } from "./review/types";
 export type { Skin, SkinDefaults } from "./skin";
@@ -739,6 +742,8 @@ export interface FolioOptions {
 	 * database of yours.
 	 */
 	versions?: boolean | VersionsOptions;
+	/** For changes shown with `editor.review`, and a version brought back one change at a time. */
+	review?: ReviewSettings;
 	/**
 	 * Sync the document with a server, e.g.
 	 * `sync: createHttpSync({ url: "/api/yueditor", docId: "post-42" })`.

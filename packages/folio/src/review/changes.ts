@@ -56,7 +56,9 @@ function contentKey(block: Block): string {
 	}
 	return key;
 }
-const same = (a: Block, b: Block) => a === b || contentKey(a) === contentKey(b);
+/** The same content, whether or not it is the same object. */
+export const sameBlock = (a: Block, b: Block) =>
+	a === b || contentKey(a) === contentKey(b);
 
 export const blockIdOf = (change: ReviewChange): string =>
 	((change.before ?? change.after) as Block).id;
@@ -64,7 +66,7 @@ export const blockIdOf = (change: ReviewChange): string =>
 export function kindOf(change: ReviewChange): ReviewKind {
 	if (!change.before) return "added";
 	if (!change.after) return "removed";
-	return same(change.before, change.after) ? "moved" : "modified";
+	return sameBlock(change.before, change.after) ? "moved" : "modified";
 }
 
 /**
@@ -140,7 +142,7 @@ export function makeChanges(
 		flush(from);
 		const old = before[from];
 		const block = after[index];
-		if (!same(old, block)) {
+		if (!sameBlock(old, block)) {
 			const stay = kept.slice(-PLACES).reverse();
 			const start = kept.length <= PLACES ? [null] : [];
 			add({ before: old, after: block, place: [...stay, ...start] }, false);
@@ -202,14 +204,15 @@ export function fitChange(
 	if (!before) return current ? { state: "done" } : { state: "ready", after };
 	if (!after) {
 		if (!current) return { state: "done" };
-		return same(current, before)
+		return sameBlock(current, before)
 			? { state: "ready", before: current }
 			: { state: "conflict", before, current };
 	}
 	if (!current) return { state: "gone", before, after };
-	if (same(current, after) && (!change.moved || inPlace))
+	if (sameBlock(current, after) && (!change.moved || inPlace))
 		return { state: "done" };
-	if (same(current, before)) return { state: "ready", before: current, after };
+	if (sameBlock(current, before))
+		return { state: "ready", before: current, after };
 	const merged = mergeBlock(before, current, after);
 	return merged
 		? { state: "adjusted", before: current, after: merged }
@@ -251,7 +254,7 @@ export function applyChanges(
 		}
 		if (!change.before) continue;
 		const fit = fitChange(change, node.block);
-		if (fit.state !== "done" && fit.after && !same(fit.after, node.block))
+		if (fit.state !== "done" && fit.after && !sameBlock(fit.after, node.block))
 			node.block = { ...clone(fit.after), id: node.block.id };
 		if (change.moved) order.move(node, target(change));
 	}

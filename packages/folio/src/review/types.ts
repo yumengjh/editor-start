@@ -1,5 +1,8 @@
 import type { ReviewChange } from "./changes";
 
+/** The set of what the user writes while changes are shown: see `ReviewSettings.own`. */
+export const OWN = "own";
+
 /** Changes that belong together: of one assistant, one person, one version. */
 export interface ReviewSet {
 	/** Unique among those shown. */
@@ -10,11 +13,56 @@ export interface ReviewSet {
 }
 
 export interface ReviewDecision {
+	/** `"own"`: what the user wrote while they were shown. */
 	set: string;
+	/** Who proposed them. */
+	by?: string;
 	/** The ids of the changes. */
 	changes: string[];
+	/** The changes as they were carried out, or turned down. */
+	made: ReviewChange[];
 	/** Null: undone, it is to be decided on again. */
 	accepted: boolean | null;
+}
+
+/** What was decided about one change: who wanted it, why, and what it did. */
+export interface ReviewRecord {
+	id: string;
+	/** When. */
+	at: number;
+	by?: string;
+	/** The user's own. */
+	own?: boolean;
+	accepted: boolean;
+	/** With its reason (`why`). */
+	change: ReviewChange;
+	/** Pictures and files in it were too large to keep. */
+	cut?: boolean;
+}
+
+/** Where the records of a document are kept. */
+export interface ReviewRecords {
+	/** In any order. */
+	list(): Promise<ReviewRecord[]>;
+	add(records: ReviewRecord[]): Promise<unknown>;
+	/** A decision was undone. */
+	remove(ids: string[]): Promise<unknown>;
+	/** The page of the records covers the editor, and what closes it. */
+	onOpen?(close: () => void): void;
+	onClose?(): void;
+}
+
+/** The `review` option of the editor: for all changes that are shown. */
+export interface ReviewSettings {
+	/**
+	 * What the user writes while changes are shown is marked like them, may get
+	 * a note, and is decided on with them. It is in the document at once:
+	 * accepting it takes the marks away, rejecting it brings back what was
+	 * there. `by`: a name for it instead of "Me". Default false.
+	 */
+	own?: boolean | { by?: string };
+	/** Remember what was decided, to look up later: `review.openRecords()`. */
+	records?: ReviewRecords;
 }
 
 export interface ReviewOptions {
@@ -77,4 +125,7 @@ export interface ReviewAPI {
 	 */
 	accept(all?: boolean): void;
 	reject(all?: boolean): void;
+	/** What was decided so far, about one block or all; needs the `records` setting. */
+	openRecords(blockId?: string): Promise<void>;
+	closeRecords(): void;
 }

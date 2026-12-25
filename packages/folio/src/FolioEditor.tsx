@@ -88,7 +88,7 @@ import { PanelController } from "./ui/plugins/panels";
 import { placeItems } from "./ui/plugins/place";
 import { useButtons } from "./ui/plugins/useButtons";
 import { richControllers } from "./ui/RichText";
-import { ReviewControls } from "./ui/review";
+import { RecordsOverlay, ReviewControls } from "./ui/review";
 import { ReviewHost } from "./ui/review/host";
 import { SlashMenu } from "./ui/SlashMenu";
 import { StickerToolbar } from "./ui/StickerToolbar";
@@ -495,9 +495,20 @@ function EditorRoot({
 
 	const [panels] = useState(() => new PanelController(store));
 	const [review] = useState(
-		() => new ReviewHost(store, () => Boolean(propsRef.current.readOnly)),
+		() =>
+			new ReviewHost(
+				store,
+				() => Boolean(propsRef.current.readOnly),
+				() => propsRef.current.review,
+				() => rootRef.current,
+			),
 	);
 	useEffect(() => () => review.close(), [review]);
+	const reviewRecords = props.review?.records;
+	useEffect(() => {
+		if (reviewRecords)
+			review.readRecords().catch((error) => console.error("[folio]", error));
+	}, [review, reviewRecords]);
 	const [help, setHelp] = useState(false);
 	const openFind = useRef<(() => void) | null>(null);
 	const fileInput = useRef<HTMLInputElement>(null);
@@ -984,6 +995,7 @@ function EditorRoot({
 					/>
 				) : null}
 				<ReviewControls />
+				<RecordsOverlay />
 				<VersionsOverlay
 					confirm={confirmAction}
 					shortcuts={props.shortcuts !== false}

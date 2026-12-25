@@ -8,8 +8,8 @@ import {
 	useState,
 } from "react";
 import { flushSync } from "react-dom";
-import type { Block } from "../../model/types";
-import type { ReviewLook } from "../../review/types";
+import type { Block, FocusPosition } from "../../model/types";
+import { OWN, type ReviewLook } from "../../review/types";
 import { RuntimeContext, useEditor, useRuntime } from "../context";
 import { Dropdown, MenuItem } from "../Dropdown";
 import { keepCaret } from "../domView";
@@ -17,7 +17,7 @@ import { Icons } from "../icons";
 import { shadowRuntime } from "../shadow";
 import { ModifiedBlock, PlainBlock } from "../versions/DiffBlocks";
 import { VersionIcons } from "../versions/icons";
-import type { ReviewItem, ReviewView } from "./session";
+import { moves, type ReviewItem, type ReviewView } from "./session";
 
 export { ReviewSession } from "./session";
 
@@ -58,7 +58,7 @@ export const Row = memo(function Row({
 	go,
 }: RowProps) {
 	const runtime = useRuntime();
-	const { t, options, review } = runtime;
+	const { t, options, review, store } = runtime;
 	const ref = useRef<HTMLDivElement>(null);
 	const { fit, change, kind, set, first, last, group } = item;
 	// The buttons are where the change ends up.
@@ -107,10 +107,59 @@ export const Row = memo(function Row({
 		);
 	else body = plain(fit.after ?? fit.before);
 
+	const own = set.id === OWN;
+	const by = set.by ?? (own ? t("review.me") : undefined);
 	const why = current && lead ? change.why : undefined;
+	/** It is in the document, to go on writing. */
+	const write = Boolean(own && change.after && !options.readOnly);
+	// The caret comes here as to any block, by a click or with the arrow keys:
+	// then the block is drawn again, and takes it.
+	useEffect(() => {
+		if (!write) return;
+		let off: (() => void) | null = null;
+		let asked: FocusPosition | null = null;
+		const take = (position: FocusPosition) => {
+			off?.();
+			store.setActive(at);
+			store.focus(at, position);
+		};
+		off = store.registerFocus(at, (position) => {
+			// Asked for before this was drawn: it comes while registering.
+			if (off) take(position);
+			else asked = position;
+			return true;
+		});
+		if (asked !== null) take(asked);
+		return off;
+	}, [write, at, store]);
+	let said: ReactNode = why ? (by ? `${by}：${why}` : why) : null;
+	if (own && current && lead && !options.readOnly)
+		said = (
+			<>
+				{by}：
+				<input
+					className="fo-review-note"
+					defaultValue={change.why}
+					placeholder={t("review.addNote")}
+					aria-label={t("review.addNote")}
+					onMouseDown={(e) => e.stopPropagation()}
+					onClick={(e) => e.stopPropagation()}
+					onChange={(e) =>
+						review.getShown()?.session.setNote(group, e.target.value)
+					}
+					onKeyDown={(e) => {
+						if (e.nativeEvent.isComposing) return;
+						if (e.key === "Enter" || e.key === "Escape") {
+							e.preventDefault();
+							ref.current?.focus({ preventScroll: true });
+						}
+						e.stopPropagation();
+					}}
+				/>
+			</>
+		);
 	return (
 		// biome-ignore lint/a11y/useSemanticElements: a group of what changed, not of fields
-		// biome-ignore lint/a11y/useKeyWithClickEvents: with the keyboard one goes through them by ⌥ ↑ and ⌥ ↓ (see Bar)
 		<div
 			ref={ref}
 			role="group"
@@ -119,6 +168,8 @@ export const Row = memo(function Row({
 			data-review-at={at}
 			data-review-place={place}
 			data-review-state={fit.state}
+			data-review-key={item.key}
+			data-own={own || undefined}
 			data-part={
 				first === last
 					? first
@@ -136,14 +187,25 @@ export const Row = memo(function Row({
 			}}
 			onClick={(e) => {
 				e.stopPropagation();
-				review.getShown()?.session.goTo(group, false);
+				if (write && current) store.focus(at, "end");
+				else review.getShown()?.session.goTo(group, false);
+			}}
+			onKeyDown={(e) => {
+				if (e.key !== "Enter" || e.metaKey || e.ctrlKey || !write) return;
+				if (e.target !== e.currentTarget) return;
+				e.preventDefault();
+				store.focus(at, "end");
 			}}
 		>
 			<span className="fo-versions-mark" aria-hidden="true">
 				{MARKS[kind]}
 			</span>
-			{why ? (
-				<p className="fo-review-why">{set.by ? `${set.by}：${why}` : why}</p>
+			{said ? (
+				<p
+					className={`fo-review-why${typeof said === "string" ? "" : " is-own"}`}
+				>
+					{said}
+				</p>
 			) : null}
 			{notes.length ? (
 				<div className="fo-versions-badges">
@@ -232,6 +294,79 @@ export const AfterRow = memo(function AfterRow({
 /** What stands for a block of the document; what is new next to it does not. */
 const DRAWN =
 	".fo-blk[data-block-id], [data-review-at]:not([data-review-place=between])";
+
+/** As long as things move to their place, and how: quick at first. */
+const GLIDE = { duration: 340, easing: "cubic-bezier(0.22, 0.8, 0.3, 1)" };
+
+/**
+ * Change what is drawn, and let it be seen: what stays slides to its new
+ * place, what is new comes up in the gap. Only by transform, opacity and one
+ * filter, so nothing is laid out while it moves.
+ */
+export function glide(root: HTMLElement, change: () => void) {
+	const list = root.querySelector<HTMLElement>(".fo-blocks");
+	if (!list || !moves() || typeof list.animate !== "function") return change();
+	const scroller = list.closest<HTMLElement>("[data-scroller]");
+	const scrolled = () => scroller?.scrollTop ?? window.scrollY;
+	const port = scrolledIn(list);
+	const inSight = ({ top, bottom }: DOMRect) =>
+		bottom > port.top - 200 && top < port.bottom + 200;
+	/** By the block, whether it is drawn as itself or as a change; else by the change. */
+	const drawn = () => {
+		const found = new Map<string, { element: HTMLElement; box: DOMRect }>();
+		for (const element of list.querySelectorAll<HTMLElement>(
+			".fo-blk[data-block-id], .fo-review-row",
+		)) {
+			if (element.parentElement?.closest(".fo-review-row")) continue;
+			const { blockId, reviewAt, reviewPlace, reviewKey } = element.dataset;
+			const own = blockId ?? (reviewPlace === "between" ? null : reviewAt);
+			const box = element.getBoundingClientRect();
+			if (inSight(box))
+				found.set(own ? `b${own}` : `r${reviewKey}`, { element, box });
+		}
+		return found;
+	};
+	const before = drawn();
+	const from = scrolled();
+	flushSync(change);
+	const by = scrolled() - from;
+	for (const [key, { element, box }] of drawn()) {
+		const old = before.get(key);
+		if (!old) {
+			// In a gap that opens; not what only came into view by scrolling.
+			if (element.matches(".fo-review-row") || !by)
+				element.animate(
+					[
+						{ opacity: 0, transform: "translateY(-10px) scale(0.98)" },
+						{
+							opacity: 0,
+							transform: "translateY(-8px) scale(0.98)",
+							offset: 0.2,
+						},
+						{ opacity: 1, transform: "none" },
+					],
+					GLIDE,
+				);
+			continue;
+		}
+		const moved = old.box.top - box.top - by;
+		if (Math.abs(moved) >= 1)
+			element.animate(
+				[{ transform: `translateY(${moved}px)` }, { transform: "none" }],
+				GLIDE,
+			);
+		const row = element.matches(".fo-review-row");
+		if (row && !old.element.matches(".fo-review-row"))
+			// The text turns into what it would be, out of a light mist.
+			element.querySelector(".fo-versions-row-body")?.animate(
+				[
+					{ opacity: 0.25, filter: "blur(4px)" },
+					{ opacity: 1, filter: "blur(0)" },
+				],
+				{ duration: 420, easing: "ease-out" },
+			);
+	}
+}
 
 /** Change how the text is shown while what is being read stays where it is. */
 function keepPlace(within: HTMLElement, change: () => void) {
