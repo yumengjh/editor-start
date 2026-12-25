@@ -6,6 +6,8 @@
 //! document `versions.<item>`, a block for each, with what is said `about` it
 //! and its `blocks`. All blocks are sealed.
 
+use std::collections::HashMap;
+
 use serde::Deserialize;
 use yueditor_server::storage::DocStore;
 use yueditor_server::{encode_cursor, DocHead, Error, ErrorCode, Result, ScanQuery};
@@ -38,6 +40,22 @@ pub struct Index {
     pub items: Vec<Item>,
     /// The ids of items that cannot be opened.
     pub damaged: Vec<String>,
+    /// To write it: see [`Writer`](crate::write::Writer).
+    pub stand: Stand,
+    /// By the item, the cursor its document was last written at.
+    pub cursors: HashMap<String, String>,
+    /// After a light read, the files that are left out. `block` is the item,
+    /// and the way to it begins with `props`, `item`.
+    pub marks: Vec<Mark>,
+}
+
+/// What a document of the server was when it was read, for a write that only
+/// counts if it still is.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Stand {
+    pub cursor: String,
+    /// Of each block, as it is stored.
+    pub hashes: HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -47,6 +65,8 @@ pub struct Document {
     pub blocks: Vec<Json>,
     /// After a light read, the files that are left out. Otherwise empty.
     pub marks: Vec<Mark>,
+    /// Empty for one that is not on the server, and for a version.
+    pub stand: Stand,
 }
 
 /// A place where a light read left `yueditor:file/<name>` instead of the data
@@ -87,14 +107,19 @@ pub struct Version {
 #[derive(Clone, Copy)]
 pub struct Library<'a> {
     store: &'a dyn DocStore,
-    place: &'a str,
-    keys: &'a ContentKeys,
+    pub(crate) place: &'a str,
+    pub(crate) keys: &'a ContentKeys,
     files: Files<'a>,
-    name: &'a str,
+    pub(crate) name: &'a str,
 }
 
-/// The ids of blocks, and their JSON as it is stored.
-type Rows = Vec<(String, String)>;
+/// All blocks of a document at one time.
+struct Rows {
+    rev: String,
+    /// Their ids, and their JSON as it is stored.
+    blocks: Vec<(String, String)>,
+    stand: Stand,
+}
 
 #[derive(Deserialize)]
 struct Sealed {
@@ -125,11 +150,28 @@ impl<'a> Library<'a> {
     /// An item that is damaged does not take the others with it. When none can
     /// be opened, these are not the keys, and it fails.
     pub fn index(&self) -> Result<Index> {
-        let Some((rev, rows)) = self.read(self.name)? else { return Ok(Index::default()) };
-        let mut index = Index { rev, ..Index::default() };
-        for (id, json) in rows {
-            match self.item(&id, &json) {
-                Ok(item) => index.items.push(item),
+        self.index_as(false)
+    }
+
+    /// The same without the pictures that items have in their properties.
+    pub fn index_light(&self) -> Result<Index> {
+        self.index_as(true)
+    }
+
+    fn index_as(&self, light: bool) -> Result<Index> {
+        let Some(Rows { rev, blocks, stand }) = self.read(self.name)? else { return Ok(Index::default()) };
+        let mut index = Index { rev, stand, ..Index::default() };
+        for (id, json) in blocks {
+            match self.item(&id, &json, light) {
+                Ok((item, cursor, marked)) => {
+                    index.marks.extend(marked.into_iter().map(|(path, file)| Mark {
+                        block: id.clone(),
+                        path,
+                        file,
+                    }));
+                    index.cursors.extend(cursor.map(|cursor| (id, cursor)));
+                    index.items.push(item);
+                }
                 Err(Error {
                     code: ErrorCode::Unsupported | ErrorCode::NotFound | ErrorCode::TooLarge, ..
                 }) => {
@@ -150,10 +192,10 @@ impl<'a> Library<'a> {
         self.rev(self.name)
     }
 
-    fn item(&self, id: &str, json: &str) -> Result<Item> {
+    fn item(&self, id: &str, json: &str, light: bool) -> Result<(Item, Option<String>, Vec<Place>)> {
         let mut budget = Budget(MAX_JSON);
         let opened = self.open(self.name, id, json, &mut budget)?;
-        let (mut entry, _) = opened.fill(self.keys, self.files, &mut budget, false)?;
+        let (mut entry, marked) = opened.fill(self.keys, self.files, &mut budget, light)?;
         let Json::String(kind) = entry["type"].take() else { return Err(damaged()) };
         let Json::Object(props) = take(&mut entry, "item") else { return Err(damaged()) };
         let doc = match take(&mut entry, "doc") {
@@ -161,7 +203,8 @@ impl<'a> Library<'a> {
             Json::String(doc) => Some(doc),
             _ => return Err(damaged()),
         };
-        Ok(Item { id: id.into(), kind, props, doc })
+        let cursor = take(&mut entry, "cursor").as_str().map(String::from);
+        Ok((Item { id: id.into(), kind, props, doc }, cursor, marked))
     }
 
     /* ------------------------------ documents ----------------------------- */
@@ -184,10 +227,10 @@ impl<'a> Library<'a> {
 
     fn document_as(&self, item: &Item, light: bool) -> Result<Option<Document>> {
         let Some(doc) = &item.doc else { return Ok(None) };
-        let Some((rev, rows)) = self.read(doc)? else { return Ok(None) };
+        let Some(Rows { rev, blocks, stand }) = self.read(doc)? else { return Ok(None) };
         let mut budget = Budget(MAX_OPENED);
-        let mut document = Document { rev, blocks: Vec::with_capacity(rows.len()), marks: Vec::new() };
-        for (id, json) in rows {
+        let mut document = Document { rev, stand, blocks: Vec::with_capacity(blocks.len()), marks: Vec::new() };
+        for (id, json) in blocks {
             let opened = self.open(doc, &id, &json, &mut budget)?.with_id(&id);
             let (block, marked) = opened.fill(self.keys, self.files, &mut budget, light)?;
             document.blocks.push(block);
@@ -214,9 +257,9 @@ impl<'a> Library<'a> {
     /// The newest first. Long ones are fetched to look inside, but not their
     /// pictures.
     pub fn versions(&self, item: &Item) -> Result<Vec<Version>> {
-        let doc = versions_of(item);
-        let Some((_, rows)) = self.read(&doc)? else { return Ok(Vec::new()) };
-        let mut versions = rows
+        let doc = versions_of(&item.id);
+        let Some(Rows { blocks, .. }) = self.read(&doc)? else { return Ok(Vec::new()) };
+        let mut versions = blocks
             .iter()
             .map(|(id, json)| {
                 // Nothing of one is kept for the next.
@@ -243,7 +286,7 @@ impl<'a> Library<'a> {
     }
 
     fn version_as(&self, item: &Item, id: &str, light: bool) -> Result<Option<(Vec<Json>, Vec<Mark>)>> {
-        let doc = versions_of(item);
+        let doc = versions_of(&item.id);
         let mut json = None;
         self.store.block(&self.at(&doc), id, &mut |row| json = row.block.map(str::to_string))?;
         let Some(json) = json else { return Ok(None) };
@@ -268,6 +311,11 @@ impl<'a> Library<'a> {
 
     /* -------------------------------- reading ----------------------------- */
 
+    /// For a write that does not depend on what is there.
+    pub(crate) fn stand(&self, doc: &str) -> Result<Stand> {
+        Ok(self.read(doc)?.map(|rows| rows.stand).unwrap_or_default())
+    }
+
     fn at(&self, doc: &str) -> String {
         format!("{}{doc}", self.place)
     }
@@ -276,12 +324,13 @@ impl<'a> Library<'a> {
         Ok(self.store.head(&self.at(doc))?.as_ref().map(rev_of))
     }
 
-    /// All blocks, in order, as one commit left them, and its `rev`.
-    fn read(&self, doc: &str) -> Result<Option<(String, Rows)>> {
+    /// All blocks, in order, as one commit left them.
+    fn read(&self, doc: &str) -> Result<Option<Rows>> {
         let doc = self.at(doc);
         for _ in 0..MAX_ATTEMPTS {
             let Some(head) = self.store.head(&doc)? else { return Ok(None) };
-            let mut rows = Rows::new();
+            let mut blocks = Vec::new();
+            let mut stand = Stand { cursor: encode_cursor(head.rev), hashes: HashMap::new() };
             let mut last: Option<(String, String)> = None;
             loop {
                 let after = last.take();
@@ -294,7 +343,8 @@ impl<'a> Library<'a> {
                     max_bytes: PAGE_BYTES,
                 };
                 let more = self.store.scan(&doc, &query, &mut |row| {
-                    rows.extend(row.block.map(|block| (row.id.to_string(), block.to_string())));
+                    blocks.extend(row.block.map(|block| (row.id.to_string(), block.to_string())));
+                    stand.hashes.extend(row.hash.map(|hash| (row.id.to_string(), hash.to_string())));
                     last = Some((row.key.to_string(), row.id.to_string()));
                 })?;
                 if !more || last.is_none() {
@@ -305,7 +355,7 @@ impl<'a> Library<'a> {
             // also changes when deleted blocks are forgotten.
             let rev = rev_of(&head);
             if self.store.head(&doc)?.is_some_and(|now| rev_of(&now) == rev) {
-                return Ok(Some((rev, rows)));
+                return Ok(Some(Rows { rev, blocks, stand }));
             }
         }
         Err(Error::new(ErrorCode::Conflict, "The document is busy; try again"))
@@ -325,8 +375,8 @@ fn rev_of(head: &DocHead) -> String {
     format!("{}-{}", encode_cursor(head.rev), head.updated_at)
 }
 
-fn versions_of(item: &Item) -> String {
-    format!("versions.{}", item.id)
+pub(crate) fn versions_of(item: &str) -> String {
+    format!("versions.{item}")
 }
 
 /// Leads into this field of the `props`.

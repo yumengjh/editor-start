@@ -21,6 +21,7 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
                 "from": { "type": "string", "maxLength": 128, "description": "The id of the block to begin with." },
                 "limit": { "type": "integer", "minimum": 500, "maximum": MOST, "default": MOST, "description": "Characters, about." },
                 "version": version_schema(),
+                "view": { "type": "string", "enum": ["current", "proposed"], "default": "current", "description": "`proposed`: as it would be if all you asked for and that still waits were accepted." },
             } }),
             read,
         ),
@@ -88,7 +89,14 @@ pub(super) fn part(pieces: &[Piece], limit: usize) -> (Vec<Json>, Option<&str>) 
 fn read(view: &View<'_>, args: &Args) -> Told<Answer> {
     let doc = the(view, args)?;
     let version = text(args, "version");
-    let content = view.content(&doc, version)?;
+    let mut content = view.content(&doc, version)?;
+    let proposed = text(args, "view") == Some("proposed");
+    if proposed {
+        if version.is_some() {
+            return Err("Give `version` or `view`, not both.".into());
+        }
+        content.blocks = view.proposed(&doc)?.blocks;
+    }
     let script = view.script();
     let mut pieces = script.markdown(&content.blocks).map_err(|error| told(&error))?;
     if let Some(id) = text(args, "section") {
@@ -105,6 +113,9 @@ fn read(view: &View<'_>, args: &Args) -> Told<Answer> {
     match version {
         Some(version) => answer["version"] = version.into(),
         None => answer["rev"] = content.rev.into(),
+    }
+    if proposed {
+        answer["view"] = "proposed".into();
     }
     if let Some(next) = next {
         answer["next"] = next.into();

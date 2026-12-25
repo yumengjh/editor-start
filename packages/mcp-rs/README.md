@@ -1,8 +1,8 @@
 # yueditor-mcp（Rust）
 
-让 AI agent 通过 [MCP](https://modelcontextprotocol.io/specification/2026-07-28) 读 Yueditor 的文档。嵌进已经用 [`yueditor-server`](../server-rs/README.md) 存文档的 Rust 后端，每把密钥有自己的权限；文档端到端加密时也能用。
+让 AI agent 通过 [MCP](https://modelcontextprotocol.io/specification/2026-07-28) 读 Yueditor 的文档，并且提出或直接做改动。嵌进已经用 [`yueditor-server`](../server-rs/README.md) 存文档的 Rust 后端，每把密钥有自己的权限；文档端到端加密时也能用。
 
-**现在只能读**：列出、搜索、读、大纲、导出、历史版本、文件。提出改动、直接改、OAuth 还没有，见[设计](../../docs/design/2026-12-25-mcp.md)。还没有发布到 crates.io。
+agent 不用知道自己有没有权限直接改：工具是同一套，回答里写着 `applied`（已经改了）或 `pending`（在等人决定）。OAuth 还没有，见[设计](../../docs/design/2026-12-25-mcp.md)。还没有发布到 crates.io。
 
 它不是一个可以直接部署的服务。应用要自己存 agent 的密钥和权限，说明目录里的每一项是什么，决定挂在哪个路径。
 
@@ -23,8 +23,9 @@ use yueditor_mcp::http::Options;
 use yueditor_mcp::library::Item;
 use yueditor_mcp::policy::Grant;
 use yueditor_mcp::script::Script;
-use yueditor_mcp::tools::{reading, Names, INSTRUCTIONS};
+use yueditor_mcp::tools::{self, Names, INSTRUCTIONS, WRITING};
 use yueditor_mcp::view::Source;
+use yueditor_mcp::write::Keep;
 
 impl Host for App {
     /// 每个请求都会重新问，所以改了权限、删了密钥，下一次调用就生效。
@@ -47,23 +48,39 @@ impl Host for App {
             _ => Kind::Other,
         }
     }
+
+    /// 反过来：这一项变成这样以后，目录里存什么。只读的应用不用写。
+    /// `was` 是它现在的样子；新建的没有。不认识的字段要原样留着。
+    fn item(&self, kind: &Kind, was: Option<&Item>) -> Option<(String, Map<String, Json>)> { … }
+}
+
+/// agent 写的东西和设备送来的走同一条路，冲突的检查也是同一套。
+impl Keep for Synced {
+    fn push(&self, place: &str, doc: &str, body: &str) -> yueditor_server::Result<String> {
+        self.core.push(&user_of(place), &format!("{place}{doc}"), body)
+    }
+    fn put(&self, place: &str, name: &str, bytes: &[u8]) -> yueditor_server::Result<()> {
+        self.core.write_blob(place.trim_end_matches('/'), name, bytes)
+    }
 }
 
 let source = Source {
     store,                                       // 和同步用的是同一个 DocStore
     fetch: Arc::new(|place, name| core.read_blob(place.trim_end_matches('/'), name, 32 << 20)), // 封好的大文件
     script: Arc::new(Script::new(None)?),        // 或者传入应用自己的插件脚本
+    keep: Some(Arc::new(synced)),                // 写 None 就只有读的工具
+    ledger: Arc::default(),                      // 每天改了几次，记在内存里
 };
 let names = Names { document: "note", documents: "notes", folder: "notebook", folders: "notebooks" };
-let (endpoint, _) = reading(Arc::new(app), source, names)?;
-let endpoint = endpoint.options(Options { instructions: Some(INSTRUCTIONS.into()), proxies: 1, ..Options::default() });
+let (endpoint, _) = tools::endpoint(Arc::new(app), source, names)?;
+let endpoint = endpoint.options(Options { instructions: Some(format!("{INSTRUCTIONS} {WRITING}")), proxies: 1, ..Options::default() });
 let router = router.nest("/mcp", endpoint.router());
 // 要知道客户端的地址，就得这样启动：
 axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()).await?;
 ```
 
 - 从反向代理后面来的请求，`proxies` 写代理有几层，否则按地址限制的密钥会看到代理的地址。写 0 时不相信 `X-Forwarded-For`。
-- 自己的工具用 `endpoint.tool(…)` 加。这时要换一个认识它们的 `gate`：把 `reading` 返回的列表加上自己的，交给 `Permissions::new`。不在列表里的工具，谁也看不到。
+- 自己的工具用 `endpoint.tool(…)` 加。这时要换一个认识它们的 `gate`：把 `tools::endpoint` 返回的列表加上自己的，交给 `Permissions::new`。不在列表里的工具，谁也看不到。
 - 正式构建不要设 `panic = "abort"`：工具里出错崩溃时，这里只让那一次调用失败；设了它，整个后端都会停。
 - 删掉一把密钥时想马上抹掉它打开的内容，用 `endpoint.build()`，它另外返回 `Sessions`，有 `forget`。不调用也会在 10 分钟没有请求后抹掉，而且密钥本身立刻就不能用了。
 
@@ -75,7 +92,9 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 
 ## 工具
 
-名字跟着 `Names` 变，下面是 `document` / `folder` 时的样子。
+名字跟着 `Names` 变，下面是 `document` / `folder` 时的样子。只列出这把密钥用得上的。
+
+### 读
 
 | 工具 | 给什么 | 权限 |
 | --- | --- | --- |
@@ -83,7 +102,7 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 | `list_folders` | 文件夹，各有几篇（回收站里的不算） | `read` |
 | `list_documents` | 标题、文件夹、时间。按文件夹、置顶、回收站、更新时间筛选，按时间或标题排序，每次 50，最多 200 | `read` |
 | `search_documents` | 几个词都要出现，不分大小写；`exact` 是整句。标题里有的在前，其次按更新时间。给到块：编号、前后文字、旁边的块；每篇最多 3 处，指定一篇时最多 50 处。`has` 只看有某种块的 | `read` |
-| `read_document` | 一块一块的 Markdown，带编号。`section` 只读一个标题下面的 | `read` |
+| `read_document` | 一块一块的 Markdown，带编号。`section` 只读一个标题下面的；`view: "proposed"` 是假设自己提的、还在等的都接受以后的样子 | `read` |
 | `get_outline` | 标题和它们的编号，块数、词数、字数 | `read` |
 | `export_document` | 整篇的 Markdown、HTML 或纯文字，不带编号 | `read` |
 | `list_versions`、`compare_versions` | 历史版本；两个版本之间，或者和现在比，哪些块加了、删了、改了、移动了 | `history.read` |
@@ -96,6 +115,62 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 - **表格**写成 Markdown 的表格。没有写对齐方式（`align`）的也一样；内容实在认不出来的块才退成 JSON。
 - **导出 HTML 会略过编辑器不认识的块**，例如应用自己的画板。略过了哪些写在 `omitted` 里。Markdown 里它们是一段 JSON，不会丢。
 - **搜索只按字面**，没有索引：第一次把看得到的都打开，之后只重新打开变过的。记在内存里的文字每把密钥最多 32 MB，超出的下次再打开。有一篇损坏时跳过它，别的照样搜。
+
+### 写
+
+每个都要带 `why`：一句话，用用户的语言，人审的时候看得到。都可以带 `request_id`，网络断了用同一个再发一次，只会做一次。
+
+| 工具 | 做什么 | 权限 |
+| --- | --- | --- |
+| `edit_document` | 把一段原文换成别的，可以几处。原文必须只出现一次，否则告诉它有几处；`all` 是全部换掉 | `blocks.edit` |
+| `update_blocks` | 按编号改（`set`）、插入、移动、删除。要带读到的 `rev` | `blocks.edit` |
+| `append_to_document` | 加在末尾，或某个标题下面的末尾 | `blocks.append` |
+| `replace_document` | 整篇重写，要带 `rev`。内容一样的块还是原来的 | `blocks.replaceAll` |
+| `create_document` | 新建。只看得到一个文件夹时可以不写放在哪 | `items.create` |
+| `add_file` | 加一张图片或一个附件，自成一块 | `files.add` |
+| `update_documents` | 置顶、只读 | `items.flags` |
+| `move_documents` | 换文件夹，两头的规则都要看，按严的算 | `items.move` |
+| `trash_documents`、`restore_documents` | 放进、拿出回收站 | `items.trash` |
+| `create_folder`、`rename_folder`、`delete_folder` | 文件夹。删除总是要问人；里面有它看不到的就拒绝 | `folders.manage` |
+| `save_version` | 现在的样子留一个版本 | `history.save` |
+| `restore_version` | 变回某个版本，可以只变几块 | `history.restore` |
+| `get_requests` | 提的那些怎么样了，一处一处写。`wait` 等到有变化，最多约 50 秒 | `blocks.append` |
+| `withdraw_request` | 收回还在等的 | `blocks.append` |
+| `ask_user` | 问人一句，可以给选项 | `blocks.append` |
+| `request_access` | 想看或想改更多，用文字说 | `blocks.append` |
+
+- **给回去的和读到的一样，就什么也没改。** 块的编号留着，人只看得到真的不同的地方。Markdown 说不出来的属性（例如图片的宽度）也留着，不算是它删的。
+- **在自己提的上面接着改**：又动到同一块时，新的代替旧的那一处，别的照旧等着；改回和原文一样，那一处就收回。
+- **几处要一起决定的**，写上同样的 `together`。没写的各算各的，人可以只要一部分。
+- **图片写 `yueditor:file/<块>` 就是那一张**，一块里有几张时后面加 `/1`、`/2`。只认这篇里有的。**不收网址**：打开笔记就会去请求那个地址，等于让 agent 把内容带出去；要加就用 `add_file` 给文件本身。
+- **写之前文档变了**：重新读、重新算，最多 3 次；还不行就变成申请。设备写的绝不会被盖掉。
+
+权限写着“直接”（`auto`），遇到这些仍然先问人，回答里写明原因：
+
+- 标了只读；2 分钟内有别人写过；
+- 有图片、附件、表格这类没有字的块会消失；
+- 去掉的字超过 200 个，或者超过 50 个而且占全文三成以上；
+- 10 分钟内已经直接改了 10 篇别的。
+
+它自己新建、还没有别人动过的，不管哪种权限都直接改。直接改别人的文档之前先留一个版本（同一篇 10 分钟内一次）。
+
+## 申请存在哪里
+
+另一个叫 `requests` 的库，设备用 `createLibrarySync({ name: "requests" })` 同步，每份申请是目录里的一项（`type: "request"`），和别的内容一样加密。服务器写要什么，设备写怎么决定，两边从不写同一个字段，所以同时写也不会互相盖掉。
+
+| 字段 | 谁写 | 是什么 |
+| --- | --- | --- |
+| `about` | 服务器 | `change` 改正文，`act` 做别的事，`question` 问一句，`done` 已经直接做了、只是告诉人 |
+| `agent`、`by`、`why`、`createdAt` | 服务器 | 哪把密钥、它的名字、理由、时间 |
+| `item`、`changes` | 服务器 | 哪篇，以及 `@yumg/yueditor/review` 的改动，可以直接交给 `editor.review.show` |
+| `do` 和 `items`、`folder`、`title`、`set`、`what`、`change` | 服务器 | `create`、`flags`、`move`、`trash`、`restore`、`create_folder`、`rename_folder`、`delete_folder`、`access`；`create` 的内容也在 `changes` 里 |
+| `question`、`choices`、`many` | 服务器 | 问什么 |
+| `withdrawnAt` | 服务器 | 收回了 |
+| `decisions` | 设备 | `{ 改动的编号: { accepted, edited? } }` |
+| `answer` | 设备 | 不是改正文的：`{ accepted?, choices?, text? }` |
+| `decidedAt`、`said` | 设备 | 最后决定的时间，留的话 |
+
+接受以后由设备去做，服务器不做。14 天没人理就算过期；删掉旧的由设备来。
 
 ## 权限
 
@@ -113,6 +188,9 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 | 每分钟请求 | 60 | 权限里的 `limits.perMinute` |
 | 一次请求 | 1 MB | `Options::max_body` |
 | 一个工具最多跑 | 30 秒 | `Options::tool_time` |
+| `get_requests` 最多等 | 50 秒 | `Options::patience` |
+| 每天改或提几次 | 200 | `limits.writesPerDay` |
+| 同时等人决定的 | 20 | `limits.pending` |
 | 同时跑的工具 | 16 | `Options::max_running` |
 | 同时打开的密钥 | 64 | `Options::max_open` |
 | 多久没用就抹掉 | 10 分钟 | `Options::idle` |
@@ -126,6 +204,6 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt
 ```
 
-- `js/core.js` 是编辑器核心打成的一个文件，直接编进程序。编辑器改了 Markdown、对比或大纲的写法，要先构建编辑器，再运行 `node js/build.mjs` 和 `node js/fixture.mjs`，结果一起提交。
+- `js/core.js` 是编辑器核心打成的一个文件，直接编进程序。编辑器改了 Markdown、对比或大纲的写法，或者改了 `js/` 里别的文件，要先构建编辑器，再运行 `node js/build.mjs` 和 `node js/fixture.mjs`，结果一起提交。
 - `tests/fixtures/library.json` 是编辑器自己的同步在真的服务端上留下的，加密格式变了才要重做，见 `make.mjs`。
 - `Cargo.toml` 里让依赖在测试时也优化：QuickJS 不优化要慢很多，长文的测试会碰到 2 秒的限制，时过时不过。

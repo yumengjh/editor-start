@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value as Json};
 use sha2::{Digest, Sha256};
-use yueditor_mcp::script::{Heading, Script};
+use yueditor_mcp::script::{Edited, Heading, Made, Script};
 use yueditor_server::ErrorCode;
 
 fn script() -> Script {
@@ -534,4 +534,111 @@ fn speed() {
         time("compare", &|| drop(script.compare(before, after).unwrap()));
     }
     println!("after that {:.1} MB", resident() - start);
+}
+
+/* --------------------------------- edits --------------------------------- */
+
+fn edited(script: &Script, before: &[Json], edits: Json) -> Edited {
+    script.edit(before, blocks(&edits)).unwrap().unwrap()
+}
+
+/// The places of blocks that are not as they were.
+fn different(edited: &Edited) -> Vec<usize> {
+    let new = edited.blocks.iter().enumerate().filter(|(at, made)| **made != Made::Same(*at));
+    new.map(|(at, _)| at).collect()
+}
+
+/// What an agent reads and gives back has to change nothing, or people would
+/// have to look at changes that are none.
+#[test]
+fn what_is_given_back_is_the_same() {
+    let script = script();
+    for document in blocks(&fixture()["documents"]).iter().filter(|it| it["name"] != "long") {
+        let before = blocks(&document["before"]);
+        if before.len() > 300 {
+            continue;
+        }
+        let pieces = script.markdown(before).unwrap();
+        let whole: String = pieces.iter().map(|piece| piece.markdown.as_str()).collect();
+        let same = edited(&script, before, json!([{ "do": "write", "markdown": whole }]));
+        assert_eq!(different(&same), [0; 0], "all of {}", document["name"]);
+        for piece in &pieces {
+            let edit = json!([{ "do": "set", "block": piece.id, "markdown": piece.markdown }]);
+            // An empty block says nothing, which is not something to set.
+            if let Ok(same) = script.edit(before, blocks(&edit)).unwrap() {
+                assert_eq!(same.blocks.len(), before.len(), "{} of {}", piece.id, document["name"]);
+                assert_eq!(different(&same), [0; 0], "{} of {}", piece.id, document["name"]);
+            }
+        }
+    }
+}
+
+#[test]
+fn edits_change_only_what_they_are_about() {
+    let script = script();
+    let item = |id: &str, kind: &str, indent: u32, text: &str| json!({ "id": id, "type": kind, "props": { "indent": indent }, "content": [{ "text": text }] });
+    let list = [
+        paragraph("a", "标题下的一段"),
+        item("l1", "bulleted", 0, "一"),
+        item("l2", "numbered", 1, "一之一"),
+        item("l3", "numbered", 1, "一之二"),
+        item("l4", "bulleted", 0, "二"),
+        json!({ "id": "z", "type": "paragraph", "props": { "align": "center", "own": 7 }, "content": [{ "text": "居中的结尾" }] }),
+    ];
+    let new = |made: &Made| match made {
+        Made::New(block) => block.clone(),
+        Made::Same(at) => list[*at].clone(),
+    };
+    // Nested stays nested, with or without the indentation; numbers stay numbers.
+    for markdown in ["2. 改了", "    2. 改了", "7. 改了"] {
+        let done = edited(&script, &list, json!([{ "do": "set", "block": "l3", "markdown": markdown }]));
+        assert_eq!(different(&done), [3]);
+        assert_eq!(new(&done.blocks[3]), item("l3", "numbered", 1, "改了"), "{markdown}");
+    }
+    // What Markdown cannot say stays, and what it can say is the agent's.
+    let done = edited(&script, &list, json!([{ "do": "replace", "old": "居中的结尾", "new": "**结尾**" }]));
+    let last = new(&done.blocks[5]);
+    assert_eq!(
+        (&last["id"], &last["props"]["own"], &last["props"]["align"]),
+        (&json!("z"), &json!(7), &json!("center"))
+    );
+    assert_eq!(last["content"][0]["marks"]["bold"], true);
+    assert_eq!(done.touched.into_iter().collect::<Vec<_>>(), [("z".to_owned(), 0)]);
+
+    // New ones go on with the list they are in.
+    let done =
+        edited(&script, &list, json!([{ "do": "insert", "after": "l3", "markdown": "1. 一之三\n   - 更里面" }]));
+    let (third, inner) = (new(&done.blocks[4]), new(&done.blocks[5]));
+    assert_eq!((&third["props"], &inner["props"]["indent"]), (&json!({ "indent": 1 }), &json!(2)));
+    assert_ne!(third["id"], inner["id"]);
+
+    // Across blocks: the rest is the same.
+    let done =
+        edited(&script, &list, json!([{ "do": "replace", "old": "- 二\n\n居中", "new": "- 二\n- 三\n\n居中" }]));
+    assert_eq!(done.blocks.len(), 7);
+    assert_eq!(done.blocks.iter().filter(|it| matches!(it, Made::Same(_))).count(), 6);
+
+    // One after the other, with what each had to do with.
+    let done = edited(
+        &script,
+        &list,
+        json!([
+            { "do": "move", "move": ["z"], "after": null },
+            { "do": "delete", "delete": ["l1"] },
+            { "do": "append", "markdown": "完" },
+        ]),
+    );
+    assert_eq!(done.blocks[..2], [Made::Same(5), Made::Same(0)]);
+    assert_eq!((done.moved.as_slice(), done.touched["z"], done.touched["l1"]), (&["z".to_owned()][..], 0, 1));
+    assert_eq!(new(done.blocks.last().unwrap())["content"][0]["text"], "完");
+
+    let wrong = |edits: Json| script.edit(&list, blocks(&edits)).unwrap().unwrap_err();
+    assert!(wrong(json!([{ "do": "replace", "old": "没有", "new": "x" }])).contains("not in the document"));
+    assert!(wrong(json!([{ "do": "replace", "old": "一", "new": "x" }])).contains("times"));
+    assert!(wrong(json!([{ "do": "set", "block": "l1", "markdown": " " }])).contains("delete"));
+    let second = wrong(json!([{ "do": "delete", "delete": ["a"] }, { "do": "delete", "delete": ["a"] }]));
+    assert!(second.starts_with("Edit 2: "), "{second}");
+    assert!(wrong(json!([{ "do": "move", "move": ["a"], "after": "a" }])).contains("itself"));
+    let everywhere = edited(&script, &list, json!([{ "do": "replace", "old": "一", "new": "1", "all": true }]));
+    assert_eq!(different(&everywhere), [0, 1, 2, 3]);
 }

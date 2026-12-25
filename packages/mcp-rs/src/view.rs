@@ -9,13 +9,15 @@ use yueditor_server::storage::DocStore;
 use yueditor_server::{Error, ErrorCode};
 use zeroize::Zeroizing;
 
+use crate::change::Ledger;
 use crate::host::Kind;
 use crate::http::Context;
-use crate::library::{Document, Index, Item, Library, Version};
+use crate::library::{Document, Index, Item, Library, Stand, Version};
 use crate::policy::{Action, Decision, Place};
 use crate::script::{is_data_url, Script};
 use crate::vault::{ContentKeys, Step};
-use crate::{Agent, Host, Info, Json};
+use crate::write::Keep;
+use crate::{requests, Agent, Host, Info, Json};
 
 /// Fetches a sealed file, by the place of its user and its name.
 pub type Fetch = dyn Fn(&str, &str) -> yueditor_server::Result<Vec<u8>> + Send + Sync;
@@ -34,20 +36,25 @@ pub struct Source {
     pub store: Arc<dyn DocStore>,
     pub fetch: Arc<Fetch>,
     pub script: Arc<Script>,
+    /// Takes what agents write. `None`: they can only read.
+    pub keep: Option<Arc<dyn Keep>>,
+    /// The same one for all keys.
+    pub ledger: Arc<Ledger>,
 }
 
 /// What the key of an agent opens, until it is erased: the keys, and what was
 /// read with them. The one behind [`Endpoint`](crate::http::Endpoint).
 pub struct Reader {
-    source: Source,
-    place: String,
-    keys: ContentKeys,
+    pub(crate) source: Source,
+    pub(crate) place: String,
+    pub(crate) keys: ContentKeys,
     seen: Mutex<Seen>,
 }
 
 #[derive(Default)]
 struct Seen {
     index: Option<Arc<Index>>,
+    requests: Option<Arc<Index>>,
     /// By the item.
     texts: HashMap<String, Arc<Text>>,
     bytes: usize,
@@ -86,7 +93,7 @@ impl Reader {
         Ok(Self { source, place: agent.place.clone(), keys, seen: Mutex::default() })
     }
 
-    fn library<T>(&self, work: impl FnOnce(Library<'_>) -> yueditor_server::Result<T>) -> Told<T> {
+    pub(crate) fn library<T>(&self, work: impl FnOnce(Library<'_>) -> yueditor_server::Result<T>) -> Told<T> {
         let fetch = |name: &str| (self.source.fetch)(&self.place, name);
         work(Library::new(&*self.source.store, &self.place, &self.keys, &fetch)).map_err(|error| said(&error))
     }
@@ -95,7 +102,18 @@ impl Reader {
         self.seen.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn index(&self) -> Told<Arc<Index>> {
+    /// What agents asked for, of all of them.
+    pub(crate) fn requests(&self) -> Told<Arc<Index>> {
+        let head = self.library(|library| library.named(requests::LIBRARY).index_head())?.unwrap_or_default();
+        if let Some(index) = self.seen().requests.as_ref().filter(|index| index.rev == head) {
+            return Ok(index.clone());
+        }
+        let index = Arc::new(self.library(|library| library.named(requests::LIBRARY).index_light())?);
+        self.seen().requests = Some(index.clone());
+        Ok(index)
+    }
+
+    pub(crate) fn index(&self) -> Told<Arc<Index>> {
         let head = self.library(|library| library.index_head())?.unwrap_or_default();
         if let Some(index) = self.seen().index.as_ref().filter(|index| index.rev == head) {
             return Ok(index.clone());
@@ -141,7 +159,7 @@ impl Reader {
 }
 
 /// Without what the storage says about itself.
-fn said(error: &Error) -> String {
+pub(crate) fn said(error: &Error) -> String {
     match error.code {
         ErrorCode::Conflict => "The document is being written at the moment. Try again.",
         ErrorCode::TooLarge => "This is too large to be opened here.",
@@ -153,7 +171,7 @@ fn said(error: &Error) -> String {
 
 /// A document that the agent may see.
 pub struct Doc {
-    item: Item,
+    pub(crate) item: Item,
     pub info: Info,
 }
 
@@ -171,11 +189,11 @@ pub struct Folder {
 
 /// For the time of one call.
 pub struct View<'a> {
-    reader: Arc<Reader>,
-    agent: &'a Agent,
-    host: &'a dyn Host,
+    pub(crate) reader: Arc<Reader>,
+    pub(crate) agent: &'a Agent,
+    pub(crate) host: &'a dyn Host,
     stopped: &'a (dyn Fn() -> bool + 'a),
-    now: i64,
+    pub(crate) now: i64,
 }
 
 impl<'a> View<'a> {
@@ -216,6 +234,12 @@ impl<'a> View<'a> {
     fn may(&self, action: Action, id: &str, info: &Info) -> bool {
         let place = Place { item: Some(id), folder: info.folder.as_deref() };
         self.agent.grant.decide(action, &place, self.now) == Decision::Auto
+    }
+
+    /// How this is dealt with, for a document that is seen.
+    pub(crate) fn decide(&self, action: Action, doc: &Doc) -> Decision {
+        let place = Place { item: Some(doc.id()), folder: doc.info.folder.as_deref() };
+        self.agent.grant.decide(action, &place, self.now)
     }
 
     /// For what is known to be there: that it may not be done is no secret.
@@ -276,12 +300,17 @@ impl<'a> View<'a> {
     pub fn content(&self, doc: &Doc, version: Option<&str>) -> Told<Document> {
         let Some(id) = version else {
             let document = self.reader.library(|library| library.document_light(&doc.item))?;
-            return Ok(document.unwrap_or(Document { rev: String::new(), blocks: Vec::new(), marks: Vec::new() }));
+            return Ok(document.unwrap_or(Document {
+                rev: String::new(),
+                blocks: Vec::new(),
+                marks: Vec::new(),
+                stand: Stand::default(),
+            }));
         };
         self.need(Action::HistoryRead, doc)?;
         let found = self.reader.library(|library| library.version_light(&doc.item, id))?;
         let (blocks, marks) = found.ok_or("This document has no such version.")?;
-        Ok(Document { rev: String::new(), blocks, marks })
+        Ok(Document { rev: String::new(), blocks, marks, stand: Stand::default() })
     }
 
     pub fn versions(&self, doc: &Doc) -> Told<Vec<Version>> {

@@ -299,11 +299,17 @@ pub struct Annotations {
 impl Annotations {
     /// Only looks.
     pub const READ: Self = Self { read_only: true, destructive: false, idempotent: true, open_world: false };
+    /// It adds something, or asks for it.
+    pub const ADD: Self = Self { read_only: false, destructive: false, idempotent: false, open_world: false };
+    pub const CHANGE: Self = Self { read_only: false, destructive: true, idempotent: false, open_world: false };
 }
 
 /// What a tool found: text, and the same as data for clients that can use it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Answer {
+    /// There may be more to say soon: the tool runs again every second, for as
+    /// long as [`Options::patience`] says, and nothing is held meanwhile.
+    pub again: bool,
     pub text: String,
     pub data: Option<Json>,
     /// To be looked at, after the text.
@@ -324,7 +330,7 @@ impl Answer {
 
     /// The text is the JSON, for clients that only know text.
     pub fn data(data: Json) -> Self {
-        Self { text: data.to_string(), data: Some(data), pictures: Vec::new() }
+        Self { again: false, text: data.to_string(), data: Some(data), pictures: Vec::new() }
     }
 }
 
@@ -354,6 +360,8 @@ pub struct Context<T> {
     shared: Arc<Shared<T>>,
     stopped: AtomicBool,
     items: Mutex<Vec<String>>,
+    /// Of a call, for all times its tool runs.
+    kept: Arc<Mutex<Option<Json>>>,
 }
 
 impl<T: Send + Sync + 'static> Context<T> {
@@ -378,6 +386,12 @@ impl<T: Send + Sync + 'static> Context<T> {
     /// Names an item the call has to do with, for the records of the application.
     pub fn touched(&self, item: impl Into<String>) {
         lock(&self.items).push(item.into());
+    }
+
+    /// What was kept when the tool of this call first ran, which is `now` for
+    /// the first time. For [`Answer::again`].
+    pub fn kept(&self, now: Json) -> Json {
+        lock(&self.kept).get_or_insert(now).clone()
     }
 
     /// Nobody waits any more: it took too long, or the client is gone. Work in
@@ -434,6 +448,8 @@ const KEYWORDS: [&str; 18] = [
     "default",
     "examples",
 ];
+/// Between two times the same tool is asked.
+const AGAIN: Duration = Duration::from_secs(1);
 const TYPES: [&str; 7] = ["object", "array", "string", "integer", "number", "boolean", "null"];
 
 /// Whether [`check`] can hold arguments to all of this schema.
@@ -586,6 +602,9 @@ pub struct Options {
     pub proxies: usize,
     /// How long a tool may take.
     pub tool_time: Duration,
+    /// How long one is waited for that has nothing new to say yet. Less than
+    /// the proxies in front wait for an answer, most of them a minute.
+    pub patience: Duration,
     /// How many tools run at a time, for all agents. Those that took too long
     /// count until they really end.
     pub max_running: usize,
@@ -608,6 +627,7 @@ impl Default for Options {
             max_body: 1 << 20,
             proxies: 0,
             tool_time: Duration::from_secs(30),
+            patience: Duration::from_secs(50),
             max_running: 16,
             idle: Duration::from_secs(10 * 60),
             max_open: 64,
@@ -1059,11 +1079,35 @@ impl<T: Send + Sync + 'static> Service<T> {
         if !wrong.is_empty() {
             return (Err(format!("Wrong arguments: {}.", wrong.join("; "))), Vec::new(), "arguments");
         }
+        let arguments = Arc::new(arguments);
+        let kept = Arc::default();
+        let end = Instant::now() + self.shared.options.patience;
+        tokio::pin!(gone);
+        loop {
+            let (result, items, outcome) = self.once(tool, arguments.clone(), &kept, gone.as_mut()).await;
+            if !result.as_ref().is_ok_and(|answer| answer.again) || Instant::now() + AGAIN >= end {
+                return (result, items, outcome);
+            }
+            tokio::select! {
+                () = tokio::time::sleep(AGAIN) => {}
+                () = gone.as_mut() => return (Err("Cancelled.".into()), items, "cancelled"),
+            }
+        }
+    }
+
+    async fn once(
+        &self,
+        tool: &Tool<T>,
+        arguments: Arc<Map<String, Json>>,
+        kept: &Arc<Mutex<Option<Json>>>,
+        gone: impl Future<Output = ()>,
+    ) -> (std::result::Result<Answer, String>, Vec<String>, &'static str) {
         let context = Arc::new(Context {
             caller: self.caller.clone(),
             shared: self.shared.clone(),
             stopped: AtomicBool::new(false),
             items: Mutex::default(),
+            kept: kept.clone(),
         });
         let work = async {
             let permit = self.shared.running.clone().acquire_owned().await;

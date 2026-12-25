@@ -103,8 +103,17 @@ impl S3Store {
     }
 
     fn request(&self, method: &str, path: &str) -> Result<ureq::Response> {
+        self.send(method, path, None)
+    }
+
+    fn send(&self, method: &str, path: &str, body: Option<&[u8]>) -> Result<ureq::Response> {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
-        match self.agent.request(method, &self.sign(method, path, now, EXPIRES)).call() {
+        let request = self.agent.request(method, &self.sign(method, path, now, EXPIRES));
+        let answered = match body {
+            Some(body) => request.send_bytes(body),
+            None => request.call(),
+        };
+        match answered {
             Ok(answer) | Err(ureq::Error::Status(_, answer)) => Ok(answer),
             // Not as a whole: that would write a signed address to the log.
             Err(ureq::Error::Transport(error)) => {
@@ -180,6 +189,13 @@ impl BlobStore for S3Store {
             200 => Ok(Some(answer.into_reader())),
             404 => Ok(None),
             status => Err(Error::internal(format!("S3 answered {status} to GET"))),
+        }
+    }
+
+    fn store(&self, owner: &str, name: &str, bytes: &[u8]) -> Result<()> {
+        match self.send("PUT", &self.path(owner, name), Some(bytes))?.status() {
+            200 => Ok(()),
+            status => Err(Error::internal(format!("S3 answered {status} to PUT"))),
         }
     }
 }

@@ -18,7 +18,7 @@ use yueditor_mcp::host::{Agent, Call, Host, Info, Kind};
 use yueditor_mcp::library::Item;
 use yueditor_mcp::policy::Grant;
 use yueditor_mcp::script::Script;
-use yueditor_mcp::tools::{reading, Names};
+use yueditor_mcp::tools::{endpoint, Names};
 use yueditor_mcp::view::Source;
 use yueditor_server::storage::{DocStore, MemoryStore};
 use yueditor_server::{Error, ErrorCode};
@@ -95,8 +95,10 @@ impl Server {
                 files.get(name).cloned().ok_or_else(|| Error::new(ErrorCode::NotFound, "SECRET"))
             }),
             script: Arc::new(Script::with_threads(2, None).unwrap()),
+            keep: None,
+            ledger: Arc::default(),
         };
-        let (endpoint, _) = reading(app.clone(), source, NAMES).unwrap();
+        let (endpoint, _) = endpoint(app.clone(), source, NAMES).unwrap();
         let router = axum::Router::new().nest("/mcp", endpoint.router());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let at = listener.local_addr().unwrap();

@@ -1,7 +1,10 @@
 //! What the application around this decides.
 
+use serde_json::Map;
+
 use crate::library::Item;
 use crate::policy::Grant;
+use crate::Json;
 
 /// Whoever has a key, as the application knows them.
 pub struct Agent {
@@ -54,6 +57,13 @@ pub trait Host: Send + Sync + 'static {
     fn agent(&self, key_hash: &[u8; 32]) -> yueditor_server::Result<Option<Agent>>;
 
     fn kind(&self, item: &Item) -> Kind;
+
+    /// The other way round, for agents that write: the type and the properties
+    /// an item has once this is true of it. `was`: the item as it is; without it,
+    /// the item is new. `None`: this application has nothing like that.
+    fn item(&self, _kind: &Kind, _was: Option<&Item>) -> Option<(String, Map<String, Json>)> {
+        None
+    }
 
     fn called(&self, _call: Call<'_>) {}
 

@@ -1,5 +1,5 @@
-//! Opens what the devices have sealed, with the key of an agent: the reading
-//! half of `createVaultCodec` in `@yumg/yueditor/sync`.
+//! Opens what the devices have sealed, with the key of an agent, and seals what
+//! the agent writes as they do: `createVaultCodec` in `@yumg/yueditor/sync`.
 //!
 //! Whoever keeps the database can change what is in it, but not make anything
 //! that opens. What opens may still be broken, so nothing in it is trusted to
@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::io::Read;
+use std::io::{Read, Write};
 
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
@@ -15,7 +15,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
 use serde::de::DeserializeOwned;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use yueditor_server::{Error, ErrorCode, Result};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
@@ -49,6 +49,12 @@ pub type Files<'a> = &'a dyn Fn(&str) -> Result<Vec<u8>>;
 /// say the same on its own: only a [`Mark`](crate::library::Mark) tells.
 pub const MARKER: &str = "yueditor:file/";
 
+/// The editor makes a file of a string that is longer, in UTF-16 units, and of
+/// the rest of a block whose JSON is.
+const LARGE: usize = 32 * 1024;
+/// Shorter JSON is not worth compressing.
+const SMALL: usize = 256;
+
 /// What has a file of its own in the documents of the editor, always as `src`:
 /// blocks, and pictures on a board.
 const MEDIA: [&str; 3] = ["image", "attachment", "sticker"];
@@ -63,6 +69,14 @@ pub(crate) fn damaged() -> Error {
 
 fn too_large() -> Error {
     Error::new(ErrorCode::TooLarge, "This is too large to be opened here")
+}
+
+/// A block for the server to keep, and the files it needs there first.
+pub struct SealedBlock {
+    /// With the id, as JSON.
+    pub json: String,
+    /// By name. One that the server has already may be left out.
+    pub files: Vec<(String, Vec<u8>)>,
 }
 
 /// How much may still be opened, in bytes.
@@ -183,6 +197,65 @@ impl ContentKeys {
         read_string(&self.file(name, files)?, MAX_OPENED)
     }
 
+    /// As a device seals it. `marks` are the files it already has on the server,
+    /// after a light read: whatever is in their places in `block` is not read.
+    pub fn seal_block(&self, doc: &str, block: &Json, marks: &[Place]) -> Result<SealedBlock> {
+        let mut block = block.as_object().cloned().ok_or_else(damaged)?;
+        let Some(Json::String(id)) = block.remove("id") else { return Err(damaged()) };
+        let mut block = Json::Object(block);
+        let mut places = Vec::with_capacity(marks.len());
+        for (path, name) in marks {
+            if !is_name(name) {
+                return Err(damaged());
+            }
+            *at(&mut block, path).ok_or_else(damaged)? = Json::Null;
+            places.push((path.clone(), name.clone()));
+        }
+        let mut files = Vec::new();
+        take_long(&mut block, &mut Vec::new(), &mut |path, text| {
+            let text = Json::String(text);
+            let name = self.file_name(&text);
+            files.push((name.clone(), self.seal_file(&name, &text)?));
+            places.push((path.to_vec(), name));
+            Ok(())
+        })?;
+        let mut names: Vec<String> = places.iter().map(|(_, name)| name.clone()).collect();
+        let mut inner = serde_json::json!({ "block": block });
+        if !places.is_empty() {
+            places.sort();
+            inner["files"] = serde_json::to_value(&places).map_err(Error::internal)?;
+        }
+        let mut text = Zeroizing::new(inner.to_string());
+        if is_large(&text) {
+            let name = self.file_name(&inner);
+            files.push((name.clone(), self.seal_file(&name, &inner)?));
+            text = Zeroizing::new(serde_json::json!({ "in": name }).to_string());
+            names.push(name);
+        }
+        let sealed = encrypt(&self.seal, &packed(&text)?, &format!("block\n{doc}\n{id}"))?;
+        let mut props = serde_json::json!({ "v": 1, "c": STANDARD.encode(sealed) });
+        names.sort_unstable();
+        names.dedup();
+        if !names.is_empty() {
+            // In the open: the server keeps the files that some block names.
+            props["blobs"] = names.into();
+        }
+        files.sort_by(|(a, _), (b, _)| a.cmp(b));
+        files.dedup_by(|(a, _), (b, _)| a == b);
+        Ok(SealedBlock {
+            json: serde_json::json!({ "id": id, "type": "sealed", "props": props }).to_string(),
+            files,
+        })
+    }
+
+    fn seal_file(&self, name: &str, value: &Json) -> Result<Vec<u8>> {
+        let plain = match value.as_str().and_then(data_url) {
+            Some(bytes) => bytes,
+            None => packed(&Zeroizing::new(value.to_string()))?,
+        };
+        encrypt(&self.seal, &plain, &format!("file\n{name}"))
+    }
+
     /// The name of the file that holds this value: the devices give a string
     /// the same one. Any other value has one name here as well, but not always
     /// theirs, as numbers and the order of fields may be written differently.
@@ -212,10 +285,10 @@ struct Inner {
 }
 
 /// Where a long string belongs, and the name of its file.
-pub(crate) type Place = (Vec<Step>, String);
+pub type Place = (Vec<Step>, String);
 
 /// One step into a value.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum Step {
     At(usize),
@@ -307,6 +380,64 @@ fn is_media(block: &mut Json, path: &[Step]) -> bool {
         _ => return false,
     };
     at(block, owner).and_then(|owner| owner.get("type")?.as_str()).is_some_and(|kind| MEDIA.contains(&kind))
+}
+
+/* --------------------------------- packing -------------------------------- */
+
+/// As JavaScript counts.
+fn is_large(text: &str) -> bool {
+    text.len() > LARGE && text.encode_utf16().count() > LARGE
+}
+
+/// Every string that is a file of its own, with the way to it; `null` stays.
+fn take_long(
+    value: &mut Json,
+    path: &mut Vec<Step>,
+    found: &mut dyn FnMut(&[Step], String) -> Result<()>,
+) -> Result<()> {
+    let mut each = |step: Step, value: &mut Json| {
+        path.push(step);
+        let done = take_long(value, path, found);
+        path.pop();
+        done
+    };
+    match value {
+        Json::String(text) if is_large(text) => {
+            let text = std::mem::take(text);
+            *value = Json::Null;
+            found(path, text)
+        }
+        Json::Array(items) => {
+            items.iter_mut().enumerate().try_for_each(|(index, item)| each(Step::At(index), item))
+        }
+        Json::Object(fields) => {
+            fields.iter_mut().try_for_each(|(name, item)| each(Step::Field(name.clone()), item))
+        }
+        _ => Ok(()),
+    }
+}
+
+fn packed(json: &str) -> Result<Zeroizing<Vec<u8>>> {
+    if json.len() > SMALL {
+        let mut small = flate2::write::ZlibEncoder::new(vec![DEFLATED], flate2::Compression::default());
+        small.write_all(json.as_bytes()).map_err(Error::internal)?;
+        let small = small.finish().map_err(Error::internal)?;
+        if small.len() <= json.len() {
+            return Ok(small.into());
+        }
+    }
+    Ok([&[JSON_TEXT], json.as_bytes()].concat().into())
+}
+
+/// A base64 data URL as its bytes, if exactly the same comes out again.
+fn data_url(url: &str) -> Option<Zeroizing<Vec<u8>>> {
+    let (head, body) = url.split_at(url.find(',')? + 1);
+    if !head.starts_with("data:") || !head.ends_with(";base64,") || head.len() > 200 {
+        return None;
+    }
+    // Strict about padding and about bits that are left over.
+    let file = Zeroizing::new(STANDARD.decode(body).ok()?);
+    Some([&[DATA_URL, u8::try_from(head.len()).ok()?], head.as_bytes(), &file].concat().into())
 }
 
 /* -------------------------------- unpacking ------------------------------- */
@@ -674,5 +805,45 @@ mod tests {
         for cut in [&b"\\"[..], b"\\u", b"\\ud83", b"\\ud83d", b"\\ud83d\\", b"\\ud83d\\u"] {
             mend(&mut cut.to_vec());
         }
+    }
+
+    #[test]
+    fn what_is_sealed_here_opens_again() {
+        let long = "长".repeat(40_000);
+        let picture = format!("data:image/png;base64,{}", STANDARD.encode([5; 60_000]));
+        let block = json!({ "id": "b", "type": "board", "props": {
+            "src": picture, "note": long, "again": long, "few": "几个字", "known": "yueditor:file/x",
+        }});
+        let known: Place = (vec![Step::Field("props".into()), Step::Field("known".into())], NAME.into());
+        let sealed = keys().seal_block(DOC, &block, &[known]).unwrap();
+        // The same words are one file.
+        assert_eq!(sealed.files.len(), 2);
+        let stored: Json = serde_json::from_str(&sealed.json).unwrap();
+        assert_eq!((&stored["id"], &stored["type"]), (&json!("b"), &json!("sealed")));
+        assert_eq!(stored["props"]["blobs"].as_array().unwrap().len(), 3);
+        assert!(!sealed.json.contains("几个字"));
+
+        let files = |name: &str| {
+            let found = sealed.files.iter().find(|(it, _)| it == name);
+            Ok(found.map_or_else(|| file(&with_kind(JSON_TEXT, b"\"known\"")), |(_, bytes)| bytes.clone()))
+        };
+        let mut whole = block.clone();
+        whole["props"]["known"] = "known".into();
+        assert_eq!(keys().open_block(DOC, "b", &stored["props"], &files).unwrap(), whole);
+        // Nowhere else.
+        assert_eq!(code(keys().open_block(DOC, "c", &stored["props"], &files)), ErrorCode::Unsupported);
+
+        // Much that is short is a file as well.
+        let many = json!({ "id": "b", "type": "x", "props": { "all": vec!["words"; 9000] } });
+        let sealed = keys().seal_block(DOC, &many, &[]).unwrap();
+        assert_eq!(sealed.files.len(), 1);
+        let stored: Json = serde_json::from_str(&sealed.json).unwrap();
+        let files = |_: &str| Ok(sealed.files[0].1.clone());
+        assert_eq!(keys().open_block(DOC, "b", &stored["props"], &files).unwrap(), many);
+
+        let plain = keys().seal_block(DOC, &json!({ "id": "b", "type": "p", "props": {} }), &[]).unwrap();
+        assert!(plain.files.is_empty() && !plain.json.contains("blobs"));
+        let nowhere: Place = (vec![Step::Field("no".into())], NAME.into());
+        assert!(keys().seal_block(DOC, &many, &[nowhere]).is_err());
     }
 }

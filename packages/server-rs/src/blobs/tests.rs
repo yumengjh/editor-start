@@ -400,12 +400,17 @@ fn a_document_of_nobody_stops_the_cleaning() {
     let server = Server::new(Blobs::new(folder.store()));
     assert_eq!(server.put("ann", &name(1), b"x"), 204);
     assert_eq!(server.core.read_blob("ann", &name(1), 1).unwrap(), b"x");
+    server.core.write_blob("ann", &name(1), b"stays as it is").unwrap();
+    server.core.write_blob("ann", &name(2), b"from here").unwrap();
+    assert_eq!(server.core.read_blob("ann", &name(2), 9).unwrap(), b"from here");
+    assert_eq!(server.core.read_blob("ann", &name(1), 1).unwrap(), b"x");
+    assert_eq!(server.core.write_blob("ann", "../x", b"").unwrap_err().code, ErrorCode::BadRequest);
     server.later(8);
     let body = json!({ "v": 1, "model": "blocks/v1", "pushId": "p", "base": encode_cursor(0), "changes": [
         { "op": "put", "id": "a", "baseHash": null, "after": null, "block": { "id": "a", "type": "x", "props": {} } }] });
     server.core.push(&"stray".into(), "stray", &body.to_string()).unwrap();
     assert!(server.core.clean_blobs().is_err());
-    assert_eq!(folder.list("ann").len(), 1);
+    assert_eq!(folder.list("ann").len(), 2);
 }
 
 #[cfg(feature = "s3")]
@@ -547,6 +552,11 @@ mod s3 {
         assert_eq!(code("ann", &b, 12), ErrorCode::NotFound);
         assert_eq!(code("bob", &a, 12), ErrorCode::NotFound);
         assert_eq!(code("ann", "../x", 12), ErrorCode::BadRequest);
+        // And what it writes itself, which a device then finds.
+        let c = name(3);
+        server.core.write_blob("ann", &c, b"from here").unwrap();
+        assert_eq!(server.core.read_blob("ann", &c, 12).unwrap(), b"from here");
+        assert!(server.missing("ann", "check", &[&c]).is_empty());
         assert_eq!(server.missing("bob", "links", &[&a]), [a.as_str()]);
         assert_eq!(server.missing("bob", "stored", &[&a]), [a.as_str()]);
     }

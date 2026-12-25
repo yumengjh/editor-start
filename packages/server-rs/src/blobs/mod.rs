@@ -73,6 +73,12 @@ pub trait BlobStore: Send + Sync + 'static {
     fn fetch(&self, owner: &str, name: &str) -> Result<Option<Box<dyn Read + Send>>> {
         self.open(owner, name)
     }
+
+    /// The other way round: a whole file that this server made.
+    fn store(&self, owner: &str, name: &str, bytes: &[u8]) -> Result<()> {
+        let mut upload = self.create(owner, name)?;
+        upload.write_all(bytes).and_then(|()| upload.finish()).map_err(Error::internal)
+    }
 }
 
 /// A file on its way in. Dropped before it is finished, it leaves nothing.
@@ -404,6 +410,32 @@ impl<S: DocStore, H: Host> ServerCore<S, H> {
             return Err(Error::new(ErrorCode::TooLarge, "The file is too large to be read"));
         }
         Ok(bytes)
+    }
+
+    /// Keeps a file that this server made itself, for a block it is about to
+    /// [`push`](Self::push). One that is there stays.
+    pub fn write_blob(&self, owner: &str, name: &str, bytes: &[u8]) -> Result<()> {
+        check_name(name)?;
+        let max = self.host.blob_policy(owner).max_blob_bytes;
+        if bytes.len() as u64 > max {
+            return Err(too_large(max));
+        }
+        if !self.there(owner, &[name.into()], Some(self.host.now()))?.is_empty() {
+            return Ok(());
+        }
+        let (blobs, table) = self.files()?;
+        let _held = blobs.hold(owner, name).ok_or_else(busy)?;
+        let store = blobs.current();
+        let size = Some(bytes.len() as u64);
+        // Remembered first, as in `finish_blob`; but nobody asks a remote store
+        // for its size, so there it has to be true already.
+        let row = BlobRow { name: name.into(), store: store.id().into(), size, used_at: self.host.now() };
+        if store.remote() {
+            store.store(owner, name, bytes)?;
+            return table.put_blob(owner, &row);
+        }
+        table.put_blob(owner, &row)?;
+        store.store(owner, name, bytes)
     }
 
     /// The files these blocks name are in use from now on: the cleaning may

@@ -26,6 +26,7 @@ use serde::Deserialize;
 use serde_json::{json, Map};
 use yueditor_server::{Error, ErrorCode, Result};
 
+use crate::vault::Step;
 use crate::Json;
 
 const CORE: &str = include_str!("../js/core.js");
@@ -66,6 +67,34 @@ pub struct Count {
     /// Without spaces.
     #[serde(rename = "chars")]
     pub characters: u64,
+}
+
+/// What came of edits.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Edited {
+    pub blocks: Vec<Made>,
+    /// Which edit had to do with a block, by the id of the block.
+    pub touched: HashMap<String, usize>,
+    /// The blocks that were moved, the last one last.
+    pub moved: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub enum Made {
+    /// The block at this place, as it was.
+    Same(usize),
+    New(Json),
+}
+
+/// A block of a document that changes were made in.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Applied {
+    /// The one at this place of the document.
+    Block(usize),
+    /// The `after` of the change at this place.
+    Change(usize),
+    Merged(Json),
 }
 
 /// Runs the core of the editor, for any number of threads at once: they wait
@@ -149,13 +178,18 @@ impl Script {
     /// `makeChanges` of the editor: what the review shows to people. The
     /// blocks in it are the given ones, with everything they had.
     pub fn compare(&self, before: &[Json], after: &[Json]) -> Result<Vec<Json>> {
+        self.compare_moved(before, after, &[])
+    }
+
+    /// The same, when it is known which blocks were moved: the last one last.
+    pub fn compare_moved(&self, before: &[Json], after: &[Json], moved: &[String]) -> Result<Vec<Json>> {
         // Megabytes of a picture matter only as being the same or not.
         let mut files = HashMap::new();
         let mut number = |_, file| {
             let next = files.len();
             format!("data:,{}", files.entry(file).or_insert(next))
         };
-        let both = json!([lean(before, &mut number)?, lean(after, &mut number)?]);
+        let both = json!([lean(before, &mut number)?, lean(after, &mut number)?, moved]);
         let mut changes: Vec<Json> = self.call("compare", both)?;
         for change in &mut changes {
             for side in ["before", "after"] {
@@ -166,6 +200,78 @@ impl Script {
             }
         }
         Ok(changes)
+    }
+
+    /// Does edits, as `js/edit.js` has them. The inner `Err` is for the agent:
+    /// what it has to put right.
+    ///
+    /// Files in new blocks are `yueditor:file/<block>` or, from the second in a
+    /// block on, `yueditor:file/<block>/<index>`, as in [`markdown`](Self::markdown).
+    pub fn edit(&self, blocks: &[Json], edits: &[Json]) -> Result<std::result::Result<Edited, String>> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Answer {
+            Wrong { wrong: String },
+            Done(Edited),
+        }
+        Ok(match self.call("edit", json!([without_files(blocks)?, edits]))? {
+            Answer::Wrong { wrong } => Err(wrong),
+            Answer::Done(edited)
+                if edited.blocks.iter().all(|it| !matches!(it, Made::Same(at) if *at >= blocks.len())) =>
+            {
+                Ok(edited)
+            }
+            Answer::Done(_) => return Err(unexpected()),
+        })
+    }
+
+    /// `applyChanges` of the editor: the document with these changes made.
+    /// Every block is one of the given, of the document or of a change, except
+    /// where both changed the same one.
+    pub fn apply(&self, blocks: &[Json], changes: &[Json]) -> Result<Vec<Applied>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "lowercase")]
+        enum Place {
+            Block(usize),
+            Change(usize),
+            Merged(Json),
+        }
+        let mut files: Vec<String> = Vec::new();
+        let mut number = |_: &str, file: &str| {
+            let at = files.iter().position(|it| it == file).unwrap_or_else(|| {
+                files.push(file.to_owned());
+                files.len() - 1
+            });
+            format!("data:,{at}")
+        };
+        let small = lean(blocks, &mut number)?;
+        let mut wanted = Vec::with_capacity(changes.len());
+        for change in changes {
+            let mut change = change.clone();
+            for side in ["before", "after"] {
+                if let Some(block) = change.get_mut(side) {
+                    *block = lean(std::slice::from_ref(block), &mut number)?.remove(0);
+                }
+            }
+            wanted.push(change);
+        }
+        let places: Vec<Place> = self.call("apply", json!([small, wanted]))?;
+        let full = |place| match place {
+            Place::Block(at) if at < blocks.len() => Ok(Applied::Block(at)),
+            Place::Change(at) if at < changes.len() => Ok(Applied::Change(at)),
+            Place::Merged(mut block) => {
+                each_file(&mut block, &mut |_, file| {
+                    let at = file.strip_prefix("data:,").and_then(|at| at.parse::<usize>().ok());
+                    if let Some(known) = at.and_then(|at| files.get(at)) {
+                        file.clone_from(known);
+                    }
+                    Ok(())
+                })?;
+                Ok(Applied::Merged(block))
+            }
+            _ => Err(unexpected()),
+        };
+        places.into_iter().map(full).collect()
     }
 
     fn call<T: DeserializeOwned>(&self, function: &'static str, input: Json) -> Result<T> {
@@ -191,10 +297,68 @@ fn each(blocks: &[Json], parts: Vec<String>) -> Result<impl Iterator<Item = (Str
 }
 
 fn without_files(blocks: &[Json]) -> Result<Json> {
-    lean(blocks, &mut |id, _| format!("{FILE}{}", encoded(id))).map(Json::from)
+    let mut last = ("", 0);
+    let mut name = |id, _: &str| {
+        last = (id, if last.0 == id { last.1 + 1 } else { 0 });
+        let more = if last.1 > 0 { format!("/{}", last.1) } else { String::new() };
+        format!("{FILE}{}{more}", encoded(id))
+    };
+    lean(blocks, &mut name).map(Json::from)
 }
 
-const FILE: &str = "yueditor:file/";
+/// The block and which of its files `yueditor:file/…` stands for.
+pub(crate) fn file_ref(text: &str) -> Option<(String, usize)> {
+    let name = text.trim_start().strip_prefix(FILE)?;
+    let (id, index) = name.split_once('/').map_or(Some((name, 0)), |(id, at)| Some((id, at.parse().ok()?)))?;
+    let bytes = id.as_bytes();
+    let mut plain = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while let Some(&byte) = bytes.get(at) {
+        if byte == b'%' {
+            plain.push(u8::from_str_radix(id.get(at + 1..at + 3)?, 16).ok()?);
+            at += 3;
+        } else {
+            plain.push(byte);
+            at += 1;
+        }
+    }
+    Some((String::from_utf8(plain).ok()?, index))
+}
+
+type EachFile<'a> = &'a mut dyn FnMut(&[Step], &mut String) -> Result<()>;
+
+/// Every string of a block that is a file, in the order of their numbers, with
+/// the way to it from the block.
+pub(crate) fn each_file(block: &mut Json, work: EachFile<'_>) -> Result<()> {
+    fn walk(value: &mut Json, path: &mut Vec<Step>, work: EachFile<'_>) -> Result<()> {
+        match value {
+            Json::String(text) if is_file(text) => work(path, text)?,
+            Json::Array(items) => {
+                for (index, item) in items.iter_mut().enumerate() {
+                    path.push(Step::At(index));
+                    walk(item, path, work)?;
+                    path.pop();
+                }
+            }
+            Json::Object(fields) => {
+                for (name, item) in fields.iter_mut().filter(|(name, _)| *name != "text") {
+                    path.push(Step::Field(name.clone()));
+                    walk(item, path, work)?;
+                    path.pop();
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+    if block["type"] == "code" {
+        return Ok(());
+    }
+    let mut path = vec![Step::Field("props".into())];
+    block.get_mut("props").map_or(Ok(()), |props| walk(props, &mut path, work))
+}
+
+pub(crate) const FILE: &str = "yueditor:file/";
 
 /// As `encodeURIComponent` does, only stricter: also safe in Markdown.
 fn encoded(id: &str) -> String {

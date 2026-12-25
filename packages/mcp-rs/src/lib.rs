@@ -7,15 +7,19 @@
 //! `library` or `vault` on their own.
 //! See docs/design/2026-12-25-mcp.md.
 
+pub mod change;
 pub mod gate;
 pub mod host;
 pub mod http;
 pub mod library;
+pub mod manage;
 pub mod policy;
+pub mod requests;
 pub mod script;
 pub mod tools;
 pub mod vault;
 pub mod view;
+pub mod write;
 
 pub use host::{Agent, Host, Info};
 
