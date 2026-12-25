@@ -415,9 +415,11 @@ function EditorRoot({
 	const virtualPreviewKey = virtualKey(props.virtualPreview);
 	// A compact box grows with its content, so it defaults to full rendering.
 	const virtualFallback = props.layout === "compact" ? false : "auto";
+	const reviewCards = props.review?.cards ?? "all";
 	// biome-ignore lint/correctness/useExhaustiveDependencies: option objects are tracked by value via their keys
 	const viewOptions = useMemo<ViewOptions>(
 		() => ({
+			reviewCards,
 			readOnly: Boolean(props.readOnly),
 			virtualize: resolveVirtual(
 				props.virtualize,
@@ -451,6 +453,7 @@ function EditorRoot({
 			},
 		}),
 		[
+			reviewCards,
 			props.readOnly,
 			virtualizeKey,
 			virtualSourceKey,

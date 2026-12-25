@@ -12,7 +12,13 @@ import { keepCaret } from "../domView";
 import { codeOf, inlineDiffHtml, propBadges } from "../versions/DiffBlocks";
 import { VersionIcons } from "../versions/icons";
 import type { RowPlace } from "./layer";
-import { moves, partsOf, type ReviewItem, type ReviewView } from "./session";
+import {
+	moves,
+	partsOf,
+	type ReviewGroup,
+	type ReviewItem,
+	type ReviewView,
+} from "./session";
 import { statesOf, useRewritten } from "./writing";
 
 /*
@@ -225,21 +231,27 @@ function Was({ item }: { item: ReviewItem }) {
 	);
 }
 
-/** The card. Without anything to say, and to press, there is none. */
+/** What a card is about. */
+interface About {
+	group: ReviewGroup;
+	item: ReviewItem;
+	leaves: boolean;
+	current: boolean;
+}
+
+/** A card. Without anything to say there is none: who changed it is not enough. */
 function Card({
 	view,
+	about: { group, item, leaves, current },
 	where,
 	writing,
 }: {
 	view: ReviewView;
+	about: About;
 	where: "beside" | "below";
 	writing: boolean;
 }) {
 	const { t, options, review, store, root } = useRuntime();
-	const { spot } = view;
-	const group = view.groups[view.index];
-	if (!spot || !group) return null;
-	const { item, leaves } = spot;
 	const { fit, change, set, taken, move } = item;
 	const own = set.id === OWN;
 	const nameOf = (set: ReviewSet) =>
@@ -268,7 +280,7 @@ function Card({
 		)
 			voices.push({ by, why });
 	}
-	const note = own && !taken && !options.readOnly;
+	const note = current && own && !taken && !options.readOnly;
 	const row = view.rows.get(blockIdOf(change));
 	const here = !leaves && row?.own?.key === item.key ? row : undefined;
 	const others = [
@@ -280,10 +292,10 @@ function Card({
 		),
 	];
 	/** What is changed here goes elsewhere as well. */
-	const goes = here?.leaves;
-	const runs = group.runs.length;
+	const goes = current ? here?.leaves : undefined;
+	const runs = current ? group.runs.length : 1;
 	const states =
-		item.kind === "modified" && fit.before && fit.after
+		current && item.kind === "modified" && fit.before && fit.after
 			? { before: fit.before, after: fit.after }
 			: null;
 	const clash =
@@ -303,29 +315,38 @@ function Card({
 			)
 		: [];
 	if (tick) badges.push(t(tick.after ? "review.ticked" : "review.unticked"));
-	if (!move && change.moved && fit.state !== "gone")
+	if (current && !move && change.moved && fit.state !== "gone")
 		badges.push(t("review.arrives"));
-	const tags = move || goes || runs > 1;
+	const moving = current ? move : undefined;
+	const tags = moving || goes || runs > 1;
 	const decides = where === "beside" && !options.readOnly;
+	const was = writing ? <Was key={item.key} item={item} /> : null;
 	if (
-		!voices.length &&
+		!note &&
 		!clash &&
 		!badges.length &&
 		!others.length &&
 		!tags &&
-		!writing &&
-		!decides
+		!was &&
+		!voices.some(({ why }) => why)
 	)
 		return null;
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: a press on it leaves the caret in the text
 		// biome-ignore lint/a11y/useKeyWithClickEvents: as above
 		<aside
-			className={`fo-review-card is-${where}`}
+			className={`fo-review-card is-${where}${current ? " is-current" : ""}`}
 			aria-label={t("review.about")}
 			onMouseDown={keepCaret}
 			onPointerDown={(e) => e.stopPropagation()}
-			onClick={(e) => e.stopPropagation()}
+			onClick={(e) => {
+				e.stopPropagation();
+				if (!current)
+					review.getShown()?.session.goTo(group.key, false, {
+						key: item.key,
+						leaves: false,
+					});
+			}}
 		>
 			{decides ? <RowTools group={group.key} /> : null}
 			{voices.map(({ by, why }) => (
@@ -390,7 +411,7 @@ function Card({
 							)}
 						</button>
 					) : null}
-					{move ? (
+					{moving ? (
 						<MoveTag item={item} place={leaves ? "leaves" : "between"} />
 					) : null}
 					{goes ? <MoveTag item={goes} place="leaves" /> : null}
@@ -406,7 +427,7 @@ function Card({
 					{t("review.others", { names: others.join(t("review.and")) })}
 				</p>
 			) : null}
-			{writing ? <Was key={item.key} item={item} /> : null}
+			{was}
 		</aside>
 	);
 }
@@ -459,69 +480,275 @@ const useWriting = (view: ReviewView) => {
 	);
 };
 
-/** The card beside its change. */
-export function Beside({ view }: { view: ReviewView }) {
-	const ref = useRef<HTMLDivElement>(null);
-	const wide = useBeside();
-	const writing = useWriting(view);
-	const [at, setAt] = useState<{ top: number; left: number } | null>(null);
-	const { spot, go } = view;
-	const key = spot?.item.key;
-	const latest = useRef(spot);
-	latest.current = spot;
-	// biome-ignore lint/correctness/useExhaustiveDependencies: `writing` and `go` put another element there
-	useLayoutEffect(() => {
-		const anchor = ref.current;
-		const list =
-			anchor?.parentElement?.querySelector<HTMLElement>(".fo-blocks");
-		if (!anchor || !list || !wide || !key) return;
-		const measure = () => {
-			const { current: now } = latest;
-			if (!now) return;
-			const { item, leaves } = now;
-			const element = leaves
-				? endOf(list, item, "leaves")
-				: (rowOf(list, item.key) ??
-					list.querySelector<HTMLElement>(
-						`:scope .fo-blk[data-review-writing][data-block-id="${CSS.escape(blockIdOf(item.change))}"]`,
-					));
-			// Not drawn yet, or no longer: a long text is drawn as one gets there.
-			if (!element) return setAt(null);
-			const origin = anchor.getBoundingClientRect();
-			const next = {
-				top: Math.round(element.getBoundingClientRect().top - origin.top),
-				left: Math.round(
-					list.getBoundingClientRect().right - origin.left + GAP,
-				),
-			};
-			setAt((was) =>
-				was?.top === next.top && was.left === next.left ? was : next,
-			);
-		};
+/** Not while it is dragged by what one can press or write in. */
+const HELD = "button, input";
+
+/** Between two cards. */
+const APART = 8;
+
+/** Drag it by any part of it: with a finger, a long text is scrolled instead, except by the grip. */
+function drag(
+	e: React.PointerEvent<HTMLElement>,
+	from: { x: number; y: number } | undefined,
+	to: (x: number, y: number) => void,
+) {
+	const { currentTarget: element, target, pointerId, clientX, clientY } = e;
+	if (e.button !== 0 || !(target instanceof Element)) return;
+	const grip = target.closest(".fo-review-grip");
+	if (
+		target.closest(HELD) ||
+		(!grip && e.pointerType !== "mouse" && element.hasAttribute("data-scrolls"))
+	)
+		return;
+	let going = false;
+	const move = (event: PointerEvent) => {
+		if (event.pointerId !== pointerId) return;
+		const x = event.clientX - clientX;
+		const y = event.clientY - clientY;
+		if (!going && Math.hypot(x, y) < 5) return;
+		going = true;
+		element.dataset.dragged = "";
+		event.preventDefault();
+		to((from?.x ?? 0) + x, (from?.y ?? 0) + y);
+	};
+	const end = (event: PointerEvent) => {
+		if (event.pointerId !== pointerId) return;
+		window.removeEventListener("pointermove", move);
+		window.removeEventListener("pointerup", end);
+		window.removeEventListener("pointercancel", end);
+		delete element.dataset.dragged;
+		if (!going) return;
+		// It was no press on the card.
+		const swallow = (click: MouseEvent) => click.stopPropagation();
+		element.addEventListener("click", swallow, true);
+		setTimeout(() => element.removeEventListener("click", swallow, true));
+	};
+	window.addEventListener("pointermove", move);
+	window.addEventListener("pointerup", end);
+	window.addEventListener("pointercancel", end);
+}
+
+/** Runs `measure` when what it measures may be elsewhere. */
+function useFollow(list: () => HTMLElement | null, measure: () => void) {
+	const latest = useRef({ list, measure });
+	latest.current = { list, measure };
+	const mode = useEditor((s) => s.mode);
+	const again = useRef(() => {});
+	// biome-ignore lint/correctness/useExhaustiveDependencies: another mode is another list
+	useEffect(() => {
 		let timers: ReturnType<typeof setTimeout>[] = [];
+		const now = () => latest.current.measure();
 		// Rows that slide to their place are there after that.
 		const follow = () => {
 			for (const timer of timers) clearTimeout(timer);
-			measure();
-			timers = [120, 370, 650, 1030].map((ms) => setTimeout(measure, ms));
+			now();
+			timers = [120, 370, 650, 1030].map((ms) => setTimeout(now, ms));
 		};
+		again.current = follow;
 		follow();
 		const observer = new ResizeObserver(follow);
-		observer.observe(list);
-		document.addEventListener("scroll", measure, true);
+		const element = latest.current.list();
+		if (element) observer.observe(element);
+		document.addEventListener("scroll", now, true);
+		window.addEventListener("resize", follow);
+		window.visualViewport?.addEventListener("resize", follow);
 		return () => {
 			for (const timer of timers) clearTimeout(timer);
 			observer.disconnect();
-			document.removeEventListener("scroll", measure, true);
+			document.removeEventListener("scroll", now, true);
+			window.removeEventListener("resize", follow);
+			window.visualViewport?.removeEventListener("resize", follow);
 		};
-	}, [key, spot?.leaves, wide, writing, go]);
+	}, [mode]);
+	// Whatever is drawn anew.
+	useLayoutEffect(() => again.current());
+	useLayoutEffect(() => latest.current.measure());
+}
+
+/** Where the changes are drawn, by their keys. */
+function rowsIn(list: HTMLElement) {
+	const rows = new Map<string, HTMLElement>();
+	for (const row of list.querySelectorAll<HTMLElement>(".fo-review-row")) {
+		const { reviewKey, reviewPlace } = row.dataset;
+		if (reviewKey && reviewPlace !== "leaves") rows.set(reviewKey, row);
+	}
+	return (item: ReviewItem, leaves: boolean) =>
+		leaves
+			? endOf(list, item, "leaves")
+			: (rows.get(item.key) ??
+				list.querySelector<HTMLElement>(
+					`:scope .fo-blk[data-review-writing][data-block-id="${CSS.escape(blockIdOf(item.change))}"]`,
+				));
+}
+
+/** How far down a row, or a card, its line begins. */
+const lineAt = (box: DOMRect) => Math.min(15, box.height / 2);
+
+/** The cards to show: where a reason is given, or where one has to choose. */
+function aboutAll(view: ReviewView, all: boolean): About[] {
+	const { groups, index, spot } = view;
+	const out: About[] = [];
+	groups.forEach((group, i) => {
+		const current = i === index;
+		if (!current && !all) return;
+		const said = new Set<string>();
+		const reasons = (item: ReviewItem) =>
+			sourcesOf(item)
+				.map(({ change }) => change.why ?? "")
+				.join("\u0000");
+		if (current && spot) {
+			said.add(reasons(spot.item));
+			said.add(reasons(group.items[0]));
+			out.push({ group, ...spot, current });
+		}
+		if (!all) return;
+		for (const item of group.items) {
+			if (current && item.key === spot?.item.key) continue;
+			const why = reasons(item);
+			const chooses =
+				item.fit.state === "gone" || item.fit.state === "conflict";
+			// It is said once for all that belongs together.
+			if (!chooses && (said.has(why) || !why.replaceAll("\u0000", ""))) {
+				if (!view.rows.get(blockIdOf(item.change))?.others.length) continue;
+			}
+			said.add(why);
+			out.push({ group, item, leaves: false, current: false });
+		}
+	});
+	return out;
+}
+
+/** The cards beside their changes, each with a line to it. */
+export function Beside({ view }: { view: ReviewView }) {
+	const { options, review } = useRuntime();
+	const ref = useRef<HTMLDivElement>(null);
+	const wide = useBeside();
+	const writing = useWriting(view);
+	const cards = wide ? aboutAll(view, options.reviewCards === "all") : [];
+	const latest = useRef(cards);
+	latest.current = cards;
+	const listOf = () =>
+		ref.current?.parentElement?.querySelector<HTMLElement>(".fo-blocks") ??
+		null;
+	const session = () => review.getShown()?.session;
+	const lay = () => {
+		const anchor = ref.current;
+		const list = listOf();
+		if (!anchor || !list) return;
+		const origin = anchor.getBoundingClientRect();
+		const all = list.getBoundingClientRect();
+		const find = rowsIn(list);
+		const elements = [...anchor.querySelectorAll<HTMLElement>("[data-card]")];
+		const lines = [...anchor.querySelectorAll<SVGPathElement>("path")];
+		const placed = latest.current.flatMap((about, i) => {
+			const element = elements[i];
+			const line = lines[i];
+			if (!element || !line) return [];
+			const row = element.firstElementChild && find(about.item, about.leaves);
+			// Not drawn yet, or no longer: a long text is drawn as one gets there.
+			element.style.visibility = row ? "" : "hidden";
+			if (!row) {
+				line.setAttribute("d", "");
+				return [];
+			}
+			const box = row.getBoundingClientRect();
+			const y = box.top - origin.top;
+			return [
+				{
+					element,
+					line,
+					row,
+					y,
+					top: y,
+					left: all.right - origin.left + GAP,
+					from: { x: box.right - origin.left, y: y + lineAt(box) },
+					height: element.offsetHeight,
+					by: session()?.dragged.get(about.item.key),
+					current: about.current,
+				},
+			];
+		});
+		for (const row of list.querySelectorAll("[data-said]"))
+			if (!placed.some((each) => each.row === row))
+				row.removeAttribute("data-said");
+		// The current one is right at its change; the others make room.
+		const free = placed.filter(({ by }) => !by).sort((a, b) => a.y - b.y);
+		const middle = Math.max(
+			0,
+			free.findIndex(({ current }) => current),
+		);
+		for (let i = middle - 1; i >= 0; i--)
+			free[i].top = Math.min(
+				free[i].y,
+				free[i + 1].top - free[i].height - APART,
+			);
+		const start = all.top - origin.top;
+		free.forEach((each, i) => {
+			const before = free[i - 1];
+			each.top = Math.max(
+				each.top,
+				before ? before.top + before.height + APART : Math.min(start, each.y),
+			);
+		});
+		const edge = document.documentElement.clientWidth - origin.left;
+		for (const { element, line, row, by, from, height, ...at } of placed) {
+			const width = element.offsetWidth;
+			const left = by
+				? Math.max(8 - origin.left, Math.min(at.left + by.x, edge - width - 8))
+				: at.left;
+			const top = by ? Math.max(0, at.top + by.y) : at.top;
+			element.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+			row.setAttribute("data-said", "");
+			const y = top + Math.min(18, height / 2);
+			if (left > from.x + 8) {
+				const bend = (left - from.x) / 2;
+				line.setAttribute(
+					"d",
+					`M${from.x} ${from.y}C${from.x + bend} ${from.y} ${left - bend} ${y} ${left} ${y}`,
+				);
+				continue;
+			}
+			// Dragged over the text: to the side of it that is nearest.
+			const x = Math.max(left + 12, Math.min(from.x, left + width - 12));
+			const to =
+				from.y < top ? top : from.y > top + height ? top + height : null;
+			line.setAttribute(
+				"d",
+				to === null ? "" : `M${from.x} ${from.y}L${x} ${to}`,
+			);
+		}
+	};
+	useFollow(listOf, lay);
 	return (
 		<div ref={ref} className="fo-review-beside">
-			{wide && at ? (
-				<div style={{ top: at.top, left: at.left, width: wide }}>
-					<Card view={view} where="beside" writing={writing} />
+			<svg className="fo-review-ties" aria-hidden="true">
+				{cards.map(({ item, current }) => (
+					<path key={item.key} className={current ? "is-current" : undefined} />
+				))}
+			</svg>
+			{cards.map((about) => (
+				<div
+					key={about.item.key}
+					data-card=""
+					className={about.current ? "is-current" : undefined}
+					style={{ width: wide }}
+					onPointerDownCapture={(e) => {
+						const { key } = about.item;
+						const places = session()?.dragged;
+						drag(e, places?.get(key), (x, y) => {
+							places?.set(key, { x, y });
+							lay();
+						});
+					}}
+				>
+					<Card
+						view={view}
+						about={about}
+						where="beside"
+						writing={writing && about.current}
+					/>
 				</div>
-			) : null}
+			))}
 		</div>
 	);
 }
@@ -568,15 +795,103 @@ export function Below({
 	/** Above the keyboard's toolbar: only what one writes in is worth the room. */
 	typing?: boolean;
 }) {
+	const { root, review } = useRuntime();
 	const ref = useRef<HTMLDivElement>(null);
 	const wide = useBeside();
 	const writing = useWriting(view);
 	useAboveKeyboard(ref);
+	const [about] = wide || (typing && !writing) ? [] : aboutAll(view, false);
+	const latest = useRef(about);
+	latest.current = about;
+	const place = typing ? "typing" : "below";
+	const places = () => review.getShown()?.session.dragged;
+	const lay = () => {
+		const within = ref.current;
+		const box = within?.querySelector<HTMLElement>("[data-card]");
+		const line = within?.querySelector("path");
+		const list = listIn(root.current);
+		const { current: now } = latest;
+		if (!within || !box || !line || !list) return;
+		const card = box.firstElementChild;
+		if (!now || !card?.matches(".fo-review-card")) {
+			line.setAttribute("d", "");
+			return;
+		}
+		box.toggleAttribute(
+			"data-scrolls",
+			card.scrollHeight > card.clientHeight + 1,
+		);
+		const home = within.getBoundingClientRect();
+		const width = box.offsetWidth;
+		const height = box.offsetHeight;
+		const by = places()?.get(place);
+		const start = home.left + (home.width - width) / 2;
+		/** One can always get hold of it again. */
+		const inside = (at: number, size: number, room: number) =>
+			Math.max(8, Math.min(at, room - size - 8));
+		const left = by
+			? inside(start + by.x, width, document.documentElement.clientWidth)
+			: start;
+		const top = by
+			? Math.min(inside(home.top + by.y, height, window.innerHeight), home.top)
+			: home.top;
+		box.style.transform = by
+			? `translate(${Math.round(left - start)}px, ${Math.round(top - home.top)}px)`
+			: "";
+		const row = rowsIn(list)(now.item, now.leaves);
+		const at = row?.getBoundingClientRect();
+		const port = list
+			.closest<HTMLElement>("[data-scroller]")
+			?.getBoundingClientRect();
+		const y = at ? at.top + lineAt(at) : 0;
+		const hidden =
+			!at ||
+			y < Math.max(0, port?.top ?? 0) ||
+			y > (port?.bottom ?? window.innerHeight) ||
+			(y > top - 6 && y < top + height + 6);
+		if (hidden) return line.setAttribute("d", "");
+		// Down the margin, not across the words.
+		const x = at.right - 1;
+		const side = Math.min(
+			at.right + 6,
+			document.documentElement.clientWidth - 3,
+		);
+		const right = left + width;
+		const sign = top > y ? 1 : -1;
+		const round = Math.min(5, side - x);
+		const end = top + height / 2;
+		const p = (px: number, py: number) =>
+			`${Math.round(px - home.left)} ${Math.round(py - home.top)}`;
+		const down = `M${p(x, y)}L${p(side - round, y)}Q${p(side, y)} ${p(side, y + round * sign)}`;
+		line.setAttribute(
+			"d",
+			right > side - 4
+				? `${down}L${p(side, sign > 0 ? top : top + height)}`
+				: `${down}L${p(side, end - 8 * sign)}Q${p(side, end)} ${p(side - 8, end)}L${p(right, end)}`,
+		);
+	};
+	useFollow(() => listIn(root.current), lay);
 	return (
 		<div ref={ref} className="fo-review-below">
-			{wide || (typing && !writing) ? null : (
-				<Card view={view} where="below" writing={writing} />
-			)}
+			{about ? (
+				<>
+					<svg className="fo-review-ties" aria-hidden="true">
+						<path className="is-current" />
+					</svg>
+					<div
+						data-card=""
+						onPointerDownCapture={(e) =>
+							drag(e, places()?.get(place), (x, y) => {
+								places()?.set(place, { x, y });
+								lay();
+							})
+						}
+					>
+						<Card view={view} about={about} where="below" writing={writing} />
+						<span className="fo-review-grip" aria-hidden="true" />
+					</div>
+				</>
+			) : null}
 		</div>
 	);
 }

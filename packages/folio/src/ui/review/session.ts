@@ -390,6 +390,8 @@ export class ReviewSession {
 	/** Not drawn yet; `pulsing`: it shows where. */
 	private coming = new Set<string>();
 	private pulsing = new Set<string>();
+	/** Where someone dragged cards to, from their own place. */
+	readonly dragged: Map<string, { x: number; y: number }>;
 	/** When each came: of several about a block, the last is the one to see. */
 	private readonly came: Map<string, number>;
 	private batch: number;
@@ -471,6 +473,7 @@ export class ReviewSession {
 		this.marked = previous?.marked ?? new Set();
 		this.numbers = previous?.numbers ?? new Map();
 		this.came = previous?.came ?? new Map();
+		this.dragged = previous?.dragged ?? new Map();
 		this.batch = previous?.batch ?? 0;
 		this.steps = previous?.steps ?? [];
 		if (previous) this.current = previous.current;

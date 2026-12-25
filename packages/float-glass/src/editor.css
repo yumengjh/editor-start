@@ -1906,7 +1906,12 @@
 	color: var(--ui-ink);
 	font: 400 14px / 1.45 var(--ui-font);
 }
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-review-card.is-beside.is-current {
+	box-shadow: 0 0 0 1px var(--fo-primary);
+}
 :is(.folio, .folio-layer)[data-skin="float-glass"] .fo-review-card.is-below {
+	padding-top: 13px;
 	background: var(--ui-glass);
 	box-shadow: var(--fg-island);
 	-webkit-backdrop-filter: var(--ui-blur);

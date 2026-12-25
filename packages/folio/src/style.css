@@ -5367,6 +5367,42 @@ button.fo-code-lang[aria-expanded="true"] {
 }
 .fo-review-beside > div {
 	position: absolute;
+	top: 0;
+	left: 0;
+	cursor: grab;
+	will-change: transform;
+}
+.fo-review-beside > .is-current {
+	z-index: 1;
+}
+[data-card] {
+	user-select: none;
+	-webkit-user-select: none;
+}
+[data-card][data-dragged] {
+	z-index: 2;
+	cursor: grabbing;
+}
+/* From a change to what is said about it. */
+.fo-review-ties {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 100%;
+	height: 1px;
+	overflow: visible;
+	pointer-events: none;
+}
+.fo-review-ties path {
+	fill: none;
+	stroke: var(--fo-text-2);
+	stroke-opacity: 0.55;
+	stroke-width: 1px;
+}
+.fo-review-ties .is-current {
+	stroke: var(--fo-primary);
+	stroke-width: 1.5px;
+	stroke-opacity: 1;
 }
 .fo-review-card {
 	box-sizing: border-box;
@@ -5385,6 +5421,20 @@ button.fo-code-lang[aria-expanded="true"] {
 .fo-review-card p {
 	margin: 0;
 	overflow-wrap: anywhere;
+}
+.fo-review-card.is-beside {
+	display: block;
+}
+.fo-review-card.is-beside > * + :not(:nth-child(2)) {
+	margin-top: 0.3rem;
+}
+.fo-review-card.is-beside.is-current {
+	border-color: var(--fo-primary);
+}
+@media (hover: hover) and (pointer: fine) {
+	.fo-review-card:not(.is-current, :hover) .fo-review-row-tools {
+		opacity: 0;
+	}
 }
 .fo-review-card .fo-review-why > b {
 	color: var(--fo-text);
@@ -5405,11 +5455,11 @@ button.fo-code-lang[aria-expanded="true"] {
 	min-height: 1.4rem;
 	line-height: 1.3;
 }
+/* In the corner: the card is as high with them as without. */
 .fo-review-card .fo-review-row-tools {
 	position: static;
-	align-self: flex-end;
-	order: 1;
-	margin: 0.1rem -0.3rem -0.2rem 0;
+	float: right;
+	margin: -0.15rem -0.35rem 0 0.25rem;
 	padding: 0;
 	background: none;
 	box-shadow: none;
@@ -5433,14 +5483,57 @@ button.fo-code-lang[aria-expanded="true"] {
 	font-family: var(--fo-font-mono);
 	white-space: pre-wrap;
 }
+.fo-review-below {
+	position: relative;
+	display: flex;
+	justify-content: center;
+}
 .fo-review-below:empty {
 	display: none;
+}
+.fo-review-below > [data-card] {
+	position: relative;
+}
+/* The card, too: it scrolls by itself, and what is around it does not count. */
+.fo-review-below > [data-card],
+.fo-review-below > [data-card] > .fo-review-card {
+	touch-action: none;
+}
+.fo-review-below > [data-scrolls],
+.fo-review-below > [data-scrolls] > .fo-review-card {
+	touch-action: pan-y;
+}
+/* It can be dragged elsewhere. */
+.fo-review-grip {
+	display: none;
+	position: absolute;
+	top: 0;
+	left: 50%;
+	width: 72px;
+	height: 16px;
+	margin-left: -36px;
+	touch-action: none;
+}
+.fo-review-card + .fo-review-grip {
+	display: block;
+}
+.fo-review-grip::after {
+	content: "";
+	position: absolute;
+	top: 5px;
+	left: 22px;
+	width: 28px;
+	height: 3px;
+	border-radius: 2px;
+	background: var(--fo-text-3);
+	opacity: 0.45;
 }
 .fo-review-card.is-below {
 	width: max-content;
 	max-width: min(30rem, calc(100vw - 1.5rem));
 	max-height: 9.5rem;
 	overflow: auto;
+	padding-top: 0.75rem;
 	box-shadow: var(--fo-shadow);
 	pointer-events: auto;
 }
@@ -5581,7 +5674,7 @@ button.fo-code-lang[aria-expanded="true"] {
 	pointer-events: none;
 }
 @media (hover: hover) and (pointer: fine) {
-	.fo-review-row:not(.is-current):hover > .fo-review-row-tools {
+	.fo-review-row:not(.is-current[data-said]):hover > .fo-review-row-tools {
 		opacity: 1;
 		pointer-events: auto;
 	}

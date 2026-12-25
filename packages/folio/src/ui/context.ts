@@ -47,6 +47,8 @@ export interface ViewOptions {
 	keyboardToolbar: boolean;
 	/** Dropped Markdown files replace the document instead of being attached. */
 	dropImport: boolean;
+	/** What is said about proposed changes: about all, or the current one. */
+	reviewCards: "all" | "current";
 	/** How code blocks are shown that do not say it themselves. */
 	codeBlock: Required<CodeBlockOptions>;
 }

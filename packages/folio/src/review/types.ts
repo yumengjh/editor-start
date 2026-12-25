@@ -65,6 +65,12 @@ export interface ReviewSettings {
 	 * there. `by`: a name for it instead of "Me". Default false.
 	 */
 	own?: boolean | { by?: string };
+	/**
+	 * What is said about the changes, on cards beside the text: about all of
+	 * them (default), or only the current one. Without room there it is always
+	 * the current one, at the bottom.
+	 */
+	cards?: "all" | "current";
 	/** Remember what was decided, to look up later: `review.openRecords()`. */
 	records?: ReviewRecords;
 }

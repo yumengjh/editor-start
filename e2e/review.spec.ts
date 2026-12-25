@@ -72,7 +72,7 @@ const markdown = (page: Page) =>
 	run(page, (w) => w.a.getMarkdown() as string);
 const state = (page: Page) => run(page, (w) => w.a.review.getState());
 /** What is said about the current one: beside the text, or above the bar. */
-const card = (page: Page) => page.locator(".fo-review-card");
+const card = (page: Page) => page.locator(".fo-review-card.is-current");
 /** So wide that there is room beside the text. */
 const WIDE = { width: 1600, height: 720 };
 const rows = (page: Page) => page.locator(".fo-review-row");
@@ -1363,7 +1363,8 @@ test.describe("writing in what is proposed", () => {
 		await page.keyboard.type(" soon");
 		expect(await lineOf(block.locator("[data-rich]"))).toBe(line);
 		await blur(page);
-		await expect(card(page)).toContainText("Helper (edited by me)");
+		// Nothing was said about it: there is no card only for who it was.
+		await expect(card(page)).toHaveCount(0);
 		expect(await lineOf(row.locator(".fo-rich"))).toBeCloseTo(line, 0);
 	});
 
@@ -1444,12 +1445,11 @@ test.describe("writing in what is proposed", () => {
 		await press("Tell the neighbours");
 		await expect(box("Tell the neighbours")).toHaveAttribute("aria-checked", "true");
 		await expect(rows(page)).toHaveCount(2);
-		await expect(card(page)).toContainText("Helper (edited by me)");
 		expect(await markdown(page)).toContain("- [x] Tell the neighbours");
 		// Back again: it is only proposed, as if nobody had been there.
 		await press("Tell the neighbours");
 		await expect(box("Tell the neighbours")).toHaveAttribute("aria-checked", "false");
-		await expect(card(page)).toHaveText("Helper");
+		await expect(card(page)).toHaveCount(0);
 		expect(await markdown(page)).toBe(before);
 		// One's own: ticked, and no longer.
 		await press("Pay the rent");
@@ -1464,6 +1464,92 @@ test.describe("writing in what is proposed", () => {
 		await page.locator(".fo-review-bar").getByRole("button", { name: "Accept" }).click();
 		expect(await markdown(page)).toContain("- [x] Cancel the internet");
 		expect((await kept(page)).map((r: unknown[]) => r.slice(0, 3))).toEqual([["Helper", true, true]]);
+	});
+
+	test.describe("cards", () => {
+		/** Three changes; the second without a reason. */
+		const several = (page: Page) =>
+			page.evaluate(`window.propose((b, at) => {
+				b[at("next week")].content = [{ text: "The meeting is on Friday." }];
+				b.splice(at("Old notes"), 1);
+				b[at("last paragraph")].content = [{ text: "The very last paragraph." }];
+			}, {}, "one").then(() => {
+				const [set] = window.sets;
+				set.changes[0].why = "It was said"; set.changes[2].why = "It is";
+				return window.a.review.show([set]);
+			})`);
+		const cards = (page: Page) => page.locator(".fo-review-card:visible");
+		const ties = (page: Page) => page.locator(".fo-review-ties path:not([d=''])");
+		const top = async (at: Locator) => (await at.boundingBox())!.y;
+
+		test("all reasons are beside the text, each with a line to its change", async ({ page }) => {
+			await page.setViewportSize(WIDE);
+			await open(page, TEXT, KEEPS);
+			await several(page);
+			await expect(rows(page)).toHaveCount(3);
+			await expect(cards(page)).toHaveText(["Helper：It was said", "Helper：It is"]);
+			await expect(ties(page)).toHaveCount(2);
+			await expect.poll(async () => Math.abs((await top(cards(page).first())) - (await top(rows(page).first())))).toBeLessThan(3);
+			// Nothing was said about the second: no card, and no words about who.
+			await bar(page).locator(".fo-review-next").click();
+			await expect(card(page)).toHaveCount(0);
+			await expect(cards(page)).toHaveCount(2);
+			// A press on a card goes to its change; its buttons decide on that one.
+			await cards(page).last().click();
+			await expect(rows(page).last()).toHaveClass(/is-current/);
+			await expect(card(page)).toHaveText("Helper：It is");
+			await cards(page).first().hover();
+			await cards(page).first().getByRole("button", { name: "Accept" }).click();
+			expect(await markdown(page)).toContain("on Friday");
+			await expect(cards(page)).toHaveCount(1);
+		});
+
+		test("cards never cover each other", async ({ page }) => {
+			await page.setViewportSize(WIDE);
+			await open(page, TEN, KEEPS);
+			await page.evaluate(
+				`window.propose((b) => { for (const i of [5, 6, 7, 8, 9]) b[i].content = [{ text: "New " + i }]; }, {}, "one").then(() => {
+					for (const c of window.sets[0].changes) c.why = "A reason that takes more than a single line beside the text, for " + c.id;
+					return window.a.review.show(window.sets);
+				})`,
+			);
+			await expect(cards(page)).toHaveCount(5);
+			await bar(page).locator(".fo-review-next").click();
+			await bar(page).locator(".fo-review-next").click();
+			await expect.poll(async () => Math.abs((await top(card(page))) - (await top(rows(page).nth(2))))).toBeLessThan(3);
+			const boxes = await cards(page).evaluateAll((all) => all.map((e) => e.getBoundingClientRect()).sort((a, b) => a.top - b.top).map(({ top, bottom }) => [top, bottom]));
+			boxes.slice(1).forEach(([top], i) => { expect(top).toBeGreaterThan(boxes[i][1]); });
+		});
+
+		test("one is dragged elsewhere, and its line goes along", async ({ page }) => {
+			await page.setViewportSize(WIDE);
+			await open(page, TEXT, KEEPS);
+			await several(page);
+			const at = (await card(page).boundingBox())!;
+			const line = await ties(page).first().getAttribute("d");
+			await page.mouse.move(at.x + 20, at.y + at.height - 6);
+			await page.mouse.down();
+			await page.mouse.move(at.x - 60, at.y + 200, { steps: 6 });
+			await page.mouse.up();
+			const now = (await card(page).boundingBox())!;
+			expect(now.x).toBeCloseTo(at.x - 80, 0);
+			expect(now.y).toBeGreaterThan(at.y + 150);
+			expect(await ties(page).first().getAttribute("d")).not.toBe(line);
+			// It stays there, also while another one is the current one.
+			await bar(page).locator(".fo-review-next").click();
+			expect((await cards(page).first().boundingBox())!.x).toBeCloseTo(now.x, 0);
+		});
+
+		test("only the current one, when that is wanted", async ({ page }) => {
+			await page.setViewportSize(WIDE);
+			await open(page, TEXT, '{ review: { cards: "current" } }');
+			await several(page);
+			await expect(cards(page)).toHaveText(["Helper：It was said"]);
+			await bar(page).locator(".fo-review-next").click();
+			await expect(cards(page)).toHaveCount(0);
+			await bar(page).locator(".fo-review-next").click();
+			await expect(cards(page)).toHaveText(["Helper：It is"]);
+		});
 	});
 
 	test.describe("two change the same block", () => {
