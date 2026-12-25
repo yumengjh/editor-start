@@ -654,6 +654,7 @@ async fn whole_documents_and_folders() {
     let told = server.ok("get_requests", json!({ "request": moved["request"] })).await;
     assert_eq!(told["requests"][0]["status"], "decided");
     assert_eq!(told["requests"][0]["answer"]["text"], "不要删");
+    assert_eq!(told["requests"][0]["titles"][0], "旅行计划 🧳");
 
     server.grant(free());
     let made = server.ok("create_notebook", json!({ "title": "工作", "why": "x" })).await;
@@ -831,6 +832,9 @@ async fn todos_are_added_where_they_are_kept() {
     assert_eq!(first["status"], "applied");
     let id = text(&first["id"]).to_owned();
     assert_eq!(server.item(&id).props["inbox"], true);
+    let own = server.ok("get_requests", json!({ "done": true })).await;
+    assert_eq!((&own["requests"][0]["status"], &own["requests"][0]["title"]), (&json!("done"), &json!("待办")));
+    assert_eq!(list(&server.ok("get_requests", json!({})).await["requests"]).len(), 0);
     let blocks = server.document(&id).blocks;
     assert_eq!((words(&blocks[0]).as_str(), words(&blocks[1]).as_str(), blocks.len()), ("待办", "订票", 2));
     assert_eq!(
@@ -857,6 +861,8 @@ async fn todos_are_added_where_they_are_kept() {
     assert_eq!(server.ok("update_todos", tick).await["status"], "pending");
 
     for (wrong, what) in [
+        // Not lost without a word.
+        (json!({ "text": "x", "date": TODAY }), "can only have `due`, `important`, `text`, `time`"),
         (json!({ "text": "x", "due": "2027-02-30" }), "due"),
         (json!({ "text": "x", "due": TODAY, "time": "24:00" }), "time"),
         (json!({ "text": "x", "time": "09:30" }), "due"),
@@ -866,6 +872,11 @@ async fn todos_are_added_where_they_are_kept() {
         let error = server.error("add_todos", json!({ "todos": [wrong], "why": "x" })).await;
         assert!(error.contains(what), "{what}: {error}");
     }
+    // With several folders it has to say which: that is no question of what it may.
+    let server = Server::new(free()).await;
+    server.ok("create_notebook", json!({ "title": "工作", "why": "x" })).await;
+    let error = server.error("add_todos", json!({ "todos": [{ "text": "x" }], "why": "x" })).await;
+    assert!(error.contains("`folder`"), "{error}");
     server.grant(json!({ "preset": "read" }));
     let left = server.client.list_all_tools().await.unwrap();
     let todos: Vec<_> = left.iter().map(|tool| &*tool.name).filter(|name| name.contains("todos")).collect();

@@ -495,7 +495,7 @@ async fn the_address_comes_from_the_connection() {
 async fn sixty_a_minute_for_every_agent() {
     let server = serve_with(Options::default(), |endpoint| endpoint, Arc::default()).await;
     let status = server.call(KEY, "get_status", json!({})).await.json();
-    let expected = json!({ "agent": "First", "may": null, "expires": null, "server": { "name": "yueditor-mcp", "version": "0.1.0" }, "requestsLeft": 59 });
+    let expected = json!({ "agent": "First", "may": null, "expires": null, "server": { "name": "yueditor-mcp", "version": "0.1.0" }, "requestsLeft": 59, "tools": ["get_status", "add", "read_note", "wait", "refuse"] });
     assert_eq!(status["result"]["structuredContent"], expected);
     assert_eq!(
         serde_json::from_str::<Value>(status["result"]["content"][0]["text"].as_str().unwrap()).unwrap(),

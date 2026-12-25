@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::json;
@@ -7,7 +8,8 @@ use super::{flag, text, texts, token_schema, tool, why_schema, writing, Args, Na
 use crate::http::{Answer, Tool};
 use crate::manage::told;
 use crate::policy::Action;
-use crate::view::{Reader, Told, View};
+use crate::requests::About;
+use crate::view::{Doc, Reader, Told, View};
 use crate::Json;
 
 /// Requests in one answer.
@@ -23,6 +25,7 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
         json!({ "properties": {
             "request": { "type": "string", "maxLength": 128, "description": "Only this one." },
             "waiting": { "type": "boolean", "default": false, "description": "Only those that still wait." },
+            "done": { "type": "boolean", "default": false, "description": "Also what you did in the last days without having to ask: `done`." },
             "wait": { "type": "boolean", "default": false },
         } }),
         requests,
@@ -106,14 +109,29 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
 
 fn requests(view: &View<'_>, args: &Args) -> Told<Answer> {
     let one = text(args, "request");
-    let waiting = flag(args, "waiting") == Some(true);
+    let (waiting, done) = (flag(args, "waiting") == Some(true), flag(args, "done") == Some(true));
     let own = view.requests()?;
     let now = view.now();
     let shown = own.iter().filter(|it| {
-        let fits = if waiting { it.status(now).waits() } else { it.about() != Some(crate::requests::About::Done) };
+        let is_done = it.about() == Some(About::Done);
+        let fits = if waiting { it.status(now).waits() } else { done || !is_done };
         one.map_or(fits, |id| it.id() == id)
     });
-    let said: Vec<Json> = shown.take(MOST).map(|it| told(it, now)).collect();
+    let mut said: Vec<Json> = shown.take(MOST).map(|it| told(it, now)).collect();
+    // With their names, for telling the user about it. Not of what it may not see, or not any more.
+    let documents: HashMap<String, Doc> =
+        view.documents()?.into_iter().map(|doc| (doc.id().to_owned(), doc)).collect();
+    let title = |id: &Json| documents.get(id.as_str()?).and_then(|doc| view.title(doc).ok());
+    for one in &mut said {
+        view.go_on()?;
+        if let Some(title) = title(&one["id"]) {
+            one["title"] = title.into();
+        }
+        let titles = one["items"].as_array().map(|ids| ids.iter().map(title).collect::<Vec<_>>());
+        if let Some(titles) = titles {
+            one["titles"] = titles.into();
+        }
+    }
     if one.is_some() && said.is_empty() {
         return Err("You have no such request.".into());
     }

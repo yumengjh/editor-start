@@ -383,6 +383,13 @@ impl<T: Send + Sync + 'static> Context<T> {
         self.shared.gate.left(&self.caller.agent, self.shared.host.now())
     }
 
+    /// The names of those that this agent may use now, in the order of the list.
+    fn tools(&self) -> Vec<&str> {
+        let now = self.shared.host.now();
+        let names = self.shared.tools.iter().map(|(tool, _)| &*tool.name);
+        names.filter(|name| self.shared.gate.tool(&self.caller.agent, name, now)).collect()
+    }
+
     /// Names an item the call has to do with, for the records of the application.
     pub fn touched(&self, item: impl Into<String>) {
         lock(&self.items).push(item.into());
@@ -408,7 +415,7 @@ fn get_status<T: Send + Sync + 'static>() -> Tool<T> {
         name: "get_status".into(),
         title: "Status".into(),
         description:
-            "The name this key has, the version of the server, and how many requests are left in this minute."
+            "The name this key has, how many requests are left in this minute, and the tools it may use now. If some of them are not in your list, yours is an old one, from before the user changed what this key may do: they have to connect you again."
                 .into(),
         input_schema: json!({ "type": "object", "additionalProperties": false }),
         annotations: Annotations::READ,
@@ -420,6 +427,7 @@ fn get_status<T: Send + Sync + 'static>() -> Tool<T> {
                 "expires": context.agent().grant.expires().map(format_date),
                 "server": { "name": options.name, "version": options.version },
                 "requestsLeft": context.left(),
+                "tools": context.tools(),
             })))
         }),
     }

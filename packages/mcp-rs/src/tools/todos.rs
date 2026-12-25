@@ -163,6 +163,10 @@ fn list_todos(view: &View<'_>, args: &Args) -> Told<Answer> {
     let (total, offset, limit) = (found.len(), number(args, "offset", 0), number(args, "limit", 100));
     let said: Vec<Json> = found.into_iter().skip(offset).take(limit).collect();
     let mut answer = json!({ "todos": said, "total": total, "today": today });
+    if text(args, "today").is_none() {
+        answer["note"] =
+            "`today` is the date in UTC. Say it yourself if it is another one where the user is.".into();
+    }
     if offset.saturating_add(limit) < total {
         answer["next"] = (offset + limit).into();
     }

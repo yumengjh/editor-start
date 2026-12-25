@@ -111,7 +111,7 @@ impl View<'_> {
             (Some(id), _) if folders.iter().any(|it| it.id == id) => Ok(id.into()),
             (Some(_), _) => Err(NO_FOLDER.into()),
             (None, [one]) => Ok(one.id.clone()),
-            (None, _) => Err("Say in which folder, with its id.".into()),
+            (None, _) => Err("Say in `folder` where it goes, with the id of one: there are several.".into()),
         }
     }
 
@@ -153,7 +153,8 @@ impl View<'_> {
         why: &str,
         token: Option<&str>,
     ) -> Told<(Deed, String)> {
-        let place = Place { item: None, folder };
+        let folder = &self.folder_for(folder)?;
+        let place = Place { item: None, folder: Some(folder) };
         if self.agent.grant.decide(TODOS_ADD, &place, self.now) == Decision::No {
             return Err(Self::refused(TODOS_ADD));
         }
@@ -162,7 +163,7 @@ impl View<'_> {
             |item: &Item| matches!(self.host.kind(item), Kind::Document(info) if info.inbox && !info.trashed);
         let first = !self.reader.index()?.items.iter().any(is_one);
         let heading = json!({ "do": "insert", "after": null, "markdown": format!("# {name}") });
-        self.create_of(folder, &[heading, todos], why, token, first)
+        self.create_of(Some(folder), &[heading, todos], why, token, first)
     }
 
     fn create_of(

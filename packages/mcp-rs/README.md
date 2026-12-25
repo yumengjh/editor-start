@@ -95,11 +95,13 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 
 名字跟着 `Names` 变，下面是 `document` / `folder` 时的样子。只列出这把密钥用得上的。
 
+**改了密钥的权限，已经连着的 agent 不一定看得到新的工具**：有的客户端只在连接时要一次列表（omp 是这样），`tools/list` 里写的“不要缓存”它不看。所以 `get_status` 也列出名字，并说明要重新连接；应用改权限的地方最好也写一句。不能用的工具照样用不了，和列表无关。
+
 ### 读
 
 | 工具 | 给什么 | 权限 |
 | --- | --- | --- |
-| `get_status` | 名字、预设、到期时间、这一分钟还剩几次 | 不用 |
+| `get_status` | 名字、预设、到期时间、这一分钟还剩几次，**现在能用哪些工具** | 不用 |
 | `list_folders` | 文件夹，各有几篇（回收站里的不算） | `read` |
 | `list_documents` | 标题、文件夹、时间。按文件夹、置顶、回收站、更新时间筛选，按时间或标题排序，每次 50，最多 200 | `read` |
 | `search_documents` | 几个词都要出现，不分大小写；`exact` 是整句。标题里有的在前，其次按更新时间。给到块：编号、前后文字、旁边的块；每篇最多 3 处，指定一篇时最多 50 处。`has` 只看有某种块的 | `read` |
@@ -152,7 +154,7 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 | `create_folder`、`rename_folder`、`delete_folder` | 文件夹。删除总是要问人；里面有它看不到的就拒绝 | `folders.manage` |
 | `save_version` | 现在的样子留一个版本 | `history.save` |
 | `restore_version` | 变回某个版本，可以只变几块 | `history.restore` |
-| `get_requests` | 提的那些怎么样了，一处一处写。`wait` 等到有变化，最多约 50 秒 | `blocks.append` |
+| `get_requests` | 提的那些怎么样了，一处一处写，带标题。`wait` 等到有变化，最多约 50 秒；`done` 连没有问、直接做的也列 | `blocks.append` |
 | `withdraw_request` | 收回还在等的 | `blocks.append` |
 | `ask_user` | 问人一句，可以给选项 | `blocks.append` |
 | `request_access` | 想看或想改更多，用文字说 | `blocks.append` |
