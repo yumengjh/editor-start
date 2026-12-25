@@ -5392,6 +5392,46 @@ button.fo-code-lang[aria-expanded="true"] {
 .fo-blk[data-review="moved"]::before {
 	background: var(--fo-ver-move);
 }
+/* A block and the change it conflicts with, below it: one bar and one frame. */
+.fo-blk[data-review-held]::before {
+	content: "";
+	position: absolute;
+	inset: -1px -0.5rem -2px;
+	z-index: 1;
+	width: auto;
+	border: 0;
+	border-inline-start: 3px solid var(--fo-ver-mod);
+	border-radius: 0;
+	background: none;
+	opacity: 1;
+	pointer-events: none;
+}
+.fo-blk[data-review-held="current"]::before {
+	border: 1.5px solid var(--fo-primary);
+	border-bottom: 0;
+	box-shadow: inset 3px 0 0 var(--fo-ver-mod);
+}
+.fo-review-row[data-review-held="current"]::after {
+	content: "";
+	position: absolute;
+	inset: 0 0 -4px;
+	z-index: 1;
+	border: 1.5px solid var(--fo-primary);
+	border-bottom: 0;
+	opacity: 1;
+	pointer-events: none;
+}
+.fo-review-row.is-current[data-review-held="below"]::after {
+	top: -1px;
+	border-top: 0;
+	border-start-start-radius: 0;
+	border-start-end-radius: 0;
+	opacity: 1;
+}
+.fo-review-row[data-review-held="below"] {
+	border-start-start-radius: 0;
+	border-start-end-radius: 0;
+}
 /* The text as it would be: the same marks, on what would be new. */
 .fo-review-after {
 	position: relative;

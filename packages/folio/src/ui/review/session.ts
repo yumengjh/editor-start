@@ -823,8 +823,15 @@ export class ReviewSession {
 			const row = at(id);
 			if (!row.leaves || item.group === current) row.leaves = item;
 		}
-		for (const { item, at: id, start } of ghosts.filter(drawn))
-			at(id)[start ? "before" : "after"].push(item);
+		for (const { item, at: id, start } of ghosts.filter(drawn)) {
+			const side = at(id)[start ? "before" : "after"];
+			// It is about the block, and in one frame with it: nothing in between.
+			const to =
+				item.fit.state === "conflict"
+					? side.findIndex(({ fit }) => fit.state !== "conflict")
+					: -1;
+			side.splice(to < 0 ? side.length : to, 0, item);
+		}
 		if (this.open) this.join(coming, rows, gaps);
 
 		return {

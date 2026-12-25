@@ -80,6 +80,8 @@ interface BlockViewProps {
 	mark?: string;
 	/** A change is about to appear at it, and how. */
 	coming?: string;
+	/** A change that conflicts with it is right below, in one frame with it. */
+	held?: string;
 	onHandleDown(e: ReactPointerEvent, id: string): void;
 }
 
@@ -92,6 +94,7 @@ function BlockViewImpl({
 	live = false,
 	mark,
 	coming,
+	held,
 	onHandleDown,
 }: BlockViewProps) {
 	const { t, options } = useRuntime();
@@ -172,6 +175,7 @@ function BlockViewImpl({
 			data-lh={lineHeight ? "" : undefined}
 			data-review={mark}
 			data-coming={coming}
+			data-review-held={held}
 			data-floats={floats(block) ? "" : undefined}
 			style={style}
 			onPointerEnter={

@@ -164,6 +164,29 @@ test("words written since are never replaced along with all the others", async (
 	await expect(conflict).toHaveCount(1);
 	// What there is now is still there to be read, and written.
 	await expect(text(page, "next month, I asked")).toBeVisible();
+	// In one frame with it, and nothing between them.
+	const held = page.locator('.fo-blk[data-review-held="current"]');
+	await expect(held).toContainText("next month, I asked");
+	await expect(conflict).toHaveAttribute("data-review-held", "below");
+	const frame = await held.evaluate((block) => {
+		const below = block.parentElement?.querySelector('[data-review-held="below"]');
+		if (!below) throw new Error("not next to it");
+		const edges = (of: Element, name: string) => {
+			const box = of.getBoundingClientRect();
+			const style = getComputedStyle(of, name);
+			const px = (value: string) => Number.parseFloat(value);
+			return {
+				left: box.left + px(style.left),
+				right: box.right - px(style.right),
+				top: box.top + px(style.top),
+				bottom: box.bottom - px(style.bottom),
+			};
+		};
+		return [edges(block, "::before"), edges(below, "::after")];
+	});
+	expect(Math.abs(frame[0].left - frame[1].left)).toBeLessThan(1);
+	expect(Math.abs(frame[0].right - frame[1].right)).toBeLessThan(1);
+	expect(frame[1].top - frame[0].bottom).toBeLessThanOrEqual(0.5);
 	await run(page, (w) => w.a.review.accept(true));
 	expect(await markdown(page)).toContain("next month, I asked");
 	expect(await markdown(page)).toContain("Invite everyone");
@@ -1086,6 +1109,35 @@ test("what one wrote can be taken back as well", async ({ page }) => {
 		expect(await state(page)).toMatchObject({ count: 3, decided: 0 });
 		expect(await markdown(page)).toBe(written);
 	}
+});
+
+test("one's own changes never conflict with each other", async ({ page }) => {
+	await open(page, TEXT, "{ review: { own: true } }");
+	await three(page);
+	const before = await markdown(page);
+	const mine = page.locator(".fo-review-row[data-own]");
+	const add = async (into: string, more: string) => {
+		await text(page, into).last().click();
+		await page.keyboard.press("End");
+		await page.keyboard.type(more);
+		await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+	};
+	await add("last paragraph", " One.");
+	await expect(mine).toHaveCount(1);
+	await view(page, "Edit").click();
+	await add("last paragraph", " Two.");
+	await view(page, "After").click();
+	await expect(page.locator(".fo-review-apart")).toHaveCount(0);
+	await expect(page.locator(".fo-blocks")).toContainText("One. Two.");
+	await view(page, "Changes").click();
+	// Still one, and it goes back to before both.
+	await expect(mine).toHaveCount(1);
+	await expect(mine).toContainText("One. Two.");
+	expect(await state(page)).toMatchObject({ count: 3, conflict: false });
+	await mine.click();
+	await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+	await run(page, (w) => w.a.review.reject());
+	expect(await markdown(page)).toBe(before);
 });
 
 test("undo takes back a rejection too, and then there is nothing left to take back", async ({

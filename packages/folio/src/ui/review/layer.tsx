@@ -43,7 +43,14 @@ function scrolledIn(element: HTMLElement) {
 /** Where a row is drawn: in place of its block, where the block leaves, or between blocks. */
 export type RowPlace = "own" | "leaves" | "between";
 
+/**
+ * A block and the change it conflicts with, right below it, are in one frame:
+ * the block (`current`: the change is the one looked at), or the change.
+ */
+export type Held = "current" | "also" | "below";
+
 interface RowProps {
+	held?: Held;
 	item: ReviewItem;
 	/** The block it is drawn at. */
 	at: string;
@@ -129,6 +136,7 @@ export const Row = memo(function Row({
 	others,
 	other,
 	coming,
+	held,
 }: RowProps) {
 	const runtime = useRuntime();
 	const { t, options, review, store } = runtime;
@@ -254,6 +262,7 @@ export const Row = memo(function Row({
 			data-review-state={fit.state}
 			data-review-key={item.key}
 			data-own={own || undefined}
+			data-review-held={held}
 			data-part={place === "leaves" ? undefined : part}
 			tabIndex={-1}
 			onPointerDown={(e) => e.stopPropagation()}

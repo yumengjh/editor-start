@@ -30,7 +30,7 @@ import { useEditor, useRuntime } from "./context";
 import { LoadNotice } from "./LazyPart";
 import { transformPasted } from "./plugins/extras";
 import { useReview } from "./review";
-import type { RowPlace } from "./review/layer";
+import type { Held, RowPlace } from "./review/layer";
 import type { ReviewItem, ReviewOutcome, ReviewRows } from "./review/session";
 import { TextSelectionController } from "./selection/controller";
 import { stickerBehind } from "./stickers";
@@ -733,6 +733,7 @@ export function BlockList(props: Props) {
 		ordinal: number,
 		rows?: ReviewRows,
 		coming?: string,
+		held?: Held,
 	) => {
 		if (!review) return null;
 		const { Row } = review.layer;
@@ -750,6 +751,7 @@ export function BlockList(props: Props) {
 				others={rows?.others.length}
 				other={rows?.others[0]}
 				coming={coming}
+				held={held}
 				go={view.go}
 			/>
 		);
@@ -863,11 +865,24 @@ export function BlockList(props: Props) {
 		const ordinal = ordinals.get(blocks, index);
 		// Not under the caret: a block that is being written stays one.
 		const own = activeId === block.id ? undefined : (rows.own ?? rows.leaves);
+		/** What is right below is about this block: one frame around both. */
+		const clash =
+			rows.after[0]?.fit.state === "conflict" ? rows.after[0] : undefined;
+		const held =
+			clash && (clash.group === reviewed.current ? "current" : "also");
 		let number = block.type === "numbered" ? ordinal : 0;
 		const between = (item: ReviewItem) => {
 			const type = (item.change.after ?? item.change.before)?.type;
 			number = type === "numbered" ? number + 1 : 0;
-			return reviewRow(item, block.id, "between", number);
+			return reviewRow(
+				item,
+				block.id,
+				"between",
+				number,
+				undefined,
+				undefined,
+				item === clash ? "below" : undefined,
+			);
 		};
 		return [
 			...slot("before"),
@@ -880,6 +895,7 @@ export function BlockList(props: Props) {
 						ordinal,
 						rows,
 						coming,
+						held,
 					)
 				: blockView(
 						index,
@@ -887,12 +903,18 @@ export function BlockList(props: Props) {
 							? "landed"
 							: (rows.own?.kind ?? (rows.leaves ? "moved" : later)),
 						coming,
+						held,
 					),
 			...rows.after.map(between),
 			...slot("after"),
 		];
 	};
-	const blockView = (index: number, mark?: string, coming?: string) => {
+	const blockView = (
+		index: number,
+		mark?: string,
+		coming?: string,
+		held?: Held,
+	) => {
 		const block = blocks[index];
 		return (
 			<BlockView
@@ -908,6 +930,7 @@ export function BlockList(props: Props) {
 				live
 				mark={mark}
 				coming={coming}
+				held={held}
 				onHandleDown={onHandleDown}
 			/>
 		);
