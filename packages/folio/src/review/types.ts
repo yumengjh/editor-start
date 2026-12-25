@@ -95,6 +95,8 @@ export interface ReviewState {
 	index: number;
 	/** The current one is about words that were changed since. */
 	conflict: boolean;
+	/** How many decisions can be taken back. */
+	decided: number;
 }
 
 /**
@@ -130,6 +132,11 @@ export interface ReviewAPI {
 	 */
 	accept(all?: boolean): void;
 	reject(all?: boolean): void;
+	/**
+	 * Take back what was accepted or rejected last, or the last few decisions;
+	 * they are to be decided on again. What was written since stays.
+	 */
+	takeBack(decisions?: number): void;
 	/** What was decided so far, about one block or all; needs the `records` setting. */
 	openRecords(blockId?: string): Promise<void>;
 	closeRecords(): void;

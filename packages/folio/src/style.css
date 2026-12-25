@@ -3698,7 +3698,8 @@ button.fo-code-lang[aria-expanded="true"] {
 /* ==================================================================== */
 
 /* The versions, and changes that are proposed in the text. */
-.folio {
+.folio,
+.folio-layer {
 	--fo-ver-add: var(--fo-callout-tip-fg);
 	--fo-ver-add-bg: color-mix(
 		in srgb,
@@ -5217,12 +5218,11 @@ button.fo-code-lang[aria-expanded="true"] {
 .fo-review-row[data-review-place="leaves"] .fo-versions-row-body {
 	opacity: 0.5;
 }
-.fo-review-row:is([data-review-state="conflict"], [data-review-state="gone"]) {
+.fo-review-row[data-review-state="conflict"] {
 	background: none;
 	box-shadow: inset 3px 0 0 var(--fo-ver-mod);
 }
-.fo-review-row:is([data-review-state="conflict"], [data-review-state="gone"])
-	.fo-versions-mark {
+.fo-review-row[data-review-state="conflict"] .fo-versions-mark {
 	color: var(--fo-ver-mod);
 }
 .fo-review-row .fo-versions-mark {
@@ -5797,7 +5797,7 @@ button.fo-code-lang[aria-expanded="true"] {
 .fo-review-all.is-reject .fo-menu-icon {
 	color: var(--fo-ver-del);
 }
-.fo-review-bar.is-whole button {
+.fo-review-bar.is-whole button:not(.fo-review-tip) {
 	height: 2rem;
 	padding-inline: 0.75rem;
 	border: 0;
@@ -5825,6 +5825,51 @@ button.fo-code-lang[aria-expanded="true"] {
 	pointer-events: none;
 	transform: translateX(-50%);
 }
+button.fo-review-rest {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.15rem;
+	border: 0;
+	color: var(--fo-ver-mod);
+	font: 500 0.8125rem / 1.4 var(--fo-font-sans);
+	pointer-events: auto;
+	cursor: pointer;
+}
+button.fo-review-rest::after,
+.fo-review-apart::after {
+	content: "";
+	position: absolute;
+	inset: -8px 0;
+}
+/* In the text as it would be, where one is missing. */
+.fo-review-apart {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+	max-width: 100%;
+	margin: 0.35rem 0;
+	padding: 0.3rem 0.6rem;
+	border: 1px dashed var(--fo-ver-mod);
+	border-radius: 8px;
+	background: none;
+	color: var(--fo-ver-mod);
+	font: 400 0.8125rem / 1.3 var(--fo-font-sans);
+	text-align: start;
+	cursor: pointer;
+}
+.fo-review-apart > b {
+	flex: none;
+	font-weight: 600;
+}
+.fo-review-apart > span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.fo-review-apart > svg {
+	flex: none;
+}
 /* While one writes it is above the keyboard's toolbar, whose own parts move by their transform. */
 .fo-dock > .fo-review-switch {
 	position: absolute;
@@ -5838,6 +5883,47 @@ button.fo-code-lang[aria-expanded="true"] {
 	bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
 	z-index: 20;
 	animation: fo-review-over 2.4s ease both;
+}
+.fo-review-over {
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
+}
+.fo-review-over .fo-review-back {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	gap: 0.25rem;
+	padding: 0.25rem 0;
+	border: 0;
+	background: none;
+	color: var(--fo-primary);
+	font: 600 0.875rem / 1.2 var(--fo-font-sans);
+	pointer-events: auto;
+	cursor: pointer;
+}
+.fo-review-over .fo-review-back::after {
+	content: "";
+	position: absolute;
+	inset: -12px -14px;
+}
+.fo-review-steps {
+	max-width: min(20rem, calc(100vw - 1.5rem));
+}
+.fo-review-steps .fo-menu-label {
+	overflow: hidden;
+	min-width: 0;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.fo-review-steps .fo-menu-icon > span {
+	display: inline-flex;
+}
+.fo-review-steps .fo-menu-item .fo-review-accept {
+	color: var(--fo-ver-add);
+}
+.fo-review-steps .fo-menu-item .fo-review-reject {
+	color: var(--fo-ver-del);
 }
 @keyframes fo-review-over {
 	from,

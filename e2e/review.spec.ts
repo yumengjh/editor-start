@@ -337,7 +337,8 @@ test("what no longer fits is not in the text after", async ({ page }) => {
 	});
 	await run(page, (w) => w.a.review.setLook("after"));
 	await expect(text(page, "next month, I asked")).toBeVisible();
-	await expect(page.locator(".fo-blocks")).not.toContainText("Friday");
+	await expect(text(page, "Friday")).toHaveCount(0);
+	await expect(page.locator(".fo-review-apart")).toContainText("Friday");
 	await expect(page.locator(".fo-blocks")).toContainText("Invite everyone");
 });
 
@@ -932,6 +933,173 @@ test("when more than half changes, one reads first how it would be", async ({
 	expect(await state(page)).toMatchObject({ count: 0 });
 });
 
+test("what has to be decided by itself is not left out in silence", async ({
+	page,
+}) => {
+	await open(page, TEN);
+	// Proposed; then one of them was removed, and the same words of another changed.
+	await page.evaluate(`(async () => {
+		await window.propose((b, at) => {
+			b[at("Line 2.")].content = [{ text: "Second line" }];
+			b[at("Line 5.")].content = [{ text: "Fifth line" }];
+			b[at("Line 8.")].content = [{ text: "Eighth line" }];
+		});
+		const now = structuredClone(window.a.getBlocks()).filter((b) => !JSON.stringify(b).includes("Line 8."));
+		now[5].content = [{ text: "Row five" }];
+		window.a.setBlocks(now);
+	})()`);
+	// It comes back: that is new, not changed.
+	const back = page.locator('.fo-review-row[data-review-state="gone"]');
+	await expect(back).toHaveClass(/is-added/);
+	await expect(back).toContainText("accepting brings it back");
+	await view(page, "After").click();
+	const blocks = page.locator(".fo-blocks");
+	await expect(blocks).toContainText("Second line");
+	const apart = page.locator(".fo-review-apart");
+	await expect(apart).toHaveCount(2);
+	await expect(apart.nth(0)).toContainText("Fifth line");
+	await expect(apart.nth(1)).toContainText("Eighth line");
+	await expect(page.locator(".fo-review-rest")).toContainText("2 not in here");
+	// One of them leads to it.
+	await apart.nth(1).click();
+	await expect(back).toHaveClass(/is-current/);
+	expect(await state(page)).toMatchObject({ look: "diff" });
+	// All that fits is accepted; then one is with those that are left.
+	await view(page, "After").click();
+	await page.getByRole("button", { name: "Accept all 1" }).click();
+	expect(await state(page)).toMatchObject({ look: "diff", count: 2 });
+	expect(await markdown(page)).toContain("Second line");
+	expect(await markdown(page)).toContain("Row five");
+	expect(await markdown(page)).not.toContain("Eighth");
+	await expect(rows(page)).toHaveCount(2);
+});
+
+const back = (page: Page) =>
+	page.getByRole("button", { name: "Take back the last decision" });
+const press = (page: Page, name: "Accept" | "Reject") =>
+	bar(page).getByRole("button", { name }).click();
+
+test("a decision can be taken back, also a rejection", async ({ page }) => {
+	await open(page);
+	const before = await markdown(page);
+	await three(page);
+	await expect(back(page)).toBeDisabled();
+	const x = async () =>
+		(await bar(page).getByRole("button", { name: "Accept" }).boundingBox())?.x;
+	const stood = await x();
+	await press(page, "Reject");
+	expect(await state(page)).toMatchObject({ count: 1, decided: 1 });
+	// The buttons stay where they are, for the next press.
+	expect(await x()).toBeCloseTo(stood as number, 0);
+	await back(page).click();
+	expect(await state(page)).toMatchObject({ count: 2, decided: 0, index: 0 });
+	await press(page, "Accept");
+	expect(await markdown(page)).toContain("on Friday");
+	await back(page).click();
+	expect(await markdown(page)).toBe(before);
+	expect(await state(page)).toMatchObject({ count: 2, decided: 0 });
+	const decisions = await run(page, (w) => w.decisions);
+	expect(decisions.map(([, , accepted]: unknown[]) => accepted)).toEqual([
+		false,
+		null,
+		true,
+		null,
+	]);
+});
+
+test("several decisions can be taken back at once, or one of them", async ({
+	page,
+}) => {
+	await open(page, TEN);
+	const before = await markdown(page);
+	await page.evaluate(
+		`window.propose((b) => { for (const i of [1, 4, 8]) b[i].content = [{ text: "New " + i }]; })`,
+	);
+	await press(page, "Accept");
+	await press(page, "Reject");
+	await press(page, "Accept");
+	expect(await state(page)).toMatchObject({ count: 0, decided: 3 });
+	// The last one: it is still offered for a while.
+	const over = page.locator(".fo-review-over");
+	await expect(over).toContainText("All decided");
+	await over.getByRole("button").click({ button: "right" });
+	const items = page.locator(".fo-review-steps .fo-menu-item");
+	await expect(items).toHaveCount(4);
+	await expect(items.first()).toContainText("Take back all 3");
+	await expect(items.nth(2)).toContainText("New 4");
+	await items.nth(2).click();
+	expect(await state(page)).toMatchObject({ count: 1, decided: 2 });
+	await expect(rows(page)).toContainText("New 4");
+	await run(page, (w) => w.a.review.takeBack(2));
+	expect(await state(page)).toMatchObject({ count: 3, decided: 0 });
+	expect(await markdown(page)).toBe(before);
+});
+
+test("taking back leaves what was written since", async ({ page }) => {
+	await open(page, TEN);
+	const say = (from: string, to: string) =>
+		page.evaluate(
+			`(() => { const now = structuredClone(window.a.getBlocks()); now.find((b) => JSON.stringify(b).includes(${JSON.stringify(from)})).content = [{ text: ${JSON.stringify(to)} }]; window.a.setBlocks(now); })()`,
+		);
+	await page.evaluate(
+		`window.propose((b) => { b[1].content = [{ text: "New one" }]; b[4].content = [{ text: "New four" }]; b[8].content = [{ text: "New eight" }]; })`,
+	);
+	await press(page, "Accept");
+	await press(page, "Accept");
+	await say("Line 7.", "Written since");
+	await say("New four", "Other words altogether");
+	await run(page, (w) => w.a.review.takeBack(2));
+	const now = await markdown(page);
+	expect(now).toContain("Line 1.");
+	expect(now).toContain("Written since");
+	expect(now).toContain("Other words altogether");
+	expect(await state(page)).toMatchObject({ count: 2, decided: 0 });
+	await expect(page.locator(".fo-review-tip")).toContainText(
+		"1 edited since, not taken back",
+	);
+	// Undo does not take back twice.
+	await run(page, (w) => w.a.undo());
+	expect(await state(page)).not.toBeNull();
+});
+
+test("what one wrote can be taken back as well", async ({ page }) => {
+	await open(page, TEXT, "{ review: { own: true } }");
+	await three(page);
+	const line = text(page, "last paragraph");
+	await line.click();
+	await page.keyboard.press("End");
+	await page.keyboard.type(" And mine.");
+	await page.locator(".fo-review-row").first().click();
+	expect(await state(page)).toMatchObject({ count: 3 });
+	const written = await markdown(page);
+	expect(written).toContain("And mine.");
+	for (const accept of [true, false]) {
+		await run(
+			page,
+			accept ? (w) => w.a.review.accept(true) : (w) => w.a.review.reject(true),
+		);
+		expect(await state(page)).toMatchObject({ count: 0, decided: 1 });
+		await run(page, (w) => w.a.review.takeBack());
+		expect(await state(page)).toMatchObject({ count: 3, decided: 0 });
+		expect(await markdown(page)).toBe(written);
+	}
+});
+
+test("undo takes back a rejection too, and then there is nothing left to take back", async ({
+	page,
+}) => {
+	await open(page);
+	await three(page);
+	await press(page, "Reject");
+	await page.locator(".fo-review-row").first().focus();
+	await page.keyboard.press("ControlOrMeta+z");
+	expect(await state(page)).toMatchObject({ count: 2, decided: 0 });
+	await press(page, "Accept");
+	await run(page, (w) => w.a.undo());
+	expect(await state(page)).toMatchObject({ count: 2, decided: 0 });
+	await expect(back(page)).toBeDisabled();
+});
+
 test("a few changes are shown one by one, and so are many unless asked", async ({
 	page,
 }) => {
@@ -978,7 +1146,7 @@ test("the switch says whether what is written is marked", async ({ page }) => {
 	await expect(mine).toContainText("yz");
 	// All are decided: one just writes again.
 	await run(page, (w) => w.a.review.accept(true));
-	await expect(over).toHaveText("Back to writing, nothing is marked");
+	await expect(over).toContainText("Back to writing, nothing is marked");
 	await expect(page.locator(".fo-review-switch")).toHaveCount(0);
 	await write("Book the room", "z");
 	await stop();

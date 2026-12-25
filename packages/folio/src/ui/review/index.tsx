@@ -67,26 +67,53 @@ export function ReviewSwitch() {
 	);
 }
 
-/** As long as it says that one just writes again. */
+/** As long as it says that one just writes again; longer where that can be taken back. */
 const OVER_MS = 2400;
+const BACK_MS = 9000;
 
 /** The last one was decided. */
 function ReviewOver() {
-	const { t } = useRuntime();
-	const apart = useReview()?.view.apart ?? false;
-	const was = useRef(apart);
-	const [over, setOver] = useState(false);
+	const { t, options } = useRuntime();
+	const shown = useReview();
+	const waits = Boolean(shown?.view.groups.length);
+	const apart = shown?.view.apart ?? false;
+	const back = Boolean(shown?.view.steps.length) && !options.readOnly;
+	const was = useRef({ waits, apart });
+	const blocks = useEditor((s) => s.blocks);
+	const latest = useRef(blocks);
+	latest.current = blocks;
+	const [over, setOver] = useState<{ marked: boolean; blocks: unknown } | null>(
+		null,
+	);
 	useEffect(() => {
-		const ended = was.current && !apart;
-		was.current = apart;
-		setOver(ended);
+		const before = was.current;
+		was.current = { waits, apart };
+		const ended = before.waits && !waits;
+		setOver(
+			ended && (before.apart || back)
+				? { marked: before.apart, blocks: latest.current }
+				: null,
+		);
 		if (!ended) return;
-		const timer = setTimeout(() => setOver(false), OVER_MS);
+		const timer = setTimeout(() => setOver(null), back ? BACK_MS : OVER_MS);
 		return () => clearTimeout(timer);
-	}, [apart]);
-	return over ? (
-		<output className="fo-review-tip fo-review-over">{t("review.over")}</output>
-	) : null;
+	}, [waits, apart, back]);
+	// Whoever writes on has moved on.
+	if (!over || !shown || over.blocks !== blocks) return null;
+	const { BackButton } = shown.layer;
+	return (
+		// biome-ignore lint/a11y/noStaticElementInteractions: a press on it leaves the caret in the text
+		<div
+			className="fo-review-tip fo-review-over"
+			style={{ animationDuration: `${back ? BACK_MS : OVER_MS}ms` }}
+			onMouseDown={keepCaret}
+		>
+			<output>{t(over.marked ? "review.over" : "review.allDone")}</output>
+			{back ? (
+				<BackButton view={shown.view} label={t("review.takeBack")} />
+			) : null}
+		</div>
+	);
 }
 
 /** The buttons to go through the changes, while there are some. */

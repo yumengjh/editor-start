@@ -762,7 +762,7 @@ export function BlockList(props: Props) {
 		outcome: ReviewOutcome,
 	): ReactNode[] => {
 		if (!review) return [];
-		const { AfterRow } = review.layer;
+		const { AfterRow, ApartRow } = review.layer;
 		const block = blocks[index];
 		const row = (item: ReviewItem, shown: Block | undefined) =>
 			shown ? (
@@ -780,7 +780,20 @@ export function BlockList(props: Props) {
 				: null;
 		const stays = outcome.blocks.get(block.id);
 		const left = rows.leaves && outcome.taken.has(rows.leaves.group);
+		// What is not in it is not left out in silence.
+		const apart = (start: boolean) =>
+			(reviewed?.groups ?? [])
+				.filter(
+					({ key, at, items }) =>
+						at === block.id &&
+						!outcome.taken.has(key) &&
+						rows.before.includes(items[0]) === start,
+				)
+				.map(({ key, items }) => (
+					<ApartRow key={`review:apart:${key}`} item={items[0]} at={block.id} />
+				));
 		return [
+			...apart(true),
 			...rows.before.map(arrives),
 			left
 				? null
@@ -788,6 +801,7 @@ export function BlockList(props: Props) {
 					? blockView(index, rows.own?.kind)
 					: row(rows.own, stays),
 			...rows.after.map(arrives),
+			...apart(false),
 		];
 	};
 

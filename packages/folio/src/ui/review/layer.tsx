@@ -18,6 +18,7 @@ import { ModifiedBlock, PlainBlock } from "../versions/DiffBlocks";
 import { VersionIcons } from "../versions/icons";
 import { Coming, Frame } from "./Frame";
 import {
+	begins,
 	moves,
 	type ReviewGap,
 	type ReviewItem,
@@ -408,6 +409,31 @@ export const AfterRow = memo(function AfterRow({
 	);
 });
 
+/** In the text as it would be: here is one that is not in it, and waits for a decision of its own. */
+export function ApartRow({ item, at }: { item: ReviewItem; at: string }) {
+	const { t, review } = useRuntime();
+	const { before, after } = item.change;
+	return (
+		<button
+			type="button"
+			className="fo-review-apart"
+			data-review-at={at}
+			data-review-place="between"
+			onMouseDown={(e) => e.stopPropagation()}
+			onClick={(e) => {
+				e.stopPropagation();
+				keepPlace(e.currentTarget, () =>
+					review.getShown()?.session.goTo(item.group, false),
+				);
+			}}
+		>
+			<b>{t("review.notIn")}</b>
+			<span>{begins(after ?? before)}</span>
+			<VersionIcons.ChevronDown size={13} />
+		</button>
+	);
+}
+
 /** What stands for a block of the document; what is new next to it does not. */
 const DRAWN =
 	".fo-blk[data-block-id], [data-review-at]:not([data-review-place=between])";
@@ -779,6 +805,78 @@ export function keepPlace(within: HTMLElement, change: () => void) {
 }
 
 /** A press decides on the current one; holding it offers all that are left. */
+/** What to put on a button for a press, and for holding it. */
+interface Press {
+	ref: React.Ref<HTMLButtonElement>;
+	"aria-haspopup"?: "menu";
+	"aria-expanded"?: boolean;
+	onPointerDown(e: React.PointerEvent): void;
+	onPointerUp(): void;
+	onPointerLeave(): void;
+	onPointerCancel(): void;
+	onContextMenu(e: React.MouseEvent): void;
+	onClick(): void;
+}
+
+/** A button that does one thing when pressed, and offers more when held. */
+function HoldMenu({
+	className,
+	enabled,
+	trigger,
+	onPress,
+	children,
+}: {
+	className: string;
+	/** There is more to offer. */
+	enabled: boolean;
+	trigger(press: Press): ReactNode;
+	onPress(): void;
+	children(close: () => void): ReactNode;
+}) {
+	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+	const held = useRef(false);
+	const stop = () => clearTimeout(timer.current);
+	useEffect(() => () => clearTimeout(timer.current), []);
+	return (
+		<Dropdown
+			className={`fo-review-all ${className}`}
+			trigger={({ ref, open, toggle }) => {
+				const offer = () => {
+					stop();
+					held.current = true;
+					if (!open) toggle();
+				};
+				return trigger({
+					ref,
+					"aria-haspopup": enabled ? "menu" : undefined,
+					"aria-expanded": enabled ? open : undefined,
+					onPointerDown: (e) => {
+						held.current = false;
+						stop();
+						if (enabled && !open && e.button === 0)
+							timer.current = setTimeout(offer, HOLD_MS);
+					},
+					onPointerUp: stop,
+					onPointerLeave: stop,
+					onPointerCancel: stop,
+					onContextMenu: (e) => {
+						e.preventDefault();
+						if (enabled) offer();
+					},
+					onClick: () => {
+						// The end of holding it is no press.
+						if (held.current) held.current = false;
+						else if (open) toggle();
+						else onPress();
+					},
+				});
+			}}
+		>
+			{children}
+		</Dropdown>
+	);
+}
+
 function DecideButton({
 	accepted,
 	label,
@@ -791,78 +889,47 @@ function DecideButton({
 	children: ReactNode;
 }) {
 	const { review, t } = useRuntime();
-	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-	const held = useRef(false);
-	const stop = () => clearTimeout(timer.current);
-	useEffect(() => () => clearTimeout(timer.current), []);
 	const many = count > 1;
-	const all = (close: () => void) => {
-		const fitting = accepted ? review.fitting() : count;
-		const rest = count - fitting;
-		return (
-			<MenuItem
-				icon={children}
-				label={t(accepted ? "review.acceptAll" : "review.rejectAll", {
-					count: fitting,
-				})}
-				hint={rest ? t("review.apart", { count: rest }) : undefined}
-				disabled={!fitting}
-				onClick={() => {
-					close();
-					review.decide(accepted, "all");
-				}}
-			/>
-		);
-	};
 	return (
-		<Dropdown
-			className={`fo-review-all is-${accepted ? "accept" : "reject"}`}
-			trigger={({ ref, open, toggle }) => {
-				const offer = () => {
-					stop();
-					held.current = true;
-					if (!open) toggle();
-				};
+		<HoldMenu
+			className={`is-${accepted ? "accept" : "reject"}`}
+			enabled={many}
+			trigger={(press) => (
+				<button
+					{...press}
+					type="button"
+					className={`fo-icon-btn fo-review-${accepted ? "accept" : "reject"}`}
+					title={
+						many
+							? `${label}（${t(accepted ? "review.holdAccept" : "review.holdReject")}）`
+							: label
+					}
+					aria-label={label}
+				>
+					{children}
+				</button>
+			)}
+			onPress={() => review.decide(accepted, null)}
+		>
+			{(close) => {
+				const fitting = accepted ? review.fitting() : count;
+				const rest = count - fitting;
 				return (
-					<button
-						ref={ref}
-						type="button"
-						className={`fo-icon-btn fo-review-${accepted ? "accept" : "reject"}`}
-						title={
-							many
-								? `${label}（${t(accepted ? "review.holdAccept" : "review.holdReject")}）`
-								: label
-						}
-						aria-label={label}
-						aria-haspopup={many ? "menu" : undefined}
-						aria-expanded={many ? open : undefined}
-						onPointerDown={(e) => {
-							held.current = false;
-							stop();
-							if (many && !open && e.button === 0)
-								timer.current = setTimeout(offer, HOLD_MS);
-						}}
-						onPointerUp={stop}
-						onPointerLeave={stop}
-						onPointerCancel={stop}
-						onContextMenu={(e) => {
-							e.preventDefault();
-							if (many) offer();
-						}}
+					<MenuItem
+						icon={children}
+						label={t(accepted ? "review.acceptAll" : "review.rejectAll", {
+							count: fitting,
+						})}
+						hint={rest ? t("review.apart", { count: rest }) : undefined}
+						disabled={!fitting}
 						onClick={() => {
-							// The end of holding it is no press.
-							if (held.current) held.current = false;
-							else if (open) toggle();
-							else review.decide(accepted, null);
+							close();
+							review.decide(accepted, "all");
 						}}
-					>
-						{children}
-					</button>
+					/>
 				);
 			}}
-		>
-			{all}
-		</Dropdown>
+		</HoldMenu>
 	);
 }
 
@@ -898,6 +965,119 @@ function HoldTip() {
 	) : null;
 }
 
+/** Presses that come faster than this are one go. */
+const GO_MS = 4000;
+/** So many are listed one by one. */
+const LISTED = 5;
+
+/** Take back what was decided: a press for the last one, held for more of them. */
+export function BackButton({
+	view,
+	label,
+}: {
+	view: ReviewView;
+	/** In words, where there is room. */
+	label?: string;
+}) {
+	const { review, t } = useRuntime();
+	const { steps } = view;
+	const go = steps.findIndex(
+		(step, i) => !steps[i + 1] || step.at - steps[i + 1].at > GO_MS,
+	);
+	const many = steps.length > 1;
+	const sum = (some: typeof steps) =>
+		some.reduce((all, { count }) => all + count, 0);
+	return (
+		<HoldMenu
+			className="fo-review-steps"
+			enabled={many}
+			trigger={(press) => (
+				<button
+					{...press}
+					type="button"
+					className={`${label ? "" : "fo-icon-btn "}fo-review-back`}
+					disabled={!steps.length}
+					title={
+						many
+							? `${t("review.back")}（${t("review.holdBack")}）`
+							: t("review.back")
+					}
+					aria-label={t("review.back")}
+				>
+					<VersionIcons.Restore size={18} />
+					{label}
+				</button>
+			)}
+			onPress={() => review.takeBack()}
+		>
+			{(close) => {
+				const take = (which: number | { id: number }) => () => {
+					close();
+					review.takeBack(which);
+				};
+				return (
+					<>
+						{go > 0 && go + 1 < steps.length ? (
+							<MenuItem
+								icon={<VersionIcons.Restore size={18} />}
+								label={t("review.backGo", {
+									count: sum(steps.slice(0, go + 1)),
+								})}
+								onClick={take(go + 1)}
+							/>
+						) : null}
+						<MenuItem
+							icon={<VersionIcons.Restore size={18} />}
+							label={t("review.backAll", { count: sum(steps) })}
+							onClick={take(steps.length)}
+						/>
+						<div className="fo-menu-sep" />
+						{steps.slice(0, LISTED).map(({ id, accepted, count, text }) => (
+							<MenuItem
+								key={id}
+								icon={
+									<span
+										className={
+											accepted ? "fo-review-accept" : "fo-review-reject"
+										}
+									>
+										{accepted ? (
+											<VersionIcons.Check size={18} />
+										) : (
+											<VersionIcons.Close size={18} />
+										)}
+									</span>
+								}
+								label={
+									count > 1
+										? t(
+												accepted
+													? "review.acceptedMany"
+													: "review.rejectedMany",
+												{
+													count,
+												},
+											)
+										: text || t("review.oneBlock")
+								}
+								onClick={take({ id })}
+							/>
+						))}
+					</>
+				);
+			}}
+		</HoldMenu>
+	);
+}
+
+/** Says that some stayed as they were decided. */
+const Missed = ({ count }: { count: number }) => {
+	const { t } = useRuntime();
+	return count ? (
+		<output className="fo-review-tip">{t("review.missed", { count })}</output>
+	) : null;
+};
+
 /** What is read is all of them accepted: so that is what there is to decide. */
 function Whole({ view }: { view: ReviewView }) {
 	const { t, options, review } = useRuntime();
@@ -905,6 +1085,7 @@ function Whole({ view }: { view: ReviewView }) {
 	const own = groups.filter(({ set }) => set.id === OWN).length;
 	const count = groups.length;
 	const fitting = outcome?.taken.size ?? 0;
+	const apart = groups.find(({ key }) => !outcome?.taken.has(key));
 	if (options.readOnly || count === own) return null;
 	return (
 		<div
@@ -915,7 +1096,16 @@ function Whole({ view }: { view: ReviewView }) {
 				if (e.key === "Enter" || e.key === " ") e.stopPropagation();
 			}}
 		>
-			{wide ? (
+			{apart ? (
+				<button
+					type="button"
+					className="fo-review-tip fo-review-rest"
+					onClick={() => review.getShown()?.session.goTo(apart.key)}
+				>
+					{t("review.rest", { count: count - fitting })}
+					<VersionIcons.ChevronDown size={13} />
+				</button>
+			) : wide ? (
 				<output className="fo-review-tip">{t("review.wide")}</output>
 			) : null}
 			<button
@@ -960,6 +1150,15 @@ export function Bar({ view }: { view: ReviewView }) {
 			else if (mod && !altKey && key === "Enter") review.accept(shiftKey);
 			else if (mod && !altKey && (key === "Backspace" || key === "Delete"))
 				review.reject(shiftKey);
+			else if (
+				mod &&
+				!altKey &&
+				!shiftKey &&
+				key.toLowerCase() === "z" &&
+				review.getShown()?.session.onlyHere()
+			)
+				// The editor's own undo knows of the document only.
+				review.takeBack();
 			else return;
 			event.preventDefault();
 			event.stopPropagation();
@@ -981,6 +1180,13 @@ export function Bar({ view }: { view: ReviewView }) {
 				if (e.key === "Enter" || e.key === " ") e.stopPropagation();
 			}}
 		>
+			{options.readOnly ? null : (
+				<>
+					{/* Always there: the others must not move under the finger. */}
+					<BackButton view={view} />
+					<span className="fo-review-sep" />
+				</>
+			)}
 			<button
 				type="button"
 				className="fo-icon-btn fo-review-prev"
@@ -1017,7 +1223,11 @@ export function Bar({ view }: { view: ReviewView }) {
 					<DecideButton accepted label={t("review.accept")} count={count}>
 						<VersionIcons.Check size={18} />
 					</DecideButton>
-					{count > 1 && !typing ? <HoldTip /> : null}
+					{view.missed ? (
+						<Missed count={view.missed} />
+					) : count > 1 && !typing ? (
+						<HoldTip />
+					) : null}
 				</>
 			)}
 		</div>

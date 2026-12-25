@@ -1840,7 +1840,9 @@
 	border-radius: 20px;
 	color: var(--ui-ink);
 }
-.folio[data-skin="float-glass"] .fo-review-bar.is-whole button {
+.folio[data-skin="float-glass"]
+	.fo-review-bar.is-whole
+	button:not(.fo-review-tip) {
 	height: 40px;
 	padding-inline: 16px;
 	border-radius: 20px;

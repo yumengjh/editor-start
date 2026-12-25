@@ -147,6 +147,7 @@ export class ReviewHost implements ReviewAPI {
 			count: groups.length,
 			index,
 			conflict: Boolean(groups[index]?.conflict),
+			decided: this.shown.view.steps.length,
 		};
 	}
 
@@ -206,6 +207,11 @@ export class ReviewHost implements ReviewAPI {
 
 	reject(all = false) {
 		this.decide(false, all ? "all" : null);
+	}
+
+	takeBack(which: number | { id: number } = 1) {
+		if (!this.isReadOnly())
+			this.glide(() => this.shown?.session.takeBack(which), which !== 1);
 	}
 
 	/** How many accepting all would take. */
