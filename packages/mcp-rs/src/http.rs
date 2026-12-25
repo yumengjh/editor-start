@@ -48,7 +48,7 @@ use crate::policy::format_date;
 use crate::Json;
 
 /// What every key begins with.
-const KEY_START: &str = "ym_";
+pub(crate) const KEY_START: &str = "ym_";
 /// Longer ones are not ours: no need to hash them.
 const MAX_KEY: usize = 256;
 /// To send a request. A client that stops halfway would hold it for ever.
@@ -1011,7 +1011,7 @@ fn host_listed(headers: &HeaderMap, authority: Option<&str>, listed: &[String]) 
 /// Where a request comes from. Every proxy adds, at the end, who asked it; so
 /// with `proxies` of our own, the last that many entries are true and the first
 /// of these is the client. What stands before them anybody could have written.
-fn address(headers: &HeaderMap, peer: Option<IpAddr>, proxies: usize) -> Option<IpAddr> {
+pub(crate) fn address(headers: &HeaderMap, peer: Option<IpAddr>, proxies: usize) -> Option<IpAddr> {
     if proxies == 0 {
         return peer.map(|peer| peer.to_canonical());
     }

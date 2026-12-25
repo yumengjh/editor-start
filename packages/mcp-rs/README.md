@@ -2,7 +2,7 @@
 
 让 AI agent 通过 [MCP](https://modelcontextprotocol.io/specification/2026-07-28) 读 Yueditor 的文档，并且提出或直接做改动。嵌进已经用 [`yueditor-server`](../server-rs/README.md) 存文档的 Rust 后端，每把密钥有自己的权限；文档端到端加密时也能用。
 
-agent 不用知道自己有没有权限直接改：工具是同一套，回答里写着 `applied`（已经改了）或 `pending`（在等人决定）。OAuth 还没有，见[设计](../../docs/design/2026-12-25-mcp.md)。还没有发布到 crates.io。
+agent 不用知道自己有没有权限直接改：工具是同一套，回答里写着 `applied`（已经改了）或 `pending`（在等人决定）。不能填密钥的平台（claude.ai、ChatGPT）可以走 [OAuth](#oauth)。为什么这样做见[设计](../../docs/design/2026-12-25-mcp.md)。还没有发布到 crates.io。
 
 它不是一个可以直接部署的服务。应用要自己存 agent 的密钥和权限，说明目录里的每一项是什么，决定挂在哪个路径。
 
@@ -153,6 +153,56 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 - 10 分钟内已经直接改了 10 篇别的。
 
 它自己新建、还没有别人动过的，不管哪种权限都直接改。直接改别人的文档之前先留一个版本（同一篇 10 分钟内一次）。
+
+## OAuth
+
+claude.ai、ChatGPT 这类平台不让人填密钥，要自己登录。`yueditor_mcp::oauth` 是一个很小的授权服务器：授权码、PKCE、刷新令牌，别的都没有。
+
+**密码不在网页上输。** 平台打开的网页只显示一个 8 位的连接码；人在应用里（那台设备上有密码）输入它，看到是谁、会跳回哪个域名，再决定给它什么。设备生成一个 `yc_` 开头的秘密，用 `wrapKeysForAgent` 把内容的密钥包在里面交过来，这个秘密就是授权码。以后每次换令牌，密钥都跟着重新包，所以和密钥一样：**服务端存的东西自己打不开**。
+
+```rust
+use yueditor_mcp::oauth::{known, OAuth, Options, Page};
+
+let oauth = OAuth::new(
+    Options {
+        public: "https://notes.example.com".into(), // 对外的地址，后面什么都不带
+        path: "/mcp".into(),
+        name: "我的笔记".into(),
+        proxies: 1,       // 和 http::Options 的一样
+        register: false,  // 要不要接受动态登记，见下面
+        spare: known(),   // 取不到客户端资料时用的备份
+        page,             // fn(&Page) -> String，网页的 HTML
+    },
+    Arc::new(MyLogins),   // 实现 Logins：把令牌的 SHA-256 和包好的密钥存下来
+)?;
+// 让 401 指向它；路由挂在应用的根上，它用 /oauth/ 和 /.well-known/。
+let options = http::Options { resource_metadata: Some(oauth.metadata()), ..Default::default() };
+let app = app.nest("/mcp", endpoint.options(options).router()).merge(oauth.router());
+
+// 应用自己的接口，先认出是哪个用户：
+oauth.find("me", "ABCD-EFGH");                                  // 谁在问；没有就是 None
+oauth.approve("me", "ABCD-EFGH", secret, wrapped, terms)?;      // terms 原样交给 Logins::begin
+oauth.refuse("me", "ABCD-EFGH");
+```
+
+`Host::agent` 收到的哈希可能是密钥的，也可能是访问令牌的（也以 `ym_` 开头）：应用在自己的表里两边都找，令牌要看有没有过期，和当时的 `resource` 是不是现在的 `oauth.resource()`。
+
+| | |
+| --- | --- |
+| 连接码 | 5 分钟，用一次；大小写、空格、短横都不要紧，`o` 当 `0`，`i`、`l` 当 `1` |
+| 授权码 | 点了允许以后 5 分钟，只能试一次；再出现一次，由它得到的令牌全部作废 |
+| 访问令牌 | 1 小时 |
+| 刷新令牌 | 30 天不用作废，每次换新。旧的在 1 分钟内还能再换（回答可能丢了，平台的两台机器可能同时来换），再晚就当成被人复制了，整个登录作废 |
+| 认客户端 | CIMD：`client_id` 是一个 https 地址，去那里取它的资料。只连公网地址、不跟随跳转、最多 16 KB、4 秒，记住 1 小时 |
+| 跳回哪里 | 和资料里写的一字不差；`localhost`、`127.0.0.1`、`[::1]` 不看端口，别的 `http` 和自定义的协议不收 |
+| 同一个地址 | 一分钟 10 次，同时等着的 5 个，多了最早的作废；一共 200 个 |
+| 输错连接码 | 每个用户一分钟 10 次 |
+
+- 网页打不开、参数不对，都写在页面上，**不跳回去**：跳去哪里是对方说的。只有人点了允许或拒绝才跳。
+- `register: true` 打开 `/oauth/register`，给不支持 CIMD 的旧客户端。登记的内容就写在发出去的 `client_id` 里，服务端不存，也不怕有人登记几百万个。谁都能自称是 Claude，所以默认不开；要看的是跳回哪个域名。
+- `Page` 里的名字是对方写的，放进 HTML 前用 `oauth::escape`。
+- 只有 `none` 这一种客户端认证。资料里只写了 `private_key_jwt` 的不收。
+- 连接码会被拿来骗人：对方发起登录，哄人输入他的码。应用在确认时要写明跳回哪里，并提醒“只有你自己刚刚在连接时才输入”。
 
 ## 申请存在哪里
 

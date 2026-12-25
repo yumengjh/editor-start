@@ -13,6 +13,7 @@ pub mod host;
 pub mod http;
 pub mod library;
 pub mod manage;
+pub mod oauth;
 pub mod policy;
 pub mod requests;
 pub mod script;
