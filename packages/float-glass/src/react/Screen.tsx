@@ -92,6 +92,8 @@ export function BottomBar({ children }: { children?: ReactNode }) {
 /** A page that scrolls behind its islands. Its parent has a height. */
 export function Screen(props: {
 	title: string;
+	/** The title is not drawn: only told to those who cannot see the page. */
+	bare?: boolean;
 	/** A line under the title. */
 	note?: string;
 	/** Shows the way back. */
@@ -104,7 +106,9 @@ export function Screen(props: {
 	return (
 		<div className="ui-screen">
 			<main className="ui-scroll">
-				<h1 className="ui-title">{props.title}</h1>
+				<h1 className="ui-title" data-bare={props.bare || undefined}>
+					{props.title}
+				</h1>
 				{props.note ? <p className="ui-title-note">{props.note}</p> : null}
 				{props.children}
 			</main>

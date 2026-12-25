@@ -3,7 +3,7 @@
 把 [`@yumg/yueditor`](../folio/README.md) 的待办变成任务清单：日期、重要、步骤进度、收起已完成。还是原来的待办块，一个块一件事，只是能记更多。
 
 - **没有设置就什么都不多显示**：设了日期、标了重要或有步骤，文字下面才出现一行小字。
-- **日期面板**：今天、明天、下周一、不设日期，加一个月历；手机上从键盘工具栏的按钮处打开，键盘不动或被它顶替（由编辑器的 `keyboardPanels` 决定）。
+- **日期面板**：今天、明天、下周一、不设日期，加一个月历；还能选那天几点提醒。手机上从键盘工具栏的按钮处打开，键盘不动或被它顶替（由编辑器的 `keyboardPanels` 决定）。
 - **步骤**就是缩进在下面的待办，上级显示“2/5”，没有另外的数据。
 - **Markdown 能带走**：写成 Obsidian Tasks 的格式，在别处打开也看得懂。
 - **数据函数**：`@yumg/yuetodo/tasks` 从文档里取出所有待办，用来做跨文档的“今天”“重要”页面，不需要编辑器，也不碰 DOM。
@@ -31,6 +31,7 @@ React 相同：`<FolioEditor plugins={PLUGINS} />`，`PLUGINS` 写在组件外�
 | `hideFinished` | 一开始就收起已完成的待办 | `false` |
 | `stay` | 刚勾上的待办多少毫秒后收起 | 留在原处，到下次打开文档 |
 | `weekStart` | 月历的第一列：`0` 周日，`1` 周一 | 按语言 |
+| `onRemind` | 手动选了提醒时间时调用。提醒由宿主发出，这时去要通知权限正好 | |
 | `buttons` | 在格式工具栏、键盘工具栏和手柄菜单里放“日期”“重要”按钮 | `true` |
 
 ### 在文档里
@@ -38,6 +39,7 @@ React 相同：`<FolioEditor plugins={PLUGINS} />`，`PLUGINS` 写在组件外�
 | 要做的 | 怎么做 |
 | --- | --- |
 | 设日期 | 光标在待办里时点“日期”按钮；已有日期的，直接点文字下面的日期 |
+| 设几点提醒 | 日期面板里点“提醒”，月历换成钟点：先点小时，再点分钟（5 分钟一格）。还没有日期的，设成下一个到这个钟点的日子；已经过了的会标出来；换日期时钟点不变，不设日期就一起去掉 |
 | 标为重要 | 点星形按钮；选中几条时一起标上，全都是重要的时候再点取消 |
 | 直接打字 | 源码模式、导入和粘贴时，行尾的 `📅 2026-12-30`、`⏫` 会读成日期和重要；在所见即所得里打出来的只是文字 |
 | 加步骤 | 在待办下面再写待办，缩进一级。上级的数字只算直接下一级 |
@@ -81,11 +83,13 @@ todo.isHidingFinished(editor); // true
   - [ ] 收拾行李
 ```
 
+设了提醒的，日期前面多一段 `⏰ 2026-12-30 09:30`，是 Obsidian 的 Reminder 插件的写法。读的时候可以只有 `⏰`；它和 `📅` 不是同一天时当作文字，因为这里提醒总在日期那天。
+
 和 Obsidian 的 Tasks 插件写法相同。`⏫`（高）和 `🔺`（最高）都读成重要，写回时用 `⏫`；其他记号（重复、开始日期等）不认识，原样留在文字里。不存在的日期（2 月 30 日）也当作文字。
 
 没有装这个插件的编辑器里，它们就是行尾的几个字，不会丢。
 
-块里的数据是 `props.due`（`"2026-12-30"`，没有时间和时区，在哪台设备上都是同一天）和 `props.important`（`true` 或没有）。
+块里的数据是 `props.due`（`"2026-12-30"`，没有时间和时区，在哪台设备上都是同一天）、`props.time`（`"09:30"`，当地的钟点，没有日期就没有它）和 `props.important`（`true` 或没有）。
 
 服务端没有编辑器时，要先登记一次，Markdown 才会按这个格式转换：
 
@@ -106,17 +110,17 @@ const tasks = collectTasks(editor.getBlocks());
 const today = tasks.filter((task) => !task.checked && isInView(task, "today")).sort(compareTasks);
 ```
 
-每一项是 `{ id, text, checked, due?, important?, steps?, parent? }`，都是普通数据，可以直接存进数据库；`id` 是块的 id，`parent` 是它所属的上级待办。没有文字的待办不算。
+每一项是 `{ id, text, checked, due?, time?, important?, steps?, parent? }`，都是普通数据，可以直接存进数据库；`id` 是块的 id，`parent` 是它所属的上级待办。没有文字的待办不算。
 
 | 函数 | 说明 |
 | --- | --- |
 | `collectTasks(blocks)` | 文档里的全部待办，按出现的顺序 |
 | `isInView(task, view, now?)` | 是否属于一个列表：`today`（到期和过期的）、`important`、`planned`（有日期的）、`all`。步骤自己有日期或重要时才单独出现在前三个里；`all` 里不列步骤 |
-| `compareTasks(a, b)` | 排序：日期早的在前，同一天里重要的在前，没有日期的在最后 |
+| `compareTasks(a, b)` | 排序：日期早的在前，同一天里重要的在前，再按钟点，没有日期的在最后 |
 | `dueGroup(due, now?)` | `overdue` `today` `tomorrow` `week`（7 天内）`later` |
 | `dayLabel(due, { locale, names, now? })` | 显示用的日期：昨天、今天、明天，或“12月30日周三”，不是今年的带年份 |
 | `stepsOf(blocks, index)` | 某个待办的步骤：`{ done, total }` |
-| `today()` `toDay(date)` `fromDay(day)` `addDays(day, n)` `daysBetween(a, b)` `nextMonday(day)` `monthDays(month, weekStart)` `isDay(value)` | 日期计算，按日历算，不受夏令时影响 |
+| `today()` `toDay(date)` `fromDay(day)` `addDays(day, n)` `isTime(value)` `timeNow()` `daysBetween(a, b)` `nextMonday(day)` `monthDays(month, weekStart)` `isDay(value)` | 日期计算，按日历算，不受夏令时影响 |
 
 改一条不在编辑器里的待办，直接改块的 `props` 再存回去；正开着的文档要通过它的编辑器改：`editor.updateBlocks([id], { props: { checked: true } })`。
 
@@ -132,6 +136,6 @@ createEditor(el, { plugins: [todo], messages: { todo: { important: "加星" } } 
 
 ## 没有做的
 
-- 提醒和重复。提醒要靠系统通知，由宿主来做，日期可以用 `collectTasks` 取到。
-- 具体的时间，只有日期。
+- 发出提醒。这要靠系统通知，由宿主来做，日期和钟点可以用 `collectTasks` 取到。
+- 重复的待办，做完自动排下一次。
 - 只在完整编辑器里可用，模块化入口（`@yumg/yueditor/modular`）没有插件。

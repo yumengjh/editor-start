@@ -19,6 +19,7 @@ import {
 	isTodo,
 	stepsOf,
 	type TodoBlock,
+	timeOf,
 } from "./tasks";
 
 const NAME = "todo";
@@ -37,6 +38,11 @@ export interface TodoPluginOptions {
 	weekStart?: 0 | 1;
 	/** Offer the date and the star on the toolbars and in the block's menu. Default true. */
 	buttons?: boolean;
+	/**
+	 * A time was chosen by hand. Only the host can remind of it: the moment to
+	 * ask for what it needs, such as leave to send notifications.
+	 */
+	onRemind?(): void;
 }
 
 /** What one editor shows of its finished to-dos. */
@@ -64,6 +70,7 @@ export function todoPlugin(options: TodoPluginOptions = {}) {
 		stay = Number.POSITIVE_INFINITY,
 		weekStart,
 		buttons = true,
+		onRemind,
 	} = options;
 	/** By their store: the editor a host holds is not the object plugins get. */
 	const states = new WeakMap<object, State>();
@@ -126,6 +133,7 @@ export function todoPlugin(options: TodoPluginOptions = {}) {
 			const draw = ({ block, editor, readOnly, openPanel }: SlotContext) => {
 				const { t } = editor;
 				const due = dueOf(block);
+				const time = timeOf(block);
 				const { done, total } = progress(editor, block);
 				const parts: HTMLElement[] = [];
 				if (total) {
@@ -138,8 +146,8 @@ export function todoPlugin(options: TodoPluginOptions = {}) {
 					const date = make(
 						"button",
 						"yt-due",
-						makeIcon(icons.calendar),
-						labelOf(editor, due),
+						makeIcon(time ? icons.bell : icons.calendar),
+						time ? `${labelOf(editor, due)} ${time}` : labelOf(editor, due),
 					);
 					const group = dueGroup(due);
 					if (!isDone(block)) date.dataset.when = group;
@@ -248,7 +256,7 @@ export function todoPlugin(options: TodoPluginOptions = {}) {
 				]
 			: [],
 		panels: {
-			[PANEL]: { title: "todo.due", render: datePanel(weekStart) },
+			[PANEL]: { title: "todo.due", render: datePanel(weekStart, onRemind) },
 		} as Record<
 			string,
 			{

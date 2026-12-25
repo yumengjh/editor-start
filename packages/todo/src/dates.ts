@@ -20,6 +20,14 @@ export function fromDay(day: unknown): Date | null {
 
 export const isDay = (day: unknown): day is string => fromDay(day) !== null;
 
+/** A time on that day as "09:30", by the clock wherever one is. */
+export const isTime = (time: unknown): time is string =>
+	typeof time === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
+
+/** The time it is, as "09:30". */
+export const timeNow = (date = new Date()) =>
+	`${two(date.getHours())}:${two(date.getMinutes())}`;
+
 export function addDays(day: string, days: number): string {
 	const date = fromDay(day);
 	if (!date) return day;

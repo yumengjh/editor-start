@@ -2,7 +2,7 @@
  * The to-dos of a document as data: for lists across documents, reminders,
  * counts. No editor and no page needed.
  */
-import { daysBetween, isDay, today } from "./dates";
+import { daysBetween, isDay, isTime, today } from "./dates";
 
 export {
 	addDays,
@@ -10,8 +10,10 @@ export {
 	daysBetween,
 	fromDay,
 	isDay,
+	isTime,
 	monthDays,
 	nextMonday,
+	timeNow,
 	toDay,
 	today,
 } from "./dates";
@@ -31,6 +33,8 @@ export interface Task {
 	checked: boolean;
 	/** "2026-12-30" */
 	due?: string;
+	/** "09:30" on that day, to be reminded at. Never without a day. */
+	time?: string;
 	important?: boolean;
 	/** The to-dos right beneath it, if it has any. */
 	steps?: { done: number; total: number };
@@ -43,6 +47,9 @@ export const isDone = (block: TodoBlock) => Boolean(block.props.checked);
 export const levelOf = (block: TodoBlock) => Number(block.props.indent) || 0;
 export const dueOf = (block: TodoBlock) =>
 	isDay(block.props.due) ? block.props.due : undefined;
+/** A time belongs to a day: without one there is none. */
+export const timeOf = (block: TodoBlock) =>
+	dueOf(block) && isTime(block.props.time) ? block.props.time : undefined;
 export const isImportant = (block: TodoBlock) => block.props.important === true;
 
 /** The index after the last block that is indented beneath the one at `index`. */
@@ -88,12 +95,14 @@ export function collectTasks(blocks: readonly TodoBlock[]): Task[] {
 		const parent = above[above.length - 1]?.id;
 		above.push({ id: block.id, level });
 		const due = dueOf(block);
+		const time = timeOf(block);
 		const steps = stepsOf(blocks, index);
 		tasks.push({
 			id: block.id,
 			text,
 			checked: isDone(block),
 			...(due && { due }),
+			...(time && { time }),
 			...(isImportant(block) && { important: true }),
 			...(steps.total && { steps }),
 			...(parent && { parent }),
@@ -128,10 +137,11 @@ export function isInView(task: Task, view: TaskView, now = today()): boolean {
 	return !task.parent;
 }
 
-/** By date, the important ones of a day first; without a date last. */
+/** By date; of a day the important ones first, then by time. Without a date last. */
 export function compareTasks(a: Task, b: Task): number {
 	return (
 		(a.due ?? "9999").localeCompare(b.due ?? "9999") ||
-		Number(b.important ?? false) - Number(a.important ?? false)
+		Number(b.important ?? false) - Number(a.important ?? false) ||
+		(a.time ?? "99").localeCompare(b.time ?? "99")
 	);
 }

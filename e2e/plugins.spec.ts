@@ -484,6 +484,71 @@ test.describe("on a phone", () => {
 		expect(await focused(page)).toBe("b");
 	});
 
+	test("a time is chosen in the month's place, and goes with the date", async ({
+		page,
+	}) => {
+		await open(
+			page,
+			"- [ ] a\n",
+			`{ plugins: [todoPlugin({ onRemind: () => { window.asked = (window.asked ?? 0) + 1; } })], keyboardPanels: "popover" }`,
+		);
+		await rich(page).tap();
+		await keyboard(page);
+		await button(page, "日期").tap();
+		const panel = page.getByRole("dialog", { name: "日期" });
+		const over = page.locator(".fo-dock-popover[data-open]");
+		await panel.getByRole("button", { name: /^明天/ }).tap();
+		await button(page, "日期").tap();
+		await panel.getByRole("button", { name: "提醒", exact: true }).tap();
+		await panel.getByRole("button", { name: "14:00", exact: true }).tap();
+		await panel.getByRole("button", { name: "14:35", exact: true }).tap();
+		await expect(panel.locator(".yt-month")).toHaveText("明天 14:35");
+		await expect
+			.poll(() => over.evaluate((el) => el.scrollHeight - el.clientHeight))
+			.toBeLessThanOrEqual(1);
+		expect(await focused(page)).toBe("a");
+		expect(await run(page, (w) => w.asked)).toBe(2);
+		await expect(page.locator(".yt-due")).toHaveText("明天 14:35");
+		expect(await markdown(page)).toBe(
+			`- [ ] a ⏰ ${day(1)} 14:35 📅 ${day(1)}\n`,
+		);
+		// Another day keeps the time; no day takes it away.
+		await panel.getByRole("button", { name: "日期" }).tap();
+		await panel.getByRole("button", { name: /^今天/ }).tap();
+		expect(await markdown(page)).toBe(
+			`- [ ] a ⏰ ${day(0)} 14:35 📅 ${day(0)}\n`,
+		);
+		await button(page, "日期").tap();
+		await panel.getByRole("button", { name: "不设日期" }).tap();
+		expect(await markdown(page)).toBe("- [ ] a\n");
+	});
+
+	test("a time without a day is for the next time it is that late", async ({
+		page,
+	}) => {
+		await page.clock.setFixedTime(new Date(2026, 11, 30, 10, 20));
+		await open(page, "- [ ] a\n", `{ plugins: [todoPlugin()] }`);
+		await rich(page).tap();
+		await keyboard(page);
+		await button(page, "日期").tap();
+		const panel = page.getByRole("dialog", { name: "日期" });
+		await panel.getByRole("button", { name: "提醒", exact: true }).tap();
+		await panel.getByRole("button", { name: "09:00", exact: true }).first().tap();
+		expect(await markdown(page)).toBe(
+			"- [ ] a ⏰ 2026-12-31 09:00 📅 2026-12-31\n",
+		);
+		// Ten is over, a quarter to eleven is not: the hour is tapped first.
+		await panel.getByRole("button", { name: "10:00", exact: true }).tap();
+		expect(await markdown(page)).toContain("2026-12-31 10:00");
+		await panel.getByRole("button", { name: "10:45", exact: true }).tap();
+		expect(await markdown(page)).toBe(
+			"- [ ] a ⏰ 2026-12-30 10:45 📅 2026-12-30\n",
+		);
+		await panel.getByRole("button", { name: "不提醒" }).tap();
+		expect(await markdown(page)).toBe("- [ ] a 📅 2026-12-30\n");
+		await expect(panel.locator(".yt-day").first()).toBeVisible();
+	});
+
 	test("selected to-dos get one date in one step", async ({ page }) => {
 		await open(page, "- [ ] a\n- [ ] b\n\nc\n", TODO);
 		await run(page, (w) => w.a.selectAll());

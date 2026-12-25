@@ -50,6 +50,36 @@ describe("Markdown", () => {
 		expect(serializeMarkdown([block])).toBe(source);
 	});
 
+	it("writes a time as the Reminder plugin of Obsidian does", () => {
+		const source =
+			"- [ ] Water the plants ⏰ 2026-12-30 09:30 📅 2026-12-30 ⏫\n";
+		const [block] = parseMarkdown(source);
+		expect(text(block)).toBe("Water the plants");
+		expect(block.props).toMatchObject({ due: "2026-12-30", time: "09:30" });
+		expect(serializeMarkdown([block])).toBe(source);
+	});
+
+	it("reads a time without its date, and in any order", () => {
+		for (const source of [
+			"- [ ] a ⏰ 2026-12-30 09:30\n",
+			"- [ ] a 📅 2026-12-30 ⏰ 2026-12-30 09:30\n",
+		])
+			expect(serializeMarkdown(parseMarkdown(source))).toBe(
+				"- [ ] a ⏰ 2026-12-30 09:30 📅 2026-12-30\n",
+			);
+	});
+
+	it("leaves a time that is none, or on another day", () => {
+		for (const source of [
+			"- [ ] a ⏰ 2026-12-30 24:30\n",
+			"- [ ] a ⏰ 2026-12-29 09:30 📅 2026-12-30\n",
+		]) {
+			const [block] = parseMarkdown(source);
+			expect(block.props.time).toBeUndefined();
+			expect(serializeMarkdown([block])).toBe(source);
+		}
+	});
+
 	it("leaves what is no date, is code, or is no to-do", () => {
 		for (const source of [
 			"- [ ] a 📅 2026-02-30\n",

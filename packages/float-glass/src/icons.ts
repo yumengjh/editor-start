@@ -55,6 +55,8 @@ export const icons = {
 	list: '<path d="M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01"/>',
 	calendar:
 		'<path d="M4 10h16M8 3.5v3M16 3.5v3M6 5h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/>',
+	/** At a time that was chosen. */
+	bell: '<path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.3 1.3H5.2z"/><path d="M10.3 20.3h3.4M12 5.5V3.8"/>',
 	select:
 		'<circle cx="12" cy="12" r="8.3"/><path d="m8.5 12.3 2.5 2.5 4.6-5.3"/>',
 	image:
