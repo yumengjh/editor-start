@@ -360,6 +360,21 @@ async fn at_once_and_only_what_it_is_about() {
     assert!(done.iter().all(|it| it.props["about"] == "done" && it.props["by"] == "生活助手"));
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn decided_in_part() {
+    let server = Server::new(ask()).await;
+    let edits = json!([{ "old": "旅行计划", "new": "去京都" }, { "old": "很长的一段，压缩以后更小。", "new": "短。", "all": true }]);
+    let said = server.ok("edit_note", json!({ "id": "n1", "why": "日期定了", "edits": edits })).await;
+    server.decide(text(&said["request"]), "decisions", json!({ "c1": { "accepted": true } }));
+    let all = server.ok("get_requests", json!({ "waiting": true })).await;
+    let it = &all["requests"][0];
+    assert_eq!(it["status"], "partly_decided");
+    assert_eq!(
+        (&it["changes"][0]["status"], &it["changes"][1]["status"]),
+        (&json!("accepted"), &json!("pending"))
+    );
+}
+
 #[tokio::test]
 async fn asked_for_and_decided() {
     let server = Server::new(ask()).await;

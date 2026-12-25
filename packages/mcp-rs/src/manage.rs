@@ -7,7 +7,7 @@ use crate::change::{brief, files_in, too_much, Body, Outcome, Wish, BUSY};
 use crate::host::{Info, Kind};
 use crate::library::{versions_of, Document, Item, Stand};
 use crate::policy::{Action, Decision, Place};
-use crate::requests::{About, Request};
+use crate::requests::{About, Request, Status};
 use crate::view::{said, Doc, Told, View};
 use crate::write::{new_id, NewItem};
 use crate::Json;
@@ -458,6 +458,8 @@ pub fn told(request: &Request, now: i64) -> Json {
                 Some(true) if decision["edited"] == true => "accepted_with_changes",
                 Some(true) => "accepted",
                 Some(false) => "rejected",
+                // The word for all of it would say too much about this one.
+                None if status == Status::Partly => Status::Pending.as_str(),
                 None => status.as_str(),
             };
             one["status"] = word.into();
