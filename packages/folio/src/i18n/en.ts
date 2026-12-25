@@ -428,8 +428,9 @@ export const en = {
 			here: "Will move here",
 		},
 		changed:
-			"Conflict: this was edited since. In the frame it is above as it is now; accepting takes the text below it",
+			"Conflict: this was edited since. Accepting takes the text marked “Change to”",
 		changedRemoval: "Would remove what is above, which was edited since",
+		side: { now: "Now", becomes: "Change to", removed: "Remove" },
 		gone: "Conflict: this was removed since; accepting brings it back, changed",
 		over: "Back to writing, nothing is marked",
 		me: "Me",

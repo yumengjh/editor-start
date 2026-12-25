@@ -191,6 +191,32 @@ test("words written since are never replaced along with all the others", async (
 	expect(Math.abs(frame[0].left - frame[1].left)).toBeLessThan(1);
 	expect(Math.abs(frame[0].right - frame[1].right)).toBeLessThan(1);
 	expect(frame[1].top - frame[0].bottom).toBeLessThanOrEqual(0.5);
+	// It is written on each which one it is, and covers none of the text.
+	const sides = page.locator(".fo-review-side");
+	await expect(sides).toHaveText(["Now", "Change to"]);
+	const over = await sides.evaluateAll((all) =>
+		all.map((side) => {
+			const of = side.closest(".fo-blk, .fo-review-row")!;
+			const words = document.createRange();
+			words.selectNodeContents(of.querySelector(".fo-rich")!);
+			const [tag, box] = [side.getBoundingClientRect(), of.getBoundingClientRect()];
+			return { covers: tag.bottom - words.getBoundingClientRect().top, out: box.top - tag.top };
+		}),
+	);
+	for (const { covers, out } of over) {
+		expect(covers).toBeLessThan(2);
+		expect(out).toBeGreaterThan(5);
+	}
+	// And a line in the margin goes from the one to the other.
+	const joins = page.locator(".fo-review-joins path");
+	await expect(joins).toHaveAttribute("d", /^M[\d.-]+ [\d.-]+V[\d.-]+(M[\d.-]+ [\d.-]+H[\d.-]+){2}$/);
+	const boxOf = (of: Locator) => of.evaluate((element) => element.getBoundingClientRect().toJSON());
+	const [line, now, then] = [await boxOf(joins), await boxOf(held), await boxOf(conflict)];
+	expect(line.y).toBeGreaterThan(now.y);
+	expect(line.y).toBeLessThan(now.y + now.height);
+	expect(line.y + line.height).toBeGreaterThan(then.y);
+	expect(line.y + line.height).toBeLessThan(then.y + then.height);
+	expect(Math.abs(line.x + line.width - then.x)).toBeLessThan(2);
 	await run(page, (w) => w.a.review.accept(true));
 	expect(await markdown(page)).toContain("next month, I asked");
 	expect(await markdown(page)).toContain("Invite everyone");
@@ -589,6 +615,27 @@ test.describe("on a phone", () => {
 		expect(await markdown(page)).toContain("on Friday");
 	});
 
+	test("the line that joins several places has room of its own in the margin", async ({
+		page,
+	}) => {
+		await open(page, Array.from({ length: 8 }, (_, i) => `Line ${i}.`).join("\n\n"));
+		const x = (await text(page, "Line 1.").boundingBox())!.x;
+		await page.evaluate(
+			`window.propose((b) => { for (const i of [1, 5]) b[i].content = [{ text: "Now on Sunday " + i }]; b[3].content = [{ text: "By itself" }]; }, {}, "one", { group: "day" })`,
+		);
+		await expect(page.locator(".fo-review-joins path")).toHaveAttribute("d", /H/);
+		const at = await page.evaluate(() => {
+			const left = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().left;
+			const mark = document.createRange();
+			mark.selectNodeContents(document.querySelector(".fo-review-row .fo-versions-mark")!);
+			return { line: left(".fo-review-joins path"), mark: mark.getBoundingClientRect().left, row: left(".fo-review-row"), text: left(".fo-review-row .fo-rich") };
+		});
+		expect(at.line).toBeGreaterThanOrEqual(2);
+		expect(at.mark).toBeGreaterThan(at.line + 1);
+		expect(at.row).toBeGreaterThan(at.mark + 5);
+		expect(at.text).toBeCloseTo(x, 0);
+	});
+
 	test("what is said is above the bar, and above the toolbar while one writes", async ({
 		page,
 	}) => {
@@ -929,6 +976,19 @@ test("changes in several places are decided together", async ({ page }) => {
 	// The two next to each other are one place.
 	const tag = page.locator(".fo-review-together");
 	await expect(tag).toHaveText("Decided together 1 / 3");
+	// They are joined in the margin: out of each frame, and down to the next.
+	const joins = page.locator(".fo-review-joins path");
+	await expect(joins).toHaveAttribute("d", /^M[\d.-]+ [\d.-]+V[\d.-]+M[\d.-]+ [\d.-]+H[\d.-]+/);
+	const line = await joins.evaluate((path) => {
+		const box = path.getBoundingClientRect();
+		const row = document.querySelector(".fo-review-row.is-current")!.getBoundingClientRect();
+		return { out: row.left - box.left, gap: box.right - row.left, top: box.top - row.top, height: box.height, row: row.height };
+	});
+	expect(line.out).toBeGreaterThan(8);
+	expect(Math.abs(line.gap)).toBeLessThan(2);
+	expect(line.top).toBeGreaterThan(0);
+	expect(line.top).toBeLessThan(line.row);
+	expect(line.height).toBeGreaterThan(300);
 	await expect(page.locator(".fo-review-row.is-current")).toHaveCount(4);
 	await expect(page.locator(".fo-review-why")).toHaveCount(1);
 	const at = (i: number) => rows(page).filter({ hasText: `Now on Sunday ${i}` });
@@ -1479,7 +1539,7 @@ test.describe("writing in what is proposed", () => {
 				return window.a.review.show([set]);
 			})`);
 		const cards = (page: Page) => page.locator(".fo-review-card:visible");
-		const ties = (page: Page) => page.locator(".fo-review-ties path:not([d=''])");
+		const ties = (page: Page) => page.locator(".fo-review-ties:not(.fo-review-joins) path:not([d=''])");
 		const top = async (at: Locator) => (await at.boundingBox())!.y;
 
 		test("all reasons are beside the text, each with a line to its change", async ({ page }) => {

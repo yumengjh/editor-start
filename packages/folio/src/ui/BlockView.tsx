@@ -219,6 +219,11 @@ function BlockViewImpl({
 			{under}
 			{text ? null : slot("below", slotProps)}
 			{live ? slot("after", slotProps) : null}
+			{held ? (
+				<span className="fo-review-side" contentEditable={false}>
+					{t("review.side.now")}
+				</span>
+			) : null}
 			{coming ? <Coming coming={coming} /> : null}
 		</div>
 	);

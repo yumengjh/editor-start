@@ -273,6 +273,13 @@ export const Row = memo(function Row({
 			}}
 		>
 			<Mark item={item} leaves={goes} />
+			{held ? (
+				<span className={`fo-review-side${held === "below" ? " is-new" : ""}`}>
+					{t(
+						`review.side.${held !== "below" ? "now" : change.after ? "becomes" : "removed"}`,
+					)}
+				</span>
+			) : null}
 			{body ? (
 				<div className="fo-versions-row-body">
 					<RuntimeContext.Provider value={shadowRuntime(runtime)}>
@@ -519,7 +526,7 @@ export function MoveLine({ view }: { view: ReviewView }) {
 					window.innerWidth,
 				window.innerWidth,
 			);
-			const out = Math.max(5, Math.min(18, edge - right - 1));
+			const out = Math.max(5, Math.min(18, edge - right - 4));
 			const start = y(from, !down);
 			const end = y(to, Boolean(down));
 			const turn = Math.min(out, 8, Math.abs(end - start) / 2);

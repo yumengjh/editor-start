@@ -5182,8 +5182,15 @@ button.fo-code-lang[aria-expanded="true"] {
 /* Proposed changes, in the text (ui/review). The text stays where it is when
    they are shown: the row reaches out into the margin instead. */
 .fo-review-row {
-	margin: 2px -0.5rem;
-	padding-inline: 0.5rem;
+	margin: 2px calc(-1 * var(--fo-review-ledge, 0.5rem));
+	padding-inline: var(--fo-review-ledge, 0.5rem);
+}
+/* The margin is small there, and has the marks and the lines in it: the frames
+   keep closer to the text, which stays where it is. */
+@media (max-width: 640px) {
+	.fo-blocks {
+		--fo-review-ledge: 0.25rem;
+	}
 }
 .fo-review-row.is-current {
 	outline: none;
@@ -5223,7 +5230,7 @@ button.fo-code-lang[aria-expanded="true"] {
 }
 .fo-review-on {
 	position: absolute;
-	inset: -1px -0.5rem;
+	inset: -1px calc(-1 * var(--fo-review-ledge, 0.5rem));
 	pointer-events: none;
 }
 [data-review-writing="whole"] > .fo-review-on {
@@ -5403,6 +5410,11 @@ button.fo-code-lang[aria-expanded="true"] {
 	stroke: var(--fo-primary);
 	stroke-width: 1.5px;
 	stroke-opacity: 1;
+}
+/* As the frames it goes out from. */
+.fo-review-joins .is-current {
+	stroke-linecap: square;
+	opacity: 0.7;
 }
 .fo-review-card {
 	box-sizing: border-box;
@@ -5708,7 +5720,7 @@ button.fo-code-lang[aria-expanded="true"] {
 .fo-blk[data-review-held]::before {
 	content: "";
 	position: absolute;
-	inset: -1px -0.5rem -2px;
+	inset: -1px calc(-1 * var(--fo-review-ledge, 0.5rem)) -2px;
 	z-index: 1;
 	width: auto;
 	border: 0;
@@ -5743,6 +5755,50 @@ button.fo-code-lang[aria-expanded="true"] {
 .fo-review-row[data-review-held="below"] {
 	border-start-start-radius: 0;
 	border-start-end-radius: 0;
+}
+/* Which of the two it is, on the line of the frame, with a little room for it. */
+:is(.fo-blk:not(.fo-blk-heading), .fo-review-row):is(
+		[data-review-held="current"],
+		[data-review-held="also"]
+	) {
+	margin-top: 0.625rem;
+	padding-top: 0.3125rem;
+}
+.fo-blk:not(.fo-blk-heading):is(
+		[data-review-held="current"],
+		[data-review-held="also"]
+	)
+	> .fo-blk-gutter {
+	margin-top: 0.3125rem;
+}
+.fo-review-row[data-review-held="below"] {
+	margin-top: 2px;
+	padding-top: 0.4375rem;
+}
+.fo-review-row[data-review-held="below"] > .fo-versions-mark {
+	top: 0.6875rem;
+}
+.fo-review-side {
+	position: absolute;
+	top: -0.5rem;
+	left: 0;
+	z-index: 2;
+	padding: 0 0.375rem;
+	border-radius: 0.5rem;
+	background: linear-gradient(var(--fo-bg-2), var(--fo-bg-2)) var(--fo-bg);
+	color: var(--fo-text-2);
+	font: 500 0.6875rem / 0.9375rem var(--fo-font-sans);
+	white-space: nowrap;
+	pointer-events: none;
+	user-select: none;
+}
+.fo-review-side.is-new {
+	background: linear-gradient(var(--fo-ver-mod-bg), var(--fo-ver-mod-bg))
+		var(--fo-bg);
+	color: var(--fo-ver-mod);
+}
+.fo-review-row > .fo-review-side {
+	left: var(--fo-review-ledge, 0.5rem);
 }
 /* The text as it would be: the same marks, on what would be new. */
 .fo-review-after {
@@ -5799,9 +5855,9 @@ button.fo-code-lang[aria-expanded="true"] {
 	--ring-bg: var(--fo-ver-mod-bg);
 	position: absolute;
 	top: -4px;
-	left: -0.5rem;
+	left: calc(-1 * var(--fo-review-ledge, 0.5rem));
 	z-index: 1;
-	width: calc(100% + 1rem);
+	width: calc(100% + 2 * var(--fo-review-ledge, 0.5rem));
 	height: calc(100% + 8px);
 	overflow: visible;
 	pointer-events: none;

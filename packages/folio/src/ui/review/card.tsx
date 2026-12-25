@@ -483,6 +483,9 @@ const useWriting = (view: ReviewView) => {
 /** Not while it is dragged by what one can press or write in. */
 const HELD = "button, input";
 
+/** So far a row reaches out of the text. */
+const LEDGE = 10;
+
 /** Between two cards. */
 const APART = 8;
 
@@ -618,6 +621,94 @@ function aboutAll(view: ReviewView, all: boolean): About[] {
 	return out;
 }
 
+/** Left of the marks in the margin; nearer where the margin is small, as on a phone. */
+const OUT = 20;
+
+/** The text a change conflicts with, right above the row of the change. */
+function above(row: HTMLElement | null | undefined): HTMLElement | null {
+	const block = row?.previousElementSibling;
+	return row?.dataset.reviewHeld === "below" && block instanceof HTMLElement
+		? block
+		: null;
+}
+
+/**
+ * The places that are decided on together may be far apart: out of each frame
+ * goes a short line to the left, and one down the margin joins them. The two
+ * texts of a conflict, to choose from, are joined in the same way.
+ */
+function Together({ view }: { view: ReviewView }) {
+	const { store } = useRuntime();
+	const ref = useRef<SVGSVGElement>(null);
+	const group = view.groups[view.index];
+	const latest = useRef(group);
+	latest.current = group;
+	const listOf = () =>
+		ref.current
+			?.closest(".fo-review-beside")
+			?.parentElement?.querySelector<HTMLElement>(".fo-blocks") ?? null;
+	const lay = () => {
+		const line = ref.current?.firstElementChild;
+		const list = listOf();
+		const { current: now } = latest;
+		if (!ref.current || !line || !list) return;
+		const find = rowsIn(list);
+		const places: { item: ReviewItem; row?: HTMLElement | null }[] = (
+			now?.runs ?? []
+		).map((item) => ({ item, row: find(item, false) }));
+		// Among several places the line is about those.
+		if (places.length === 1) {
+			const [{ item, row }] = places;
+			const block = above(row);
+			if (block) places.unshift({ item, row: block });
+		}
+		if (places.length < 2) return line.setAttribute("d", "");
+		const origin = ref.current.getBoundingClientRect();
+		const all = list.getBoundingClientRect();
+		const drawn = list.querySelector<HTMLElement>(".fo-blk[data-block-id]");
+		const first = store.indexOf(drawn?.dataset.blockId ?? "");
+		/** Where the frames begin. */
+		let left: number | null = null;
+		const ends = places.map(({ item, row }) => {
+			if (!row) {
+				// A long text is only drawn where one is: the line goes on that way.
+				const above = store.indexOf(item.at) < first;
+				return { y: (above ? all.top : all.bottom) - origin.top, row: false };
+			}
+			const box = row.getBoundingClientRect();
+			// The frame of a row is as wide as the row; that of a block is wider.
+			if (row.matches(".fo-review-row")) left ??= box.left;
+			// Below the mark, which is at the first line.
+			const y = Math.min(box.top + 31, box.bottom - 7) - origin.top;
+			return { y: Math.round(y) + 0.5, row: true };
+		});
+		const from = left ?? all.left - LEDGE;
+		const port =
+			list.closest("[data-scroller]")?.getBoundingClientRect().left ?? 0;
+		const x = Math.round(Math.max(from - OUT, port + 3) - origin.left) + 0.5;
+		const top = Math.min(...ends.map(({ y }) => y));
+		const bottom = Math.max(...ends.map(({ y }) => y));
+		const edge = from - origin.left;
+		line.setAttribute(
+			"d",
+			`M${x} ${top}V${bottom}${ends
+				.filter(({ row }) => row)
+				.map(({ y }) => `M${x} ${y}H${edge}`)
+				.join("")}`,
+		);
+	};
+	useFollow(listOf, lay);
+	return (
+		<svg
+			ref={ref}
+			className="fo-review-ties fo-review-joins"
+			aria-hidden="true"
+		>
+			<path className="is-current" />
+		</svg>
+	);
+}
+
 /** The cards beside their changes, each with a line to it. */
 export function Beside({ view }: { view: ReviewView }) {
 	const { options, review } = useRuntime();
@@ -639,7 +730,11 @@ export function Beside({ view }: { view: ReviewView }) {
 		const all = list.getBoundingClientRect();
 		const find = rowsIn(list);
 		const elements = [...anchor.querySelectorAll<HTMLElement>("[data-card]")];
-		const lines = [...anchor.querySelectorAll<SVGPathElement>("path")];
+		const lines = [
+			...anchor.querySelectorAll<SVGPathElement>(
+				".fo-review-ties:not(.fo-review-joins) path",
+			),
+		];
 		const placed = latest.current.flatMap((about, i) => {
 			const element = elements[i];
 			const line = lines[i];
@@ -721,6 +816,7 @@ export function Beside({ view }: { view: ReviewView }) {
 	useFollow(listOf, lay);
 	return (
 		<div ref={ref} className="fo-review-beside">
+			<Together view={view} />
 			<svg className="fo-review-ties" aria-hidden="true">
 				{cards.map(({ item, current }) => (
 					<path key={item.key} className={current ? "is-current" : undefined} />
