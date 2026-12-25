@@ -13,7 +13,6 @@ import {
 	tableLayout,
 } from "../../model/table";
 import type { Block, Run } from "../../model/types";
-import { tableRows } from "../../versions/canonical";
 import {
 	type BlockDiff,
 	diffBlock,
@@ -21,9 +20,9 @@ import {
 	type InlineEdit,
 	type LineEdit,
 	likeness,
-	type TableDiff,
 	type TextEdit,
 } from "../../versions/inlineDiff";
+import { tableGrid } from "../../versions/tableGrid";
 import { BlockView } from "../BlockView";
 import { useT } from "../context";
 import { useLooks } from "../domView";
@@ -319,66 +318,59 @@ function CodeDiff({
 function TableDiffView({
 	before,
 	after,
-	diff,
 	side,
 }: {
 	before: Block;
 	after: Block;
-	diff: TableDiff;
 	side: DiffSide;
 }) {
-	const beforeRows = tableRows(before) ?? [];
-	const afterRows = tableRows(after) ?? [];
-	const props = (side === "base" ? before : after).props as TableProps;
+	const base = side === "base";
+	const props = (base ? before : after).props as TableProps;
 	const layout = tableLayout(props);
-	const changes = new Map(
-		diff.cells.map((cell) => [`${cell.row}:${cell.column}`, cell]),
-	);
-	const rowCount = Math.max(diff.rows.before, diff.rows.after);
-	const columnCount = Math.max(diff.columns.before, diff.columns.after);
-	const rows = [];
-	for (let r = 0; r < rowCount; r++) {
-		const cells = [];
-		for (let c = 0; c < columnCount; c++) {
-			if (layout.covered(r, c)) continue;
-			const change = changes.get(`${r}:${c}`);
-			let html: string;
+	const grid = useMemo(() => tableGrid(before, after), [before, after]);
+	const rows = grid.rows.map((row, r) => {
+		// Where it is in the table whose colors and merged cells are shown.
+		const y = base ? row.before : row.after;
+		const Cell = (row.after ?? row.before) === 0 ? "th" : "td";
+		const cells = grid.columns.map((column, c) => {
+			const x = base ? column.before : column.after;
+			const placed = y !== null && x !== null;
+			if (placed && layout.covered(y, x)) return null;
+			const cell = grid.cells[r][c];
+			let html = "";
 			let className: string | undefined;
-			if (change?.kind === "added") {
-				html = side === "base" ? "" : runsToHtml(change.after);
-				className = side === "base" ? "is-empty" : "is-added";
-			} else if (change?.kind === "removed") {
-				html = side === "target" ? "" : runsToHtml(change.before);
-				className = side === "target" ? "is-empty" : "is-removed";
-			} else if (change?.kind === "modified") {
-				html = inlineDiffHtml(change.edits, side);
+			if (cell.kind === "modified") {
+				html = inlineDiffHtml(cell.edits, side);
 				className = "is-modified";
-			} else
-				html = runsToHtml(
-					(side === "base" ? beforeRows : afterRows)[r]?.[c] ??
-						afterRows[r]?.[c] ??
-						beforeRows[r]?.[c] ??
-						[],
-				);
-			const Cell = r === 0 ? "th" : "td";
-			cells.push(
+			} else if (cell.kind === "equal") html = runsToHtml(cell.runs);
+			else if (cell.kind === "none") className = "is-empty";
+			else {
+				const hidden = cell.kind === "added" ? base : side === "target";
+				if (!hidden) html = runsToHtml(cell.runs);
+				className = hidden ? "is-empty" : `is-${cell.kind}`;
+			}
+			const { rows, cols } = placed ? layout.span(y, x) : { rows: 1, cols: 1 };
+			return (
 				<Cell
+					// biome-ignore lint/suspicious/noArrayIndexKey: cells are positional
 					key={c}
 					className={className}
-					rowSpan={layout.span(r, c).rows}
-					colSpan={layout.span(r, c).cols}
-					data-shaded={layout.shaded(r, c) ? "" : undefined}
+					rowSpan={rows}
+					colSpan={cols}
+					data-shaded={placed && layout.shaded(y, x) ? "" : undefined}
 					// What changed has the color that says so.
 					style={{
-						backgroundColor: className ? undefined : layout.fill(r, c),
+						backgroundColor:
+							className || !placed ? undefined : layout.fill(y, x),
 					}}
 					// biome-ignore lint/security/noDangerouslySetInnerHtml: built from escaped runs
 					dangerouslySetInnerHTML={{ __html: html }}
-				/>,
+				/>
 			);
-		}
-		rows.push(<tr key={r}>{cells}</tr>);
-	}
+		});
+		// biome-ignore lint/suspicious/noArrayIndexKey: rows are positional
+		return <tr key={r}>{cells}</tr>;
+	});
 	return (
 		<div className="fo-blk fo-blk-table">
 			<div className="fo-blk-body">
@@ -454,14 +446,7 @@ export function ModifiedBlock({
 	else if (diff.code)
 		body = <CodeDiff before={before} after={after} side={side} />;
 	else if (diff.table?.cells.length)
-		body = (
-			<TableDiffView
-				before={before}
-				after={after}
-				diff={diff.table}
-				side={side}
-			/>
-		);
+		body = <TableDiffView before={before} after={after} side={side} />;
 	else
 		body = (
 			<BlockView

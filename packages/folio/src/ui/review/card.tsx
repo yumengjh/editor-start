@@ -1,12 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { textOf } from "../../model/inline";
 import { hasContent } from "../../model/schema";
+import type { Block } from "../../model/types";
 import { blockIdOf } from "../../review/changes";
 import { OWN, type ReviewSet } from "../../review/types";
-import {
-	diffBlock,
-	diffLines,
-	type TableCellChange,
-} from "../../versions/inlineDiff";
+import { tableRows } from "../../versions/canonical";
+import { diffBlock, diffLines } from "../../versions/inlineDiff";
 import { useEditor, useRuntime } from "../context";
 import { keepCaret } from "../domView";
 import { codeOf, inlineDiffHtml, propBadges } from "../versions/DiffBlocks";
@@ -19,6 +18,7 @@ import {
 	type ReviewItem,
 	type ReviewView,
 } from "./session";
+import { cellName, type WasInTable, wasInTable } from "./was";
 import { statesOf, useRewritten } from "./writing";
 
 /*
@@ -175,8 +175,152 @@ export function RowTools({ group }: { group: string }) {
 
 const sourcesOf = (item: ReviewItem) => item.taken?.from ?? partsOf(item);
 
+/** The cell of a table the caret is in, as "row:column". */
+function useCell(id: string): string | undefined {
+	const { root } = useRuntime();
+	const [cell, setCell] = useState<string>();
+	useLayoutEffect(() => {
+		const look = () => {
+			const at = document.activeElement?.closest<HTMLElement>("[data-cell]");
+			if (
+				at &&
+				root.current?.contains(at) &&
+				at.closest<HTMLElement>("[data-block-id]")?.dataset.blockId === id
+			)
+				setCell(at.dataset.cell);
+		};
+		look();
+		document.addEventListener("focusin", look);
+		return () => document.removeEventListener("focusin", look);
+	}, [root, id]);
+	return cell;
+}
+
+/** So many are shown beside the text without being asked for. */
+const FEW = 4;
+/** So much of a name, or of a row that is gone. */
+const short = (text: string, most: number) =>
+	text.length > most ? `${text.slice(0, most)}…` : text;
+
+/** What was in a table, cell by cell: the one with the caret first, and a way to each. */
+function WasTable({
+	before,
+	after,
+	where,
+	open,
+	setOpen,
+}: {
+	before: Block;
+	after: Block;
+	where: "beside" | "below";
+	/** All of it is shown. */
+	open: boolean;
+	setOpen: (open: boolean) => void;
+}) {
+	const { t, store, root } = useRuntime();
+	const { id } = after;
+	const cell = useCell(id);
+	const all = useMemo(() => wasInTable(before, after), [before, after]);
+	const isHere = (was: WasInTable) =>
+		was.kind === "cell" && `${was.row}:${was.column}` === cell;
+	const sorted = [...all.filter(isHere), ...all.filter((was) => !isHere(was))];
+	if (!sorted.length) return null;
+	const few =
+		where === "beside" ? FEW : isHere(sorted[0]) || sorted.length === 1 ? 1 : 0;
+	const shown = open ? sorted : sorted.slice(0, few);
+	const rest = sorted.length - few;
+	const go = (row: number, column: number) => {
+		const end = textOf(tableRows(after)?.[row]?.[column]).length;
+		store.focus(id, { cell: [row, column], start: end, end });
+		const box = root.current
+			?.querySelector(`[data-block-id="${CSS.escape(id)}"]`)
+			?.querySelector(`[data-cell="${row}:${column}"]`);
+		box?.scrollIntoView({ block: "nearest", inline: "nearest" });
+	};
+	const more =
+		rest > 0 ? (
+			<button
+				type="button"
+				className="fo-review-more"
+				aria-expanded={open}
+				onClick={(e) => {
+					e.stopPropagation();
+					setOpen(!open);
+				}}
+			>
+				{open
+					? t("review.fewer")
+					: t(few ? "review.more" : "review.wasMany", { count: rest })}
+				{open ? (
+					<VersionIcons.ChevronUp size={13} />
+				) : (
+					<VersionIcons.ChevronDown size={13} />
+				)}
+			</button>
+		) : null;
+	/** At the bottom a line of its own would be hidden: there is little room. */
+	const aside = where === "below";
+	return (
+		<div className="fo-review-was is-table">
+			{shown.length || aside ? (
+				<div className="fo-review-was-head">
+					{shown.length ? <span>{t("review.was")}</span> : null}
+					{aside ? more : null}
+				</div>
+			) : null}
+			{shown.map((was, i) => {
+				if (was.kind !== "cell")
+					return (
+						// biome-ignore lint/suspicious/noArrayIndexKey: what is gone has no name of its own
+						<div key={`${was.kind} ${i}`} className="fo-review-cell">
+							<b>{t(`review.gone${was.kind === "row" ? "Row" : "Column"}`)}</b>
+							<span className="fo-versions-del">
+								{short(was.texts.join(t("review.and")), 60)}
+							</span>
+						</div>
+					);
+				const { row, column, edits } = was;
+				const name = cellName(after, row, column);
+				return (
+					<button
+						key={`${row}:${column}`}
+						type="button"
+						className={`fo-review-cell${isHere(was) ? " is-here" : ""}`}
+						title={t("review.toCell")}
+						onClick={(e) => {
+							e.stopPropagation();
+							go(row, column);
+						}}
+					>
+						<b>
+							{name
+								? name.map((part) => short(part, 12)).join(" · ")
+								: t("review.cell", { row: row + 1, column: column + 1 })}
+						</b>
+						<span
+							// biome-ignore lint/security/noDangerouslySetInnerHtml: built from escaped runs (runsToHtml)
+							dangerouslySetInnerHTML={{
+								__html: inlineDiffHtml(edits, "base"),
+							}}
+						/>
+					</button>
+				);
+			})}
+			{aside ? null : more}
+		</div>
+	);
+}
+
 /** The block as it was: in what one writes there is no place for what is gone. */
-function Was({ item }: { item: ReviewItem }) {
+function Was({
+	item,
+	...more
+}: {
+	item: ReviewItem;
+	where: "beside" | "below";
+	open: boolean;
+	setOpen: (open: boolean) => void;
+}) {
 	const { t } = useRuntime();
 	const states = statesOf(item);
 	// Then it is above the new one.
@@ -193,25 +337,14 @@ function Was({ item }: { item: ReviewItem }) {
 						"base",
 					),
 				);
-		const { content, table } = diffBlock(before, after);
-		if (after.type === "table")
-			return (table?.cells ?? [])
-				.filter(
-					(cell): cell is Exclude<TableCellChange, { kind: "added" }> =>
-						cell.kind !== "added",
-				)
-				.map((cell) =>
-					inlineDiffHtml(
-						cell.kind === "modified"
-							? cell.edits
-							: cell.before.map(({ text }) => ({ kind: "delete", text })),
-						"base",
-					),
-				);
+		if (after.type === "table") return [];
+		const { content } = diffBlock(before, after);
 		return hasContent(before) && content.some(({ kind }) => kind === "delete")
 			? [inlineDiffHtml(content, "base")]
 			: [];
 	}, [before, after, rewritten]);
+	if (before && after?.type === "table")
+		return <WasTable before={before} after={after} {...more} />;
 	if (!lines.length) return null;
 	return (
 		<p
@@ -252,6 +385,8 @@ function Card({
 	writing: boolean;
 }) {
 	const { t, options, review, store, root } = useRuntime();
+	/** The change all of whose old words are shown. */
+	const [opened, setOpened] = useState<string>();
 	const { fit, change, set, taken, move } = item;
 	const own = set.id === OWN;
 	const nameOf = (set: ReviewSet) =>
@@ -320,7 +455,16 @@ function Card({
 	const moving = current ? move : undefined;
 	const tags = moving || goes || runs > 1;
 	const decides = where === "beside" && !options.readOnly;
-	const was = writing ? <Was key={item.key} item={item} /> : null;
+	const open = opened === item.key && writing;
+	const was = writing ? (
+		<Was
+			key={item.key}
+			item={item}
+			where={where}
+			open={open}
+			setOpen={(open) => setOpened(open ? item.key : undefined)}
+		/>
+	) : null;
 	if (
 		!note &&
 		!clash &&
@@ -335,7 +479,7 @@ function Card({
 		// biome-ignore lint/a11y/noStaticElementInteractions: a press on it leaves the caret in the text
 		// biome-ignore lint/a11y/useKeyWithClickEvents: as above
 		<aside
-			className={`fo-review-card is-${where}${current ? " is-current" : ""}`}
+			className={`fo-review-card is-${where}${current ? " is-current" : ""}${open ? " is-open" : ""}`}
 			aria-label={t("review.about")}
 			onMouseDown={keepCaret}
 			onPointerDown={(e) => e.stopPropagation()}
@@ -566,6 +710,22 @@ function useFollow(list: () => HTMLElement | null, measure: () => void) {
 	// Whatever is drawn anew.
 	useLayoutEffect(() => again.current());
 	useLayoutEffect(() => latest.current.measure());
+}
+
+/** Where a card is, and its line, depends on how high it is: it can open by itself. */
+function useSize(
+	within: React.RefObject<HTMLElement | null>,
+	measure: () => void,
+) {
+	const latest = useRef(measure);
+	latest.current = measure;
+	useLayoutEffect(() => {
+		const card = within.current?.querySelector(".fo-review-card.is-current");
+		if (!card) return;
+		const observer = new ResizeObserver(() => latest.current());
+		observer.observe(card);
+		return () => observer.disconnect();
+	});
 }
 
 /** Where the changes are drawn, by their keys. */
@@ -814,6 +974,7 @@ export function Beside({ view }: { view: ReviewView }) {
 		}
 	};
 	useFollow(listOf, lay);
+	useSize(ref, lay);
 	return (
 		<div ref={ref} className="fo-review-beside">
 			<Together view={view} />
@@ -967,6 +1128,7 @@ export function Below({
 		);
 	};
 	useFollow(() => listIn(root.current), lay);
+	useSize(ref, lay);
 	return (
 		<div ref={ref} className="fo-review-below">
 			{about ? (

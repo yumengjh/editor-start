@@ -8,6 +8,7 @@ import {
 	diffLines,
 	type InlineEdit,
 } from "../../versions/inlineDiff";
+import { tableGrid } from "../../versions/tableGrid";
 import { RuntimeContext, useRuntime } from "../context";
 import { shadowRuntime } from "../shadow";
 import { codeOf, isRewritten, ModifiedBlock } from "../versions/DiffBlocks";
@@ -145,16 +146,19 @@ function markBlock(
 		return;
 	}
 	if (after.type === "table") {
-		for (const cell of diffBlock(before, after).table?.cells ?? []) {
-			if (cell.kind === "removed") continue;
-			const box = body.querySelector<HTMLElement>(
-				`[data-cell="${cell.row}:${cell.column}"]`,
-			);
-			if (!box) continue;
-			const text = box.querySelector<HTMLElement>("[data-rich]");
-			if (cell.kind === "added" || !text)
-				mark(box.getBoundingClientRect(), "block");
-			else {
+		const { rows, columns, cells } = tableGrid(before, after);
+		cells.forEach((line, r) => {
+			line.forEach((cell, c) => {
+				if (cell.kind !== "added" && cell.kind !== "modified") return;
+				const box = body.querySelector<HTMLElement>(
+					`[data-cell="${rows[r].after}:${columns[c].after}"]`,
+				);
+				if (!box) return;
+				const text = box.querySelector<HTMLElement>("[data-rich]");
+				if (cell.kind === "added" || !text) {
+					mark(box.getBoundingClientRect(), "block");
+					return;
+				}
 				const now = cell.edits.filter(({ kind }) => kind !== "delete");
 				markText(
 					text,
@@ -163,8 +167,8 @@ function markBlock(
 					() => cell.edits,
 					mark,
 				);
-			}
-		}
+			});
+		});
 		return;
 	}
 	const box = body.querySelector(".fo-todo-box");

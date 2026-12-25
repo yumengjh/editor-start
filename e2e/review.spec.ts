@@ -1484,7 +1484,85 @@ test.describe("writing in what is proposed", () => {
 		const word = await from('[data-cell="1:1"]');
 		expect(word.x).toBeGreaterThanOrEqual(0);
 		expect(word.y).toBeGreaterThanOrEqual(0);
-		await expect(card(page).locator(".fo-review-was")).toHaveText("Before：two");
+		await expect(card(page).locator(".fo-review-cell")).toHaveText("one · btwo");
+	});
+
+	const TABLE = "| what | who | state |\n| - | - | - |\n| api | Lin | going |\n| page | Wang | open |\n| test | Zhao | wait |\n";
+	const inCell = (page: Page) =>
+		page.evaluate(() => document.activeElement?.closest<HTMLElement>("[data-cell]")?.dataset.cell);
+
+	test("what was in a table is said cell by cell, first the one with the caret", async ({ page }) => {
+		await page.setViewportSize({ width: 1500, height: 800 });
+		await open(page, `Above.\n\n${TABLE}`, KEEPS);
+		await page.evaluate(
+			`window.propose((b) => {
+				const { rows } = b[1].props;
+				const say = (r, c, text) => { rows[r][c] = [{ text }]; };
+				say(1, 1, "Sun"); say(1, 2, "done"); say(2, 2, "shut"); say(3, 0, "tests"); say(3, 2, "ready");
+			}, {}, "one")`,
+		);
+		const table = rows(page).filter({ has: page.locator("table") });
+		await enter(page, table);
+		const cells = card(page).locator(".fo-review-cell");
+		await writing(page).locator('[data-cell="2:2"]').click();
+		await expect(cells).toHaveCount(4);
+		await expect(cells.first()).toHaveClass(/is-here/);
+		await expect(cells.first()).toHaveText("page · stateopen");
+		await expect(cells.nth(1)).toHaveText("api · whoLin");
+		// Each on a line of its own.
+		const tops = await cells.evaluateAll((all) => all.map((cell) => cell.getBoundingClientRect().top));
+		expect(new Set(tops).size).toBe(4);
+		// To another cell, from the card.
+		await cells.nth(1).click();
+		expect(await inCell(page)).toBe("1:1");
+		await expect(cells.first()).toHaveText("api · whoLin");
+		// The rest is there when asked for; the first of a row has no name but its place.
+		await card(page).getByRole("button", { name: "1 more" }).click();
+		await expect(cells).toHaveCount(5);
+		await expect(cells.filter({ hasText: "Row 4, column 1" })).toHaveText("Row 4, column 1test");
+		await card(page).getByRole("button", { name: "Show fewer" }).click();
+		await expect(cells).toHaveCount(4);
+		// Where nothing is gone there is none for the caret.
+		await writing(page).locator('[data-cell="0:0"]').click();
+		await expect(card(page).locator(".is-here")).toHaveCount(0);
+	});
+
+	test("a row that is gone from a table is said as one", async ({ page }) => {
+		await page.setViewportSize({ width: 1500, height: 800 });
+		await open(page, `Above.\n\n${TABLE}`, KEEPS);
+		await page.evaluate(`window.propose((b) => { b[1].props.rows.splice(1, 1); }, {}, "one")`);
+		const table = rows(page).filter({ has: page.locator("table") });
+		// It is that row which is red, and none of those below it.
+		await expect(table.locator("td.is-removed")).toHaveText(["api", "Lin", "going"]);
+		await expect(table.locator("td.is-modified")).toHaveCount(0);
+		await enter(page, table);
+		await expect(card(page).locator(".fo-review-cell")).toHaveText("A row that is goneapi, Lin, going");
+		await expect(writing(page).locator(".fo-review-words > i")).toHaveCount(0);
+	});
+
+	test("on a phone only the cell with the caret says how it was", async ({ page }) => {
+		await page.setViewportSize({ width: 390, height: 700 });
+		await open(page, `Above.\n\n${TABLE}`, KEEPS);
+		await page.evaluate(
+			`window.propose((b) => { const { rows } = b[1].props; rows[1][2] = [{ text: "done" }]; rows[2][2] = [{ text: "shut" }]; rows[3][2] = [{ text: "ready" }]; }, {}, "one")`,
+		);
+		await enter(page, rows(page).filter({ has: page.locator("table") }));
+		const cells = page.locator(".fo-review-card .fo-review-cell");
+		await writing(page).locator('[data-cell="2:2"]').click();
+		await expect(cells).toHaveText(["page · stateopen"]);
+		// With a way to the others that can be seen.
+		const seen = await cells.first().evaluate((cell) => {
+			const card = cell.closest(".fo-review-card")!;
+			const [box, more] = [card, card.querySelector(".fo-review-more")!].map((of) => of.getBoundingClientRect());
+			return more.bottom <= box.bottom && card.scrollHeight <= card.clientHeight + 1;
+		});
+		expect(seen).toBe(true);
+		await writing(page).locator('[data-cell="0:1"]').click();
+		await expect(cells).toHaveCount(0);
+		await page.getByRole("button", { name: "Before, in 3 places" }).click();
+		await expect(cells).toHaveCount(3);
+		await cells.nth(2).click();
+		expect(await inCell(page)).toBe("3:2");
 	});
 
 	test("a to-do is ticked right where it is shown as a change", async ({ page }) => {
