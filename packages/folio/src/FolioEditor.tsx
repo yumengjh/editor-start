@@ -165,14 +165,16 @@ async function storeFile(
 	kind: UploadKind,
 	options: FolioOptions,
 	t: Translate,
+	edited = false,
 ): Promise<string> {
 	if (kind === "image") {
 		const { uploadImage, compressImages = !uploadImage } = options;
 		const image = compressImages
-			? await compressImage(
-					file,
-					compressImages === true ? undefined : compressImages,
-				)
+			? await compressImage(file, {
+					...(compressImages === true ? undefined : compressImages),
+					// Once is enough, unless it is too large.
+					...(edited ? { minBytes: Number.POSITIVE_INFINITY } : undefined),
+				})
 			: file;
 		return (uploadImage ?? readDataUrl)(image);
 	}
@@ -482,7 +484,8 @@ function EditorRoot({
 		() =>
 			new Uploads(
 				store,
-				(file, kind) => storeFile(file, kind, propsRef.current, tRef.current),
+				(file, kind, edited) =>
+					storeFile(file, kind, propsRef.current, tRef.current, edited),
 				() => (propsRef.current.attachments ?? true) !== false,
 			),
 	);
@@ -704,6 +707,8 @@ function EditorRoot({
 			layer,
 			slash,
 			uploads,
+			images: () => propsRef.current.images ?? {},
+			confirm: confirmAction,
 			emoji,
 			keyboard,
 			linkListeners,

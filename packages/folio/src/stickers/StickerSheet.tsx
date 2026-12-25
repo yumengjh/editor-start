@@ -10,6 +10,7 @@ import type { Translate } from "../i18n";
 import { formatBytes } from "../model/media";
 import type { StickerCutout } from "../options";
 import { Icons } from "../ui/icons";
+import { CropFrame } from "../ui/images/CropFrame";
 import type { Area } from "./gif";
 import {
 	applySubject,
@@ -40,10 +41,8 @@ interface View {
 const STILL_VIEW: View = { zoom: 1, x: 0, y: 0 };
 const TABS: Tab[] = ["crop", "cut", "size"];
 const SIZES: Size[] = [128, 240, 0];
-const CORNERS = ["nw", "ne", "sw", "se"] as const;
 /** Around the picture, for the frame's handles. */
 const MARGIN = 26;
-const SMALLEST = 12;
 /** A picture this large slows every note down that has it. */
 const HEAVY = 2 * 1024 * 1024;
 
@@ -643,62 +642,6 @@ function Stage({
 		};
 	};
 
-	/* ------------------------------- crop ------------------------------- */
-
-	const dragCrop = (
-		e: ReactPointerEvent<HTMLElement>,
-		corner: (typeof CORNERS)[number] | null,
-	) => {
-		if (e.button !== 0) return;
-		e.stopPropagation();
-		const el = e.currentTarget;
-		el.setPointerCapture(e.pointerId);
-		const start = { x: e.clientX, y: e.clientY };
-		const old = crop;
-		const locked = shape !== "free";
-		const move = (ev: PointerEvent) => {
-			if (ev.pointerId !== e.pointerId) return;
-			const dx = (ev.clientX - start.x) / scale;
-			const dy = (ev.clientY - start.y) / scale;
-			if (!corner) {
-				onCrop({
-					...old,
-					x: Math.round(clamp(old.x + dx, 0, draft.width - old.width)),
-					y: Math.round(clamp(old.y + dy, 0, draft.height - old.height)),
-				});
-				return;
-			}
-			const west = corner.endsWith("w");
-			const north = corner.startsWith("n");
-			/** The corner across stays. */
-			const x = west ? old.x + old.width : old.x;
-			const y = north ? old.y + old.height : old.y;
-			const wide = west ? x : draft.width - x;
-			const high = north ? y : draft.height - y;
-			const least = Math.min(SMALLEST, wide, high);
-			let width = clamp(old.width + (west ? -dx : dx), least, wide);
-			let height = clamp(old.height + (north ? -dy : dy), least, high);
-			if (locked)
-				width = height = Math.min(Math.max(width, height), wide, high);
-			width = Math.max(1, Math.round(width));
-			height = Math.max(1, Math.round(height));
-			onCrop({
-				x: west ? x - width : x,
-				y: north ? y - height : y,
-				width,
-				height,
-			});
-		};
-		const end = () => {
-			el.removeEventListener("pointermove", move);
-			el.removeEventListener("pointerup", end);
-			el.removeEventListener("pointercancel", end);
-		};
-		el.addEventListener("pointermove", move);
-		el.addEventListener("pointerup", end);
-		el.addEventListener("pointercancel", end);
-	};
-
 	/* ------------------------------ cut-out ------------------------------ */
 
 	const pointers = useRef(new Map<number, Point>());
@@ -865,44 +808,16 @@ function Stage({
 				}}
 			/>
 			{tab === "crop" ? (
-				// Only the picture gets darker, not the screen around it.
-				<div
-					className="fo-st-dim"
-					style={{
-						width: draft.width * scale,
-						height: draft.height * scale,
-						transform: `translate(${left}px, ${top}px)`,
-					}}
-				>
-					<span
-						data-shape={shape}
-						style={{
-							width: crop.width * scale,
-							height: crop.height * scale,
-							transform: `translate(${crop.x * scale}px, ${crop.y * scale}px)`,
-						}}
-					/>
-				</div>
-			) : null}
-			{tab === "crop" ? (
-				<div
-					className="fo-st-frame"
-					data-shape={shape}
-					style={{
-						width: crop.width * scale,
-						height: crop.height * scale,
-						transform: `translate(${left + crop.x * scale}px, ${top + crop.y * scale}px)`,
-					}}
-					onPointerDown={(e) => dragCrop(e, null)}
-				>
-					{CORNERS.map((corner) => (
-						<span
-							key={corner}
-							data-corner={corner}
-							onPointerDown={(e) => dragCrop(e, corner)}
-						/>
-					))}
-				</div>
+				<CropFrame
+					picture={draft}
+					scale={scale}
+					left={left}
+					top={top}
+					crop={crop}
+					ratio={shape === "free" ? undefined : 1}
+					shape={shape}
+					onCrop={onCrop}
+				/>
 			) : null}
 			{ring && box && zooms && tool !== "area" ? (
 				<span

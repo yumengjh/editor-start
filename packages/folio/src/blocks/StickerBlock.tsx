@@ -14,11 +14,16 @@ import {
 	stickerTransform,
 	turned,
 } from "../model/sticker";
-import { useEditor, useRuntime } from "../ui/context";
+import { useRuntime } from "../ui/context";
 import { Icons } from "../ui/icons";
 import { StickerImage } from "../ui/StickerImage";
 import { dropSticker } from "../ui/stickers";
-import { UploadStatus, useSelectOnFocus, useUpload } from "./MediaBlocks";
+import {
+	UploadStatus,
+	useSelectedAlone,
+	useSelectOnFocus,
+	useUpload,
+} from "./MediaBlocks";
 import type { BlockViewProps } from "./registry";
 
 /** What one pointer does: move the sticker, pull a corner, or turn it. */
@@ -61,12 +66,7 @@ function StickerImpl({ block, readOnly }: BlockViewProps<StickerProps>) {
 	const { id } = block;
 	useSelectOnFocus(id);
 	const upload = useUpload(id);
-	const alone = useEditor(
-		({ selection }) =>
-			selection?.kind === "blocks" &&
-			selection.anchor === id &&
-			selection.focus === id,
-	);
+	const alone = useSelectedAlone(id);
 	const host = useRef<HTMLDivElement>(null);
 	const box = useRef<HTMLDivElement>(null);
 	const [live, setLive] = useState<Live | null>(null);

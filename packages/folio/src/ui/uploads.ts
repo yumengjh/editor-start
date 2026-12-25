@@ -16,12 +16,19 @@ export interface Upload {
 	readonly notice?: string;
 	/** The block exists only for this file: discarding the upload removes it. */
 	readonly inserted: boolean;
+	/** Made here from the block's own picture: nothing but its address changes. */
+	readonly edited?: boolean;
 }
 
 /** A failure whose message is written for the user. */
 export class UploadNotice extends Error {}
 
-export type SendFile = (file: File, kind: UploadKind) => Promise<string>;
+export type SendFile = (
+	file: File,
+	kind: UploadKind,
+	/** Compressed already, when it was made. */
+	edited: boolean,
+) => Promise<string>;
 
 const isImage = (file: File) => file.type.startsWith("image/");
 const baseName = (file: File) => file.name.replace(/\.\w+$/, "");
@@ -103,6 +110,11 @@ export class Uploads {
 		this.run(id, picture, "image", true);
 	}
 
+	/** Store what an image was made into, in its place. */
+	change(id: string, picture: File) {
+		this.run(id, picture, "image", false, true);
+	}
+
 	/** Store a file into an existing block; more files go into blocks after it. */
 	fill(id: string, files: Iterable<File>) {
 		const kind = this.editor.get(id)?.type;
@@ -119,7 +131,7 @@ export class Uploads {
 	retry(id: string) {
 		const entry = this.entries.get(id);
 		if (entry?.status === "failed")
-			this.run(id, entry.file, entry.kind, entry.inserted);
+			this.run(id, entry.file, entry.kind, entry.inserted, entry.edited);
 	}
 
 	/** Give up on a file; the block goes too when it was made for it. */
@@ -145,7 +157,13 @@ export class Uploads {
 		for (const listener of this.listeners.get(id) ?? []) listener();
 	}
 
-	private run(id: string, file: File, kind: UploadKind, inserted: boolean) {
+	private run(
+		id: string,
+		file: File,
+		kind: UploadKind,
+		inserted: boolean,
+		edited = false,
+	) {
 		const old = this.entries.get(id);
 		const entry: Upload = {
 			file,
@@ -157,12 +175,13 @@ export class Uploads {
 					: undefined,
 			status: "uploading",
 			inserted,
+			edited,
 		};
 		this.set(id, entry);
 		// A newer file, a retry or a discard replaces the entry: ignore this one.
 		const current = () => this.entries.get(id) === entry;
 		Promise.resolve()
-			.then(() => this.send(file, kind))
+			.then(() => this.send(file, kind, edited))
 			.then((src) => {
 				if (!current()) return;
 				if (typeof src !== "string" || !src.trim())
@@ -185,6 +204,7 @@ export class Uploads {
 		const block = this.editor.get(id);
 		// A block made for the file gets its address without an undo step.
 		if (entry.inserted || !block) this.editor.patchProps(id, { src });
+		else if (entry.edited) this.editor.updateProps(id, { src });
 		else
 			this.editor.updateProps(id, {
 				...propsFor(entry.file, entry.kind),

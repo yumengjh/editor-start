@@ -1435,8 +1435,104 @@ button.fo-code-lang[aria-expanded="true"] {
 .fo-resize-handle.right {
 	right: 8px;
 }
-.fo-image-frame:hover .fo-resize-handle {
-	opacity: 1;
+@media (hover: hover) {
+	.fo-image-frame:hover .fo-resize-handle {
+		opacity: 1;
+	}
+}
+/* The corners of a selected image. For a finger: in the open, not a bar that
+   shows under a mouse, and each in a target of 44px. */
+.fo-image-block[data-selected] .fo-image-frame {
+	touch-action: pan-y;
+}
+.fo-image-block[data-selected] img {
+	outline: 1.5px solid var(--fo-primary);
+	outline-offset: 2px;
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-touch-callout: none;
+}
+/* The frame shows the selection; a tint would change the picture's colors. */
+.fo-blk-image.selected:has(.fo-image-block[data-selected])::after {
+	content: none;
+}
+.fo-image-corner {
+	position: absolute;
+	z-index: 2;
+	display: grid;
+	place-items: center;
+	width: 24px;
+	height: 24px;
+	margin: -12px;
+	touch-action: none;
+}
+.fo-image-corner::before {
+	content: "";
+	box-sizing: border-box;
+	width: 12px;
+	height: 12px;
+	border: 1.5px solid var(--fo-primary);
+	border-radius: 50%;
+	background: #fff;
+}
+.fo-image-corner[data-corner="nw"] {
+	top: -2px;
+	left: -2px;
+	cursor: nwse-resize;
+}
+.fo-image-corner[data-corner="ne"] {
+	top: -2px;
+	right: -2px;
+	cursor: nesw-resize;
+}
+.fo-image-corner[data-corner="sw"] {
+	bottom: -2px;
+	left: -2px;
+	cursor: nesw-resize;
+}
+.fo-image-corner[data-corner="se"] {
+	right: -2px;
+	bottom: -2px;
+	cursor: nwse-resize;
+}
+@media (pointer: coarse) {
+	.fo-image-corner {
+		width: 44px;
+		height: 44px;
+		margin: -22px;
+	}
+	.fo-image-corner::before {
+		width: 16px;
+		height: 16px;
+		border-width: 2px;
+		box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
+	}
+	/* The corners do it. */
+	.fo-resize-handle {
+		display: none;
+	}
+}
+/* Not both at once. */
+.fo-image-block[data-selected] .fo-resize-handle {
+	display: none;
+}
+/* While it is dragged only the frame is left, and how wide it is. */
+.fo-image-block[data-resizing] :is(.fo-image-corner, .fo-resize-handle) {
+	opacity: 0;
+}
+.fo-image-percent {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	padding: 0.3rem 0.7rem;
+	border-radius: 1rem;
+	background: rgb(0 0 0 / 0.55);
+	color: #fff;
+	font-size: 0.875rem;
+	font-variant-numeric: tabular-nums;
+	line-height: 1.4;
+	transform: translate(-50%, -50%);
+	pointer-events: none;
 }
 .fo-caption {
 	width: 100%;
@@ -1731,41 +1827,188 @@ button.fo-code-lang[aria-expanded="true"] {
 /* --------------------------- lightbox --------------------------- */
 
 .fo-lightbox {
-	width: 100vw;
+	position: fixed;
+	inset: 0;
+	width: 100%;
 	max-width: none;
-	height: 100vh;
+	height: 100%;
 	max-height: none;
-	padding: 2.5rem;
+	margin: 0;
+	padding: 0;
 	border: 0;
+	overflow: hidden;
 	background: transparent;
-	cursor: zoom-out;
+	color: #fff;
+	outline: none;
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-tap-highlight-color: transparent;
+	-webkit-touch-callout: none;
 }
-.fo-lightbox[open] {
+/* The shade is a part of its own: it fades as the picture is pulled away. */
+.fo-lightbox::backdrop {
+	background: transparent;
+}
+.fo-lightbox-shade {
+	position: absolute;
+	inset: 0;
+	background: #000;
+	animation: fo-lightbox-in 0.24s;
+}
+@keyframes fo-lightbox-in {
+	from {
+		opacity: 0;
+	}
+}
+.fo-lightbox-stage {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	touch-action: none;
+}
+.fo-lightbox[data-zoomed] .fo-lightbox-stage {
+	cursor: grab;
+}
+.fo-lightbox-track {
+	position: absolute;
+	inset: 0;
+}
+.fo-lightbox-slide {
+	position: absolute;
+	top: 0;
+	width: 100%;
+	height: 100%;
+}
+.fo-lightbox-slide[data-failed] {
+	display: grid;
+	place-items: center;
+	color: rgb(255 255 255 / 0.6);
+	font-size: 0.875rem;
+}
+.fo-lightbox-slide img {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	max-width: none;
+	pointer-events: none;
+}
+/* Beside the one in view there is nothing to see while that is on its way. */
+.fo-lightbox[data-leaving] .fo-lightbox-slide:not([data-current]) {
+	visibility: hidden;
+}
+.fo-lightbox-top {
+	position: absolute;
+	top: 0;
+	right: 0;
+	left: 0;
 	display: flex;
 	align-items: center;
-	justify-content: center;
+	justify-content: space-between;
+	padding: calc(10px + var(--fo-safe-top)) calc(12px + var(--fo-safe-right)) 0
+		calc(12px + var(--fo-safe-left));
+	pointer-events: none;
 }
-.fo-lightbox::backdrop {
-	background: rgba(0, 0, 0, 0.82);
+.fo-lightbox-actions {
+	display: flex;
+	gap: 10px;
 }
-.fo-lightbox img {
-	max-width: 100%;
-	max-height: 100%;
-	border-radius: 6px;
-	object-fit: contain;
-}
-.fo-lightbox-close {
+.fo-lightbox-count {
 	position: absolute;
-	top: 1rem;
-	right: 1rem;
-	width: 2.25rem;
-	height: 2.25rem;
+	right: 8rem;
+	left: 8rem;
+	font-size: 0.9375rem;
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+	text-shadow: 0 0 6px rgb(0 0 0 / 0.6);
+}
+.fo-lightbox button {
+	display: grid;
+	place-items: center;
+	width: 44px;
+	height: 44px;
+	padding: 0;
 	border: 0;
 	border-radius: 50%;
-	background: rgba(255, 255, 255, 0.16);
+	background: rgb(70 70 74 / 0.72);
 	color: #fff;
-	font-size: 1.375rem;
-	line-height: 1;
+	pointer-events: auto;
+	cursor: pointer;
+}
+.fo-lightbox button[hidden] {
+	display: none;
+}
+.fo-lightbox button:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+.fo-lightbox :is(.fo-lightbox-back, .fo-lightbox-next) {
+	position: absolute;
+	top: 50%;
+	left: calc(12px + var(--fo-safe-left));
+	margin-top: -22px;
+}
+.fo-lightbox .fo-lightbox-next {
+	right: calc(12px + var(--fo-safe-right));
+	left: auto;
+}
+/* Fingers push the pictures themselves. */
+@media not all and (hover: hover) {
+	.fo-lightbox :is(.fo-lightbox-back, .fo-lightbox-next) {
+		display: none;
+	}
+}
+.fo-lightbox-caption {
+	position: absolute;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	max-height: 30%;
+	padding: 28px 20px calc(18px + var(--fo-safe-bottom));
+	overflow: hidden;
+	background: linear-gradient(transparent, rgb(0 0 0 / 0.6));
+	font-size: 0.9375rem;
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+	text-align: center;
+	pointer-events: none;
+}
+.fo-lightbox-caption[hidden] {
+	display: none;
+}
+.fo-lightbox
+	:is(
+		.fo-lightbox-shade,
+		.fo-lightbox-stage,
+		.fo-lightbox-top,
+		.fo-lightbox-caption,
+		.fo-lightbox-back,
+		.fo-lightbox-next
+	) {
+	transition: opacity 0.2s;
+}
+/* The picture alone: after a tap, or while it is zoomed or pulled away. */
+.fo-lightbox:is([data-bare], [data-moving], [data-leaving])
+:is(
+	.fo-lightbox-top,
+	.fo-lightbox-caption,
+	.fo-lightbox-back,
+	.fo-lightbox-next
+),
+.fo-lightbox[data-zoomed] .fo-lightbox-caption,
+.fo-lightbox[data-leaving] .fo-lightbox-shade {
+	opacity: 0;
+}
+.fo-lightbox:is([data-bare], [data-leaving]) button {
+	pointer-events: none;
+}
+/* It follows the finger. */
+.fo-lightbox[data-moving]:not([data-leaving]) .fo-lightbox-shade {
+	transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+	.fo-lightbox-shade {
+		animation: none;
+	}
 }
 
 /* ----------------------- keyboard toolbar ----------------------- */
@@ -2447,6 +2690,84 @@ button.fo-code-lang[aria-expanded="true"] {
 	background: #fff;
 	box-shadow: 0 1px 5px rgb(0 0 0 / 0.4);
 }
+/* Sides are bars as long as the frame, under the corners. */
+.fo-st-frame :is([data-corner="n"], [data-corner="s"]) {
+	right: 22px;
+	left: 22px;
+	width: auto;
+	height: 32px;
+	margin: -16px 0;
+	cursor: ns-resize;
+}
+.fo-st-frame :is([data-corner="w"], [data-corner="e"]) {
+	top: 22px;
+	bottom: 22px;
+	width: 32px;
+	height: auto;
+	margin: 0 -16px;
+	cursor: ew-resize;
+}
+.fo-st-frame [data-corner="n"] {
+	top: 0;
+}
+.fo-st-frame [data-corner="s"] {
+	bottom: 0;
+}
+.fo-st-frame [data-corner="w"] {
+	left: 0;
+}
+.fo-st-frame [data-corner="e"] {
+	right: 0;
+}
+.fo-st-frame
+	:is(
+		[data-corner="n"],
+		[data-corner="s"],
+		[data-corner="w"],
+		[data-corner="e"]
+	)::before {
+	top: 50%;
+	right: auto;
+	bottom: auto;
+	left: 50%;
+	width: 5px;
+	height: 18px;
+	max-height: 60%;
+	border-radius: 3px;
+	transform: translate(-50%, -50%);
+}
+.fo-st-frame :is([data-corner="n"], [data-corner="s"])::before {
+	width: 18px;
+	max-width: 60%;
+	height: 5px;
+}
+/* Thirds, to line something up with. */
+.fo-st-frame[data-grid]::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background:
+		linear-gradient(
+			90deg,
+			transparent calc(100% - 1px),
+			rgb(255 255 255 / 0.45) 0
+		)
+		0 0 / 33.333% 100%,
+		linear-gradient(transparent calc(100% - 1px), rgb(255 255 255 / 0.45) 0) 0 0
+		/ 100% 33.333%;
+	pointer-events: none;
+}
+.fo-st-turns {
+	justify-content: center;
+}
+.fo-st-ratios {
+	flex: none;
+	width: 100%;
+	box-sizing: border-box;
+}
+.fo-st-ratios button {
+	font-variant-numeric: tabular-nums;
+}
 .fo-st-frame [data-corner="nw"] {
 	top: 0;
 	left: 0;
@@ -3092,8 +3413,25 @@ button.fo-code-lang[aria-expanded="true"] {
 	font-size: 0.8125rem;
 	outline: none;
 }
+/* A host's own list may be longer than a phone is wide. */
+.fo-image-toolbar {
+	max-width: calc(100vw - 16px);
+	overflow-x: auto;
+	scrollbar-width: none;
+}
 .fo-image-toolbar .fo-link-form {
 	padding-left: 0.3rem;
+}
+/* It would jump along with an image that is being resized. */
+.folio-layer[data-resizing] .fo-image-toolbar {
+	opacity: 0;
+	pointer-events: none;
+}
+.fo-image-toolbar > :is(button, .fo-sep) {
+	flex: none;
+}
+.fo-image-size {
+	font-size: 0.8125rem;
 }
 
 /* settings panel */

@@ -170,6 +170,20 @@ export const Icons = {
 		</>,
 		"StickerBehind",
 	),
+	TurnLeft: make(
+		<>
+			<rect x="4" y="10" width="12" height="10" rx="2.5" />
+			<path d="M20 13V9.5A4.5 4.5 0 0 0 15.5 5H10M12.7 2.3 10 5l2.7 2.7" />
+		</>,
+		"TurnLeft",
+	),
+	Layout: make(
+		<>
+			<rect x="7" y="8" width="10" height="8" rx="2" />
+			<path d="M4 4h16M4 20h16" />
+		</>,
+		"Layout",
+	),
 	Reset: make(<path d="M5 12a7 7 0 1 0 2.3-5.2M7.5 3v4.2h4.2" />, "Reset"),
 	Crop: make(
 		<path d="M7 3v11a3 3 0 0 0 3 3h11M3 7h11a3 3 0 0 1 3 3v11" />,
@@ -481,6 +495,7 @@ export const Icons = {
 	Close: make(<path d="M6 6l12 12M18 6L6 18" />, "Close"),
 	ChevronDown: make(<path d="M7 10l5 5 5-5" />, "ChevronDown"),
 	ChevronUp: make(<path d="M7 14l5-5 5 5" />, "ChevronUp"),
+	ChevronLeft: make(<path d="M14.5 6l-6 6 6 6" />, "ChevronLeft"),
 	ChevronRight: make(<path d="M9.5 6l6 6-6 6" />, "ChevronRight"),
 	Globe: make(
 		<>

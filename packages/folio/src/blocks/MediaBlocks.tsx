@@ -1,6 +1,7 @@
 import {
 	memo,
 	type ReactNode,
+	useEffect,
 	useLayoutEffect,
 	useRef,
 	useState,
@@ -17,9 +18,10 @@ import {
 	safeImageSrc,
 	urlFromInput,
 } from "../model/media";
-import { useRuntime, useStore } from "../ui/context";
+import { useEditor, useRuntime, useStore } from "../ui/context";
 import { Icons } from "../ui/icons";
-import { openLightbox } from "../ui/lightbox";
+import { viewImage } from "../ui/images";
+import { startResize } from "../ui/images/resize";
 import {
 	linkedProps,
 	pickFiles,
@@ -33,6 +35,15 @@ export function useSelectOnFocus(id: string) {
 	const store = useStore();
 	useLayoutEffect(() => store.registerFocus(id, () => false), [store, id]);
 }
+
+/** Whether this block, and no other, is block-selected. */
+export const useSelectedAlone = (id: string): boolean =>
+	useEditor(
+		({ selection }) =>
+			selection?.kind === "blocks" &&
+			selection.anchor === id &&
+			selection.focus === id,
+	);
 
 /* ------------------------------------------------------------------ */
 /* Divider                                                             */
@@ -175,6 +186,8 @@ export function UploadStatus({ id, upload }: { id: string; upload: Upload }) {
 /* Image                                                               */
 /* ------------------------------------------------------------------ */
 
+const CORNERS = ["nw", "ne", "sw", "se"] as const;
+
 function ImageImpl({ block, readOnly }: BlockViewProps<ImageProps>) {
 	const runtime = useRuntime();
 	const { store, t } = runtime;
@@ -190,46 +203,51 @@ function ImageImpl({ block, readOnly }: BlockViewProps<ImageProps>) {
 	const figure = useRef<HTMLElement>(null);
 	useSelectOnFocus(id);
 
-	const startResize = (e: React.PointerEvent, side: 1 | -1) => {
-		e.preventDefault();
-		e.stopPropagation();
-		const fig = figure.current;
-		const host = fig?.parentElement;
-		const img = fig?.querySelector("img");
-		if (!fig || !host || !img) return;
-		const startX = e.clientX;
-		const startW = img.getBoundingClientRect().width;
-		const max = host.getBoundingClientRect().width;
-		// A centered image grows on both sides at once.
-		const speed = align ? 1 : 2;
-		let next: number | null = null;
-		const move = (ev: PointerEvent) => {
-			const w = Math.min(
-				max,
-				Math.max(80, startW + (ev.clientX - startX) * side * speed),
-			);
-			next = Math.max(1, Math.round((w / max) * 100));
-			fig.dataset.sized = "";
-			fig.style.width = `${next}%`;
-		};
-		const up = () => {
-			window.removeEventListener("pointermove", move);
-			window.removeEventListener("pointerup", up);
-			window.removeEventListener("pointercancel", up);
-			if (next === null) return;
-			// Full width is what a large image has anyway.
-			const natural = next >= 99 && img.naturalWidth >= max;
-			if (natural && width === undefined) {
-				fig.style.width = "";
-				delete fig.dataset.sized;
-			}
-			store.updateProps(id, {
-				width: natural ? undefined : next >= 99 ? 100 : next,
-			});
-		};
-		window.addEventListener("pointermove", move);
-		window.addEventListener("pointerup", up);
-		window.addEventListener("pointercancel", up);
+	const alone = useSelectedAlone(id);
+	/** The width while it is dragged; the document gets it at the end. */
+	const [live, setLive] = useState<number | null>(null);
+	const stop = useRef<(() => void) | null>(null);
+	useEffect(
+		() => () => {
+			stop.current?.();
+			runtime.layer.removeAttribute("data-resizing");
+		},
+		[runtime],
+	);
+	/** The finger's tap is on an image that was selected before: it opens. */
+	const opens = useRef(false);
+
+	const resize = (e: React.PointerEvent, side: 1 | -1 | 0) => {
+		if (e.button !== 0 || stop.current) return;
+		if (side) {
+			e.preventDefault();
+			e.stopPropagation();
+		}
+		const host = figure.current?.parentElement;
+		const img = figure.current?.querySelector("img");
+		if (!host || !img) return;
+		const room = host.getBoundingClientRect().width;
+		stop.current = startResize(e, {
+			side,
+			centered: !align,
+			width: img.getBoundingClientRect().width,
+			room,
+			onChange: (percent) => {
+				opens.current = false;
+				// The toolbar would jump along with it.
+				runtime.layer.toggleAttribute("data-resizing", true);
+				setLive(percent);
+			},
+			onEnd: (percent) => {
+				stop.current = null;
+				runtime.layer.removeAttribute("data-resizing");
+				setLive(null);
+				if (percent === null) return;
+				// Full width is what a large image has anyway.
+				const own = percent >= 99 && img.naturalWidth >= room;
+				store.updateProps(id, { width: own ? undefined : percent });
+			},
+		});
 	};
 
 	if (!block.props.src && !upload)
@@ -242,24 +260,43 @@ function ImageImpl({ block, readOnly }: BlockViewProps<ImageProps>) {
 			/>
 		);
 
-	const view = () => openLightbox(runtime, { src, alt });
+	const view = () => viewImage(runtime, id, readOnly);
+	const shown = live ?? width;
 	const image = (
+		// biome-ignore lint/a11y/useKeyWithClickEvents: for fingers; the toolbar has a button that does the same
 		<img
 			src={src}
 			alt={alt}
 			draggable={false}
 			onError={() => setFailedSrc(src)}
+			onClick={() => {
+				if (opens.current) view();
+				opens.current = false;
+			}}
 			onDoubleClick={readOnly ? undefined : view}
 		/>
 	);
 	return (
-		<div className="fo-image-block" data-align={align}>
+		<div
+			className="fo-image-block"
+			data-align={align}
+			data-selected={alone && !readOnly ? "" : undefined}
+			data-resizing={live === null ? undefined : ""}
+		>
 			<figure
 				ref={figure}
-				data-sized={width === undefined ? undefined : ""}
-				style={width === undefined ? undefined : { width: `${width}%` }}
+				data-sized={shown === undefined ? undefined : ""}
+				style={shown === undefined ? undefined : { width: `${shown}%` }}
 			>
-				<div className="fo-image-frame" data-select-on-click="">
+				<div
+					className="fo-image-frame"
+					data-select-on-click=""
+					onPointerDown={(e) => {
+						opens.current = !readOnly && alone && e.pointerType === "touch";
+						// An image that is not selected leaves two fingers to the page.
+						if (opens.current && !failed) resize(e, 0);
+					}}
+				>
 					{failed ? (
 						<div className="fo-image-failed">
 							<Icons.Image size={18} /> {t("image.failed")}
@@ -281,12 +318,27 @@ function ImageImpl({ block, readOnly }: BlockViewProps<ImageProps>) {
 						<>
 							<span
 								className="fo-resize-handle left"
-								onPointerDown={(e) => startResize(e, -1)}
+								onPointerDown={(e) => resize(e, -1)}
 							/>
 							<span
 								className="fo-resize-handle right"
-								onPointerDown={(e) => startResize(e, 1)}
+								onPointerDown={(e) => resize(e, 1)}
 							/>
+							{alone
+								? CORNERS.map((corner) => (
+										<span
+											key={corner}
+											className="fo-image-corner"
+											data-corner={corner}
+											onPointerDown={(e) =>
+												resize(e, corner.endsWith("w") ? -1 : 1)
+											}
+										/>
+									))
+								: null}
+							{live === null ? null : (
+								<output className="fo-image-percent">{live}%</output>
+							)}
 						</>
 					)}
 				</div>

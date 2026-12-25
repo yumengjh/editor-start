@@ -180,6 +180,10 @@ export const DEFAULT_HEADER: HeaderItem[] = [
 
 /** Built-in items of the toolbar over a selected image; "|" draws a separator. */
 export type ImageToolbarItemName =
+	/** Crop, turn, mirror. */
+	| "edit"
+	/** Three sizes and three places, in the toolbar itself. */
+	| "layout"
 	| "alignLeft"
 	| "alignCenter"
 	| "alignRight"
@@ -194,17 +198,35 @@ export interface CustomImageItem extends Omit<CustomItem, "onClick" | "panel"> {
 }
 export type ImageToolbarItem = ImageToolbarItemName | CustomImageItem;
 
+/** As many as fit on a phone: a row that has to be scrolled hides the last. */
 export const DEFAULT_IMAGE_TOOLBAR: ImageToolbarItem[] = [
-	"alignLeft",
-	"alignCenter",
-	"alignRight",
+	"view",
+	"edit",
+	"layout",
 	"|",
 	"alt",
 	"replace",
-	"|",
-	"view",
 	"download",
 ];
+
+/** What the host does for the viewer of images and the screen that edits them. */
+export interface ImageOptions {
+	/**
+	 * Save an image, for an app whose web view has no downloads: open the
+	 * system's share sheet, for example. Default: a download. An image of a site
+	 * that does not let others read it still opens in a new tab.
+	 */
+	saveFile?(file: File): void | Promise<void>;
+	/**
+	 * An image covers the screen, to look at or to edit. `close` goes back one
+	 * step: for an app whose back button does not reach the page. It says
+	 * whether nothing covers the page any more; the user may stay, to keep
+	 * changes.
+	 */
+	onOpen?(close: () => Promise<boolean>): void;
+	/** The page is back, however that happened. */
+	onClose?(): void;
+}
 
 /** Where the caret is; the keyboard toolbar shows other buttons in each. */
 export type KeyboardToolbarContext =
@@ -755,6 +777,8 @@ export interface FolioOptions {
 	compressImages?: boolean | ImageCompression;
 	/** Toolbar over a selected image: true (default items), false, or your own list. */
 	imageToolbar?: boolean | ImageToolbarItem[];
+	/** Saving images, and a back button for what shows them large. */
+	images?: ImageOptions;
 	/**
 	 * Attachments: files other than images, pasted, dropped or picked.
 	 * `maxSize` is in bytes (default 10 MB without `uploadFile`, otherwise no

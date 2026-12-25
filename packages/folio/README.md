@@ -301,6 +301,7 @@ export const FolioEditor = defineComponent({
 | `uploadImage(file)` | 存放粘贴、拖入、选择的图片，返回地址（见“图片、附件与表情”） | 转为 data URL |
 | `compressImages` | 存放前缩小大图：`true` / `false` / `{ maxSize, quality, minBytes }` | 没有 `uploadImage` 时开启，有则关闭 |
 | `imageToolbar` | 选中图片时的浮动工具栏：`true` / `false` / 自定义项数组 | `true` |
+| `images` | 看大图和裁剪时交给宿主的事：`saveFile` 保存图片，`onOpen` / `onClose` 接返回键（见“图片、附件与表情”） | 用浏览器下载 |
 | `attachments` | 附件（图片以外的文件）：`true` / `false` / `{ maxSize }`（字节） | `true`；没有 `uploadFile` 时上限 10 MB |
 | `uploadFile(file)` | 存放附件，返回地址 | 转为 data URL |
 | `emojis` | 表情面板：`true` / `false` / 自己的分组 | `true` |
@@ -364,9 +365,16 @@ const editor = createEditor("#editor", {
 	// 上传前也先压缩（默认只压缩存进文档的图片）
 	compressImages: { maxSize: 2048, quality: 0.85, minBytes: 300 * 1024 },
 	imageToolbar: [
-		"alignLeft", "alignCenter", "alignRight", "|", "alt", "replace", "|", "view", "download",
-		{ key: "crop", title: "裁剪", icon: "<svg>…</svg>", onClick: (editor, event, block) => openCropper(block) },
+		"view", "edit", "layout", "|", "alt", "replace", "download",
+		{ key: "ocr", title: "识别文字", icon: "<svg>…</svg>", onClick: (editor, event, block) => readText(block) },
 	],
+	images: {
+		// 应用里的网页视图没有下载：交给系统的分享面板
+		saveFile: (file) => shareFile(file),
+		// 返回键到不了网页的应用：打开时接上，关闭时取走
+		onOpen: (close) => pushBack(close),
+		onClose: () => popBack(),
+	},
 	emojis: [
 		{ label: "常用", emojis: ["👍", { emoji: "🚀", keywords: "rocket 发布" }, "(^_^)"] },
 	],
@@ -379,7 +387,11 @@ const editor = createEditor("#editor", {
 - **撤销**：插入一个文件是一步，上传完成不算新的一步。
 - **发布前检查**：上传完成前块里还没有地址，提交前先看 `editor.isUploading()`。
 - **压缩**：输出 WebP（浏览器不支持时用原格式）；动图、SVG 和压缩后反而更大的图片保持原样。
-- **图片工具栏**内置项：`alignLeft` `alignCenter` `alignRight` `alt` `replace` `view` `download`，`"|"` 为分隔线。只想在默认按钮后面加自己的，用导出的 `DEFAULT_IMAGE_TOOLBAR`：`imageToolbar: [...DEFAULT_IMAGE_TOOLBAR, "|", myItem]`。
+- **调大小**：选中图片后拖四角，手机上每个角有 44px 可以按，也可以两指直接捏合图片；拖动时显示百分比，在 25%、50%、75%、100% 稍微停一下，最窄 80px。松手才写进文档，算一步撤销。鼠标不用先选中，拖左右两边的竖条也行。触屏上单独选中一张图片时，扩大选区的圆点不出现，否则正好压在两个角上；要连图片一起选几块，从旁边的文字开始选。
+- **看大图**：双击，或在触屏上点一下已经选中的图片，只读时点一下就行。捏合、双击、滚轮放大，左右滑或按方向键看文档里的其他图片，往下拖或按 `Esc` 关闭，点一下只留图片。键盘还可以用 `+` `-` 缩放，`0` 回到整张。双击放大到和屏幕一样宽，所以很长的截图也能读。关闭后，文档停在最后看的那一张。
+- **裁剪、旋转和翻转**：比例有自由、1:1、4:3、3:4、16:9、9:16。结果重新存一张（WebP，最多 1600 万像素），经过 `uploadImage`，算一步撤销；替代文字、说明、宽度和对齐不变。旧的一张不会通知你删除，因为撤销和旧版本还要用它。动图和 SVG 不能编辑，不允许跨域读取的图片也不能，界面会说明。
+- **`images.onOpen(close)`**：`close()` 退一步，先退裁剪，再退看大图；返回的 Promise 说明是不是全部关了。`false` 表示下面还有一层，或用户选择留下，返回键要继续接着。
+- **图片工具栏**内置项：`view` `edit`（裁剪和旋转） `layout`（大小和位置，小、中、大是正文宽度的 33%、66%、100%，再点一次当前的大小就恢复原来的；加三种对齐） `alignLeft` `alignCenter` `alignRight` `alt` `replace` `download`，`"|"` 为分隔线。默认的一排在手机上刚好放下，再多就横滑。只想在默认按钮后面加自己的，用导出的 `DEFAULT_IMAGE_TOOLBAR`：`imageToolbar: [...DEFAULT_IMAGE_TOOLBAR, "|", myItem]`。为什么这样做，见[设计记录](../../docs/design/2026-12-25-images.md)。
 - **表情**以普通文字插入光标处，内置约 470 个，可以用中文或英文搜索。`label` 可以是文案，也可以是消息键。 面板上方是分组，点一下跳到那一组，滚动时不动；最近用过的 18 个排在最前。
 
 ### 贴纸
@@ -635,7 +647,7 @@ let cut = try found.generateMaskedImage(ofInstances: found.allInstances, from: h
 - 松手后，两端各有一个带竖线的圆点，可以继续拖动调整。键盘不收起，可以直接打字替换，或用工具栏加粗、复制、剪切。系统的“拷贝 / 粘贴”菜单不会弹出来挡住文字，所以工具栏里有“复制”和“剪切”。
 - **选整块**：点工具栏的“选择块”，选中光标所在的块，键盘收起。已经精确选了跨块文字时，选中的是选区占到的所有块，和电脑上点手柄一样。再拖左上、右下的圆点扩大或缩小范围，图片、表格和代码块也可以选进来。
 - **全选**：工具栏的“全选”选中整篇的所有块，之后可以复制、剪切、删除或转换。手机系统菜单里的“全选”只能选中光标所在的一块，因为每块是单独的编辑区。宿主页面可以用 `selectAll()` 放一个自己的按钮。
-- **没有文字的块**（图片、附件、分割线、还没放文件的图片和附件、自定义块）：点一下就选中整块（自定义块再点一次才操作里面的内容，见[自定义块](#自定义块)），工具栏换成上移、下移、复制块、删除等。附件选中后再点一次文件名才是改名（这时文件名下有虚线），右边的下载按钮照常下载；图片下方的说明文字点了直接编辑。表格和代码块里点的是文字，用工具栏的“选择块”选中整块；代码块也可以点顶上一行的空白处。
+- **没有文字的块**（图片、附件、分割线、还没放文件的图片和附件、自定义块）：点一下就选中整块（自定义块再点一次才操作里面的内容，见[自定义块](#自定义块)；图片再点一次是看大图，四角的圆点是调大小，见[图片](#图片附件与表情)），工具栏换成上移、下移、复制块、删除等。附件选中后再点一次文件名才是改名（这时文件名下有虚线），右边的下载按钮照常下载；图片下方的说明文字点了直接编辑。表格和代码块里点的是文字，用工具栏的“选择块”选中整块；代码块也可以点顶上一行的空白处。
 - 点一下文字就退出选择。
 - iOS 拖动系统手柄时网页能收到触摸位置，安卓上可能收不到；收不到时用“选择块”。
 
@@ -739,6 +751,7 @@ ESM 构建（`@yumg/yueditor`、`@yumg/yueditor/react`）把较重的部分拆�
 | 查找面板 | 第一次按 `Ctrl/⌘ + F` 或调用 `openFind()` 时 | 不打开就不下载 |
 | 表情面板与表情数据 | 第一次打开表情面板时 | `emojis: false` |
 | 制作贴纸的页面 | 第一次往贴纸里添加图片，或调用 `prepareStickers()` 时 | 没有 `stickers`，或 `edit: false` |
+| 裁剪图片的页面 | 第一次点“裁剪和旋转”时 | 不打开就不下载 |
 | 键盘工具栏 | 触屏设备上挂载后开始 | 不是触屏设备，或 `keyboardToolbar: false` |
 
 三个虚拟化选项都接受 `true`（始终启用）、`false`（关闭）、`"auto"`（按默认阈值启用）或配置对象。对象的字段可分别省略。

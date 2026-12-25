@@ -807,6 +807,126 @@ test("a tapped image can be moved and deleted; a scroll over it selects nothing"
 	expect(await markdown(page)).toBe("上\n\n下\n");
 });
 
+/** Fingers through the browser's own input, as `touch-action` sees them. */
+async function fingers(page: Page) {
+	const client = await page.context().newCDPSession(page);
+	return (type: "touchStart" | "touchMove" | "touchEnd", ...at: [number, number][]) =>
+		client.send("Input.dispatchTouchEvent", {
+			type,
+			touchPoints: at.map(([x, y], id) => ({ x, y, id })),
+		});
+}
+const boxOf = async (page: Page, selector: string) => {
+	const box = await page.locator(selector).first().boundingBox();
+	if (!box) throw new Error(`not there: ${selector}`);
+	return box;
+};
+
+test("a finger resizes an image by its corner, or with a second finger", async ({ page }) => {
+	await open(page, `上\n\n![图](/a.svg)\n\n${"下\n\n".repeat(40)}`);
+	const image = page.locator(".fo-image-frame img");
+	await image.tap();
+	await expect(page.locator(".fo-image-corner")).toHaveCount(4);
+	// The grips that select more blocks would be on two of the corners.
+	await expect(page.locator(".fo-range-grip")).toHaveCount(0);
+	const touch = await fingers(page);
+	const width = async () => (await boxOf(page, ".fo-image-frame img")).width;
+	const room = (await boxOf(page, ".fo-image-block")).width;
+	const corner = page.locator('.fo-image-corner[data-corner="se"]');
+	const target = await corner.boundingBox();
+	expect(target?.width).toBe(44);
+
+	// Not on the dot, but near it; and down as well, as if to scroll.
+	let box = await boxOf(page, ".fo-image-frame img");
+	const x = box.x + box.width + 12;
+	const y = box.y + box.height + 12;
+	await touch("touchStart", [x, y]);
+	for (let i = 1; i <= 5; i++) await touch("touchMove", [x - i * 12, y - i * 20]);
+	await expect(page.locator(".fo-image-percent")).toBeVisible();
+	await expect(page.locator(".fo-image-toolbar")).toHaveCSS("opacity", "0");
+	await touch("touchEnd");
+	await expect(page.locator(".fo-image-percent")).toHaveCount(0);
+	// In the middle it grows on both sides.
+	await expect.poll(async () => Math.abs((await width()) - (box.width - 120))).toBeLessThan(8);
+	expect(await run(page, (w) => w.a.root.querySelector(".fo-blocks").getBoundingClientRect().top)).toBeGreaterThan(-1);
+	expect(await markdown(page)).toMatch(/width="\d+%"/);
+
+	box = await boxOf(page, ".fo-image-frame img");
+	const cx = box.x + box.width / 2;
+	const cy = box.y + box.height / 2;
+	await touch("touchStart", [cx - 30, cy]);
+	await touch("touchStart", [cx - 30, cy], [cx + 30, cy]);
+	for (let i = 1; i <= 5; i++) await touch("touchMove", [cx - 30 - i * 3, cy], [cx + 30 + i * 3, cy]);
+	await touch("touchEnd");
+	await expect.poll(async () => Math.abs((await width()) - box.width * 1.5)).toBeLessThan(room * 0.03);
+	// That was no tap.
+	await expect(page.locator(".fo-lightbox")).toHaveCount(0);
+
+	await image.tap();
+	await expect(page.locator(".fo-lightbox")).toBeVisible();
+});
+
+test("every button over an image is on the screen", async ({ page }) => {
+	await open(page, "![图](/a.svg)\n\n下");
+	await page.locator(".fo-image-frame img").tap();
+	const fits = async () => {
+		await expect(page.locator(".fo-image-toolbar")).toBeVisible();
+		for (const each of await page.locator(".fo-image-toolbar button").all()) {
+			const box = await each.boundingBox();
+			expect(box?.x).toBeGreaterThanOrEqual(0);
+			expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(390);
+		}
+	};
+	await fits();
+	await page.getByRole("button", { name: "大小和位置" }).tap();
+	await fits();
+});
+
+test("in the viewer fingers zoom, go to the next image, and pull it away", async ({ page }) => {
+	await open(page, "![一](/a.svg)\n\n![二](/b.svg)\n\n下");
+	await page.locator(".fo-image-frame img").first().tap();
+	await page.locator(".fo-image-frame img").first().tap();
+	const viewer = page.locator(".fo-lightbox");
+	const shown = viewer.locator("[data-current] img");
+	await expect(shown).toHaveAttribute("src", "/a.svg");
+	const width = async () => Math.round((await shown.boundingBox())?.width ?? 0);
+	await expect.poll(width).toBe(300);
+	const touch = await fingers(page);
+	const [x, y] = [195, 400];
+
+	// Two fingers apart, and what is between them stays.
+	await touch("touchStart", [x - 40, y]);
+	await touch("touchStart", [x - 40, y], [x + 40, y]);
+	for (let i = 1; i <= 4; i++) await touch("touchMove", [x - 40 - i * 10, y], [x + 40 + i * 10, y]);
+	await touch("touchEnd");
+	await expect.poll(width).toBe(600);
+	await page.touchscreen.tap(x, y);
+	await page.touchscreen.tap(x, y);
+	await expect.poll(width).toBe(300);
+
+	const swipe = async (dx: number, dy: number) => {
+		await touch("touchStart", [x, y]);
+		for (let i = 1; i <= 6; i++) await touch("touchMove", [x + (dx * i) / 6, y + (dy * i) / 6]);
+		await touch("touchEnd");
+	};
+	await swipe(-170, 6);
+	await expect(shown).toHaveAttribute("src", "/b.svg");
+	// There is no other one.
+	await swipe(-170, 6);
+	await expect(shown).toHaveAttribute("src", "/b.svg");
+	// A tap leaves the picture alone, another brings the buttons back.
+	await page.waitForTimeout(500);
+	await page.touchscreen.tap(x, y);
+	await expect(viewer).toHaveAttribute("data-bare", "");
+	await page.waitForTimeout(400);
+	await page.touchscreen.tap(x, y);
+	await expect(viewer).not.toHaveAttribute("data-bare", "");
+
+	await swipe(4, 200);
+	await expect(viewer).toHaveCount(0);
+	await expect(page.locator(".fo-image-frame img").last()).toBeVisible();
+});
+
 test("a tap selects blocks without text; the next one renames an attachment", async ({
 	page,
 }) => {

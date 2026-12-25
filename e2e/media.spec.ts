@@ -216,7 +216,7 @@ test("image toolbar: alignment, alt text, large view, and a custom button", asyn
 	await expect(bar).toHaveCount(0);
 	await image.click();
 	await expect(bar).toBeVisible();
-	await expect(bar.getByRole("button", { name: "下载图片" })).toHaveCount(0);
+	await expect(bar.getByRole("button", { name: "存储图片" })).toHaveCount(0);
 	const [barBox, imageBox] = [await bar.boundingBox(), await image.boundingBox()];
 	if (!barBox || !imageBox) throw new Error("not visible");
 	expect(Math.abs(barBox.x + barBox.width / 2 - imageBox.x - imageBox.width / 2)).toBeLessThan(2);
@@ -376,4 +376,151 @@ test("read-only images open large; nothing else can be changed", async ({ page }
 	await page.locator(".fo-lightbox-close").click();
 	await expect(page.locator(".fo-lightbox")).toHaveCount(0);
 	await expect(page.locator(".fo-image-toolbar, .fo-resize-handle")).toHaveCount(0);
+});
+
+test("the viewer goes through the images, zooms, and leaves the page at the last one", async ({ page }) => {
+	await open(page, '{ defaultValue: "![one](/one.svg)\\n\\ntext\\n\\n![two](/two.svg)\\n\\n![three](/three.svg)" }');
+	const images = page.locator(".fo-image-frame img");
+	await images.first().dblclick();
+	const viewer = page.locator(".fo-lightbox");
+	const shown = viewer.locator("[data-current] img");
+	await expect(shown).toHaveAttribute("src", "/one.svg");
+	await expect(viewer.locator(".fo-lightbox-count")).toHaveText("1 / 3");
+	await expect(viewer.locator(".fo-lightbox-caption")).toHaveText("one");
+	await expect(viewer.getByRole("button", { name: "上一张" })).toBeHidden();
+
+	await page.keyboard.press("ArrowRight");
+	await expect(shown).toHaveAttribute("src", "/two.svg");
+	await viewer.getByRole("button", { name: "下一张" }).click();
+	await expect(shown).toHaveAttribute("src", "/three.svg");
+	await page.keyboard.press("ArrowRight");
+	await expect(viewer.locator(".fo-lightbox-count")).toHaveText("3 / 3");
+
+	await expect.poll(async () => Math.round((await shown.boundingBox())?.width ?? 0)).toBe(600);
+	await page.mouse.move(640, 360);
+	await page.mouse.wheel(0, -100);
+	await expect(viewer).toHaveAttribute("data-zoomed", "");
+	expect((await shown.boundingBox())?.width).toBeGreaterThan(800);
+	await page.keyboard.press("0");
+	await expect(viewer).not.toHaveAttribute("data-zoomed", "");
+
+	await page.keyboard.press("Escape");
+	await expect(viewer).toHaveCount(0);
+	const chosen = await run(page, (w) => w.a.store.selectedIds().map((id: string) => w.a.store.get(id).props.src));
+	expect(chosen).toEqual(["/three.svg"]);
+	// None of them is left out of sight.
+	for (const image of await images.all()) await expect(image).toBeVisible();
+});
+
+test("an image is cropped and turned, stored anew, and that is one undo step", async ({ page }) => {
+	await open(page, "{ uploadImage: hold }");
+	await page.locator(rich).first().click();
+	await give(page, "paste", rich, [png("shot.png")]);
+	await waiting(page, 1);
+	await run(page, async (w) => {
+		const canvas = new OffscreenCanvas(400, 200);
+		const context = canvas.getContext("2d") as OffscreenCanvasRenderingContext2D;
+		// Red on the left, blue on the right.
+		context.fillStyle = "#f00";
+		context.fillRect(0, 0, 200, 200);
+		context.fillStyle = "#00f";
+		context.fillRect(200, 0, 200, 200);
+		w.first = URL.createObjectURL(await canvas.convertToBlob({ type: "image/png" }));
+		w.uploads[0].resolve(w.first);
+	});
+	const image = page.locator(".fo-image-frame img");
+	await expect(image).toHaveJSProperty("naturalWidth", 400);
+	await image.click();
+	await page.getByRole("button", { name: "裁剪和旋转" }).click();
+	const sheet = page.locator(".fo-st");
+	const size = sheet.locator(".fo-st-top output");
+	await expect(size).toHaveText("400 × 200");
+	await sheet.getByRole("button", { name: "1:1" }).click();
+	await expect(size).toHaveText("200 × 200");
+	await sheet.getByRole("button", { name: "自由" }).click();
+	await sheet.getByRole("button", { name: "还原" }).click();
+	await expect(size).toHaveText("400 × 200");
+	// The right side to the middle: only the red is left.
+	const side = await sheet.locator('[data-corner="e"]').boundingBox();
+	const frame = await sheet.locator(".fo-st-frame").boundingBox();
+	if (!side || !frame) throw new Error("no frame");
+	const y = frame.y + frame.height / 2;
+	await page.mouse.move(frame.x + frame.width, y);
+	await page.mouse.down();
+	await page.mouse.move(frame.x + frame.width / 2, y, { steps: 5 });
+	await page.mouse.up();
+	await expect(size).toHaveText("200 × 200");
+	await sheet.getByRole("button", { name: "左右翻转" }).click();
+	await sheet.getByRole("button", { name: "向左旋转" }).click();
+	await sheet.getByRole("button", { name: "完成" }).click();
+	await waiting(page, 2);
+	await expect(sheet).toHaveCount(0);
+	await run(page, (w) => {
+		w.second = URL.createObjectURL(w.uploads[1].file);
+		w.uploads[1].resolve(w.second);
+	});
+	await expect.poll(() => run(page, (w) => w.a.isUploading())).toBe(false);
+	await expect(image).toHaveJSProperty("naturalWidth", 200);
+	const color = await image.evaluate(async (img: HTMLImageElement) => {
+		await img.decode();
+		const canvas = new OffscreenCanvas(1, 1);
+		const context = canvas.getContext("2d") as OffscreenCanvasRenderingContext2D;
+		context.drawImage(img, 0, 0, 1, 1);
+		return [...context.getImageData(0, 0, 1, 1).data];
+	});
+	expect(color[0]).toBeGreaterThan(230);
+	expect(color[2]).toBeLessThan(25);
+	// Its words are as they were.
+	await expect(page.locator(".fo-caption")).toHaveValue("shot");
+	await run(page, (w) => w.a.undo());
+	expect(await run(page, (w) => w.a.getBlocks().find((b: { type: string }) => b.type === "image").props.src === w.first)).toBe(true);
+});
+
+test("a vector image is not edited, and Escape leaves that screen", async ({ page }) => {
+	await open(page, '{ defaultValue: "![cat](/cat.svg)" }');
+	await page.locator(".fo-image-frame img").click();
+	await page.getByRole("button", { name: "裁剪和旋转" }).click();
+	await expect(page.getByText("动图和矢量图只能保持原样")).toBeVisible();
+	await expect(page.getByRole("button", { name: "完成" })).toBeDisabled();
+	await page.keyboard.press("Escape");
+	await expect(page.locator(".fo-st")).toHaveCount(0);
+});
+
+test("the host saves images and hears of what covers the page", async ({ page }) => {
+	await open(
+		page,
+		`{ defaultValue: "![cat](/cat.svg)", images: {
+			saveFile: (file) => { window.saved = [file.name, file.type]; },
+			onOpen: (close) => { window.back = close; },
+			onClose: () => { window.left = (window.left ?? 0) + 1; },
+		} }`,
+	);
+	await page.locator(".fo-image-frame img").dblclick();
+	const viewer = page.locator(".fo-lightbox");
+	await viewer.getByRole("button", { name: "存储图片" }).click();
+	await expect.poll(() => run(page, (w) => w.saved)).toEqual(["cat.svg", "image/svg+xml"]);
+	await viewer.getByRole("button", { name: "裁剪和旋转" }).click();
+	await expect(page.locator(".fo-st")).toBeVisible();
+	// One step at a time: the screen on top, then the viewer.
+	expect(await run(page, (w) => w.back())).toBe(false);
+	await expect(page.locator(".fo-st")).toHaveCount(0);
+	await expect(viewer).toBeVisible();
+	expect(await run(page, (w) => w.left)).toBeUndefined();
+	expect(await run(page, (w) => w.back())).toBe(true);
+	await expect(viewer).toHaveCount(0);
+	expect(await run(page, (w) => w.left)).toBe(1);
+});
+
+test("sizes and places are in the toolbar; the same size again is its own", async ({ page }) => {
+	await open(page, '{ defaultValue: "![cat](/cat.svg)" }');
+	await page.locator(".fo-image-frame img").click();
+	const bar = page.locator(".fo-image-toolbar");
+	await bar.getByRole("button", { name: "大小和位置" }).click();
+	await bar.getByRole("button", { name: "小图" }).click();
+	await bar.getByRole("button", { name: "左对齐" }).click();
+	expect(await markdown(page)).toContain('<p align="left"><img src="/cat.svg" alt="cat" width="33%"></p>');
+	await bar.getByRole("button", { name: "小图" }).click();
+	expect(await markdown(page)).toContain('<p align="left"><img src="/cat.svg" alt="cat"></p>');
+	await bar.getByRole("button", { name: "返回" }).click();
+	await expect(bar.getByRole("button", { name: "查看大图" })).toBeVisible();
 });

@@ -3,6 +3,7 @@ import {
 	type ImageProps,
 	imageAlign,
 	imageCaption,
+	imageWidth,
 	safeImageSrc,
 	urlFromInput,
 } from "../model/media";
@@ -12,7 +13,7 @@ import { CustomButton } from "./CustomButton";
 import { useEditor, useRuntime } from "./context";
 import { floatingPortal } from "./floating";
 import { type IconComponent, Icons } from "./icons";
-import { openLightbox } from "./lightbox";
+import { editImage, saveImage, viewImage } from "./images";
 import { pickFiles } from "./uploads";
 import { useBlockToolbar } from "./useBlockToolbar";
 
@@ -25,6 +26,12 @@ const ALIGN = {
 	},
 	alignRight: { value: "right", Icon: Icons.AlignRight, label: "align_right" },
 } as const;
+
+const SIZES = [
+	["small", 33],
+	["medium", 66],
+	["large", 100],
+] as const;
 
 /** Floating toolbar over the image that is selected on its own. */
 export function ImageToolbar({ items }: { items: ImageToolbarItem[] }) {
@@ -57,7 +64,7 @@ function Toolbar({
 	const { src, alt } = block.props;
 	const align = imageAlign(block.props.align);
 	const [ref, pos] = useBlockToolbar(id, ".fo-image-frame");
-	const [panel, setPanel] = useState<"alt" | "replace" | null>(null);
+	const [panel, setPanel] = useState<"alt" | "replace" | "layout" | null>(null);
 
 	const closePanel = () => {
 		setPanel(null);
@@ -84,6 +91,46 @@ function Toolbar({
 		</button>
 	);
 
+	const alignButton = (item: keyof typeof ALIGN) => {
+		const { value, Icon, label } = ALIGN[item];
+		return button(
+			t(`toolbar.${label}`),
+			Icon,
+			() => store.updateProps(id, { align: value }),
+			align === value,
+		);
+	};
+	const width = imageWidth(block.props.width);
+	/** In place of the buttons: it stays while one tries what looks good. */
+	const layout = () => (
+		<>
+			{button(t("image.layoutBack"), Icons.ChevronLeft, closePanel)}
+			<span className="fo-sep" />
+			{SIZES.map(([name, percent]) => (
+				<button
+					key={name}
+					type="button"
+					className={`fo-icon-btn fo-image-size${width === percent ? " on" : ""}`}
+					title={t(`image.${name}`)}
+					aria-label={t(`image.${name}`)}
+					aria-pressed={width === percent}
+					// Once more: the size it has by itself.
+					onClick={() =>
+						store.updateProps(id, {
+							width: width === percent ? undefined : percent,
+						})
+					}
+				>
+					{t(`image.${name}Short`)}
+				</button>
+			))}
+			<span className="fo-sep" />
+			{alignButton("alignLeft")}
+			{alignButton("alignCenter")}
+			{alignButton("alignRight")}
+		</>
+	);
+
 	const renderItem = (item: ImageToolbarItem): ReactNode => {
 		if (typeof item === "object")
 			return (
@@ -100,15 +147,18 @@ function Toolbar({
 				return <span className="fo-sep" />;
 			case "alignLeft":
 			case "alignCenter":
-			case "alignRight": {
-				const { value, Icon, label } = ALIGN[item];
-				return button(
-					t(`toolbar.${label}`),
-					Icon,
-					() => store.updateProps(id, { align: value }),
-					align === value,
+			case "alignRight":
+				return alignButton(item);
+			case "layout":
+				return button(t("image.layout"), Icons.Layout, () =>
+					setPanel("layout"),
 				);
-			}
+			case "edit":
+				return button(t("image.edit"), Icons.Crop, () => {
+					void editImage(runtime, id).catch((error: unknown) =>
+						console.error("Folio: the image editor did not open", error),
+					);
+				});
 			case "alt":
 				return button(t("image.alt"), Icons.Text, () => setPanel("alt"));
 			case "replace":
@@ -117,12 +167,15 @@ function Toolbar({
 				);
 			case "view":
 				return button(t("image.view"), Icons.Expand, () =>
-					openLightbox(runtime, { src: safeImageSrc(src), alt }),
+					viewImage(runtime, id, false),
 				);
 			case "download":
-				return button(t("image.download"), Icons.Download, () =>
-					downloadImage(safeImageSrc(src), alt),
-				);
+				return button(t("image.download"), Icons.Download, () => {
+					void saveImage(runtime, safeImageSrc(src), alt).catch(
+						(error: unknown) =>
+							console.error("Folio: saving an image failed", error),
+					);
+				});
 			default:
 				return null;
 		}
@@ -146,7 +199,9 @@ function Toolbar({
 				if (e.key === "Escape" && panel) closePanel();
 			}}
 		>
-			{panel === "alt" ? (
+			{panel === "layout" ? (
+				layout()
+			) : panel === "alt" ? (
 				<TextPanel
 					label={t("image.alt")}
 					value={alt}
@@ -235,14 +290,4 @@ function TextPanel({
 			{children}
 		</form>
 	);
-}
-
-/** Save an image; another site's image opens in a new tab instead when the browser insists. */
-function downloadImage(src: string, name: string) {
-	const a = document.createElement("a");
-	a.href = src;
-	a.download = name || "image";
-	a.target = "_blank";
-	a.rel = "noreferrer noopener";
-	a.click();
 }

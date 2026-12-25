@@ -74,13 +74,19 @@ function selectedText(rich: HTMLElement) {
 export function TouchSelection({ root, blockAt, text }: Props) {
 	const { store } = useRuntime();
 	const kind = useEditor((s) => s.selection?.kind);
-	/** A sticker's own handles are where the grips would be. */
-	const sticker = useEditor(
-		({ selection, blocks }) =>
-			selection?.kind === "blocks" &&
-			selection.anchor === selection.focus &&
-			blocks[store.indexOf(selection.anchor)]?.type === "sticker",
-	);
+	/**
+	 * A sticker's or an image's own handles are where the grips would be, and
+	 * who pulls a corner of a picture wants it larger, not more of the text.
+	 */
+	const resizable = useEditor(({ selection, blocks }) => {
+		if (selection?.kind !== "blocks" || selection.anchor !== selection.focus)
+			return false;
+		const block = blocks[store.indexOf(selection.anchor)];
+		return (
+			block?.type === "sticker" ||
+			(block?.type === "image" && Boolean(block.props.src))
+		);
+	});
 	/** Grips in use stay, also while the selection fits in one block. */
 	const [gripping, setGripping] = useState(false);
 	const start = useRef<HTMLDivElement>(null);
@@ -280,7 +286,7 @@ export function TouchSelection({ root, blockAt, text }: Props) {
 		}
 	}, [root, store, text]);
 
-	const shown = (kind !== undefined && !sticker) || gripping;
+	const shown = (kind !== undefined && !resizable) || gripping;
 	// After every render of the block list: what is selected may have moved.
 	useLayoutEffect(place);
 	useEffect(() => {

@@ -1690,7 +1690,11 @@
 
 /* A screen of its own, drawn in this look already: here it takes the
    variables. It is opened on its own too, so it goes by the page's look. */
-[data-skin="float-glass"] .folio-layer > .fo-st.fo-st {
+:is(
+		[data-skin="float-glass"] .folio-layer,
+		.folio-layer[data-skin="float-glass"]
+	)
+	> .fo-st.fo-st {
 	--fo-bg: var(--ui-paper);
 	--fo-elev: var(--ui-solid);
 	--fo-text: var(--ui-ink);
@@ -1717,31 +1721,23 @@
 
 /* --------------------------------- images ------------------------------- */
 
-.folio-layer[data-skin="float-glass"] .fo-lightbox::backdrop {
-	background: rgb(0 0 0 / 0.86);
+/* Always dark, whatever the theme: glass over a picture has to stay readable. */
+.folio-layer[data-skin="float-glass"] .fo-lightbox {
+	font-family: var(--ui-font);
 }
-.folio-layer[data-skin="float-glass"] .fo-lightbox[open] {
-	animation: float-glass-fade 0.18s;
+.folio-layer[data-skin="float-glass"] .fo-lightbox button {
+	transition:
+		scale 0.4s var(--ui-spring),
+		opacity 0.2s;
 }
-.folio-layer[data-skin="float-glass"] .fo-lightbox img {
-	border-radius: 14px;
-	animation: float-glass-pop 0.38s var(--ui-spring);
-}
-.folio-layer[data-skin="float-glass"] .fo-lightbox-close {
-	top: calc(12px + var(--ui-safe-top));
-	right: calc(12px + var(--ui-safe-right));
-	display: grid;
-	place-items: center;
-	width: 44px;
-	height: 44px;
-	border-radius: 22px;
-	background: rgb(118 118 128 / 0.42);
-	color: #fff;
-	font: 300 26px / 1 var(--ui-font);
-	transition: scale 0.4s var(--ui-spring);
-}
-.folio-layer[data-skin="float-glass"] .fo-lightbox-close:active {
+.folio-layer[data-skin="float-glass"] .fo-lightbox button:active {
 	scale: 0.9;
+}
+.folio-layer[data-skin="float-glass"] .fo-image-size {
+	font-size: 15px;
+}
+.folio[data-skin="float-glass"] .fo-image-corner::before {
+	border-color: var(--ui-accent);
 }
 
 /* ------------------------------ find and notices ------------------------ */
@@ -3526,13 +3522,7 @@
 		transition-duration: 0.01ms;
 	}
 	:is(.folio, .folio-layer)[data-skin="float-glass"]
-		:is(
-			.fo-floating,
-			.fo-inline-toolbar,
-			.fo-dialog,
-			.fo-load-card,
-			.fo-lightbox img
-		) {
+		:is(.fo-floating, .fo-inline-toolbar, .fo-dialog, .fo-load-card) {
 		animation: float-glass-fade 0.12s;
 	}
 }

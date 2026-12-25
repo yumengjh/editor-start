@@ -9,7 +9,7 @@ import {
 import type { SlashItem } from "../blocks/registry";
 import type { CodeBlockOptions } from "../code/info";
 import type { Translate } from "../i18n";
-import type { FolioAPI, StickerOptions } from "../options";
+import type { FolioAPI, ImageOptions, StickerOptions } from "../options";
 import { idleThrottle } from "../store/schedule";
 import type { EditorState, EditorStore } from "../store/store";
 import { createWatcher, type StateWatcher } from "../store/watch";
@@ -84,6 +84,10 @@ export interface Runtime {
 	layer: HTMLElement;
 	slash: { current: SlashHandle | null };
 	uploads: Uploads;
+	/** What the host does for images, as it is now. */
+	images(): ImageOptions;
+	/** Asks the user, the way the host wants it. */
+	confirm(message: string): Promise<boolean>;
 	/** Opens the emoji panel next to `anchor`. */
 	emoji: { current: OpenEmoji | null };
 	/**

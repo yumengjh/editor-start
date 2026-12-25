@@ -27,7 +27,7 @@ export function readDataUrl(file: File): Promise<string> {
 const COMPRESSIBLE = /^image\/(png|jpeg|webp|bmp|avif)$/;
 
 /** Animated PNG and WebP name their animation chunk near the start. */
-export async function animated(file: File): Promise<boolean> {
+export async function animated(file: Blob): Promise<boolean> {
 	if (!/png|webp/.test(file.type)) return false;
 	const head = new Uint8Array(await file.slice(0, 4096).arrayBuffer());
 	const text = String.fromCharCode(...head);
