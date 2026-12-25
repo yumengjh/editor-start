@@ -1,0 +1,39 @@
+[package]
+name = "yueditor-mcp"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+description = "Lets AI agents read documents of Yueditor over MCP, with permissions for every key, also where they are end-to-end encrypted. Embedded in a Rust backend beside yueditor-server."
+license = "MIT"
+include = ["src", "js/core.js", "README.md"]
+
+[dependencies]
+# Only for its feature: the ciphers of aes-gcm wipe their keys from memory as well.
+aes = { version = "0.8", features = ["zeroize"] }
+aes-gcm = "0.10"
+axum = { version = "0.8", default-features = false, features = ["tokio"] }
+base64 = "0.22"
+flate2 = "1"
+getrandom = { version = "0.4", features = ["std"] }
+hkdf = "0.12"
+hmac = "0.12"
+rmcp = { version = "3.17", default-features = false, features = ["server", "macros", "transport-streamable-http-server"] }
+rquickjs = "0.15"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+yueditor-server = { path = "../server-rs", default-features = false, features = ["axum"] }
+zeroize = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+rmcp = { version = "3.17", default-features = false, features = ["client", "transport-streamable-http-client-reqwest"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "test-util"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
+yueditor-server = { path = "../server-rs", features = ["sqlite", "axum"] }
+
+# Without this the interpreter is much slower in tests than it really
+# is, and runs into its own limit of time.
+[profile.dev.package."*"]
+opt-level = 3

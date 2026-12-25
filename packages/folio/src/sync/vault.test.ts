@@ -14,6 +14,7 @@ import {
 	hasVault,
 	openVault,
 	type VaultKeys,
+	wrapKeysForAgent,
 } from "./vault";
 import { createVersionSync } from "./versionSync";
 
@@ -192,6 +193,96 @@ describe("the vault", () => {
 			code: "blob-missing",
 		});
 		expect(srv.requests.at(-1)).toBe("POST /api/blobs/stored");
+	});
+});
+
+describe("the keys for an agent", () => {
+	const AGENT = `ym_${"0123456789abcdefghjkmnpqrstvwxyz".repeat(2).slice(0, 40)}`;
+	const bytes = (text: string) =>
+		Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+	/** As the server does it, written out once more. */
+	async function open(wrapped: string, agentKey: string) {
+		const utf8 = (text: string) => new TextEncoder().encode(text);
+		const about = utf8("yueditor agent 1");
+		const from = await crypto.subtle.importKey(
+			"raw",
+			utf8(agentKey),
+			"HKDF",
+			false,
+			["deriveKey"],
+		);
+		const key = await crypto.subtle.deriveKey(
+			{ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(), info: about },
+			from,
+			{ name: "AES-GCM", length: 256 },
+			false,
+			["decrypt"],
+		);
+		const all = bytes(wrapped);
+		const both = await crypto.subtle.decrypt(
+			{ name: "AES-GCM", iv: all.subarray(0, 12), additionalData: about },
+			key,
+			all.subarray(12),
+		);
+		const hmac = { name: "HMAC", hash: "SHA-256" };
+		return {
+			seal: await crypto.subtle.importKey(
+				"raw",
+				both.slice(0, 32),
+				"AES-GCM",
+				false,
+				["encrypt", "decrypt"],
+			),
+			name: await crypto.subtle.importKey("raw", both.slice(32), hmac, false, [
+				"sign",
+			]),
+		};
+	}
+
+	it("open what the devices seal, and name files as they do", async () => {
+		const srv = server();
+		const mine = await createVault(srv, "correct horse");
+		const sealed = await createVaultCodec({ ...srv, keys: mine }).seal(
+			picture("a", 3),
+			"doc",
+		);
+		const wrapped = await wrapKeysForAgent(srv, "correct horse", AGENT);
+		expect(bytes(wrapped)).toHaveLength(12 + 64 + 16);
+		const codec = createVaultCodec({
+			...srv,
+			keys: await open(wrapped, AGENT),
+		});
+		expect(await codec.open(sealed, "doc")).toEqual(picture("a", 3));
+		const again = await codec.seal(picture("a", 3), "doc");
+		expect(again.props.blobs).toEqual(sealed.props.blobs);
+		await expect(open(wrapped, `${AGENT.slice(0, -1)}0`)).rejects.toThrow();
+		// Another password does not change them.
+		await changeVaultPassword(srv, "correct horse", "battery staple");
+		const later = await wrapKeysForAgent(srv, "battery staple", AGENT);
+		expect(later).not.toBe(wrapped);
+		await expect(
+			createVaultCodec({ ...srv, keys: await open(later, AGENT) }).open(
+				sealed,
+				"doc",
+			),
+		).resolves.toEqual(picture("a", 3));
+	});
+
+	it("are not given without the password, or for a key one could guess", async () => {
+		const srv = server();
+		await expect(wrapKeysForAgent(srv, "pass", AGENT)).rejects.toMatchObject({
+			code: "missing",
+		});
+		await createVault(srv, "pass");
+		await expect(wrapKeysForAgent(srv, "word", AGENT)).rejects.toMatchObject({
+			code: "password",
+		});
+		await expect(wrapKeysForAgent(srv, "pass", "ym_short")).rejects.toThrow(
+			RangeError,
+		);
+		// The server hears nothing of the key.
+		await wrapKeysForAgent(srv, "pass", AGENT);
+		expect(srv.sent.join()).not.toContain(AGENT);
 	});
 });
 

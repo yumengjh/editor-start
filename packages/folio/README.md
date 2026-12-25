@@ -941,6 +941,7 @@ const library = createLibrarySync({
 | `createVault(server, password)` | 设密码，返回密钥 |
 | `openVault(server, password)` | 用密码取回同一份密钥 |
 | `changeVaultPassword(server, password, next)` | 换密码。内容不用重传，已经连接的设备不受影响，下次重新连接时才要新密码 |
+| `wrapKeysForAgent(server, password, agentKey)` | 让 AI agent 通过服务端读内容：把内容用的两个密钥用 agent 的密钥包起来，返回 base64，交给服务端保存。`agentKey` 由应用生成，至少 40 个随机字符；服务端只存它的 SHA-256，平时打不开。主密钥不给出来。服务端那一半见 [`yueditor-mcp`](../mcp-rs/README.md) |
 | `createVaultCodec({ ...server, keys })` | 传给 `codec`。`server` 和别处一样，是 `url`、`headers` 和可选的 `fetch` |
 
 | `VaultError` 的 `code` | 含义 |

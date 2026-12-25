@@ -39,6 +39,7 @@ export {
 	openVault,
 	VaultError,
 	type VaultKeys,
+	wrapKeysForAgent,
 } from "./sync/vault";
 export {
 	createVersionSync,

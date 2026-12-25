@@ -1,0 +1,537 @@
+//! The core of the editor in QuickJS gives what it gives in Node
+//! (`js/fixture.json`, made by `js/fixture.mjs`), and gets over anything.
+
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value as Json};
+use sha2::{Digest, Sha256};
+use yueditor_mcp::script::{Heading, Script};
+use yueditor_server::ErrorCode;
+
+fn script() -> Script {
+    Script::new(None).unwrap()
+}
+
+fn fixture() -> Json {
+    serde_json::from_str(include_str!("../js/fixture.json")).unwrap()
+}
+
+fn blocks(value: &Json) -> &[Json] {
+    value.as_array().unwrap()
+}
+
+fn paragraph(id: &str, text: &str) -> Json {
+    json!({ "id": id, "type": "paragraph", "props": {}, "content": [{ "text": text }] })
+}
+
+/// Everything there is about a document, in the shape of the fixture.
+fn everything(script: &Script, before: &[Json], after: &[Json]) -> Json {
+    let pieces = script.markdown(before).unwrap();
+    let texts = script.text(before).unwrap();
+    for ((block, piece), (id, _)) in before.iter().zip(&pieces).zip(&texts) {
+        assert_eq!((&block["id"], &block["type"]), (&json!(piece.id), &json!(piece.kind)));
+        assert_eq!(piece.id, *id);
+    }
+    let count = script.count(before).unwrap();
+    let outline = script.outline(before).unwrap();
+    json!({
+        "markdown": pieces.into_iter().map(|piece| piece.markdown).collect::<String>(),
+        "text": texts.into_iter().map(|(_, text)| text).collect::<Vec<_>>(),
+        "outline": outline.into_iter()
+            .map(|Heading { id, level, text }| json!({ "id": id, "level": level, "text": text }))
+            .collect::<Vec<_>>(),
+        "count": { "words": count.words, "chars": count.characters },
+        "html": script.html(before).unwrap(),
+        "changes": script.compare(before, after).unwrap(),
+    })
+}
+
+/// Shows only where they begin to differ.
+fn assert_same(found: &Json, expected: &Json, what: &str) {
+    let (found, expected) = (found.to_string(), expected.to_string());
+    let from = found.chars().zip(expected.chars()).take_while(|(a, b)| a == b).count().saturating_sub(40);
+    let part = |text: &str| text.chars().skip(from).take(160).collect::<String>();
+    assert!(found == expected, "{what}\n   found {}\nexpected {}", part(&found), part(&expected));
+}
+
+#[test]
+fn the_same_as_in_node() {
+    let script = script();
+    for document in blocks(&fixture()["documents"]) {
+        let found = everything(&script, blocks(&document["before"]), blocks(&document["after"]));
+        for (name, expected) in document["expected"].as_object().unwrap() {
+            assert_same(&found[name], expected, &format!("{name} of {}", document["name"]));
+        }
+    }
+}
+
+/// The document of the fixture that is in it only once.
+fn long(side: &str) -> Vec<Json> {
+    let fixture = fixture();
+    let times = fixture["long"]["times"].as_u64().unwrap();
+    let again = |i| {
+        blocks(&fixture["documents"][0][side]).iter().map(move |block| {
+            let mut block = block.clone();
+            block["id"] = format!("{}-{i}", block["id"].as_str().unwrap()).into();
+            block
+        })
+    };
+    (0..times).flat_map(again).collect()
+}
+
+#[test]
+fn the_same_as_in_node_with_2000_blocks() {
+    let (before, after) = (long("before"), long("after"));
+    assert_eq!(before.len(), 2000);
+    let found = everything(&script(), &before, &after);
+    for (name, digest) in fixture()["long"]["digests"].as_object().unwrap() {
+        let bytes = Sha256::digest(found[name].to_string());
+        let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+        assert_eq!(&json!(hex), digest, "{name}");
+    }
+}
+
+#[test]
+fn an_item_has_its_place_in_the_list() {
+    let item = |id: &str, kind: &str, indent: u8, text: &str| json!({ "id": id, "type": kind, "props": { "indent": indent }, "content": [{ "text": text }] });
+    let document = [
+        item("a", "numbered", 0, "一"),
+        item("b", "numbered", 0, "二"),
+        item("c", "bulleted", 1, "里面"),
+        item("d", "numbered", 0, "三"),
+        paragraph("e", "后面"),
+    ];
+    let pieces = script().markdown(&document).unwrap();
+    let markdown: Vec<_> = pieces.iter().map(|piece| piece.markdown.as_str()).collect();
+    assert_eq!(markdown, ["1. 一\n", "2. 二\n", "   - 里面\n", "3. 三\n\n", "后面\n"]);
+}
+
+#[test]
+fn files_are_addresses() {
+    let secret = "U0VDUkVU".repeat(100);
+    let png = format!("data:image/png;base64,{secret}");
+    let document = [
+        json!({ "id": "p1", "type": "image", "props": { "src": png, "alt": "合影 [1]", "width": 50 } }),
+        json!({ "id": "a/1)", "type": "attachment", "props": { "src": format!(" DATA:application/pdf;base64,{secret}"), "name": "报告.pdf" } }),
+        json!({ "id": "s1", "type": "sticker", "props": { "src": png, "name": "鱼" } }),
+        json!({ "id": "b1", "type": "board", "props": { "data": { "elements": [{ "src": png, "text": "data:,words" }] } } }),
+        // Fetched by nobody, and named after another block.
+        json!({ "id": "p2", "type": "image", "props": { "src": "yueditor:file/p1", "alt": "" } }),
+        json!({ "id": "p3", "type": "image", "props": { "src": "https://example.com/a.png", "alt": "远" } }),
+        json!({ "id": "c1", "type": "code", "props": { "code": "data:text/plain,mine", "language": "" } }),
+    ];
+    let script = script();
+    let pieces = script.markdown(&document).unwrap();
+    assert_eq!(pieces[0].markdown, "![合影 \\[1\\]](yueditor:file/p1)\n\n");
+    assert_eq!(pieces[1].markdown, "![报告.pdf](yueditor:file/a%2F1%29)\n\n");
+    assert_eq!(pieces[1].kind, "attachment");
+    assert_eq!(pieces[2].markdown, "![鱼](yueditor:file/s1)\n\n");
+    assert!(pieces[3].markdown.contains(r#""src": "yueditor:file/b1""#));
+    assert!(pieces[3].markdown.contains("data:,words"));
+    assert_eq!(pieces[4].markdown, "![](yueditor:file/p2)\n\n");
+    assert_eq!(pieces[5].markdown, "![远](https://example.com/a.png)\n\n");
+    assert!(pieces[6].markdown.contains("data:text/plain,mine"));
+    let html = script.html(&document).unwrap();
+    assert!(html.contains(r#"src="yueditor:file/p1""#) && html.contains(r#"href="yueditor:file/a%2F1%29""#));
+    let all = format!("{pieces:?}{html}{:?}", script.text(&document).unwrap());
+    assert!(!all.contains(&secret));
+}
+
+#[test]
+fn more_pictures_than_there_is_memory() {
+    let script = script();
+    let picture = |id: usize, fill: &str| json!({ "id": format!("p{id}"), "type": "image", "props": { "src": format!("data:image/png;base64,{}", fill.repeat(20 << 20)), "alt": "" } });
+    let before: Vec<_> = (0..5).map(|id| picture(id, "A")).collect();
+    let mut after = before.clone();
+    after[3] = picture(3, "B");
+    assert_eq!(script.markdown(&before).unwrap()[4].markdown, "![](yueditor:file/p4)\n");
+    let changes = script.compare(&before, &after).unwrap();
+    assert_eq!(changes.len(), 1);
+    assert!(changes[0]["before"] == before[3] && changes[0]["after"] == after[3]);
+    assert!(script.compare(&before, &before).unwrap().is_empty());
+}
+
+#[test]
+fn compared_blocks_come_back_whole() {
+    let script = script();
+    // More than JavaScript can count to, and a field nobody knows.
+    let old = json!({ "id": "a", "type": "poll", "props": { "n": 9007199254740993_u64, "x": 1.0 }, "later": [1] });
+    let mut new = old.clone();
+    new["props"]["x"] = json!(2.0);
+    let (old, new) = ([old], [new]);
+    let changes = script.compare(&old, &new).unwrap();
+    assert_eq!(
+        changes,
+        [json!({ "id": "c1", "group": "g1", "before": old[0], "after": new[0], "place": [null] })]
+    );
+    let changes = script.compare(&[], &new).unwrap();
+    assert_eq!(changes, [json!({ "id": "c1", "group": "g1", "after": new[0], "place": [null] })]);
+}
+
+#[test]
+fn an_empty_document() {
+    let script = script();
+    assert!(script.markdown(&[]).unwrap().is_empty());
+    assert!(script.text(&[]).unwrap().is_empty());
+    assert!(script.outline(&[]).unwrap().is_empty());
+    assert_eq!(script.count(&[]).unwrap().words, 0);
+    assert_eq!(script.html(&[]).unwrap(), "");
+    assert!(script.compare(&[], &[]).unwrap().is_empty());
+}
+
+const PLUGIN: &str = r##"
+yueditor.installPlugin({
+    name: "test",
+    blocks: [{
+        type: "poll",
+        schema: {
+            toMarkdown: (block) => `**${block.props.question}?**`,
+            toHtml: (block, ctx) => `<b>${ctx.escapeHtml(block.props.question)}</b>`,
+            plainText: (block) => block.props.question,
+        },
+    }],
+    extend: {
+        todo: { toMarkdown: (markdown, block) => block.props.due ? `${markdown} 📅 ${block.props.due}` : markdown },
+    },
+});
+"##;
+
+#[test]
+fn blocks_of_an_application() {
+    let document = [
+        json!({ "id": "a", "type": "poll", "props": { "question": "哪天" } }),
+        json!({ "id": "b", "type": "todo", "props": { "due": "2026-12-30" }, "content": [{ "text": "浇花" }] }),
+    ];
+    let markdown = |script: &Script| -> String {
+        script.markdown(&document).unwrap().into_iter().map(|p| p.markdown).collect()
+    };
+    let with = Script::new(Some(PLUGIN)).unwrap();
+    assert_eq!(markdown(&with), "**哪天?**\n\n- [ ] 浇花 📅 2026-12-30\n");
+    assert_eq!(with.text(&document).unwrap()[0].1, "哪天");
+    assert!(with.html(&document).unwrap().starts_with("<b>哪天</b>"));
+    // Without it nothing is lost.
+    assert!(markdown(&script()).starts_with("```block:poll\n{\n  \"props\": {\n    \"question\": \"哪天\""));
+}
+
+#[test]
+fn plugins_that_do_not_load() {
+    for broken in ["yueditor.installPlugin({", "nothing.there()", "throw null", "for (;;);"] {
+        let error = Script::new(Some(broken)).err().unwrap();
+        assert!(!error.message.contains("nothing"), "{error}");
+    }
+}
+
+/// A plugin that shows what is there for others.
+#[test]
+fn the_globals() {
+    let probe = r##"
+        const bytes = (text) => [...new TextEncoder().encode(text)].join();
+        const same = (a, b) => { if (a !== b) throw new Error(`${a} is not ${b}`); };
+        same(bytes("aé鱼🐟"), "97,195,169,233,177,188,240,159,144,159");
+        same(bytes("a\ud83d!"), "97,239,191,189,33");
+        same(bytes("\0"), "0");
+        same(bytes(), "");
+        const some = crypto.getRandomValues(new Uint32Array(64));
+        same(new Set(some).size > 60, true);
+        const part = new Uint8Array(8);
+        crypto.getRandomValues(part.subarray(2, 4));
+        same([...part.subarray(0, 2), ...part.subarray(4)].join(), "0,0,0,0,0,0");
+        let refused = false;
+        try { crypto.getRandomValues(new Uint8Array(65537)); } catch { refused = true; }
+        same(refused, true);
+        const numbers = Array.from({ length: 1000 }, Math.random);
+        same(numbers.every((n) => n >= 0 && n < 1), true);
+        same(numbers.some((n) => n < 0.1) && numbers.some((n) => n > 0.9), true);
+        for (const name of ["native", "fetch", "XMLHttpRequest", "WebSocket", "setTimeout", "require", "process", "std", "os"])
+            same(typeof globalThis[name], "undefined");
+        yueditor.installPlugin({ name: "id", blocks: [{ type: "random", schema: { toMarkdown: () => String(Math.random()) } }] });
+    "##;
+    let document = [json!({ "id": "a", "type": "random", "props": {} })];
+    let number = || Script::new(Some(probe)).unwrap().markdown(&document).unwrap().remove(0).markdown;
+    assert_ne!(number(), number());
+}
+
+/// Too much of something, and then a document like any other.
+#[test]
+fn it_goes_on_after_a_limit() {
+    let greedy = r#"
+        const of = (type, toMarkdown) => ({ type, schema: { toMarkdown } });
+        yueditor.installPlugin({ name: "greedy", blocks: [
+            of("time", () => { for (;;); }),
+            of("caught", () => { for (;;) try { for (;;); } catch {} }),
+            of("pattern", () => /^(a+)+$/.test("a".repeat(40) + "b")),
+            of("memory", () => { const all = []; for (;;) all.push(new Array(1000).fill("x")); }),
+            of("text", () => "x".repeat(2 ** 29).toUpperCase()),
+            of("stack", () => { const down = () => down() + 1; return down(); }),
+        ] });
+    "#;
+    let script = Script::with_threads(1, Some(greedy)).unwrap();
+    for kind in ["time", "caught", "pattern", "memory", "text", "stack"] {
+        let started = Instant::now();
+        let error = script.markdown(&[json!({ "id": "a", "type": kind, "props": {} })]).unwrap_err();
+        assert_eq!(error.code, ErrorCode::TooLarge, "{kind}: {error}");
+        assert!(started.elapsed() < Duration::from_secs(5), "{kind} took {:?}", started.elapsed());
+        assert_eq!(script.markdown(&[paragraph("b", "还在")]).unwrap()[0].markdown, "还在\n", "after {kind}");
+    }
+}
+
+/// Whatever comes of them, it comes, and does not take the others with it.
+#[test]
+fn broken_blocks() {
+    let script = script();
+    let types = [
+        "paragraph",
+        "heading",
+        "quote",
+        "callout",
+        "bulleted",
+        "numbered",
+        "todo",
+        "code",
+        "divider",
+        "image",
+        "sticker",
+        "attachment",
+        "table",
+        "unknown",
+        "",
+        "__proto__",
+        "constructor",
+        "toString",
+    ];
+    let values = [
+        json!(null),
+        json!(true),
+        json!(-1),
+        json!(1.5),
+        json!(1e300),
+        json!(4294967295_u32),
+        json!("x"),
+        json!([]),
+        json!([null, 1, [2]]),
+        json!({}),
+        json!({ "toString": 1, "valueOf": 2, "length": -1 }),
+        json!([[[{ "text": 5 }]]]),
+        json!("data:"),
+        json!("data:,"),
+        json!("\u{0}\u{ffff}🐟"),
+    ];
+    let names = [
+        "level",
+        "variant",
+        "indent",
+        "start",
+        "checked",
+        "code",
+        "language",
+        "marks",
+        "src",
+        "alt",
+        "caption",
+        "name",
+        "size",
+        "width",
+        "align",
+        "rows",
+        "merges",
+        "fills",
+        "ratio",
+        "lineHeight",
+        "x",
+        "place",
+        "__proto__",
+    ];
+    for kind in types {
+        for value in &values {
+            // One prop wrong at a time, all of them, no props, and the content.
+            let mut document: Vec<Json> =
+                names.iter().map(|&name| json!({ "type": kind, "props": { name: value } })).collect();
+            document.push(json!({ "type": kind, "props": names.iter().map(|&name| (name.to_owned(), value.clone())).collect::<serde_json::Map<_, _>>() }));
+            document.push(json!({ "type": kind, "props": value }));
+            document.push(json!({ "type": kind, "props": {}, "content": value }));
+            document.push(json!({ "type": kind, "props": {}, "content": [value, { "text": value }, { "text": "t", "marks": value }, { "text": "t", "marks": { "link": value, "color": value, "bold": value } }] }));
+            document.push(json!({ "type": kind }));
+            for (i, block) in document.iter_mut().enumerate() {
+                block["id"] = format!("b{i}").into();
+            }
+            document.push(paragraph("last", "完好的"));
+            let pieces = script.markdown(&document).unwrap_or_else(|error| panic!("{kind} {value}: {error}"));
+            assert_eq!(pieces.last().unwrap().markdown, "完好的\n", "{kind} {value}");
+            assert_eq!(script.text(&document).unwrap().last().unwrap().1, "完好的");
+            let html = script.html(&document).unwrap_or_else(|error| panic!("{kind} {value}: {error}"));
+            assert!(html.ends_with("完好的</p>"), "{kind} {value}");
+            script.outline(&document).unwrap_or_else(|error| panic!("{kind} {value}: {error}"));
+            assert!(script.count(&document).unwrap().words >= 3);
+            let changes = script
+                .compare(&document, &document[1..])
+                .unwrap_or_else(|error| panic!("{kind} {value}: {error}"));
+            assert_eq!(changes.len(), 1);
+        }
+    }
+}
+
+#[test]
+fn what_is_not_a_block() {
+    let script = script();
+    for wrong in [
+        json!(null),
+        json!(5),
+        json!("x"),
+        json!([]),
+        json!({}),
+        json!({ "id": 1, "type": "paragraph" }),
+        json!({ "id": "a" }),
+        json!({ "id": "a", "type": ["code"] }),
+    ] {
+        let error = script.markdown(&[paragraph("a", "秘密"), wrong.clone()]).unwrap_err();
+        assert_eq!(error.code, ErrorCode::BadRequest, "{wrong}");
+        assert!(!error.message.contains("秘密"));
+        assert!(script.compare(&[wrong], &[]).is_err());
+    }
+}
+
+#[test]
+fn deeply_nested() {
+    let script = script();
+    let nested = |depth: usize| {
+        let mut value = json!("x");
+        for i in 0..depth {
+            // Not with `json!`, which copies what is inside.
+            value = if i % 2 == 0 {
+                Json::Array(vec![value])
+            } else {
+                Json::Object([("v".to_owned(), value)].into_iter().collect())
+            };
+        }
+        let mut block = json!({ "id": "a", "type": "unknown", "props": {} });
+        block["props"]["v"] = value;
+        [block, paragraph("b", "后面")]
+    };
+    // As deep as a document that was read from JSON can be.
+    let deep = nested(120);
+    assert_eq!(script.markdown(&deep).unwrap()[1].markdown, "后面\n");
+    let changes = script.compare(&deep, &deep[1..]).unwrap();
+    assert_eq!(changes[0]["before"], deep[0]);
+    let deeper = nested(2000);
+    for error in [script.markdown(&deeper).unwrap_err(), script.compare(&deeper, &deeper).unwrap_err()] {
+        assert_eq!(error.code, ErrorCode::BadRequest);
+    }
+}
+
+#[test]
+fn a_level_nobody_can_reach() {
+    let script = script();
+    let item = |id: usize, indent: Json| json!({ "id": format!("i{id}"), "type": "numbered", "props": { "indent": indent }, "content": [{ "text": "x" }] });
+    let levels = [
+        json!(4294967294_u32),
+        json!(1e300),
+        json!(-5),
+        json!(0.5),
+        json!(null),
+        json!("3"),
+        json!(100),
+        json!(101),
+    ];
+    let document: Vec<_> = (0..400).map(|i| item(i, levels[i % levels.len()].clone())).collect();
+    let started = Instant::now();
+    assert_eq!(script.markdown(&document).unwrap().len(), 400);
+    script.html(&document).unwrap();
+    assert!(started.elapsed() < Duration::from_secs(4), "{:?}", started.elapsed());
+}
+
+/// In one block and in many: read, or refused in time.
+#[test]
+fn five_megabytes_of_text() {
+    let script = script();
+    let line = "鱼的记忆只有 7 秒 🐟 *star* _under_ `tick` [x](y) <b> plain words.\n";
+    let text = line.repeat((5 << 20) / line.len());
+    let one = [paragraph("a", &text)];
+    let many: Vec<_> = text.lines().enumerate().map(|(i, line)| paragraph(&format!("b{i}"), line)).collect();
+    let stars = [paragraph("a", &"*_`[<".repeat(1 << 20))];
+    for document in [&one[..], &many, &stars] {
+        let started = Instant::now();
+        let results = [
+            script.markdown(document).map(drop),
+            script.text(document).map(drop),
+            script.outline(document).map(drop),
+            script.count(document).map(drop),
+            script.html(document).map(drop),
+            script.compare(document, &document[1..]).map(drop),
+        ];
+        for result in &results {
+            assert!(result.as_ref().err().is_none_or(|error| error.code == ErrorCode::TooLarge), "{result:?}");
+        }
+        println!("{} blocks: {:?}, {:?}", document.len(), started.elapsed(), results.map(|result| result.is_ok()));
+        assert_eq!(script.text(&[paragraph("a", "还在")]).unwrap()[0].1, "还在");
+    }
+}
+
+/// A book: far more than anyone writes in one document.
+#[test]
+fn a_million_characters() {
+    let script = script();
+    let document: Vec<_> =
+        (0..10_000).map(|i| paragraph(&format!("b{i}"), &"鱼的记忆，只有七秒。".repeat(10))).collect();
+    assert_eq!(script.markdown(&document).unwrap().len(), 10_000);
+    assert_eq!(script.count(&document).unwrap().characters, 1_000_000);
+    assert_eq!(script.compare(&document, &document[5..]).unwrap().len(), 5);
+}
+
+#[test]
+fn from_many_threads() {
+    let script = script();
+    std::thread::scope(|scope| {
+        for thread in 0..8 {
+            let script = &script;
+            // With less stack than the engine needs.
+            std::thread::Builder::new()
+                .stack_size(256 << 10)
+                .spawn_scoped(scope, move || {
+                    for i in 0..50 {
+                        let text = format!("线程{thread}第{i}次");
+                        let document = [paragraph("a", &text)];
+                        assert_eq!(script.markdown(&document).unwrap()[0].markdown, format!("{text}\n"));
+                    }
+                })
+                .unwrap();
+        }
+    });
+}
+
+fn resident() -> f64 {
+    let own = std::process::id().to_string();
+    let output = std::process::Command::new("ps").args(["-o", "rss=", "-p", &own]).output().unwrap();
+    String::from_utf8_lossy(&output.stdout).trim().parse::<f64>().unwrap() / 1024.0
+}
+
+/// `cargo test --release --test script speed -- --ignored --nocapture`
+#[test]
+#[ignore = "measures"]
+fn speed() {
+    let start = resident();
+    let started = Instant::now();
+    let script = Script::with_threads(1, None).unwrap();
+    println!("loads in {:?}, {:.1} MB", started.elapsed(), resident() - start);
+    let (before, after) = (long("before"), long("after"));
+    for length in [200, 2000] {
+        let (before, after) = (&before[..length], &after[..length.min(after.len())]);
+        let time = |name: &str, run: &dyn Fn()| {
+            let mut times: Vec<_> = (0..20)
+                .map(|_| {
+                    let started = Instant::now();
+                    run();
+                    started.elapsed()
+                })
+                .collect();
+            times.sort();
+            println!("{length} blocks, {name}: {:?}", times[times.len() / 2]);
+        };
+        time("markdown", &|| drop(script.markdown(before).unwrap()));
+        time("text", &|| drop(script.text(before).unwrap()));
+        time("outline", &|| drop(script.outline(before).unwrap()));
+        time("count", &|| assert!(script.count(before).unwrap().words > 0));
+        time("html", &|| drop(script.html(before).unwrap()));
+        time("compare", &|| drop(script.compare(before, after).unwrap()));
+    }
+    println!("after that {:.1} MB", resident() - start);
+}

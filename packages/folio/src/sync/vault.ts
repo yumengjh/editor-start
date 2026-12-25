@@ -239,6 +239,62 @@ export async function changeVaultPassword(
 	await store(options, await wrap(main, next), found);
 }
 
+const FOR_AGENT = "yueditor agent 1";
+
+/**
+ * For an AI agent that reads through the server: the keys of the content, only
+ * to be opened with the agent's own key. The server keeps the result and the
+ * SHA-256 of that key, and can open neither. Needs the password, because the
+ * keys of this device cannot be read. Never the main key: with it one could
+ * change the password. See docs/design/2026-12-25-mcp.md.
+ */
+export async function wrapKeysForAgent(
+	options: ServerOptions,
+	password: string,
+	agentKey: string,
+): Promise<string> {
+	// 200 bits are 40 characters of 32: a short one could be guessed.
+	if (agentKey.length < 40)
+		throw new RangeError("The agent's key is too short");
+	const found = await find(options);
+	if (!found) throw new VaultError("missing", "There is no vault");
+	const main = await unwrap(found.wrapped, password);
+	const from = await crypto.subtle.importKey("raw", main, "HKDF", false, [
+		"deriveBits",
+	]);
+	const bits = async (key: CryptoKey, info: string) =>
+		new Uint8Array(
+			await crypto.subtle.deriveBits(
+				{
+					name: "HKDF",
+					hash: "SHA-256",
+					salt: new Uint8Array(),
+					info: utf8(info),
+				},
+				key,
+				256,
+			),
+		);
+	const both = new Uint8Array(64);
+	both.set(await bits(from, "yueditor seal 1"));
+	both.set(await bits(from, "yueditor name 1"), 32);
+	const agent = await crypto.subtle.importKey(
+		"raw",
+		utf8(agentKey),
+		"HKDF",
+		false,
+		["deriveBits"],
+	);
+	const wrapping = await crypto.subtle.importKey(
+		"raw",
+		await bits(agent, FOR_AGENT),
+		"AES-GCM",
+		false,
+		["encrypt"],
+	);
+	return toBase64(await encrypt(wrapping, both, FOR_AGENT));
+}
+
 /* --------------------------------- sealing ------------------------------- */
 
 async function encrypt(key: CryptoKey, data: Bytes, about: string) {
