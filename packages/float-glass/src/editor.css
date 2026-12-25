@@ -1817,8 +1817,11 @@
 }
 
 /* An island where the keyboard's toolbar is while one writes. */
-.folio[data-skin="float-glass"] > .fo-review-bar {
+.folio[data-skin="float-glass"] > .fo-review-controls {
 	bottom: calc(14px + var(--ui-safe-bottom));
+	gap: 8px;
+}
+.folio[data-skin="float-glass"] .fo-review-bar {
 	gap: 0;
 	height: 44px;
 	padding: 0 2px;
@@ -1837,20 +1840,28 @@
 	border-radius: 20px;
 	color: var(--ui-ink);
 }
-.folio[data-skin="float-glass"] .fo-review-bar .fo-segmented {
-	margin-inline: 2px;
-	padding: 0;
-	background: none;
-}
-.folio[data-skin="float-glass"] .fo-review-bar .fo-segmented button {
-	min-width: 68px;
-	height: 40px;
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-review-switch {
+	gap: 0;
+	padding: 3px;
+	border: 0;
 	border-radius: 20px;
-	font-size: 15px;
+	background: var(--ui-glass);
+	box-shadow: var(--fg-island);
+	-webkit-backdrop-filter: var(--ui-blur);
+	backdrop-filter: var(--ui-blur);
+	pointer-events: auto;
 }
-.folio[data-skin="float-glass"] .fo-review-bar .fo-segmented button.on {
-	background: var(--ui-fill);
-	box-shadow: none;
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-review-switch button {
+	height: 34px;
+	border-radius: 17px;
+	color: var(--ui-ink);
+	font: 400 15px / 1 var(--ui-font);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-review-switch
+	button[aria-pressed="true"] {
+	background: var(--ui-accent);
+	color: var(--ui-on-accent);
 }
 .folio[data-skin="float-glass"] .fo-review-bar .fo-review-accept,
 .folio[data-skin="float-glass"]
@@ -1867,15 +1878,6 @@
 .folio[data-skin="float-glass"] .fo-review-bar svg {
 	width: 21px;
 	height: 21px;
-}
-.folio[data-skin="float-glass"] .fo-review-bar > .fo-text-btn {
-	gap: 7px;
-	height: 40px;
-	padding: 0 16px 0 13px;
-	border-radius: 20px;
-	background: none;
-	color: var(--ui-ink);
-	font-size: 15px;
 }
 .folio[data-skin="float-glass"] .fo-review-count {
 	color: var(--ui-soft);

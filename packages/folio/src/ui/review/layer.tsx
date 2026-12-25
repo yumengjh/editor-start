@@ -1,6 +1,5 @@
 import {
 	memo,
-	type KeyboardEvent as ReactKeyboardEvent,
 	type ReactNode,
 	useEffect,
 	useLayoutEffect,
@@ -10,16 +9,14 @@ import {
 import { flushSync } from "react-dom";
 import { NO_ROOM, scrollRoom } from "../../dom/scrollRoom";
 import type { Block, FocusPosition } from "../../model/types";
-import { OWN, type ReviewLook } from "../../review/types";
+import { OWN } from "../../review/types";
 import { RuntimeContext, useEditor, useRuntime } from "../context";
 import { Dropdown, MenuItem } from "../Dropdown";
 import { keepCaret } from "../domView";
-import { Icons } from "../icons";
 import { shadowRuntime } from "../shadow";
 import { ModifiedBlock, PlainBlock } from "../versions/DiffBlocks";
 import { VersionIcons } from "../versions/icons";
 import { Frame } from "./Frame";
-import { ReviewSign } from "./index";
 import { moves, type ReviewItem, type ReviewView } from "./session";
 
 export { ReviewSession } from "./session";
@@ -357,14 +354,29 @@ export function inSight(root: HTMLElement | null) {
 	const top = Math.max(port.top, 0) + room.top;
 	let bottom = Math.min(port.bottom, window.innerHeight);
 	const page = scroller ?? document.documentElement;
-	const bar = root.querySelector(".fo-review-bar")?.getBoundingClientRect();
+	const bar = root
+		.querySelector(".fo-review-controls")
+		?.getBoundingClientRect();
 	// At the end there is nothing to wait for.
 	if (page.scrollHeight - page.scrollTop - page.clientHeight > 2)
 		bottom = Math.min(bottom - room.bottom, bar?.height ? bar.top : bottom);
 	return (id: string, how: string) => {
-		const box = list
-			.querySelector(`.fo-blk[data-block-id="${CSS.escape(id)}"]`)
-			?.getBoundingClientRect();
+		// Where it has a change of its own, that is drawn in its place.
+		const at = CSS.escape(id);
+		const drawn = [
+			...list.querySelectorAll(
+				`.fo-blk[data-block-id="${at}"], .fo-review-row[data-review-at="${at}"]`,
+			),
+		];
+		const box = (
+			how === "after"
+				? drawn[drawn.length - 1]
+				: how === "before"
+					? drawn[0]
+					: (drawn.find(
+							(each) => !each.matches("[data-review-place=between]"),
+						) ?? drawn[0])
+		)?.getBoundingClientRect();
 		if (!box) return false;
 		if (how === "before") return box.top >= top - 8 && box.top < bottom;
 		if (how === "after") return box.bottom > top && box.bottom + SLOT < bottom;
@@ -474,6 +486,7 @@ export function glide(root: HTMLElement, change: () => void, slow = false) {
 				pace,
 			);
 		if (
+			slow &&
 			element.matches(".fo-review-row") &&
 			!old.element.matches(".fo-review-row")
 		)
@@ -482,7 +495,7 @@ export function glide(root: HTMLElement, change: () => void, slow = false) {
 }
 
 /** Change how the text is shown while what is being read stays where it is. */
-function keepPlace(within: HTMLElement, change: () => void) {
+export function keepPlace(within: HTMLElement, change: () => void) {
 	const root = within.closest<HTMLElement>(".folio");
 	const list = root?.querySelector<HTMLElement>(".fo-blocks");
 	if (!root || !list) return change();
@@ -636,7 +649,7 @@ function HoldTip() {
 export function Bar({ view }: { view: ReviewView }) {
 	const { t, options, review, root, mac } = useRuntime();
 	const typing = useEditor((s) => s.activeId !== null);
-	const { groups, index, open, look, temporary } = view;
+	const { groups, index, open, look } = view;
 	const count = groups.length;
 
 	useEffect(() => {
@@ -663,78 +676,17 @@ export function Bar({ view }: { view: ReviewView }) {
 	}, [root, review, open, mac]);
 
 	const alt = mac ? "⌥" : "Alt+";
-	const attributes = {
-		className: "fo-review-bar",
-		// On a phone the keyboard's toolbar has this place.
-		"data-typing": typing ? "" : undefined,
-		onMouseDown: keepCaret,
-		onKeyDown: (e: ReactKeyboardEvent) => {
-			if (e.key === "Enter" || e.key === " ") e.stopPropagation();
-		},
-	};
-	if (!open)
-		return (
-			// biome-ignore lint/a11y/noStaticElementInteractions: only keeps the caret in the text
-			<div {...attributes} data-closed="">
-				<button
-					type="button"
-					className="fo-text-btn"
-					title={t("review.show")}
-					aria-label={t("review.showCount", { count })}
-					onClick={() => review.setOpen(true)}
-				>
-					<VersionIcons.Compare size={17} />
-					{count}
-				</button>
-			</div>
-		);
-	const see = (element: HTMLElement, next: ReviewLook) => {
-		// To read it all; what is being written would stay as it is.
-		const { activeElement } = document;
-		if (activeElement instanceof HTMLElement && activeElement.matches(EDITABLE))
-			activeElement.blur();
-		keepPlace(element, () => review.setLook(next));
-	};
-	if (look !== "diff")
-		return (
-			<div {...attributes} role="toolbar" aria-label={t("review.title")}>
-				<div className="fo-segmented">
-					{(["before", "diff", "after"] as const).map((each) => (
-						<button
-							key={each}
-							type="button"
-							className={look === each ? "on" : ""}
-							aria-pressed={look === each}
-							onClick={(e) => see(e.currentTarget, each)}
-						>
-							{t(`review.look.${each}`)}
-						</button>
-					))}
-				</div>
-			</div>
-		);
-	const leave = t(temporary ? "review.end" : "review.hide");
+	if (!open || look !== "diff") return null;
 	return (
-		<div {...attributes} role="toolbar" aria-label={t("review.title")}>
-			<button
-				type="button"
-				className="fo-icon-btn"
-				title={`${leave}  Esc`}
-				aria-label={leave}
-				onClick={() => review.leave()}
-			>
-				<VersionIcons.ChevronDown size={18} />
-			</button>
-			<button
-				type="button"
-				className="fo-icon-btn"
-				title={t("review.preview")}
-				aria-label={t("review.preview")}
-				onClick={(e) => see(e.currentTarget, "after")}
-			>
-				<Icons.Eye size={18} />
-			</button>
-			<span className="fo-review-sep" />
+		<div
+			className="fo-review-bar"
+			role="toolbar"
+			aria-label={t("review.title")}
+			onMouseDown={keepCaret}
+			onKeyDown={(e) => {
+				if (e.key === "Enter" || e.key === " ") e.stopPropagation();
+			}}
+		>
 			<button
 				type="button"
 				className="fo-icon-btn fo-review-prev"
@@ -771,7 +723,7 @@ export function Bar({ view }: { view: ReviewView }) {
 					<DecideButton accepted label={t("review.accept")} count={count}>
 						<VersionIcons.Check size={18} />
 					</DecideButton>
-					{typing ? <ReviewSign /> : count > 1 ? <HoldTip /> : null}
+					{count > 1 && !typing ? <HoldTip /> : null}
 				</>
 			)}
 		</div>

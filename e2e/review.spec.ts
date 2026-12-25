@@ -77,6 +77,11 @@ const text = (page: Page, content: string) =>
 	page.locator(".fo-blocks > .fo-blk .fo-rich", { hasText: content });
 
 /** Rewrites one block, adds one, removes one. */
+/** The switch between just writing, the changes, and how it would be. */
+const view = (page: Page, name: "Edit" | "Changes" | "After") =>
+	page
+		.locator(".fo-review-switch button")
+		.filter({ hasText: name, visible: true });
 const three = (page: Page, options = "{}") =>
 	page.evaluate(`window.propose((b, at) => {
 		const meeting = at("next week");
@@ -238,7 +243,7 @@ test("keys go through the changes, but in text they are for the text", async ({
 	await page.keyboard.press("Escape");
 	await expect(rows(page)).toHaveCount(0);
 	await expect(page.locator('.fo-blk[data-review="removed"]')).toHaveCount(1);
-	await bar(page).getByRole("button").click();
+	await view(page, "Changes").click();
 	await expect(rows(page)).toHaveCount(2);
 });
 
@@ -274,7 +279,7 @@ test("the text can be read before and after, without marks", async ({ page }) =>
 				(row as HTMLElement).innerText.replace(/\s+/g, " ").trim(),
 			),
 		);
-	await bar(page).getByRole("button", { name: "See it before and after" }).click();
+	await view(page, "After").click();
 	await expect(rows(page)).toHaveCount(0);
 	await expect(page.locator(".fo-blocks :is(ins, del)")).toHaveCount(0);
 	expect(await shown()).toEqual([
@@ -287,7 +292,7 @@ test("the text can be read before and after, without marks", async ({ page }) =>
 		"3. Two",
 	]);
 	expect(await markdown(page)).toBe(before);
-	await bar(page).getByRole("button", { name: "Before" }).click();
+	await view(page, "Edit").click();
 	expect(await shown()).toEqual([
 		"Plan",
 		"The meeting is next week.",
@@ -300,14 +305,14 @@ test("the text can be read before and after, without marks", async ({ page }) =>
 	// Going to and fro moves nothing, also with something new under the title.
 	const title = page.locator(".fo-blk-heading");
 	const top = (await title.boundingBox())?.y;
-	for (const name of ["After", "Before", "After"]) {
-		await bar(page).getByRole("button", { name }).click();
+	for (const name of ["After", "Edit", "After"] as const) {
+		await view(page, name).click();
 		expect((await title.boundingBox())?.y).toBe(top);
 	}
 	// A press on what is new goes to what changed there.
 	await page.locator(".fo-review-after", { hasText: "Zero" }).click();
 	await expect(page.locator(".is-added.is-current")).toContainText("Zero");
-	await bar(page).getByRole("button", { name: "See it before and after" }).click();
+	await view(page, "After").click();
 	// Going back is to the changes first.
 	await run(page, (w) => w.a.review.leave());
 	expect(await state(page)).toMatchObject({ open: true, look: "diff", count: 3 });
@@ -350,7 +355,7 @@ test("reading before and after, a long text stays where it was", async ({
 	await expect(row).toBeInViewport();
 	const top = () => row.evaluate((el) => el.getBoundingClientRect().top);
 	const was = await top();
-	await bar(page).getByRole("button", { name: "See it before and after" }).click();
+	await view(page, "After").click();
 	await expect(row).toContainText("changed");
 	await page.waitForTimeout(200);
 	expect(Math.abs((await top()) - was)).toBeLessThan(40);
@@ -484,7 +489,7 @@ test("a version is restored change by change, in the text", async ({ page }) => 
 	await back.getByRole("button", { name: "Accept" }).click();
 	expect(await markdown(page)).toContain("Old notes nobody needs.");
 	expect(await markdown(page)).toContain("Cancelled.");
-	await bar(page).getByRole("button", { name: "Stop comparing" }).click();
+	await page.getByRole("button", { name: "Stop comparing" }).click();
 	await expect(rows(page)).toHaveCount(0);
 	expect(await state(page)).toBeNull();
 });
@@ -499,7 +504,7 @@ test.describe("on a phone", () => {
 		await three(page, "{ open: false }");
 		await expect(rows(page)).toHaveCount(0);
 		await expect(page.locator('.fo-blk[data-review="modified"]')).toHaveCount(1);
-		await bar(page).getByRole("button", { name: "Show 2 changes" }).tap();
+		await view(page, "Changes").tap();
 		await expect(rows(page)).toHaveCount(3);
 		await expect(page.locator(".fo-review-tip")).toHaveText(
 			"Hold ✓ or ✕ for all of them",
@@ -785,46 +790,70 @@ test.describe("one's own changes", () => {
 	});
 });
 
-/** Whether one just writes, or reviews, can be told. */
-test("what is written is marked while proposals wait, and it says so", async ({
-	page,
-}) => {
+/** Whether one just writes, or reviews, can be told, and changed at any time. */
+test("the switch says whether what is written is marked", async ({ page }) => {
 	await open(page, TEXT, "{ review: { own: true } }");
-	const sign = page.locator(".fo-review-sign");
 	const mine = page.locator(".fo-review-row[data-own]");
+	const over = page.locator(".fo-review-over");
 	const write = async (into: string, more: string) => {
 		await text(page, into).last().click();
 		await page.keyboard.press("ControlOrMeta+ArrowRight");
 		await page.keyboard.type(more);
 	};
+	const stop = () =>
+		page.evaluate(() => (document.activeElement as HTMLElement).blur());
 	await write("last paragraph", "x");
-	await expect(sign).toHaveCount(0);
-	await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+	await expect(page.locator(".fo-review-switch")).toHaveCount(0);
+	await stop();
 	await three(page);
 	await expect(rows(page)).toHaveCount(3);
-	await expect(mine).toHaveCount(0);
+	await expect(view(page, "Changes")).toHaveAttribute("aria-pressed", "true");
 	await write("last paragraph", "y");
-	await expect(sign).toHaveText("Reviewing · what you write is marked");
-	await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+	// While one writes: the caret stays, and what comes now is not marked.
+	await view(page, "Edit").click();
+	await expect(rows(page)).toHaveCount(0);
+	await page.keyboard.type("z");
+	await expect(text(page, "last paragraph")).toContainText("yz");
+	await view(page, "Changes").click();
+	await expect(rows(page)).toHaveCount(3);
+	await stop();
 	await expect(mine).toHaveCount(1);
-	await expect(sign).toHaveCount(0);
-	// The proposals are decided: what is written from now on is just written.
-	for (let i = 0; i < 2; i++) {
-		await page
-			.locator(".fo-review-row:not([data-own])")
-			.first()
-			.click({ position: { x: 5, y: 5 } });
-		await bar(page).getByRole("button", { name: "Accept" }).click();
-	}
-	await expect(page.locator(".fo-review-over")).toHaveText(
-		"Back to writing, nothing is marked",
-	);
-	await expect(mine).toHaveCount(1);
+	await expect(mine).toContainText("yz");
+	// All are decided: one just writes again.
+	await run(page, (w) => w.a.review.accept(true));
+	await expect(over).toHaveText("Back to writing, nothing is marked");
+	await expect(page.locator(".fo-review-switch")).toHaveCount(0);
 	await write("Book the room", "z");
-	await expect(sign).toHaveCount(0);
-	await page.evaluate(() => (document.activeElement as HTMLElement).blur());
-	await expect(mine).toHaveCount(1);
-	await expect(page.locator(".fo-review-over")).toHaveCount(0);
+	await stop();
+	await expect(mine).toHaveCount(0);
+	await expect(over).toHaveCount(0);
+});
+
+test("the switch leaves the text where it is", async ({ page }) => {
+	await open(page);
+	await run(page, (w) =>
+		w.a.setMarkdown(
+			Array.from({ length: 60 }, (_, i) => `Paragraph ${i}.`).join("\n\n"),
+		),
+	);
+	await page.evaluate(`window.propose((b, at) => {
+		for (const n of [2, 30, 32]) b[at("Paragraph " + n + ".")].content = [{ text: "Changed " + n + ", and so much longer than it was before that it takes more than one line of the page, wherever it is shown to somebody who reads it on a screen of the usual width." }];
+	})`);
+	await text(page, "Paragraph 31.").evaluate((element) =>
+		element.scrollIntoView({ block: "center" }),
+	);
+	const top = async () =>
+		(await text(page, "Paragraph 31.").boundingBox())?.y as number;
+	for (const name of ["Edit", "Changes", "Edit", "After", "Changes"] as const) {
+		await view(page, name).click();
+		await page.waitForTimeout(100);
+		await expect(text(page, "Paragraph 31.")).toBeInViewport();
+		expect(await top()).toBeGreaterThan(100);
+	}
+	// The one that is there is the one to go on with.
+	await view(page, "Edit").click();
+	await view(page, "Changes").click();
+	await expect(bar(page)).toContainText("2 / 3");
 });
 
 /** Where something is about to change is shown before it does. */
@@ -872,6 +901,22 @@ test.describe("in motion", () => {
 		await bar(page).getByRole("button", { name: "Accept" }).click();
 		await expect.poll(() => moving(page)).toBe(0);
 		expect(await markdown(page)).toContain("on Friday");
+	});
+
+	test("next to a paragraph that is itself changed, a place opens as well", async ({
+		page,
+	}) => {
+		await open(page);
+		await three(page);
+		await expect(rows(page)).toHaveCount(3);
+		await page.evaluate(
+			`window.propose((b, at) => { b.splice(at("next week") + 1, 0, { ...structuredClone(b[1]), id: "new", content: [{ text: "Bring your notes." }] }); }, {}, "two")`,
+		);
+		await expect(slot(page)).toHaveCount(1);
+		await expect(slot(page)).toHaveCount(0);
+		await expect(
+			rows(page).filter({ hasText: "Bring your notes." }),
+		).toBeInViewport();
 	});
 
 	test("nobody has to wait to decide", async ({ page }) => {

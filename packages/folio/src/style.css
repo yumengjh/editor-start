@@ -5534,11 +5534,67 @@ button.fo-code-lang[aria-expanded="true"] {
 		opacity: 0;
 	}
 }
-.fo-review-bar {
+/* What changes with the view is above, the switch stays where it is. */
+.fo-review-controls {
 	position: absolute;
 	bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
 	left: 50%;
 	z-index: 20;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 0.5rem;
+	transform: translateX(-50%);
+}
+.fo-review-switch {
+	display: flex;
+	gap: 2px;
+	padding: 3px;
+	border: 1px solid var(--fo-border);
+	border-radius: 10px;
+	background: var(--fo-elev);
+	box-shadow: var(--fo-shadow);
+	user-select: none;
+	-webkit-user-select: none;
+}
+.fo-review-switch button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.35rem;
+	min-width: 3.6rem;
+	height: 1.9rem;
+	padding: 0 0.7rem;
+	border: 0;
+	border-radius: 7px;
+	background: none;
+	color: var(--fo-text-2);
+	font: 500 0.8125rem / 1 var(--fo-font-sans);
+	white-space: nowrap;
+	cursor: pointer;
+	touch-action: manipulation;
+	transition:
+		background-color 0.15s,
+		color 0.15s;
+}
+.fo-review-switch button[aria-pressed="true"] {
+	background: var(--fo-primary);
+	color: #fff;
+}
+.fo-review-switch .fo-review-end {
+	min-width: 1.9rem;
+	padding: 0;
+}
+.fo-review-badge {
+	min-width: 1.1rem;
+	padding: 0.15rem 0.3rem;
+	border-radius: 999px;
+	background: var(--fo-ver-mod-bg);
+	color: var(--fo-text);
+	font-size: 0.6875rem;
+	text-align: center;
+}
+.fo-review-bar {
 	display: flex;
 	align-items: center;
 	gap: 0.15rem;
@@ -5548,8 +5604,7 @@ button.fo-code-lang[aria-expanded="true"] {
 	background: var(--fo-elev);
 	box-shadow: var(--fo-shadow);
 	color: var(--fo-text);
-	transform: translateX(-50%);
-	animation: fo-versions-in 0.15s ease-out;
+	animation: fo-review-in 0.15s ease-out;
 }
 .fo-review-count {
 	min-width: 3.2rem;
@@ -5591,26 +5646,17 @@ button.fo-code-lang[aria-expanded="true"] {
 	pointer-events: none;
 	transform: translateX(-50%);
 }
-/* What is written now is marked: above the keyboard's toolbar, or the bar. */
-.fo-review-sign::before {
-	content: "";
-	display: inline-block;
-	width: 7px;
-	height: 7px;
-	margin-inline-end: 0.4rem;
-	border-radius: 50%;
-	background: var(--fo-primary);
-}
-/* The toolbar's own parts move by their transform. */
-.fo-dock > .fo-review-sign {
+/* While one writes it is above the keyboard's toolbar, whose own parts move by their transform. */
+.fo-dock > .fo-review-switch {
+	position: absolute;
 	right: 0;
+	bottom: calc(100% + 0.4rem);
 	left: 0;
 	width: max-content;
 	margin-inline: auto;
-	transform: none;
 }
 .fo-review-over {
-	bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+	bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
 	z-index: 20;
 	animation: fo-review-over 2.4s ease both;
 }
@@ -5636,11 +5682,16 @@ button.fo-code-lang[aria-expanded="true"] {
 		min-width: 44px;
 		height: 44px;
 	}
-	.fo-review-bar[data-typing] {
+	.fo-review-controls[data-typing] {
 		visibility: hidden;
 	}
-	.fo-review-bar .fo-segmented button {
-		min-width: 64px;
+	.fo-review-switch button {
+		min-width: 68px;
+		height: 36px;
+		font-size: 14px;
+	}
+	.fo-review-switch .fo-review-end {
+		min-width: 40px;
 	}
 }
 

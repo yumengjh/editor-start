@@ -161,6 +161,26 @@ export class ReviewHost implements ReviewAPI {
 		this.glide(() => this.shown?.session.setOpen(open));
 	}
 
+	/** What the switch offers: just writing, the changes in the text, or all of them accepted. */
+	see(what: "edit" | "diff" | "after") {
+		const root = this.root();
+		if (!this.shown || !root) return;
+		const { layer, session, view } = this.shown;
+		const { activeElement } = document;
+		// To read it all; what is being written would stay as it is.
+		if (what === "after" && activeElement instanceof HTMLElement)
+			activeElement.blur();
+		const change = () => {
+			if (what === "edit") session.setOpen(false);
+			else if (view.open) session.setLook(what);
+			else {
+				session.setOpen(true);
+				if (what === "after") session.setLook(what);
+			}
+		};
+		this.glide(() => layer.keepPlace(root, change));
+	}
+
 	setLook(look: ReviewLook) {
 		this.shown?.session.setLook(look);
 	}
@@ -196,7 +216,10 @@ export class ReviewHost implements ReviewAPI {
 	/** By the key of a group; null for the current one. */
 	decide(accepted: boolean, which: string | "all" | null) {
 		if (!this.isReadOnly())
-			this.glide(() => this.shown?.session.decide(accepted, which));
+			this.glide(
+				() => this.shown?.session.decide(accepted, which),
+				which === "all",
+			);
 	}
 
 	/* ------------------------------- records ------------------------------ */

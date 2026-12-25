@@ -84,10 +84,10 @@ export interface ReviewView {
 	outcome: ReviewOutcome | null;
 	bar: boolean;
 	temporary: boolean;
-	/** Proposed changes are shown and wait: else one just writes. */
+	/** Changes are shown and wait: else one just writes. */
 	reviewing: boolean;
-	/** What the user writes is marked meanwhile. */
-	marking: boolean;
+	/** Some wait, shown or not, and what one writes meanwhile can be marked. */
+	apart: boolean;
 	groups: readonly ReviewGroup[];
 	index: number;
 	/** The key of the current group. */
@@ -312,9 +312,7 @@ export class ReviewSession {
 		else if (this.deciding === "own") {
 			// The document went back to it.
 		} else if (this.deciding || !written)
-			this.base = this.own.changes.length
-				? applyChanges(this.base, makeChanges(was, now))
-				: now;
+			this.base = this.own.changes.length ? this.rebased(was, now) : now;
 		this.bases.set(now, this.base);
 		this.findOwn();
 		if (this.deciding) return;
@@ -322,6 +320,15 @@ export class ReviewSession {
 		for (const change of this.own.changes)
 			if (this.settled.delete(change.id) && undoing) again.push(change);
 		if (again.length) this.tell(this.own, again, null);
+	}
+
+	/** `base` with what changed otherwise. In what is marked it becomes part of the mark. */
+	private rebased(was: Block[], now: Block[]): Block[] {
+		const base = this.base ?? now;
+		const byId = new Map(base.map((block) => [block.id, block]));
+		return applyChanges(base, makeChanges(was, now), (change) =>
+			fits(fitChange(change, byId.get(blockIdOf(change)))),
+		);
 	}
 
 	private findOwn() {
@@ -577,7 +584,7 @@ export class ReviewSession {
 		const drawn = ({ item }: { item: ReviewItem }) =>
 			!this.open || !this.coming.has(item.group);
 
-		const reviewing = this.open && sorted.some(({ set }) => set !== this.own);
+		const reviewing = this.open && sorted.length > 0;
 		const rows = new Map<string, ReviewRows>();
 		const at = (id: string) => {
 			let row = rows.get(id);
@@ -606,7 +613,7 @@ export class ReviewSession {
 			bar: this.options.bar !== false,
 			temporary: Boolean(this.options.temporary),
 			reviewing,
-			marking: reviewing && this.base !== null,
+			apart: this.base !== null && sorted.length > 0,
 			groups: sorted,
 			index,
 			current: index < 0 ? null : current,
@@ -647,8 +654,21 @@ export class ReviewSession {
 		this.look = "diff";
 		if (open) {
 			this.announce();
-			this.show();
+			const near = this.nearest();
+			if (near) {
+				this.current = near;
+				this.update();
+			} else this.show();
 		} else this.update();
+	}
+
+	/** The one to go on with, when there is no need to go elsewhere: one is on the screen, or someone writes. */
+	private nearest(): string | null {
+		const { groups, current } = this.view;
+		if (this.store.state.activeId !== null) return current;
+		const sees = this.inSight();
+		const seen = groups.filter(({ at }) => sees(at, "modified"));
+		return (seen.find(({ key }) => key === current) ?? seen[0])?.key ?? null;
 	}
 
 	setLook(look: ReviewLook) {
