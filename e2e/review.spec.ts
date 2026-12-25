@@ -959,7 +959,7 @@ test("what has to be decided by itself is not left out in silence", async ({
 	await expect(apart).toHaveCount(2);
 	await expect(apart.nth(0)).toContainText("Fifth line");
 	await expect(apart.nth(1)).toContainText("Eighth line");
-	await expect(page.locator(".fo-review-rest")).toContainText("2 not in here");
+	await expect(page.locator(".fo-review-rest")).toContainText("2 conflict with later edits");
 	// One of them leads to it.
 	await apart.nth(1).click();
 	await expect(back).toHaveClass(/is-current/);
