@@ -29,7 +29,7 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
             Action::HistoryRead,
             "compare_versions",
             "Compare versions",
-            "What changed in a {document}, block by block: `added`, `removed`, `changed`, `moved`. From one version to another, or to how it is now. A long answer comes in parts: `next` is the `offset` for the following one.",
+            "What changed in a {document}, block by block: `added`, `removed`, `changed`, `moved`. From the version `before` to the version `after`, or without `after` to how it is now. A long answer comes in parts: `next` is the `offset` for the following one.",
             json!({ "required": ["id", "before"], "properties": {
                 "id": id_schema(),
                 "before": { "type": "string", "minLength": 1, "maxLength": 128, "description": "The id of the earlier version." },

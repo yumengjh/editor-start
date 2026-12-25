@@ -197,6 +197,9 @@ async fn reads_block_by_block() {
     assert_eq!(note["next"], "code");
     assert_eq!(note["blocks"][0], json!({ "id": "h", "kind": "heading", "markdown": "# 旅行计划 🧳" }));
     assert_eq!(note["blocks"][5]["markdown"], "![照片](yueditor:file/pic)");
+    // It says nothing about its columns, and is a table all the same.
+    let table = text(&note["blocks"][6]["markdown"]);
+    assert!(table.starts_with("| 一 | 二 |\n| --- | --- |\n|"), "{table}");
     let rest = server.ok("read_note", json!({ "id": "n1", "from": "file" })).await;
     assert_eq!((ids(&rest, "blocks"), &rest["next"]), (vec!["file".into()], &Value::Null));
 
@@ -302,8 +305,11 @@ async fn gives_files_that_are_in_a_document() {
     assert_eq!(text(&picture["content"][1]["data"]), whole.split_once(',').unwrap().1);
 
     let board = server.ok("list_files", json!({ "id": "n2" })).await;
-    assert_eq!(list(&board["files"]).len(), 3);
-    server.ok("get_file", json!({ "id": "n2", "block": "board", "index": 2 })).await;
+    assert_eq!(list(&board["files"]).len(), 4);
+    server.ok("get_file", json!({ "id": "n2", "block": "board", "index": 3 })).await;
+    // One that is small enough stays in its block, on the device and here.
+    let small = server.ok("get_file", json!({ "id": "n2", "block": "board", "index": 2 })).await;
+    assert_eq!(small, json!({ "block": "board", "type": "image/png", "size": 600 }));
     for (id, block, index) in
         [("n1", "p1", 0), ("n1", "sham", 0), ("n1", "pic", 1), ("n2", "pic", 0), ("n1", "../x", 0)]
     {

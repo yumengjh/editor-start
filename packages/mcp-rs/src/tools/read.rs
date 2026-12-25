@@ -14,7 +14,7 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
             Action::Read,
             "read_{document}",
             "Read a {document}",
-            "What a {document} says, as Markdown, block by block, with the id of each block. A long one comes in parts: `next` is the block to go on `from`. For one part under a heading give its id as `section`. `![…](yueditor:file/…)` stands for a picture or a file.",
+            "What a {document} says, as Markdown, block by block, with the id of each block. A long one comes in parts: `next` is the block to go on `from`. For one part under a heading give its id as `section`. `![…](yueditor:file/…)` stands for a picture or a file: `get_file` with the id of that block shows it.",
             json!({ "required": ["id"], "properties": {
                 "id": id_schema(),
                 "section": { "type": "string", "maxLength": 128, "description": "The id of a heading: only that heading and what is under it." },

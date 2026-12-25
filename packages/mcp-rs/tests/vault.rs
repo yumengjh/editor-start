@@ -158,7 +158,9 @@ fn a_light_read_leaves_the_pictures_where_they_are() {
         assert_eq!(asked.len(), requests, "{id}");
         assert_eq!(asked.iter().any(|name| pictures.contains(name)), id == "n4", "{id}");
         assert_eq!(of(&light.marks), marked);
-        assert!(!Value::from(light.blocks.clone()).to_string().contains("base64"));
+        // The device leaves small ones in the block, and so they are here.
+        let small = Value::from(light.blocks.clone()).to_string().matches("base64").count();
+        assert_eq!(small, usize::from(id == "n2"), "{id}");
         assert_eq!(Some(light.rev), library.head(note).unwrap());
         assert!(put_back(&library, light.blocks, &light.marks) == documents[id], "{id}");
         assert_eq!(library.document(note).unwrap().unwrap().marks, []);

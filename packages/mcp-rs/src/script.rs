@@ -238,11 +238,13 @@ fn lean<'a>(blocks: &'a [Json], file: &mut dyn FnMut(&'a str, &'a str) -> String
 /// `data:image/png;base64,…`, or one that is an address already: whoever
 /// opened the document did not fetch it.
 fn is_file(text: &str) -> bool {
+    text.trim_start().starts_with(FILE) || is_data_url(text)
+}
+
+pub(crate) fn is_data_url(text: &str) -> bool {
     let text = text.trim_start();
-    let Some(rest) = text.get(..5).filter(|start| start.eq_ignore_ascii_case("data:")).map(|_| &text[5..]) else {
-        return text.starts_with(FILE);
-    };
-    rest.split_once(',').is_some_and(|(kind, _)| !kind.contains(char::is_whitespace))
+    text.get(..5).is_some_and(|start| start.eq_ignore_ascii_case("data:"))
+        && text[5..].split_once(',').is_some_and(|(kind, _)| !kind.contains(char::is_whitespace))
 }
 
 /// What a string becomes, unless it stays.

@@ -28,6 +28,14 @@ function tidy(block) {
 	return { ...block, props };
 }
 
+/** A table that says nothing about its columns, which the core counts on. */
+function aligned(block) {
+	const { rows, align } = block.props;
+	if (block.type !== "table" || Array.isArray(align) || !Array.isArray(rows?.[0]))
+		return block;
+	return { ...block, props: { ...block.props, align: rows[0].map(() => null) } };
+}
+
 /** Out of time, memory or stack: that is not about one block. */
 const isLimit = (error) =>
 	!(error instanceof Error) ||
@@ -43,7 +51,7 @@ const foreign = (block) => ({ ...block, type: new String(block.type) });
 
 /** One broken block must not hide the others. */
 function forgiving(input, write) {
-	const blocks = input.map(tidy);
+	const blocks = input.map((block) => aligned(tidy(block)));
 	try {
 		return write(blocks);
 	} catch (error) {

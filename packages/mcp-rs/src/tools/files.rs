@@ -43,15 +43,15 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
 
 fn list(view: &View<'_>, args: &Args) -> Told<Answer> {
     let doc = the(view, args)?;
-    let (document, marks) = view.files(&doc, text(args, "version"))?;
+    let (document, files) = view.files(&doc, text(args, "version"))?;
     let blocks: HashMap<&str, &Json> =
         document.blocks.iter().filter_map(|block| Some((block["id"].as_str()?, block))).collect();
     let mut seen: HashMap<&str, usize> = HashMap::new();
     let mut said = Vec::new();
-    for mark in &marks {
-        let index = seen.entry(&mark.block).or_default();
-        let Some(block) = blocks.get(mark.block.as_str()) else { continue };
-        let mut one = json!({ "block": mark.block, "index": *index, "kind": block["type"] });
+    for file in &files {
+        let index = seen.entry(&file.block).or_default();
+        let Some(block) = blocks.get(file.block.as_str()) else { continue };
+        let mut one = json!({ "block": file.block, "index": *index, "kind": block["type"] });
         *index += 1;
         for name in ["name", "alt", "caption"] {
             if let Some(text) = block["props"][name].as_str().filter(|text| !text.is_empty()) {

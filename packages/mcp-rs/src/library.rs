@@ -176,7 +176,8 @@ impl<'a> Library<'a> {
     /// The same without its pictures and attachments, to search in it or to
     /// make text of it. All text is there, however long. Files that are where
     /// the editor has them are not even fetched; one in a block of another kind
-    /// is, to see that it is no text, and dropped.
+    /// is, to see that it is no text, and dropped. Small ones, which the devices
+    /// leave in the block, are there.
     pub fn document_light(&self, item: &Item) -> Result<Option<Document>> {
         self.document_as(item, true)
     }

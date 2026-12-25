@@ -40,6 +40,8 @@ function noise(size, seed) {
 	return bytes;
 }
 const picture = `data:image/png;base64,${base64(noise(30_000, 1))}`;
+/** Short enough to stay in its block. */
+const small = `data:image/png;base64,${base64(noise(600, 3))}`;
 /** Its bytes do not end where a group of three does. */
 const second = `data:image/webp;base64,${base64(noise(25_001, 2))}`;
 /** Longer than 32768 characters, but no data URL. */
@@ -72,6 +74,7 @@ const board = {
 				{ id: "i1", type: "image", src: picture, x: 0 },
 				...Array.from({ length: 900 }, (_, i) => ({ id: `s${i}`, type: "note", text: `第 ${i} 个形状 ✏️`, x: i / 8, done: i % 3 === 0, more: [null, -1.5] })),
 				{ id: "i2", type: "image", src: second },
+				{ id: "tiny", type: "image", src: small },
 				{ id: "i3", type: "image", src: picture },
 			],
 		},

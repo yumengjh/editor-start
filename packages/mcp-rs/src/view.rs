@@ -11,10 +11,10 @@ use zeroize::Zeroizing;
 
 use crate::host::Kind;
 use crate::http::Context;
-use crate::library::{Document, Index, Item, Library, Mark, Version};
+use crate::library::{Document, Index, Item, Library, Version};
 use crate::policy::{Action, Decision, Place};
-use crate::script::Script;
-use crate::vault::ContentKeys;
+use crate::script::{is_data_url, Script};
+use crate::vault::{ContentKeys, Step};
 use crate::{Agent, Host, Info, Json};
 
 /// Fetches a sealed file, by the place of its user and its name.
@@ -289,23 +289,79 @@ impl<'a> View<'a> {
         self.reader.library(|library| library.versions(&doc.item))
     }
 
-    /// The files of what [`content`](Self::content) gives.
-    pub fn files(&self, doc: &Doc, version: Option<&str>) -> Told<(Document, Vec<Mark>)> {
+    /// The files of what [`content`](Self::content) gives, block by block:
+    /// whatever is `yueditor:file/<block>` in its Markdown.
+    pub fn files(&self, doc: &Doc, version: Option<&str>) -> Told<(Document, Vec<FileOf>)> {
         self.need(Action::FilesRead, doc)?;
         let mut document = self.content(doc, version)?;
-        let marks = std::mem::take(&mut document.marks);
-        Ok((document, marks))
+        let mut sealed: HashMap<String, Vec<_>> = HashMap::new();
+        for mark in std::mem::take(&mut document.marks) {
+            sealed.entry(mark.block).or_default().push((mark.path, File::Sealed(mark.file)));
+        }
+        let mut files = Vec::new();
+        for block in &document.blocks {
+            let Some(id) = block["id"].as_str() else { continue };
+            let mut own = sealed.remove(id).unwrap_or_default();
+            // Devices keep a small file in the block, with everything else.
+            if block["type"] != "code" {
+                small_files(&block["props"], &mut vec![Step::Field("props".into())], &mut own);
+            }
+            own.sort_by(|(a, _), (b, _)| a.cmp(b));
+            files.extend(own.into_iter().map(|(_, file)| FileOf { block: id.to_owned(), file }));
+        }
+        Ok((document, files))
     }
 
     /// The only way to a file: by its place in a document that is seen. The
     /// library itself would open any of the user's.
     pub fn file(&self, doc: &Doc, version: Option<&str>, block: &str, index: usize) -> Told<Zeroizing<String>> {
-        let (_, marks) = self.files(doc, version)?;
-        let mark = marks.iter().filter(|mark| mark.block == block).nth(index);
-        let mark = mark.ok_or("There is no such file in this document.")?;
-        match self.reader.library(|library| library.file(&mark.file))? {
+        let (_, files) = self.files(doc, version)?;
+        let found = files.into_iter().filter(|file| file.block == block).nth(index);
+        let name = match found.ok_or("There is no such file in this document.")?.file {
+            File::Here(file) => return Ok(file),
+            File::Sealed(name) => name,
+        };
+        match self.reader.library(|library| library.file(&name))? {
             Json::String(file) => Ok(file.into()),
             _ => Err("This is damaged, or was not synced completely.".into()),
         }
+    }
+}
+
+/// A file, and the block it is in.
+pub struct FileOf {
+    pub block: String,
+    file: File,
+}
+
+enum File {
+    /// For [`Library::file`].
+    Sealed(String),
+    /// The file itself, as a data URL.
+    Here(Zeroizing<String>),
+}
+
+/// The data URLs in a value. Words that only look like one are none, as
+/// `script.rs` has it.
+fn small_files(value: &Json, path: &mut Vec<Step>, found: &mut Vec<(Vec<Step>, File)>) {
+    match value {
+        Json::String(text) if is_data_url(text) => {
+            found.push((path.clone(), File::Here(text.trim_start().to_owned().into())));
+        }
+        Json::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                path.push(Step::At(index));
+                small_files(item, path, found);
+                path.pop();
+            }
+        }
+        Json::Object(fields) => {
+            for (name, item) in fields.iter().filter(|(name, _)| *name != "text") {
+                path.push(Step::Field(name.clone()));
+                small_files(item, path, found);
+                path.pop();
+            }
+        }
+        _ => {}
     }
 }
