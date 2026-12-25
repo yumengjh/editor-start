@@ -11,6 +11,7 @@
  * ```
  */
 
+export type { ImageOptions } from "./model/media";
 export type { Block } from "./model/types";
 export { blocksOfMarkdown } from "./render/content";
 export { renderDocument } from "./render/document";

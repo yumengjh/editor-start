@@ -2,6 +2,7 @@ import { applyEmojiFont } from "../emojiFont";
 import { serializeHtml } from "../markdown";
 import type { Block } from "../model/types";
 import { applyTypography } from "../typography";
+import { markImages, onOpenImage } from "../ui/images/rendered";
 import {
 	elementPort,
 	type ScrollPort,
@@ -18,6 +19,7 @@ import {
 import { blocksOfMarkdown, hasCodeBlock, outlineOf } from "./content";
 import {
 	enhanceElement,
+	isChinese,
 	loadedHighlighter,
 	loadHighlighter,
 	ROOT_CLASS,
@@ -43,6 +45,19 @@ export function loadSectioned(): Promise<SectionedModule> {
 		throw error;
 	});
 	return sectioned;
+}
+
+type ImagesModule = typeof import("./images");
+
+let viewer: Promise<ImagesModule> | null = null;
+
+/** The large view of images: downloaded when someone is about to open one. */
+function loadImages(): Promise<ImagesModule> {
+	viewer ??= import("./images").catch((error) => {
+		viewer = null;
+		throw error;
+	});
+	return viewer;
 }
 
 /** Room left above a heading scrolled to, px (as in the editor's preview). */
@@ -88,6 +103,8 @@ class DocumentView implements RenderHandle {
 	private outline: RenderOutlineItem[] | null = null;
 	private indexes: Map<string, number> | null = null;
 	private idle: number | undefined;
+	/** Takes away the image that is shown large. */
+	private closeImage: (() => void) | null = null;
 
 	constructor(target: HTMLElement, options: RenderOptions) {
 		const doc = target.ownerDocument;
@@ -119,6 +136,12 @@ class DocumentView implements RenderHandle {
 		this.setContent(markdown, blocks);
 		this.applyRoot();
 		this.port = this.makePort();
+		onOpenImage(this.article, (img) => void this.openImage(img));
+		// The pointer comes before the press.
+		this.article.addEventListener("pointerover", (e) => {
+			if (e.target instanceof HTMLImageElement && this.imagesOn)
+				loadImages().catch(() => {});
+		});
 		this.render();
 	}
 
@@ -139,6 +162,7 @@ class DocumentView implements RenderHandle {
 		const rebuild =
 			before.scroller !== settings.scroller ||
 			(before.highlight !== false) !== (settings.highlight !== false) ||
+			(before.images !== false) !== (settings.images !== false) ||
 			JSON.stringify(before.links) !== JSON.stringify(settings.links) ||
 			JSON.stringify(before.codeBlock) !== JSON.stringify(settings.codeBlock);
 		if (rebuild) {
@@ -180,6 +204,7 @@ class DocumentView implements RenderHandle {
 		this.cancelIdle();
 		this.view?.destroy();
 		this.view = null;
+		this.closeImage?.();
 		this.root.remove();
 	}
 
@@ -241,12 +266,39 @@ class DocumentView implements RenderHandle {
 		return this.settings.highlight !== false;
 	}
 
+	private get imagesOn(): boolean {
+		return this.settings.images !== false;
+	}
+
+	private async openImage(img: HTMLImageElement): Promise<void> {
+		const module = await loadImages().catch((error: unknown) => {
+			console.error("[folio] the view of images failed to load", error);
+			return null;
+		});
+		const { images } = this.settings;
+		// A second press while it was on its way.
+		if (!module || this.destroyed || images === false) return;
+		if (this.root.querySelector(":scope > dialog[open]")) return;
+		this.closeImage = module.openImages({
+			root: this.root,
+			article: this.article,
+			img,
+			blocks: this.blocks,
+			indexOf: (id) => this.indexOf(id),
+			images: typeof images === "object" ? images : {},
+			chinese: isChinese(this.root),
+			scrollToBlock: (id) => this.view?.scrollToBlock(id),
+		});
+	}
+
 	private enhance = (element: HTMLElement): void => {
 		const waiting = enhanceElement(element, {
 			highlight: this.highlightOn,
 			links: this.settings.links,
 			codeBlock: this.settings.codeBlock,
 		});
+		if (this.imagesOn)
+			markImages(element, isChinese(this.root) ? "查看大图" : "View large");
 		if (waiting) this.loadHighlight();
 	};
 

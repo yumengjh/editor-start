@@ -1,4 +1,5 @@
 import type { CodeBlockOptions } from "../code/info";
+import type { ImageOptions } from "../model/media";
 import type { Block } from "../model/types";
 import type { Typography } from "../typography";
 import type { VirtualSwitch } from "../virtualConfig";
@@ -42,6 +43,14 @@ export interface RenderSettings {
 	 * `overscan` is in viewport heights.
 	 */
 	virtualize?: VirtualSwitch;
+	/**
+	 * Images open large over the page when they are pressed, with zoom and the
+	 * document's other images beside them. Default true; `false` leaves presses
+	 * to the page, as does a listener that calls `preventDefault`. An object as
+	 * the editor's `images`: how to save one, and a back button. The code is
+	 * downloaded with the first one.
+	 */
+	images?: boolean | ImageOptions;
 	/** Default `{ target: "_blank", rel: "noreferrer noopener" }`, as the editor's preview. */
 	links?: LinkOptions;
 	/**

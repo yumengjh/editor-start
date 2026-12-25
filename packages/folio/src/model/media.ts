@@ -14,6 +14,25 @@ export interface ImageProps {
 	align?: "left" | "right";
 }
 
+/** What the host does for the viewer of images and the screen that edits them. */
+export interface ImageOptions {
+	/**
+	 * Save an image, for an app whose web view has no downloads: open the
+	 * system's share sheet, for example. Default: a download. An image of a site
+	 * that does not let others read it still opens in a new tab.
+	 */
+	saveFile?(file: File): void | Promise<void>;
+	/**
+	 * An image covers the screen, to look at or to edit. `close` goes back one
+	 * step: for an app whose back button does not reach the page. It says
+	 * whether nothing covers the page any more; the user may stay, to keep
+	 * changes.
+	 */
+	onOpen?(close: () => Promise<boolean>): void;
+	/** The page is back, however that happened. */
+	onClose?(): void;
+}
+
 /** Props of an attachment block. */
 export interface AttachmentProps {
 	[key: string]: unknown;

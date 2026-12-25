@@ -12,7 +12,10 @@ import {
 	showPreview,
 	useKeptPlace,
 } from "./place";
-import { usePreviewEnhancer } from "./preview/usePreviewEnhancer";
+import {
+	usePreviewEnhancer,
+	usePreviewImages,
+} from "./preview/usePreviewEnhancer";
 
 /* ------------------------------------------------------------------ */
 /* WYSIWYG                                                             */
@@ -85,6 +88,7 @@ function FullPreview() {
 	const html = useMemo(() => serializeHtml(blocks), [blocks]);
 	const ref = useRef<HTMLElement>(null);
 	const enhance = usePreviewEnhancer();
+	usePreviewImages(ref);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: re-highlight after the HTML is replaced
 	useLayoutEffect(() => {
 		if (ref.current) enhance(ref.current);

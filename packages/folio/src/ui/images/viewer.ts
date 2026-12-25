@@ -1,4 +1,3 @@
-import type { Translate } from "../../i18n";
 import type { Cover } from "./index";
 import {
 	elastic,
@@ -23,9 +22,14 @@ export interface ViewerImage {
 	ready: boolean;
 }
 
+/** What it says; in the renderer there are no other texts. */
+export type ViewerText =
+	| `image.${"view" | "previous" | "next" | "download" | "edit" | "failed"}`
+	| "help.close";
+
 interface Options {
 	layer: HTMLElement;
-	t: Translate;
+	t(key: ViewerText): string;
 	images: ViewerImage[];
 	index: number;
 	cover: Cover;
@@ -85,9 +89,9 @@ type Gesture =
 /**
  * Pictures over the page, one at a time. Two fingers, a double tap or the wheel
  * zoom; sideways is the next one; down closes. A native modal dialog: Escape
- * closes it, and the focus returns.
+ * closes it, and the focus returns. The result takes it away at once.
  */
-export function openViewer(options: Options) {
+export function openViewer(options: Options): () => void {
 	const { layer, t, images, thumbnail } = options;
 	let { index } = options;
 	const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -303,7 +307,14 @@ export function openViewer(options: Options) {
 				{ duration: 280, easing: EASE, fill: "forwards" },
 			);
 		} else stage.style.opacity = "0";
-		window.setTimeout(() => dialog.close(), calm ? 0 : 280);
+		window.setTimeout(
+			() => {
+				// The focus goes back to it, which it cannot take while hidden.
+				hideThumbnail(null);
+				dialog.close();
+			},
+			calm ? 0 : 280,
+		);
 	};
 	const change = async () => {
 		const image = images[index];
@@ -594,4 +605,11 @@ export function openViewer(options: Options) {
 			duration: 360,
 			easing: EASE,
 		});
+	return () => {
+		if (!closing) {
+			closing = true;
+			uncover();
+		}
+		gone();
+	};
 }

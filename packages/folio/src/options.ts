@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { CodeBlockOptions } from "./code/info";
 import type { DeepPartial, Messages, Translate } from "./i18n";
+import type { ImageOptions } from "./model/media";
 import type { Block, BlockProps, Run, ViewMode } from "./model/types";
 import type { DocumentOutline } from "./outline";
 import type { FolioPlugin } from "./plugin";
@@ -219,24 +220,7 @@ export const DEFAULT_IMAGE_TOOLBAR: ImageToolbarItem[] = [
 	"download",
 ];
 
-/** What the host does for the viewer of images and the screen that edits them. */
-export interface ImageOptions {
-	/**
-	 * Save an image, for an app whose web view has no downloads: open the
-	 * system's share sheet, for example. Default: a download. An image of a site
-	 * that does not let others read it still opens in a new tab.
-	 */
-	saveFile?(file: File): void | Promise<void>;
-	/**
-	 * An image covers the screen, to look at or to edit. `close` goes back one
-	 * step: for an app whose back button does not reach the page. It says
-	 * whether nothing covers the page any more; the user may stay, to keep
-	 * changes.
-	 */
-	onOpen?(close: () => Promise<boolean>): void;
-	/** The page is back, however that happened. */
-	onClose?(): void;
-}
+export type { ImageOptions };
 
 /** Where the caret is; the keyboard toolbar shows other buttons in each. */
 export type KeyboardToolbarContext =

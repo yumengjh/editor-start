@@ -1,9 +1,11 @@
-import { imageCaption, safeImageSrc } from "../../model/media";
+import { safeImageSrc } from "../../model/media";
 import type { Block } from "../../model/types";
 import type { Runtime } from "../context";
 import { retryableImport } from "../lazyImport";
-import { extensionOf, fetchPicture } from "./picture";
-import { openViewer, type ViewerImage } from "./viewer";
+import { getViewHandle } from "../viewHandles";
+import { picturesIn, viewerImage } from "./rendered";
+import { saveImage as save } from "./save";
+import { openViewer } from "./viewer";
 
 // Few pictures are cropped: that screen downloads when it first opens.
 const loadSheet = retryableImport(() => import("./openSheet"));
@@ -39,22 +41,6 @@ const isImage = (block: Block | undefined) => block?.type === "image";
 const nameOf = (runtime: Runtime, id: string) =>
 	String(runtime.store.get(id)?.props.alt || "").trim() || "image";
 
-/** The images of the document as they are now, but not those folded away. */
-function imagesOf({ store, uploads }: Runtime, current: string): ViewerImage[] {
-	return store.state.blocks
-		.filter((b) => isImage(b) && (b.id === current || !store.isHidden(b.id)))
-		.map((b) => ({
-			id: b.id,
-			src:
-				uploads.get(b.id)?.preview ?? safeImageSrc(String(b.props.src ?? "")),
-			alt: String(b.props.alt ?? ""),
-			caption: imageCaption(b.props as Parameters<typeof imageCaption>[0]),
-			// While it is on its way there is nothing to change yet.
-			ready: Boolean(b.props.src),
-		}))
-		.filter((image) => image.src);
-}
-
 /** Crop, turn or mirror the image of a block. Resolves with the new one. */
 export async function editImage(
 	runtime: Runtime,
@@ -77,61 +63,92 @@ export async function editImage(
 }
 
 /** Give an image to the host to save, or to the browser. */
-export async function saveImage(runtime: Runtime, src: string, name: string) {
-	const { saveFile } = runtime.images();
-	const file = name.trim() || "image";
-	if (saveFile) {
-		const blob = await fetchPicture(src).catch(() => null);
-		if (blob) {
-			const type = blob.type || "image/png";
-			return saveFile(
-				new File(
-					[blob],
-					`${file.replace(/[\\/:*?"<>|]+/g, " ")}.${extensionOf(type)}`,
-					{
-						type,
-					},
-				),
-			);
-		}
-	}
-	// Another site's image opens in a new tab instead when the browser insists.
-	const a = document.createElement("a");
-	a.href = src;
-	a.download = file;
-	a.target = "_blank";
-	a.rel = "noreferrer noopener";
-	a.click();
+export const saveImage = (runtime: Runtime, src: string, name: string) =>
+	save(src, name, runtime.images().saveFile);
+
+/** An image in the rendered HTML of the preview was opened. */
+export function viewRendered(
+	runtime: Runtime,
+	article: HTMLElement,
+	img: HTMLImageElement,
+) {
+	const { store } = runtime;
+	const pictures = () =>
+		picturesIn(article, store.state.blocks, (id) => store.indexOf(id));
+	const id = pictures().get(img)?.id;
+	if (!id) return;
+	const thumbnail = (of: string) => {
+		for (const [each, block] of pictures()) if (block.id === of) return each;
+		return null;
+	};
+	open(runtime, id, store.state.blocks, {
+		thumbnail,
+		onLeave(last) {
+			const there = thumbnail(last);
+			if (there) there.scrollIntoView({ block: "center" });
+			else getViewHandle(store, "preview")?.scrollToBlock(last);
+		},
+	});
 }
 
 /** Show the image of a block over the page, with the others beside it. */
 export function viewImage(runtime: Runtime, id: string, readOnly: boolean) {
+	const { store, root } = runtime;
+	open(
+		runtime,
+		id,
+		// But not those folded away.
+		store.state.blocks.filter((b) => b.id === id || !store.isHidden(b.id)),
+		{
+			thumbnail: (of) =>
+				root.current?.querySelector<HTMLImageElement>(
+					`.fo-blk[data-block-id="${CSS.escape(of)}"] .fo-image-frame img`,
+				) ?? null,
+			onEdit: readOnly ? undefined : (image) => editImage(runtime, image.id),
+			onLeave(last) {
+				store.scrollToBlock(last);
+				if (!readOnly) store.select([last]);
+			},
+		},
+	);
+}
+
+function open(
+	runtime: Runtime,
+	id: string,
+	blocks: readonly Block[],
+	page: Pick<
+		Parameters<typeof openViewer>[0],
+		"thumbnail" | "onEdit" | "onLeave"
+	>,
+) {
 	// Two quick taps are a double click as well: once is enough.
 	if (covers.get(runtime.layer)?.length) return;
-	const images = imagesOf(runtime, id);
+	const images = blocks
+		.filter(isImage)
+		.map((block) => {
+			const image = viewerImage(block);
+			// On its way there is a picture already, but nothing to change yet.
+			const src = runtime.uploads.get(block.id)?.preview ?? image.src;
+			return { ...image, src };
+		})
+		.filter((image) => image.src);
 	const index = images.findIndex((image) => image.id === id);
 	if (index < 0) return;
-	const { store, root } = runtime;
 	openViewer({
+		...page,
 		layer: runtime.layer,
 		t: runtime.t,
 		images,
 		index,
 		cover: coverOf(runtime),
-		thumbnail: (of) =>
-			root.current?.querySelector<HTMLImageElement>(
-				`.fo-blk[data-block-id="${CSS.escape(of)}"] .fo-image-frame img`,
-			) ?? null,
 		onSave: ({ src, alt }) =>
 			void saveImage(runtime, src, alt).catch((error: unknown) =>
 				console.error("Folio: saving an image failed", error),
 			),
-		onEdit: readOnly ? undefined : (image) => editImage(runtime, image.id),
 		// The page goes where the reader went.
-		onLeave: (last) => {
-			if (last === id || !store.get(last)) return;
-			store.scrollToBlock(last);
-			if (!readOnly) store.select([last]);
+		onLeave(last) {
+			if (last !== id && runtime.store.get(last)) page.onLeave(last);
 		},
 	});
 }

@@ -4,7 +4,7 @@ import { readPreview, useKeptPlace } from "../place";
 import { setViewHandle } from "../viewHandles";
 import { elementPort } from "./scrollPort";
 import { SectionedView } from "./sectionedView";
-import { usePreviewEnhancer } from "./usePreviewEnhancer";
+import { usePreviewEnhancer, usePreviewImages } from "./usePreviewEnhancer";
 
 const DEFAULT_OVERSCAN = { before: 1, after: 2 };
 
@@ -25,6 +25,7 @@ export function VirtualPreview({
 	const article = useRef<HTMLElement>(null);
 	const view = useRef<SectionedView | null>(null);
 	const enhance = usePreviewEnhancer();
+	usePreviewImages(article);
 	const latest = useRef({ blocks, overscan, enhance });
 	latest.current = { blocks, overscan, enhance };
 

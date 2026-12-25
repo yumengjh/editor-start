@@ -70,15 +70,15 @@ editor.destroy();
 
 | JavaScript 文件 | 样式 | JS 体积（gzip） | 适用场景 |
 | --- | --- | --- | --- |
-| `folio.full.iife.js` 或 `folio.full.umd.js` | `style.css` | 各约 330 KB | 需要完整 Markdown 编辑功能的原生页面，内置 React 和 CodeMirror |
-| `folio.render.iife.js` | `render.css` | 约 30 KB | 只显示文档，含代码高亮和长文档分段渲染，无框架依赖 |
+| `folio.full.iife.js` 或 `folio.full.umd.js` | `style.css` | 各约 380 KB | 需要完整 Markdown 编辑功能的原生页面，内置 React 和 CodeMirror |
+| `folio.render.iife.js` | `render.css` | 约 40 KB | 只显示文档，含代码高亮、长文档分段渲染和看大图，无框架依赖 |
 | `folio.iife.js` 或 `folio.umd.js` | 可选 `modular.css` | 约 2.5 / 2.6 KB | 只需要原生输入区或自接扩展，含模块化 DOM 底座 |
 
 CDN 版首次就下载所选入口的全部 JavaScript，打开源码模式等功能时无须请求分包。只显示文档时用只读渲染器，省去编辑运行时的下载。
 
 **推荐用 ESM。** 有构建工具（Vite、webpack 等）的项目，请用上面的 `import` 方式，而不是 CDN 版：
 
-- **按需下载**：ESM 版的版本历史、源码视图、CodeMirror 等第一次用到才下载，首次下载约 158 KB（gzip，不含 React）。CDN 完整版不能分包，约 330 KB 一次下完。
+- **按需下载**：ESM 版的版本历史、源码视图、CodeMirror 等第一次用到才下载，首次下载约 195 KB（gzip，不含 React）。CDN 完整版不能分包，约 380 KB 一次下完。
 - **共用 React**：ESM 版用宿主的 React，CDN 完整版自带一份。React 项目里用 CDN 版，页面上会有两份 React。
 - **类型和摇树**：ESM 版有类型声明，打包工具可以去掉没用到的导出。
 
@@ -241,7 +241,7 @@ export const FolioEditor = defineComponent({
 完整编辑器的接口不绑定框架：`createEditor(element, options)` 是普通函数，原生页面、Vue、Svelte 都能直接调用，宿主不用写一行 React。**但它的界面是用 React 写的**，`createEditor` 内部会用 `react-dom/client` 的 `createRoot` 在容器里挂一棵 React 树。所以页面上总会运行一份 React，这一点要提前知道：
 
 - **ESM 要安装 `react` 和 `react-dom`（≥ 18.2）**：它们是 peer 依赖，原生页面和 Vue 页面也一样，漏装时构建会报找不到模块。完整编辑器的 CDN IIFE、UMD 和 `folio.standalone.js` 都已内置 React。
-- **体积**：React 19 的 `react` 加 `react-dom` 约 60 KB（gzip），这部分不算在编辑器 ESM 版的约 158 KB 首次下载里。
+- **体积**：React 19 的 `react` 加 `react-dom` 约 60 KB（gzip），这部分不算在编辑器 ESM 版的约 195 KB 首次下载里。
 - **宿主为 React 时用常规 ESM 入口**：编辑器和宿主共用同一份 React。内置 React 的 CDN IIFE、UMD 及 `folio.standalone.js` 会另外加载一份 React，适合宿主没有 React 的页面。
 - **与宿主框架互不干扰**：在 Vue 等页面里，React 树只挂在你给的容器里，`destroy()` 时卸载，不接触容器以外的 DOM，也不读写宿主的状态。
 - **服务端**：完整编辑器只在浏览器里运行，React 组件 `<FolioEditor />` 在服务端只输出占位。
@@ -388,7 +388,7 @@ const editor = createEditor("#editor", {
 - **发布前检查**：上传完成前块里还没有地址，提交前先看 `editor.isUploading()`。
 - **压缩**：输出 WebP（浏览器不支持时用原格式）；动图、SVG 和压缩后反而更大的图片保持原样。
 - **调大小**：选中图片后拖四角，手机上每个角有 44px 可以按，也可以两指直接捏合图片；拖动时显示百分比，在 25%、50%、75%、100% 稍微停一下，最窄 80px。松手才写进文档，算一步撤销。鼠标不用先选中，拖左右两边的竖条也行。触屏上单独选中一张图片时，扩大选区的圆点不出现，否则正好压在两个角上；要连图片一起选几块，从旁边的文字开始选。
-- **看大图**：双击，或在触屏上点一下已经选中的图片，只读时点一下就行。捏合、双击、滚轮放大，左右滑或按方向键看文档里的其他图片，往下拖或按 `Esc` 关闭，点一下只留图片。键盘还可以用 `+` `-` 缩放，`0` 回到整张。双击放大到和屏幕一样宽，所以很长的截图也能读。关闭后，文档停在最后看的那一张。
+- **看大图**：双击，或在触屏上点一下已经选中的图片；只读、预览模式和[只读渲染器](#只读渲染器)里点一下就行，这几处不能裁剪。捏合、双击、滚轮放大，左右滑或按方向键看文档里的其他图片，往下拖或按 `Esc` 关闭，点一下只留图片。键盘还可以用 `+` `-` 缩放，`0` 回到整张。双击放大到和屏幕一样宽，所以很长的截图也能读。关闭后，文档停在最后看的那一张。
 - **裁剪、旋转和翻转**：比例有自由、1:1、4:3、3:4、16:9、9:16。结果重新存一张（WebP，最多 1600 万像素），经过 `uploadImage`，算一步撤销；替代文字、说明、宽度和对齐不变。旧的一张不会通知你删除，因为撤销和旧版本还要用它。动图和 SVG 不能编辑，不允许跨域读取的图片也不能，界面会说明。
 - **`images.onOpen(close)`**：`close()` 退一步，先退裁剪，再退看大图；返回的 Promise 说明是不是全部关了。`false` 表示下面还有一层，或用户选择留下，返回键要继续接着。
 - **图片工具栏**内置项：`view` `edit`（裁剪和旋转） `layout`（大小和位置，小、中、大是正文宽度的 33%、66%、100%，再点一次当前的大小就恢复原来的；加三种对齐） `alignLeft` `alignCenter` `alignRight` `alt` `replace` `download`，`"|"` 为分隔线。默认的一排在手机上刚好放下，再多就横滑。只想在默认按钮后面加自己的，用导出的 `DEFAULT_IMAGE_TOOLBAR`：`imageToolbar: [...DEFAULT_IMAGE_TOOLBAR, "|", myItem]`。为什么这样做，见[设计记录](../../docs/design/2026-12-25-images.md)。
@@ -772,7 +772,7 @@ createEditor(element, {
 });
 ```
 
-首次下载（不含 React）约 508 KB，gzip 后约 158 KB。单文件版 `folio.standalone.js` 不分包，这些部分都在里面。
+首次下载（不含 React）约 616 KB，gzip 后约 195 KB。单文件版 `folio.standalone.js` 不分包，这些部分都在里面。
 
 **网络慢或下载失败时**：
 
@@ -1062,6 +1062,7 @@ Vue 里写 `<FolioView :markdown="body" scroller="window" @ready="onReady" />`�
 | `highlight` | 代码高亮，默认 `true`。文档里有代码块时才下载高亮代码 |
 | `codeBlock` | 代码块（见“代码块”）：`wrap`、`lineNumbers` 与编辑器相同，应取同样的值；`tools: false` 不要右上角的换行、复制和折叠按钮，这时折叠的块也全部显示，因为没有办法展开。按钮的文字按页面的 `lang` 用中文或英文 |
 | `virtualize` | 分段渲染，取值与编辑器的 `virtualPreview` 相同，默认超过 300 块时开启，只把视口附近的段放进 DOM。分段渲染的代码按需下载，短文档不下载。`preload: "idle"` 在空闲时提前下载；渲染器没有模式按钮，`"hover"` 等同 `false`。`overscan` 以屏为单位 |
+| `images` | 点图片（或按 `Enter`）看大图，默认 `true`：缩放、左右翻看文档里的其他图片、存储，手势和按键与编辑器相同，不能裁剪。代码在指针移到图片上时才下载。`false` 关闭；也可以在自己的点击监听里调用 `preventDefault()` 接管某一张，监听要加在捕获阶段。传对象时与编辑器的 `images` 相同：`saveFile`、`onOpen`、`onClose`。按钮的文字按页面的 `lang` 用中文或英文 |
 | `links` | 链接属性，默认 `{ target: "_blank", rel: "noreferrer noopener" }`；`false` 保留原样 |
 | `typography` | 中英文混排，取值与编辑器相同，默认 `true` |
 | `emojiFont` | emoji 用的字体名，与编辑器相同，默认用设备自带的 |
@@ -1780,7 +1781,7 @@ pnpm build
 | `dist/modular.js`、`dist/modular-react.js`、`dist/vue.js`、`dist/load-full.js`、`dist/features/*` | 模块化入口 |
 | `dist/folio.iife.js`、`dist/folio.umd.js`、`dist/folio.umd.cjs` | 模块化 DOM 底座，浏览器全局接口是 `window.Folio.createModularEditor` |
 | `dist/folio.full.iife.js`、`dist/folio.full.umd.js` | CDN 完整编辑器，内置 React 和 CodeMirror，不分包，暴露 `window.Folio.createEditor` 等接口 |
-| `dist/folio.render.iife.js` | CDN 只读渲染器，内置分段渲染和高亮器，不分包，暴露 `window.Folio.renderDocument` 等接口 |
+| `dist/folio.render.iife.js` | CDN 只读渲染器，内置分段渲染、高亮器和看大图，不分包，暴露 `window.Folio.renderDocument` 等接口 |
 | `dist/style.css`、`dist/render.css`、`dist/modular.css`、`dist/toolbar.css`、`dist/counter.css` | 样式，JS 不会自动导入 |
 | `dist/types` | 类型声明 |
 

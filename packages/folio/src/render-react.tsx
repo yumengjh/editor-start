@@ -24,6 +24,7 @@ import type {
 } from "./render/options";
 import { renderShell } from "./render/shell";
 
+export type { ImageOptions } from "./model/media";
 export { loadHighlighter } from "./render/dom";
 export type {
 	RenderCodeOptions,

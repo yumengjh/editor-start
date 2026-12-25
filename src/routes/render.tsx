@@ -16,12 +16,14 @@ import "../../packages/folio/src/render.css";
  *
  *   ?mode=react|vanilla|vue   which entry renders (default react, server-rendered)
  *   ?ssr=1                    server-render vanilla sample and nocode documents
- *   ?doc=sample|nocode|bench  built-in Markdown, the same without code, or the
- *                             benchmark generator (client only)
+ *   ?doc=sample|nocode|images|bench
+ *                             built-in Markdown, the same without code, one with
+ *                             images, or the benchmark generator (client only)
  *   ?repeat=N                 the sample N times (a long document that is still server-rendered)
  *   ?blocks=N                 size of the generated document (doc=bench)
  *   ?scroller=self|window     what scrolls
  *   ?highlight=0              no code highlighting
+ *   ?images=0                 images do not open large
  *   ?virtualize=on|off|auto
  *   ?skin=float-glass|default the site's look, which the button at the top right changes
  *
@@ -42,12 +44,13 @@ declare global {
 
 interface RenderSearch {
 	mode: "react" | "vanilla" | "vue";
-	doc: "sample" | "nocode" | "bench";
+	doc: "sample" | "nocode" | "images" | "bench";
 	ssr: boolean;
 	repeat: number;
 	blocks: number;
 	scroller: "self" | "window";
 	highlight: boolean;
+	images: boolean;
 	virtualize: VirtualSwitch;
 	/** The site's look, for a link; read before React starts (lib/skin.ts). */
 	skin?: string;
@@ -66,7 +69,7 @@ const number = (value: unknown, fallback: number) => {
 export const Route = createFileRoute("/render")({
 	validateSearch: (search: Record<string, unknown>): RenderSearch => ({
 		mode: pick(search.mode, ["react", "vanilla", "vue"], "react"),
-		doc: pick(search.doc, ["sample", "nocode", "bench"], "sample"),
+		doc: pick(search.doc, ["sample", "nocode", "images", "bench"], "sample"),
 		ssr: search.ssr === 1 || search.ssr === "1" || search.ssr === true,
 		repeat: number(search.repeat, 1),
 		blocks: number(search.blocks, 1000),
@@ -78,6 +81,12 @@ export const Route = createFileRoute("/render")({
 			search.highlight === false ||
 			search.highlight === "0" ||
 			search.highlight === "false"
+		),
+		images: !(
+			search.images === 0 ||
+			search.images === false ||
+			search.images === "0" ||
+			search.images === "false"
 		),
 		virtualize:
 			search.virtualize === "on" || search.virtualize === true
@@ -99,7 +108,7 @@ export const Route = createFileRoute("/render")({
 		const { renderToHtml } = await import(
 			"../../packages/folio/src/render-server"
 		);
-		const markdown = sampleMarkdown(ssr.doc !== "nocode", ssr.repeat);
+		const markdown = markdownOf(ssr);
 		return renderToHtml({ markdown }, { shell: true, ...settingsOf(ssr) }).html;
 	},
 	head: () => ({
@@ -154,10 +163,31 @@ function sampleMarkdown(code: boolean, repeat: number): string {
 	return parts.join("\n");
 }
 
+/** Images far enough apart that not all are on the screen. */
+function imagesMarkdown(repeat: number): string {
+	const parts = ["# Images", ""];
+	for (let i = 1; i <= repeat; i++) {
+		parts.push(
+			`![Cover ${i}](/og-default.png)`,
+			"",
+			...Array.from({ length: 12 }, (_, n) => `Paragraph ${i}.${n + 1}\n`),
+			`<p align="right"><img src="/icon-512.png" alt="Icon ${i}" width="30%"></p>`,
+			"",
+		);
+	}
+	return parts.join("\n");
+}
+
+const markdownOf = ({ doc, repeat }: RenderSearch) =>
+	doc === "images"
+		? imagesMarkdown(repeat)
+		: sampleMarkdown(doc !== "nocode", repeat);
+
 function settingsOf(search: RenderSearch) {
 	return {
 		scroller: search.scroller,
 		highlight: search.highlight,
+		images: search.images,
 		virtualize: search.virtualize,
 		theme: "light",
 	} satisfies RenderSettings;
@@ -214,9 +244,7 @@ function RenderPage() {
 /** `<FolioView>` rendered on the server and hydrated. */
 function ReactDemo({ search }: { search: RenderSearch }) {
 	const ref = useRef<RenderHandle>(null);
-	const [markdown] = useState(() =>
-		sampleMarkdown(search.doc !== "nocode", search.repeat),
-	);
+	const [markdown] = useState(() => markdownOf(search));
 	useEffect(() => {
 		window.__folioView = {
 			handle: ref.current,
@@ -232,8 +260,7 @@ function ReactDemo({ search }: { search: RenderSearch }) {
 async function documentOf(
 	search: RenderSearch,
 ): Promise<{ markdown: string } | { blocks: Block[] }> {
-	if (search.doc !== "bench")
-		return { markdown: sampleMarkdown(search.doc !== "nocode", search.repeat) };
+	if (search.doc !== "bench") return { markdown: markdownOf(search) };
 	const { generateBlocks } = await import("../../packages/folio/bench/genDoc");
 	return { blocks: generateBlocks({ blocks: search.blocks, seed: 1 }) };
 }

@@ -412,6 +412,22 @@ test("the viewer goes through the images, zooms, and leaves the page at the last
 	for (const image of await images.all()) await expect(image).toBeVisible();
 });
 
+for (const virtual of [false, true]) {
+	test(`the preview${virtual ? " of a long document" : ""} opens images large, but does not change them`, async ({ page }) => {
+		await open(page, `{ virtualPreview: ${virtual}, defaultValue: "![one](/one.svg)\\n\\n" + "text\\n\\n".repeat(40) + "![two](/two.svg)" }`);
+		await run(page, (w) => w.a.setMode("preview"));
+		const images = page.locator(".fo-preview figure > img");
+		await images.first().click();
+		const viewer = page.locator(".fo-lightbox");
+		await expect(viewer.locator(".fo-lightbox-count")).toHaveText("1 / 2");
+		await expect(viewer.getByRole("button", { name: "裁剪和旋转" })).toHaveCount(0);
+		await page.keyboard.press("ArrowRight");
+		await page.keyboard.press("Escape");
+		await expect(viewer).toHaveCount(0);
+		await expect(page.locator('.fo-preview img[src="/two.svg"]')).toBeInViewport();
+	});
+}
+
 test("an image is cropped and turned, stored anew, and that is one undo step", async ({ page }) => {
 	await open(page, "{ uploadImage: hold }");
 	await page.locator(rich).first().click();

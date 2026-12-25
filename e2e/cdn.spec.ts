@@ -102,6 +102,23 @@ test("the renderer IIFE highlights and sections documents without fetching chunk
 	verifyRequests();
 });
 
+test("the renderer IIFE opens images large with its own stylesheet, fetching nothing", async ({ page }) => {
+	const svg = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='200'/%3E";
+	const blocks = ["one", "two"].map((alt) => ({ id: alt, type: "image", props: { src: svg, alt } }));
+	const verifyRequests = await openCdnPage(page, [renderIife], ["render.css"], `
+		<div id="view" style="height: 360px"></div>
+		<script>Folio.renderDocument(document.getElementById("view"), { blocks: ${JSON.stringify(blocks)} });</script>
+	`);
+	await page.getByRole("button", { name: "查看大图: two" }).click();
+	const viewer = page.locator(".fo-lightbox");
+	await expect(viewer.locator(".fo-lightbox-count")).toHaveText("2 / 2");
+	await viewer.getByRole("button", { name: "上一张" }).click();
+	await expect(viewer.locator(".fo-lightbox-caption")).toHaveText("one");
+	await viewer.getByRole("button", { name: "关闭" }).click();
+	await expect(viewer).toHaveCount(0);
+	verifyRequests();
+});
+
 for (const scripts of [[modularIife, fullIife, renderIife], [renderIife, fullIife, modularIife]]) {
 	test(`the three IIFEs share window.Folio with ${scripts[0]} first`, async ({ page }) => {
 		const verifyRequests = await openCdnPage(page, scripts, [], "");

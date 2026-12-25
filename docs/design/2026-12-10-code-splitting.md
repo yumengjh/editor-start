@@ -14,7 +14,7 @@
 
 ## 完整编辑器的分包
 
-ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 26 个文件，约 508 KB，gzip 后约 158 KB（不含 React，2026-12-24 实测）。以下几部分拆成单独的文件，文件名按内容命名，方便在 Network 面板里辨认：
+ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 29 个文件，约 616 KB，gzip 后约 195 KB（不含 React，2026-12-25 实测）。以下几部分拆成单独的文件，文件名按内容命名，方便在 Network 面板里辨认：
 
 | 部分 | 文件 | 大小（gzip） | 什么时候下载 | 怎样关掉 |
 | --- | --- | --- | --- | --- |
@@ -26,7 +26,8 @@ ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 26 个文件，约
 | 分段预览 | `VirtualPreview-*.js` | 约 6 KB | 文档超过 300 块（`virtualPreview: "auto"`）时提前下载 | `virtualPreview: false`，或文档不长 |
 | 查找面板 | `FindPanel-*.js` | 约 2 KB | 第一次按 `Ctrl/⌘ + F` 时 | `shortcuts: false` |
 | 表情面板与表情数据 | `EmojiPanel-*.js` | 约 9 KB | 第一次打开表情面板时 | `emojis: false` |
-| 键盘工具栏 | `KeyboardToolbar-*.js` | 约 6 KB | 触屏设备上挂载后开始；下载失败时保留原来的工具栏 | `keyboardToolbar: false`；非触屏设备不下载 |
+| 裁剪图片的页面 | `openSheet-*.js`、`CropFrame-*.js` | 约 5 KB | 第一次点“裁剪和旋转”时 | 不打开就不下载 |
+| 键盘工具栏 | `KeyboardToolbar-*.js` | 约 10 KB | 触屏设备上挂载后开始；下载失败时保留原来的工具栏 | `keyboardToolbar: false`；非触屏设备不下载 |
 
 所以按需加载分两类。一类完全自动：历史面板、源码视图、查找面板在用户第一次用到时才下载，虚拟滚动按文档长度决定，使用者不需要任何设置。另一类由配置决定是否存在：关掉对应的选项，那部分代码就不会被下载。没有"全部提前下载"的选项，也没有公开的预加载 API；需要时可以让用户先打开一次对应功能。
 
@@ -34,7 +35,7 @@ ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 26 个文件，约
 
 虚拟滚动的代码在下载期间，不超过 1000 块的文档先完整渲染，下载完再切换到虚拟列表；超过 1000 块时完整渲染太慢，会显示加载提示，下载完再渲染。
 
-`dist/folio.standalone.js` 是可以自托管的单文件 ESM，内置 React（约 373 KB gzip）。普通 `<script>` 可改用 CDN 完整版 `dist/folio.full.iife.js` 或 `dist/folio.full.umd.js`（各约 330 KB gzip）。这三份产物都内联 React、CodeMirror 和异步模块，浏览器首次下载整个脚本。
+`dist/folio.standalone.js` 是可以自托管的单文件 ESM，内置 React（约 428 KB gzip）。普通 `<script>` 可改用 CDN 完整版 `dist/folio.full.iife.js` 或 `dist/folio.full.umd.js`（各约 380 KB gzip）。这三份产物都内联 React、CodeMirror 和异步模块，浏览器首次下载整个脚本。
 
 ### 实现位置
 
@@ -109,17 +110,17 @@ ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 26 个文件，约
 
 | 入口 | 用途 | 首次下载（gzip，含静态依赖） | 按需下载 |
 | --- | --- | --- | --- |
-| `@yumg/yueditor/render` | 原生 DOM，`renderDocument` | 约 24 KB | 分段渲染核心约 4 KB（文档超过 300 块时）；高亮器约 9 KB（文档里有代码块且 `highlight` 不为 `false` 时） |
-| `@yumg/yueditor/render-react` | `<FolioView>`，支持服务端渲染和接管 | 约 29 KB，不含 React | 同上 |
-| `@yumg/yueditor/render-vue` | Vue 组件 | 约 25 KB，不含 Vue | 同上 |
-| `@yumg/yueditor/render-server` | `renderToHtml`，同步生成 HTML，只在服务端用 | 约 35 KB | 无，高亮器静态打包进来 |
-| `@yumg/yueditor/render.css` | 正文排版与主题 | 约 5 KB | — |
+| `@yumg/yueditor/render` | 原生 DOM，`renderDocument` | 约 31 KB | 分段渲染核心约 10 KB（文档超过 300 块时）；看大图约 6 KB（指针移到图片上时，`images: false` 不下载）；高亮器约 9 KB（文档里有代码块且 `highlight` 不为 `false` 时） |
+| `@yumg/yueditor/render-react` | `<FolioView>`，支持服务端渲染和接管 | 约 36 KB，不含 React | 同上 |
+| `@yumg/yueditor/render-vue` | Vue 组件 | 约 31 KB，不含 Vue | 同上 |
+| `@yumg/yueditor/render-server` | `renderToHtml`，同步生成 HTML，只在服务端用 | 约 41 KB | 无，高亮器静态打包进来 |
+| `@yumg/yueditor/render.css` | 正文排版与主题，看大图的样式也在里面 | 约 7 KB | — |
 
 - `renderToHtml` 放在单独的 `render-server` 入口，是因为它要同步高亮，必须静态引入高亮器。如果把它从 `render` 导出，浏览器端只要引入渲染器就会下载高亮器。
-- 浏览器端的三个入口都不能静态依赖高亮器和分段渲染核心，`e2e/chunks.spec.ts` 会检查这一点。
+- 浏览器端的三个入口都不能静态依赖高亮器、分段渲染核心和看大图，`e2e/chunks.spec.ts` 会检查这一点。
 - 渲染器不包含编辑器、工具栏、版本控制和 CodeMirror。
 
-CDN 版 `dist/folio.render.iife.js` 面向直接用普通 `<script>` 的页面，将分段渲染核心与代码高亮器内联到同一个文件（约 30 KB gzip）。这样长文档和含代码块的文档只需要一个 JS 文件，CSS 仍单独引入。长文档仍仅渲染视口附近的分段。完整编辑器和模块化底座的 IIFE 也采用单文件输出，三个入口通过 `output.extend: true` 共用 `window.Folio`。
+CDN 版 `dist/folio.render.iife.js` 面向直接用普通 `<script>` 的页面，将分段渲染核心、代码高亮器和看大图内联到同一个文件（约 40 KB gzip）。这样长文档和含代码块的文档只需要一个 JS 文件，CSS 仍单独引入。长文档仍仅渲染视口附近的分段。完整编辑器和模块化底座的 IIFE 也采用单文件输出，三个入口通过 `output.extend: true` 共用 `window.Folio`。
 
 ## 怎样确认边界没有退化
 

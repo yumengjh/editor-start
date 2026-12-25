@@ -37,10 +37,14 @@ export function loadHighlighter(): Promise<Highlighter> {
 	return loading;
 }
 
-/** The buttons on code speak the page's language, Chinese or English. */
-function toolLabels(root: ParentNode): CodeToolLabels {
+/** Buttons speak the page's language, Chinese or English. */
+export function isChinese(root: ParentNode): boolean {
 	const el = root instanceof Element ? root.closest("[lang]") : null;
-	return /^zh\b/i.test(el?.getAttribute("lang") ?? "")
+	return /^zh\b/i.test(el?.getAttribute("lang") ?? "");
+}
+
+function toolLabels(root: ParentNode): CodeToolLabels {
+	return isChinese(root)
 		? {
 				wrap: "自动换行",
 				copy: "复制代码",

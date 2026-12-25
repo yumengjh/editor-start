@@ -1722,15 +1722,15 @@
 /* --------------------------------- images ------------------------------- */
 
 /* Always dark, whatever the theme: glass over a picture has to stay readable. */
-.folio-layer[data-skin="float-glass"] .fo-lightbox {
+[data-skin="float-glass"] .fo-lightbox {
 	font-family: var(--ui-font);
 }
-.folio-layer[data-skin="float-glass"] .fo-lightbox button {
+[data-skin="float-glass"] .fo-lightbox button {
 	transition:
 		scale 0.4s var(--ui-spring),
 		opacity 0.2s;
 }
-.folio-layer[data-skin="float-glass"] .fo-lightbox button:active {
+[data-skin="float-glass"] .fo-lightbox button:active {
 	scale: 0.9;
 }
 .folio-layer[data-skin="float-glass"] .fo-image-size {

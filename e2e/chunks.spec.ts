@@ -96,6 +96,7 @@ test("the CDN renderer inlines sectioning and highlighting without editor code",
 	expect(code).not.toMatch(/import\(\s*["'`]\.\//);
 	expect(code).toContain("abstract as async await");
 	expect(code).toContain("fo-preview-spacer");
+	expect(code).toContain("fo-lightbox");
 	for (const { part, marker } of [...editorParts, ...lazyEditorParts]) {
 		expect(code, `renderer includes the ${part}`).not.toContain(marker);
 	}
@@ -111,6 +112,7 @@ test("the browser renderer entries exclude the editor and highlighter from stati
 		for (const { part, marker } of [...editorParts, ...lazyEditorParts])
 			expect(contains(files, marker), `${entry} statically loads the ${part}`).toBe(false);
 		expect(contains(files, highlighter), `${entry} statically loads the highlighter`).toBe(false);
+		expect(contains(files, "fo-lightbox"), `${entry} statically loads the image viewer`).toBe(false);
 		if (entry === "render-vue.js") {
 			for (const file of files) {
 				const code = readFileSync(new URL(file, dist), "utf8");

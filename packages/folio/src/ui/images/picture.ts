@@ -2,6 +2,7 @@
 
 import { animated, encode } from "../fileData";
 import { type Area, type Bounds, type Pose, posed, poseMatrix } from "./crop";
+import { extensionOf, fetchPicture } from "./save";
 
 /** `fixed`: moving or drawn from shapes, which a canvas would take from it. */
 export class PictureError extends Error {
@@ -17,13 +18,6 @@ export interface Picture extends Bounds {
 
 /** iOS draws nothing at all on a canvas with more dots than this. */
 const MOST_DOTS = 16_000_000;
-
-/** The bytes at an address. Fails for a site that does not let others read them. */
-export async function fetchPicture(src: string): Promise<Blob> {
-	const answer = await fetch(src);
-	if (!answer.ok) throw new Error(`${answer.status} for the picture`);
-	return answer.blob();
-}
 
 export async function openPicture(src: string): Promise<Picture> {
 	let blob: Blob;
@@ -118,12 +112,6 @@ export async function savePicture(
 		type: blob.type,
 	});
 }
-
-export const extensionOf = (type: string) =>
-	type
-		.replace(/^image\//, "")
-		.replace(/\+.*$/, "")
-		.replace("jpeg", "jpg") || "png";
 
 /** The whole picture in this pose. */
 export const wholeOf = (picture: Bounds, pose: Pose): Area => ({

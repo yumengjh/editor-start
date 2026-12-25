@@ -53,6 +53,18 @@
 	--fo-line-red: #ffebe9;
 	--fo-line-blue: #ddf4ff;
 	--fo-line-purple: #fbefff;
+	/* What the system covers at the edges of the screen; --safe-area-inset-… is
+	   from a host that knows better than env(). */
+	--fo-safe-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+	--fo-safe-right: var(
+		--safe-area-inset-right,
+		env(safe-area-inset-right, 0px)
+	);
+	--fo-safe-bottom: var(
+		--safe-area-inset-bottom,
+		env(safe-area-inset-bottom, 0px)
+	);
+	--fo-safe-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
 	color-scheme: light;
 }
 
@@ -801,4 +813,198 @@
 }
 .fo-tk-codeblock {
 	color: var(--fo-text-2);
+}
+
+/* ------------------- images: shown large over the page ------------------- */
+
+.fo-preview img[data-opens] {
+	cursor: zoom-in;
+}
+.fo-preview img[data-opens]:focus-visible {
+	outline: 2px solid var(--fo-primary);
+	outline-offset: 2px;
+}
+.fo-lightbox {
+	position: fixed;
+	inset: 0;
+	width: 100%;
+	max-width: none;
+	height: 100%;
+	max-height: none;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	overflow: hidden;
+	background: transparent;
+	color: #fff;
+	outline: none;
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-tap-highlight-color: transparent;
+	-webkit-touch-callout: none;
+}
+/* The shade is a part of its own: it fades as the picture is pulled away. */
+.fo-lightbox::backdrop {
+	background: transparent;
+}
+.fo-lightbox-shade {
+	position: absolute;
+	inset: 0;
+	background: #000;
+	animation: fo-lightbox-in 0.24s;
+}
+@keyframes fo-lightbox-in {
+	from {
+		opacity: 0;
+	}
+}
+.fo-lightbox-stage {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	touch-action: none;
+}
+.fo-lightbox[data-zoomed] .fo-lightbox-stage {
+	cursor: grab;
+}
+.fo-lightbox-track {
+	position: absolute;
+	inset: 0;
+}
+.fo-lightbox-slide {
+	position: absolute;
+	top: 0;
+	width: 100%;
+	height: 100%;
+}
+.fo-lightbox-slide[data-failed] {
+	display: grid;
+	place-items: center;
+	color: rgb(255 255 255 / 0.6);
+	font-size: 0.875rem;
+}
+.fo-lightbox-slide img {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	max-width: none;
+	pointer-events: none;
+}
+/* Beside the one in view there is nothing to see while that is on its way. */
+.fo-lightbox[data-leaving] .fo-lightbox-slide:not([data-current]) {
+	visibility: hidden;
+}
+.fo-lightbox-top {
+	position: absolute;
+	top: 0;
+	right: 0;
+	left: 0;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: calc(10px + var(--fo-safe-top)) calc(12px + var(--fo-safe-right)) 0
+		calc(12px + var(--fo-safe-left));
+	pointer-events: none;
+}
+.fo-lightbox-actions {
+	display: flex;
+	gap: 10px;
+}
+.fo-lightbox-count {
+	position: absolute;
+	right: 8rem;
+	left: 8rem;
+	font-size: 0.9375rem;
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+	text-shadow: 0 0 6px rgb(0 0 0 / 0.6);
+}
+.fo-lightbox button {
+	display: grid;
+	place-items: center;
+	width: 44px;
+	height: 44px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: rgb(70 70 74 / 0.72);
+	color: #fff;
+	pointer-events: auto;
+	cursor: pointer;
+}
+.fo-lightbox button[hidden] {
+	display: none;
+}
+.fo-lightbox button:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+.fo-lightbox :is(.fo-lightbox-back, .fo-lightbox-next) {
+	position: absolute;
+	top: 50%;
+	left: calc(12px + var(--fo-safe-left));
+	margin-top: -22px;
+}
+.fo-lightbox .fo-lightbox-next {
+	right: calc(12px + var(--fo-safe-right));
+	left: auto;
+}
+/* Fingers push the pictures themselves. */
+@media not all and (hover: hover) {
+	.fo-lightbox :is(.fo-lightbox-back, .fo-lightbox-next) {
+		display: none;
+	}
+}
+.fo-lightbox-caption {
+	position: absolute;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	max-height: 30%;
+	padding: 28px 20px calc(18px + var(--fo-safe-bottom));
+	overflow: hidden;
+	background: linear-gradient(transparent, rgb(0 0 0 / 0.6));
+	font-size: 0.9375rem;
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+	text-align: center;
+	pointer-events: none;
+}
+.fo-lightbox-caption[hidden] {
+	display: none;
+}
+.fo-lightbox
+	:is(
+		.fo-lightbox-shade,
+		.fo-lightbox-stage,
+		.fo-lightbox-top,
+		.fo-lightbox-caption,
+		.fo-lightbox-back,
+		.fo-lightbox-next
+	) {
+	transition: opacity 0.2s;
+}
+/* The picture alone: after a tap, or while it is zoomed or pulled away. */
+.fo-lightbox:is([data-bare], [data-moving], [data-leaving])
+:is(
+	.fo-lightbox-top,
+	.fo-lightbox-caption,
+	.fo-lightbox-back,
+	.fo-lightbox-next
+),
+.fo-lightbox[data-zoomed] .fo-lightbox-caption,
+.fo-lightbox[data-leaving] .fo-lightbox-shade {
+	opacity: 0;
+}
+.fo-lightbox:is([data-bare], [data-leaving]) button {
+	pointer-events: none;
+}
+/* It follows the finger. */
+.fo-lightbox[data-moving]:not([data-leaving]) .fo-lightbox-shade {
+	transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+	.fo-lightbox-shade {
+		animation: none;
+	}
 }

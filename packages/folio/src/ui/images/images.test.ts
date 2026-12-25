@@ -10,8 +10,8 @@ import {
 	turnLeft,
 	UPRIGHT,
 } from "./crop";
-import { extensionOf } from "./picture";
 import { percentOf } from "./resize";
+import { extensionOf } from "./save";
 import { elastic, fitted, settled, tapZoom, WHOLE, zoomAt } from "./view";
 
 const bounds = { width: 200, height: 100 };

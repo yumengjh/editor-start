@@ -390,3 +390,118 @@ test("the Vue component renders and exposes the renderer", async ({ page }) => {
 	await expect(page.locator(SECTION).first()).toBeVisible();
 	expect((await mounted(page)).sections).toBeLessThan(40);
 });
+
+/* -------------------------------- images ------------------------------- */
+
+const VIEWER = ".folio-view > .fo-lightbox";
+/** Only the viewer contains it. */
+const VIEWER_CODE = "fo-lightbox";
+
+for (const mode of ["vanilla", "react", "vue"]) {
+	test(`${mode}: an image opens large, with the others beside it`, async ({ page }) => {
+		const scripts = collectScripts(page);
+		await open(page, `mode=${mode}&doc=images&scroller=window`);
+		const images = page.locator(`${ARTICLE} > figure > img`);
+		await expect(images).toHaveCount(2);
+		expect(await scripts.contains(VIEWER_CODE)).toBe(false);
+
+		await images.first().click();
+		const viewer = page.locator(VIEWER);
+		const shown = viewer.locator("[data-current] img");
+		await expect(shown).toHaveAttribute("src", "/og-default.png");
+		await expect(viewer.locator(".fo-lightbox-count")).toHaveText("1 / 2");
+		await expect(viewer.locator(".fo-lightbox-caption")).toHaveText("Cover 1");
+		// Nothing can be changed here.
+		await expect(viewer.locator(".fo-lightbox-edit")).toHaveCount(0);
+		await expect(viewer).toHaveCSS("color", "rgb(255, 255, 255)");
+		const box = await viewer.boundingBox();
+		const size = page.viewportSize();
+		expect(box).toEqual({ x: 0, y: 0, ...size });
+
+		await page.keyboard.press("ArrowRight");
+		await expect(shown).toHaveAttribute("src", "/icon-512.png");
+		await page.keyboard.press("+");
+		await expect(viewer).toHaveAttribute("data-zoomed", "");
+		await page.keyboard.press("Escape");
+		await expect(viewer).toHaveCount(0);
+		// The page went along to the one that was looked at last.
+		await expect(images.nth(1)).toBeInViewport();
+		for (const image of await images.all()) await expect(image).toBeVisible();
+	});
+}
+
+test("images open by the keyboard, and the focus comes back", async ({ page }) => {
+	await open(page, "mode=vanilla&doc=images&scroller=window");
+	const image = page.locator(ARTICLE).getByRole("button", { name: /Cover 1/ });
+	await image.focus();
+	await page.keyboard.press("Enter");
+	await expect(page.locator(VIEWER)).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(page.locator(VIEWER)).toHaveCount(0);
+	await expect(image).toBeFocused();
+});
+
+test("a long document: the viewer has the images of sections that are not there", async ({ page }) => {
+	await open(page, "mode=vanilla&doc=images&repeat=60&virtualize=on&scroller=self");
+	const images = page.locator(`${SECTION} > figure > img`);
+	expect(await images.count()).toBeLessThan(60);
+	await images.nth(1).click();
+	const viewer = page.locator(VIEWER);
+	await expect(viewer.locator(".fo-lightbox-count")).toHaveText("2 / 120");
+	await expect(viewer.locator(".fo-lightbox-caption")).toHaveText("Icon 1");
+	for (let i = 0; i < 40; i++) await page.keyboard.press("ArrowRight");
+	await expect(viewer.locator(".fo-lightbox-count")).toHaveText("42 / 120");
+	await page.keyboard.press("Escape");
+	await expect(viewer).toHaveCount(0);
+	await expect(page.locator(`${SECTION} img[alt="Icon 21"]`)).toBeInViewport();
+});
+
+test("server markup taken over: its images open too", async ({ page }) => {
+	await open(page, "mode=vanilla&ssr=1&doc=images&repeat=60&virtualize=on&scroller=window");
+	await page.locator(`${SECTION} > figure > img`).first().click();
+	await expect(page.locator(`${VIEWER} .fo-lightbox-count`)).toHaveText("1 / 120");
+});
+
+test("images: off, saved by the host, and a back button", async ({ page }) => {
+	await open(page, "mode=vanilla&doc=images&images=0&scroller=window");
+	const image = page.locator(`${ARTICLE} > figure > img`).first();
+	await expect(image).not.toHaveAttribute("role", "button");
+	await image.click();
+	await sleep(300);
+	await expect(page.locator(VIEWER)).toHaveCount(0);
+
+	await page.evaluate(() => {
+		const seen = { saved: "", opened: 0, closed: 0, back: async () => false };
+		Object.assign(window, { seen });
+		window.__folioView?.handle?.update({
+			images: {
+				saveFile: (file) => {
+					seen.saved = `${file.name} ${file.type}`;
+				},
+				onOpen: (close) => {
+					seen.opened++;
+					seen.back = close;
+				},
+				onClose: () => {
+					seen.closed++;
+				},
+			},
+		});
+	});
+	type Seen = { saved: string; opened: number; closed: number; back(): Promise<boolean> };
+	const seen = <T>(read: (seen: Seen) => T) =>
+		page.evaluate(`(${read})(window.seen)`) as Promise<Awaited<T>>;
+	await image.click();
+	await page.locator(`${VIEWER} .fo-lightbox-save`).click();
+	await expect.poll(() => seen((s) => s.saved)).toBe("Cover 1.png image/png");
+	expect(await seen((s) => s.back())).toBe(true);
+	await expect(page.locator(VIEWER)).toHaveCount(0);
+	expect(await seen((s) => [s.opened, s.closed])).toEqual([1, 1]);
+
+	// Taken away with the document, nothing of it stays.
+	await image.click();
+	await expect(page.locator(VIEWER)).toBeVisible();
+	await page.evaluate(() => window.__folioView?.handle?.destroy());
+	await expect(page.locator(".fo-lightbox")).toHaveCount(0);
+	expect(await seen((s) => [s.opened, s.closed])).toEqual([2, 2]);
+});

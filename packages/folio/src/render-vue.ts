@@ -10,6 +10,7 @@ import {
 	type PropType,
 	watch,
 } from "vue";
+import type { ImageOptions } from "./model/media";
 import type { Block } from "./model/types";
 import { blocksOfMarkdown, outlineOf } from "./render/content";
 import { renderDocument } from "./render/document";
@@ -25,6 +26,7 @@ import type {
 import type { Typography } from "./typography";
 import type { VirtualSwitch } from "./virtualConfig";
 
+export type { ImageOptions } from "./model/media";
 export type {
 	RenderCodeOptions,
 	RenderHandle as FolioViewHandle,
@@ -53,6 +55,10 @@ export const FolioView = defineComponent({
 			default: undefined,
 		},
 		codeBlock: Object as PropType<RenderCodeOptions>,
+		images: {
+			type: [Boolean, Object] as PropType<boolean | ImageOptions>,
+			default: undefined,
+		},
 		links: {
 			type: [Object, Boolean] as PropType<LinkOptions>,
 			default: undefined,
@@ -80,6 +86,7 @@ export const FolioView = defineComponent({
 			highlight: props.highlight,
 			virtualize: props.virtualize,
 			links: props.links,
+			images: props.images,
 			codeBlock: props.codeBlock,
 			typography: props.typography,
 			emojiFont: props.emojiFont,
