@@ -186,6 +186,16 @@ export class ReviewHost implements ReviewAPI {
 		this.shown?.session.setLook(look);
 	}
 
+	/** Out of the text of a change, and back to the change: it is not decided on. */
+	stopWriting() {
+		const { activeElement } = document;
+		if (activeElement instanceof HTMLElement) activeElement.blur();
+		this.store.clearSelection();
+		this.store.setActive(null);
+		// What nothing was written in is only proposed again by then.
+		setTimeout(() => this.getShown()?.session.rest());
+	}
+
 	leave() {
 		if (this.shown?.view.open && this.shown.view.look !== "diff")
 			this.setLook("diff");

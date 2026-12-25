@@ -391,6 +391,7 @@ export const en = {
 		rejectAll: "Reject all {{count}}",
 		apart: "{{count}} with conflicts, to decide one by one",
 		end: "Stop comparing",
+		done: "Done",
 		look: {
 			title: "How to see the changes",
 			edit: "Edit",

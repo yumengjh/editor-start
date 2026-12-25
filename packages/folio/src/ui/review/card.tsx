@@ -202,7 +202,7 @@ const FEW = 4;
 const short = (text: string, most: number) =>
 	text.length > most ? `${text.slice(0, most)}…` : text;
 
-/** What was in a table, cell by cell: the one with the caret first, and a way to each. */
+/** What was in a table, cell by cell in its order, and a way to each. The one with the caret stands out where it is. */
 function WasTable({
 	before,
 	after,
@@ -223,12 +223,31 @@ function WasTable({
 	const all = useMemo(() => wasInTable(before, after), [before, after]);
 	const isHere = (was: WasInTable) =>
 		was.kind === "cell" && `${was.row}:${was.column}` === cell;
-	const sorted = [...all.filter(isHere), ...all.filter((was) => !isHere(was))];
-	if (!sorted.length) return null;
-	const few =
-		where === "beside" ? FEW : isHere(sorted[0]) || sorted.length === 1 ? 1 : 0;
-	const shown = open ? sorted : sorted.slice(0, few);
-	const rest = sorted.length - few;
+	const here = all.findIndex(isHere);
+	const ref = useRef<HTMLDivElement>(null);
+	const latest = useRef({ here, setOpen });
+	latest.current = { here, setOpen };
+	// biome-ignore lint/correctness/useExhaustiveDependencies: another cell has the caret
+	useEffect(() => {
+		const { here, setOpen } = latest.current;
+		if (where === "beside" && here >= FEW) setOpen(true);
+	}, [cell, where]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: another one stands out, or more are there
+	useLayoutEffect(() => {
+		const line = ref.current?.querySelector<HTMLElement>(".is-here");
+		const list = line?.parentElement;
+		if (!line || !list) return;
+		// Only the list: the page stays where it is.
+		const [at, port] = [line, list].map((e) => e.getBoundingClientRect());
+		if (at.top < port.top) list.scrollTop -= port.top - at.top;
+		else if (at.bottom > port.bottom) list.scrollTop += at.bottom - port.bottom;
+	}, [here, open]);
+	if (!all.length) return null;
+	// At the bottom there is room for one.
+	const first = where === "beside" ? 0 : Math.max(0, here);
+	const few = where === "beside" ? FEW : here >= 0 || all.length === 1 ? 1 : 0;
+	const shown = open ? all : all.slice(first, first + few);
+	const rest = all.length - few;
 	const go = (row: number, column: number) => {
 		const end = textOf(tableRows(after)?.[row]?.[column]).length;
 		store.focus(id, { cell: [row, column], start: end, end });
@@ -261,51 +280,55 @@ function WasTable({
 	/** At the bottom a line of its own would be hidden: there is little room. */
 	const aside = where === "below";
 	return (
-		<div className="fo-review-was is-table">
+		<div ref={ref} className="fo-review-was is-table">
 			{shown.length || aside ? (
 				<div className="fo-review-was-head">
 					{shown.length ? <span>{t("review.was")}</span> : null}
 					{aside ? more : null}
 				</div>
 			) : null}
-			{shown.map((was, i) => {
-				if (was.kind !== "cell")
+			<div className="fo-review-cells">
+				{shown.map((was, i) => {
+					if (was.kind !== "cell")
+						return (
+							// biome-ignore lint/suspicious/noArrayIndexKey: what is gone has no name of its own
+							<div key={`${was.kind} ${i}`} className="fo-review-cell">
+								<b>
+									{t(`review.gone${was.kind === "row" ? "Row" : "Column"}`)}
+								</b>
+								<span className="fo-versions-del">
+									{short(was.texts.join(t("review.and")), 60)}
+								</span>
+							</div>
+						);
+					const { row, column, edits } = was;
+					const name = cellName(after, row, column);
 					return (
-						// biome-ignore lint/suspicious/noArrayIndexKey: what is gone has no name of its own
-						<div key={`${was.kind} ${i}`} className="fo-review-cell">
-							<b>{t(`review.gone${was.kind === "row" ? "Row" : "Column"}`)}</b>
-							<span className="fo-versions-del">
-								{short(was.texts.join(t("review.and")), 60)}
-							</span>
-						</div>
-					);
-				const { row, column, edits } = was;
-				const name = cellName(after, row, column);
-				return (
-					<button
-						key={`${row}:${column}`}
-						type="button"
-						className={`fo-review-cell${isHere(was) ? " is-here" : ""}`}
-						title={t("review.toCell")}
-						onClick={(e) => {
-							e.stopPropagation();
-							go(row, column);
-						}}
-					>
-						<b>
-							{name
-								? name.map((part) => short(part, 12)).join(" · ")
-								: t("review.cell", { row: row + 1, column: column + 1 })}
-						</b>
-						<span
-							// biome-ignore lint/security/noDangerouslySetInnerHtml: built from escaped runs (runsToHtml)
-							dangerouslySetInnerHTML={{
-								__html: inlineDiffHtml(edits, "base"),
+						<button
+							key={`${row}:${column}`}
+							type="button"
+							className={`fo-review-cell${isHere(was) ? " is-here" : ""}`}
+							title={t("review.toCell")}
+							onClick={(e) => {
+								e.stopPropagation();
+								go(row, column);
 							}}
-						/>
-					</button>
-				);
-			})}
+						>
+							<b>
+								{name
+									? name.map((part) => short(part, 12)).join(" · ")
+									: t("review.cell", { row: row + 1, column: column + 1 })}
+							</b>
+							<span
+								// biome-ignore lint/security/noDangerouslySetInnerHtml: built from escaped runs (runsToHtml)
+								dangerouslySetInnerHTML={{
+									__html: inlineDiffHtml(edits, "base"),
+								}}
+							/>
+						</button>
+					);
+				})}
+			</div>
 			{aside ? null : more}
 		</div>
 	);

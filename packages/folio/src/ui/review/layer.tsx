@@ -1024,7 +1024,7 @@ function Whole({ view }: { view: ReviewView }) {
 
 /** Going through the changes, at the bottom of the editor. */
 export function Bar({ view }: { view: ReviewView }) {
-	const { t, options, review, root, mac } = useRuntime();
+	const { t, options, review, root, mac, store } = useRuntime();
 	const typing = useEditor((s) => s.activeId !== null);
 	const { groups, index, open, look } = view;
 	const count = groups.length;
@@ -1035,6 +1035,18 @@ export function Bar({ view }: { view: ReviewView }) {
 		const onKeyDown = (event: KeyboardEvent) => {
 			const { target, key, altKey, shiftKey } = event;
 			if (event.defaultPrevented || !(target instanceof HTMLElement)) return;
+			if (
+				key === "Escape" &&
+				!event.isComposing &&
+				target.closest(".fo-blk[data-review-writing]")
+			) {
+				// Not where it closes a menu: that is known after the text had it.
+				setTimeout(() => {
+					if (store.state.activeId === null || !event.defaultPrevented)
+						review.stopWriting();
+				});
+				return;
+			}
 			// In text these keys are for the text.
 			if (target.closest(EDITABLE) || target.closest(".fo-versions")) return;
 			const mod = mac ? event.metaKey : event.ctrlKey;
@@ -1059,7 +1071,7 @@ export function Bar({ view }: { view: ReviewView }) {
 		};
 		element.addEventListener("keydown", onKeyDown, true);
 		return () => element.removeEventListener("keydown", onKeyDown, true);
-	}, [root, review, open, mac]);
+	}, [root, review, open, mac, store]);
 
 	const alt = mac ? "⌥" : "Alt+";
 	if (open && look === "after") return <Whole view={view} />;

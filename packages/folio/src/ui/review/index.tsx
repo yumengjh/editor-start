@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { OWN } from "../../review/types";
 import { useEditor, useRuntime } from "../context";
 import { keepCaret } from "../domView";
 import { Icons } from "../icons";
@@ -24,43 +25,63 @@ export function ReviewSwitch() {
 	const { t, review } = useRuntime();
 	const view = useReview()?.view;
 	const mode = useEditor((s) => s.mode);
+	const activeId = useEditor((s) => s.activeId);
 	if (!view?.bar || !view.groups.length) return null;
 	if (mode !== "wysiwyg" && mode !== "split") return null;
 	const { open, look, temporary, groups } = view;
 	const now = !open || look === "before" ? "edit" : look;
+	const writes =
+		open &&
+		look === "diff" &&
+		activeId !== null &&
+		view.rows.get(activeId)?.own?.set.id === OWN;
 	return (
-		// biome-ignore lint/a11y/useSemanticElements: a switch, not fields
-		<div
-			className="fo-review-switch"
-			role="group"
-			aria-label={t("review.look.title")}
-			onMouseDown={keepCaret}
-			onKeyDown={(e) => {
-				if (e.key === "Enter" || e.key === " ") e.stopPropagation();
-			}}
-		>
-			{VIEWS.map((each) => (
+		<div className="fo-review-look">
+			{/* biome-ignore lint/a11y/useSemanticElements: a switch, not fields */}
+			<div
+				className="fo-review-switch"
+				role="group"
+				aria-label={t("review.look.title")}
+				onMouseDown={keepCaret}
+				onKeyDown={(e) => {
+					if (e.key === "Enter" || e.key === " ") e.stopPropagation();
+				}}
+			>
+				{VIEWS.map((each) => (
+					<button
+						key={each}
+						type="button"
+						aria-pressed={now === each}
+						onClick={() => now !== each && review.see(each)}
+					>
+						{t(`review.look.${each}`)}
+						{each === "diff" && now !== "diff" ? (
+							<span className="fo-review-badge">{groups.length}</span>
+						) : null}
+					</button>
+				))}
+				{temporary ? (
+					<button
+						type="button"
+						className="fo-review-end"
+						title={t("review.end")}
+						aria-label={t("review.end")}
+						onClick={() => review.close()}
+					>
+						<Icons.Close size={16} />
+					</button>
+				) : null}
+			</div>
+			{writes ? (
+				// No sign: a tick would be taken for accepting it.
 				<button
-					key={each}
 					type="button"
-					aria-pressed={now === each}
-					onClick={() => now !== each && review.see(each)}
+					className="fo-review-done"
+					title={`${t("review.done")}  Esc`}
+					onMouseDown={keepCaret}
+					onClick={() => review.stopWriting()}
 				>
-					{t(`review.look.${each}`)}
-					{each === "diff" && now !== "diff" ? (
-						<span className="fo-review-badge">{groups.length}</span>
-					) : null}
-				</button>
-			))}
-			{temporary ? (
-				<button
-					type="button"
-					className="fo-review-end"
-					title={t("review.end")}
-					aria-label={t("review.end")}
-					onClick={() => review.close()}
-				>
-					<Icons.Close size={16} />
+					{t("review.done")}
 				</button>
 			) : null}
 		</div>

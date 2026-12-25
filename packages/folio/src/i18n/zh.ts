@@ -392,6 +392,7 @@ export const zh: Messages = {
 		rejectAll: "全部拒绝 {{count}} 处",
 		apart: "{{count}} 处有冲突，要逐个决定",
 		end: "结束对照",
+		done: "完成",
 		look: { title: "怎样看改动", edit: "编辑", diff: "对照", after: "改后" },
 		leaves: "从这里移走",
 		arrives: "移到这里",

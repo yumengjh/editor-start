@@ -58,6 +58,24 @@ describe("applyChanges", () => {
 		expect(ids(blocks)).toBe("axyzb");
 	});
 
+	it("keeps the order of new ones when those decided on are no longer known", () => {
+		const after = doc("a", "x", "y", "z", "b");
+		const changes = makeChanges(doc("a", "b"), after);
+		// Each time only what is left is there, as after opening it again.
+		for (const order of ["xyz", "xzy", "yxz", "yzx", "zxy", "zyx"]) {
+			let blocks = doc("a", "b");
+			let left = changes;
+			for (const id of order) {
+				blocks = applyChanges(blocks, left, (c) => blockIdOf(c) === id);
+				left = left.filter((c) => blockIdOf(c) !== id);
+			}
+			expect(ids(blocks)).toBe("axyzb");
+		}
+		// One that was turned down is not waited for.
+		const last = changes.filter((c) => blockIdOf(c) === "z");
+		expect(ids(applyChanges(doc("a", "x", "b"), last))).toBe("axzb");
+	});
+
 	it("keeps what comes instead after what goes, when that stays after all", () => {
 		const changes = makeChanges(doc("a", "b", "c"), doc("a", "n", "c"));
 		const only = applyChanges(doc("a", "b", "c"), changes, (c) => !c.before);

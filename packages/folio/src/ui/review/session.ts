@@ -6,7 +6,7 @@ import {
 	fitChange,
 	kindOf,
 	makeChanges,
-	placedBy,
+	type Placed,
 	placeOf,
 	type ReviewChange,
 	type ReviewFit,
@@ -375,10 +375,26 @@ function arrange(
 	group.position = at(items[0]);
 }
 
+/** A change among all the others. */
+interface InLine {
+	key: string;
+	set: string;
+	/** The block it is about. */
+	block: string;
+	added: boolean;
+	/** It puts the block somewhere: a new one, or one that moves. */
+	puts: boolean;
+}
+
 /** Shows sets of changes over a document and carries out what is decided. */
 export class ReviewSession {
 	view: ReviewView;
-	private readonly placed: Map<ReviewSet, ReadonlyMap<string, number>>;
+	/** All that was ever shown, in order; what the host left out since, too. */
+	private line: readonly InLine[];
+	/** The same by the block they are about: of a set, and of the first one there is. */
+	private ranks: ReadonlyMap<string, InLine & { rank: number }> = new Map();
+	/** Blocks that went to another place by a decision, and are no longer among the changes. */
+	private readonly went: Set<string>;
 	private readonly decided = new Map<string, boolean>();
 	private readonly off: () => void;
 	private current: string | null = null;
@@ -456,7 +472,13 @@ export class ReviewSession {
 	) {
 		this.open = options.open ?? previous?.open ?? true;
 		this.look = previous?.look ?? "diff";
-		this.placed = new Map(sets.map((set) => [set, placedBy(set.changes)]));
+		this.went = previous?.went ?? new Set();
+		if (previous)
+			for (const [set, change] of previous.all(previous.sets))
+				if (change.moved && previous.decided.get(previous.keyOf(set, change)))
+					this.went.add(blockIdOf(change));
+		this.line = previous?.line ?? [];
+		this.lineUp();
 		this.own = { id: OWN, by: own ? own.by : undefined, changes: [] };
 		this.last = store.state.blocks;
 		this.bases = previous?.bases ?? new WeakMap();
@@ -722,9 +744,7 @@ export class ReviewSession {
 			for (const change of all)
 				changes.push({ ...change, id: blockIdOf(change), group, why });
 		}
-		this.placed.delete(this.own);
 		this.own = { ...this.own, changes };
-		this.placed.set(this.own, placedBy(changes));
 	}
 
 	/** What the user says about a change of theirs. Nothing is drawn anew. */
@@ -917,12 +937,65 @@ export class ReviewSession {
 		};
 	}
 
+	/** What the host left out stays behind the one it came after. */
+	private lineUp() {
+		const now = [...this.all(this.sets)].map(([set, change]) => ({
+			key: this.keyOf(set, change),
+			set: set.id,
+			block: blockIdOf(change),
+			added: !change.before,
+			puts: !change.before || Boolean(change.moved),
+		}));
+		const there = new Set(now.map(({ key }) => key));
+		const left = new Map<string, InLine[]>();
+		let last = "";
+		for (const each of this.line) {
+			if (there.has(each.key)) last = each.key;
+			else left.set(last, [...(left.get(last) ?? []), each]);
+		}
+		this.line = [
+			...(left.get("") ?? []),
+			...now.flatMap((each) => [each, ...(left.get(each.key) ?? [])]),
+		];
+		const ranks = new Map<string, InLine & { rank: number }>();
+		this.line.forEach((each, rank) => {
+			ranks.set(`${each.set}\u0000${each.block}`, { ...each, rank });
+			if (each.puts && !ranks.has(each.block))
+				ranks.set(each.block, { ...each, rank });
+		});
+		this.ranks = ranks;
+	}
+
+	/**
+	 * Which of the blocks around it come before a change. What was accepted
+	 * stays where it was shown: before those that came after it, whoever
+	 * proposed them. `moved`: went to another place just now.
+	 */
+	private placedFor(
+		set: ReviewSet,
+		change: ReviewChange,
+		moved?: ReadonlySet<string>,
+	): Placed {
+		const own = blockIdOf(change);
+		return {
+			get: (id) => {
+				const mine = this.ranks.get(`${set.id}\u0000${id}`);
+				if (mine && (mine.puts || id === own)) return mine.rank;
+				const other = this.ranks.get(id);
+				// One that is only to be moved is not there because of that.
+				return other &&
+					(other.added ||
+						this.decided.get(other.key) ||
+						this.went.has(id) ||
+						moved?.has(id))
+					? other.rank
+					: undefined;
+			},
+		};
+	}
+
 	private target(set: ReviewSet, change: ReviewChange) {
-		return placeOf(
-			change,
-			this.placed.get(set) as ReadonlyMap<string, number>,
-			this.lookup(),
-		);
+		return placeOf(change, this.placedFor(set, change), this.lookup());
 	}
 
 	private fit(set: ReviewSet, change: ReviewChange): ReviewFit {
@@ -1458,6 +1531,11 @@ export class ReviewSession {
 		scroll(next);
 	}
 
+	/** Nobody writes any more: the current one is as before, with the focus. */
+	rest() {
+		if (!this.gone && this.open && this.look === "diff") this.show();
+	}
+
 	step(by: number) {
 		const { groups, index } = this.view;
 		if (!groups.length) return;
@@ -1474,6 +1552,7 @@ export class ReviewSession {
 		const now = this.store.state.blocks;
 		let blocks: Block[] = now;
 		const taken: ReviewGroup[] = [];
+		const moved = new Set<string>();
 		for (const group of groups) {
 			if (group.set === this.own) {
 				// It is there.
@@ -1501,9 +1580,17 @@ export class ReviewSession {
 					}
 				}
 				const ids = new Set(changes.map(({ id }) => id));
-				next = applyChanges(next, set.changes, ({ id }) => ids.has(id));
+				next = applyChanges(
+					next,
+					set.changes,
+					({ id }) => ids.has(id),
+					(change) => this.placedFor(set, change, moved),
+				);
 			}
 			if (!next) continue;
+			for (const changes of bySet.values())
+				for (const change of changes)
+					if (change.moved) moved.add(blockIdOf(change));
 			blocks = next;
 			taken.push(group);
 		}
@@ -1738,11 +1825,10 @@ export class ReviewSession {
 			({ id }) => !known.some((each) => each.id === id),
 		);
 		const next = { ...from, changes: [...known, ...more] };
-		if (set) this.placed.delete(set);
-		this.placed.set(next, placedBy(next.changes));
 		this.sets = set
 			? this.sets.map((each) => (each === set ? next : each))
 			: [...this.sets, next];
+		this.lineUp();
 	}
 
 	/** What a decision does to the document, in one step to undo. */

@@ -5504,7 +5504,9 @@ button.fo-code-lang[aria-expanded="true"] {
 }
 .fo-review-cell {
 	display: block;
-	margin: 0 -0.375rem;
+	box-sizing: border-box;
+	width: 100%;
+	margin: 0;
 	padding: 0.1875rem 0.375rem;
 	border: 0;
 	border-radius: 0.5rem;
@@ -5546,6 +5548,17 @@ button.fo-review-cell,
 	background: none;
 	color: var(--fo-text-2);
 	font: inherit;
+}
+/* Many are scrolled by themselves, and none is moved to be seen. */
+.fo-review-cells {
+	margin: 0 -0.375rem;
+	max-height: 16rem;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+}
+.fo-review-below .fo-review-cells {
+	max-height: 8.5rem;
 }
 .fo-review-was-head {
 	display: flex;
@@ -6200,6 +6213,26 @@ button.fo-review-cell,
 .fo-review-controls > .fo-review-tip {
 	position: static;
 	transform: none;
+}
+.fo-review-look {
+	position: relative;
+}
+/* Beside the switch, which stays in the middle. */
+.fo-review-done {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: calc(100% + 0.5rem);
+	padding: 0 0.75rem;
+	border: 1px solid var(--fo-border);
+	border-radius: 10px;
+	background: var(--fo-elev);
+	box-shadow: var(--fo-shadow);
+	color: var(--fo-primary);
+	font: 600 0.8125rem / 1 var(--fo-font-sans);
+	white-space: nowrap;
+	cursor: pointer;
+	animation: fo-review-in 0.18s ease-out both;
 }
 .fo-review-switch {
 	display: flex;

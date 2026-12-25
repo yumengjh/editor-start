@@ -105,11 +105,14 @@ export function makeChanges(
 	};
 	const flush = (to: number) => {
 		const removed: string[] = [];
+		/** New ones that come here before it: with them there, it follows them. */
+		const added: string[] = [];
 		const place = () => {
+			const last = added.slice(-PLACES).reverse();
 			const near = removed.slice(-PLACES).reverse();
 			const stay = kept.slice(-PLACES).reverse();
 			const start = kept.length <= PLACES ? [null] : [];
-			return [...near, ...stay, ...start];
+			return [...last, ...near, ...stay, ...start];
 		};
 		let joins = false;
 		for (; next < to; next++) {
@@ -124,6 +127,7 @@ export function makeChanges(
 			const from = beforeAtAfter[index];
 			if (from < 0) {
 				add({ after: block, place: place() }, joins);
+				added.push(block.id);
 				joins = true;
 			} else {
 				const change = { before: before[from], after: block, moved: true };
@@ -154,6 +158,11 @@ export function makeChanges(
 	return changes;
 }
 
+/** Which come first of those that put a block somewhere, by the id of the block. */
+export interface Placed {
+	get(id: string): number | undefined;
+}
+
 /** The changes that put a block somewhere, by its id, in order. */
 export function placedBy(
 	changes: readonly ReviewChange[],
@@ -172,7 +181,7 @@ export function placedBy(
  */
 export function placeOf(
 	change: ReviewChange,
-	placed: ReadonlyMap<string, number>,
+	placed: Placed,
 	order: {
 		has(id: string): boolean;
 		/** The block after this one, or the first for null. */
@@ -228,9 +237,11 @@ export function applyChanges(
 	blocks: readonly Block[],
 	changes: readonly ReviewChange[],
 	chosen: (change: ReviewChange) => boolean = () => true,
+	/** Among more than these. */
+	placedFor?: (change: ReviewChange) => Placed,
 ): Block[] {
 	const order = new BlockOrder(blocks);
-	const placed = placedBy(changes);
+	const placed = placedFor ? null : placedBy(changes);
 	const lookup = {
 		has: (id: string) => order.get(id) !== undefined,
 		next: (id: string | null) =>
@@ -238,7 +249,11 @@ export function applyChanges(
 	};
 	/** After what; the last block when nothing is left to go by. */
 	const target = (change: ReviewChange) => {
-		const id = placeOf(change, placed, lookup);
+		const id = placeOf(
+			change,
+			placed ?? (placedFor as NonNullable<typeof placedFor>)(change),
+			lookup,
+		);
 		if (id === undefined) return order.end;
 		return id === null ? null : (order.get(id) ?? null);
 	};

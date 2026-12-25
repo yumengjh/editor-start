@@ -1491,6 +1491,137 @@ test.describe("writing in what is proposed", () => {
 	const inCell = (page: Page) =>
 		page.evaluate(() => document.activeElement?.closest<HTMLElement>("[data-cell]")?.dataset.cell);
 
+	test("one stops writing with a button or Escape, and nothing is decided", async ({ page }) => {
+		await open(page, TEXT, KEEPS);
+		await propose(page);
+		const before = await markdown(page);
+		const done = page.locator(".fo-review-done").filter({ visible: true });
+		await expect(done).toHaveCount(0);
+		const row = friday(page);
+		await enter(page, row);
+		const middle = async () => {
+			const box = (await page.locator(".fo-review-switch").filter({ visible: true }).boundingBox())!;
+			return box.x + box.width / 2;
+		};
+		const at = await middle();
+		await expect(done).toHaveText("Done");
+		await done.click();
+		// Nothing written: as if nobody had been there.
+		await expect(writing(page)).toHaveCount(0);
+		await expect(done).toHaveCount(0);
+		await expect(row).toHaveClass(/is-current/);
+		await expect(row).toBeFocused();
+		expect(await middle()).toBe(at);
+		expect(await markdown(page)).toBe(before);
+		// Written in: that stays, still to be decided on.
+		await page.keyboard.press("Enter");
+		await page.keyboard.type(" Really.");
+		await page.keyboard.press("Escape");
+		await expect(writing(page)).toHaveCount(0);
+		await expect(row).toContainText("Really.");
+		await expect(row).toBeFocused();
+		await expect(page.locator(".fo-blk.selected")).toHaveCount(0);
+		expect((await run(page, (w) => w.decisions)).length).toBe(0);
+		// Once more, and the changes are put out of sight.
+		await page.keyboard.press("Escape");
+		await expect(rows(page)).toHaveCount(0);
+	});
+
+	test("Escape closes a menu first", async ({ page }) => {
+		await open(page, TEXT, KEEPS);
+		await propose(page);
+		await enter(page);
+		await page.keyboard.type(" /");
+		const menu = page.locator(".fo-slash, [role=listbox], .fo-menu").filter({ visible: true }).first();
+		await expect(menu).toBeVisible();
+		await page.keyboard.press("Escape");
+		await expect(menu).toHaveCount(0);
+		await expect(writing(page)).toHaveCount(1);
+		await page.keyboard.press("Escape");
+		await expect(writing(page)).toHaveCount(0);
+	});
+
+	test.describe("the order stays, whatever is accepted first", () => {
+		/** All there is to read, from the top: the blocks and what is proposed between them. */
+		const order = (page: Page) =>
+			page.evaluate(() =>
+				[...document.querySelectorAll(".fo-blocks :is(.fo-review-row, .fo-blk[data-block-id])")]
+					.filter((each) => !each.parentElement?.closest(".fo-review-row"))
+					.map((each) => each.querySelector(".fo-rich")?.textContent),
+			);
+		const ALL = ["Top.", "One a", "One b", "Two a", "Two b", "Three", "End."];
+		const three = async (page: Page) => {
+			await open(page, "Top.\n\nEnd.\n");
+			await page.evaluate(`(async () => {
+				const todo = (id, text) => ({ id, type: "todo", props: { checked: false }, content: [{ text }] });
+				const { makeChanges } = await import("/review.js");
+				const start = window.a.getBlocks();
+				const set = (id, ...texts) => ({ id, by: id, changes: makeChanges(start, [start[0], ...texts.map((t, i) => todo(id + i, t)), start[1]]).map((c, i) => ({ ...c, group: "g" + i })) });
+				window.sets = [set("one", "One a", "One b"), set("two", "Two a", "Two b"), set("three", "Three")];
+				await window.a.review.show(window.sets, { onDecide: (d) => { for (const id of d.changes) window.done = [...(window.done ?? []), d.set + id]; } });
+			})()`);
+			await expect(rows(page)).toHaveCount(5);
+			expect(await order(page)).toEqual(ALL);
+		};
+		const accept = async (page: Page, text: string) => {
+			const row = rows(page).filter({ hasText: text });
+			// Pressed once more one would write in it.
+			if (!(await row.getAttribute("class"))?.includes("is-current")) await row.click();
+			await expect(row).toHaveClass(/is-current/);
+			await page.locator(".fo-review-bar").getByRole("button", { name: "Accept" }).click();
+			await expect(rows(page).filter({ hasText: text })).toHaveCount(0);
+		};
+		for (const first of [
+			["One a", "One b", "Two a", "Two b", "Three"],
+			["Three", "Two b", "Two a", "One b", "One a"],
+			["Two a", "One b", "Three", "One a", "Two b"],
+		]) {
+			test(first.join(", "), async ({ page }) => {
+				await three(page);
+				for (const text of first) {
+					await accept(page, text);
+					expect(await order(page)).toEqual(ALL);
+				}
+			});
+			test(`${first.join(", ")}: the host leaves out what is decided`, async ({ page }) => {
+				await three(page);
+				for (const text of first) {
+					await accept(page, text);
+					await page.evaluate(`window.a.review.show(
+						window.sets.map((s) => ({ ...s, changes: s.changes.filter((c) => !window.done.includes(s.id + c.id)) })).filter((s) => s.changes.length),
+						{ onDecide: (d) => { for (const id of d.changes) window.done.push(d.set + id); } })`);
+					expect(await order(page)).toEqual(ALL);
+				}
+			});
+		}
+		test("all at once", async ({ page }) => {
+			await three(page);
+			await run(page, (w) => w.a.review.accept(true));
+			expect(await order(page)).toEqual(ALL);
+		});
+		test("one turned down, and taken back", async ({ page }) => {
+			await three(page);
+			await rows(page).filter({ hasText: "One b" }).click();
+			await page.locator(".fo-review-bar").getByRole("button", { name: "Reject" }).click();
+			await accept(page, "Two a");
+			await accept(page, "One a");
+			expect(await order(page)).toEqual(ALL.filter((text) => text !== "One b"));
+			await page.locator(".fo-review-bar").getByRole("button", { name: "Take back the last decision" }).click();
+			expect(await order(page)).toEqual(ALL.filter((text) => text !== "One b"));
+		});
+		test("also with one that moves there", async ({ page }) => {
+			await open(page, "Top.\n\nEnd.\n\nMoves.\n\nLast.\n");
+			await page.evaluate(`window.propose((b) => { const [x] = b.splice(2, 1); b.splice(1, 0, x); }, {}, "one")`);
+			await page.evaluate(`window.propose((b) => { b.splice(1, 0, { id: "n", type: "paragraph", props: {}, content: [{ text: "New." }] }); }, {}, "two")`);
+			const now = async () => (await order(page)).slice(0, 4);
+			expect(await now()).toEqual(["Top.", "Moves.", "New.", "End."]);
+			await run(page, (w) => w.a.review.accept());
+			expect(await now()).toEqual(["Top.", "Moves.", "New.", "End."]);
+			await run(page, (w) => w.a.review.accept());
+			expect(await now()).toEqual(["Top.", "Moves.", "New.", "End."]);
+		});
+	});
+
 	test("what was in a table is said cell by cell, first the one with the caret", async ({ page }) => {
 		await page.setViewportSize({ width: 1500, height: 800 });
 		await open(page, `Above.\n\n${TABLE}`, KEEPS);
@@ -1506,22 +1637,28 @@ test.describe("writing in what is proposed", () => {
 		const cells = card(page).locator(".fo-review-cell");
 		await writing(page).locator('[data-cell="2:2"]').click();
 		await expect(cells).toHaveCount(4);
-		await expect(cells.first()).toHaveClass(/is-here/);
-		await expect(cells.first()).toHaveText("page · stateopen");
-		await expect(cells.nth(1)).toHaveText("api · whoLin");
+		// They keep the order of the table; the one with the caret stands out.
+		const inOrder = ["api · whoLin", "api · stategoing", "page · stateopen", "Row 4, column 1test", "tests · statewait"];
+		const here = card(page).locator(".fo-review-cell.is-here");
+		await expect(cells).toHaveText(inOrder.slice(0, 4));
+		await expect(here).toHaveText("page · stateopen");
 		// Each on a line of its own.
 		const tops = await cells.evaluateAll((all) => all.map((cell) => cell.getBoundingClientRect().top));
 		expect(new Set(tops).size).toBe(4);
 		// To another cell, from the card.
-		await cells.nth(1).click();
+		await cells.first().click();
 		expect(await inCell(page)).toBe("1:1");
-		await expect(cells.first()).toHaveText("api · whoLin");
+		await expect(here).toHaveText("api · whoLin");
+		await expect(cells).toHaveText(inOrder.slice(0, 4));
 		// The rest is there when asked for; the first of a row has no name but its place.
 		await card(page).getByRole("button", { name: "1 more" }).click();
 		await expect(cells).toHaveCount(5);
-		await expect(cells.filter({ hasText: "Row 4, column 1" })).toHaveText("Row 4, column 1test");
 		await card(page).getByRole("button", { name: "Show fewer" }).click();
 		await expect(cells).toHaveCount(4);
+		// One that is not shown comes into sight, at its own place.
+		await writing(page).locator('[data-cell="3:2"]').click();
+		await expect(cells).toHaveText(inOrder);
+		await expect(here).toHaveText("tests · statewait");
 		// Where nothing is gone there is none for the caret.
 		await writing(page).locator('[data-cell="0:0"]').click();
 		await expect(card(page).locator(".is-here")).toHaveCount(0);
