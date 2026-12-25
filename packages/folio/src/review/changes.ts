@@ -75,6 +75,41 @@ export function kindOf(change: ReviewChange): ReviewKind {
 }
 
 /**
+ * Of two blocks that changed places either can be the one that moved. When it
+ * is known which did, it is that one: the others stay as many as they can, and
+ * then those that are known, the one that moved last being the last to stay.
+ */
+export function movedOf(
+	after: readonly Block[],
+	beforeAtAfter: Int32Array,
+	known: ReadonlySet<string> | undefined,
+): Uint8Array | undefined {
+	const moved = movedPositions(beforeAtAfter);
+	if (!moved || !known?.size) return moved;
+	const others = beforeAtAfter.map((before, i) =>
+		known.has(after[i].id) ? -1 : before,
+	);
+	const result = movedPositions(others) ?? new Uint8Array(after.length);
+	const at = new Map(after.map((block, i) => [block.id, i]));
+	for (let i = 0; i < after.length; i++)
+		if (beforeAtAfter[i] >= 0 && others[i] < 0) result[i] = 1;
+	/** Where the next one that stays was, that way from here. */
+	const next = (from: number, step: 1 | -1) => {
+		let i = from + step;
+		while (i >= 0 && i < after.length && (result[i] || beforeAtAfter[i] < 0))
+			i += step;
+		return beforeAtAfter[i];
+	};
+	for (const id of known) {
+		const i = at.get(id);
+		if (i === undefined || beforeAtAfter[i] < 0) continue;
+		const [one, two] = [next(i, -1) ?? -1, next(i, 1) ?? after.length + 1e9];
+		if (one < beforeAtAfter[i] && beforeAtAfter[i] < two) result[i] = 0;
+	}
+	return result;
+}
+
+/**
  * What has to change to get from one state of a document to another, block by
  * block and in the order of the document. Blocks are the same when their ids
  * are (see `keepIds` for a text that was written anew). A changed block is a
@@ -84,13 +119,15 @@ export function kindOf(change: ReviewChange): ReviewKind {
 export function makeChanges(
 	before: readonly Block[],
 	after: readonly Block[],
+	/** Blocks that are known to have moved, by their ids; the last one last. */
+	known?: ReadonlySet<string>,
 ): ReviewChange[] {
 	const oldIndex = new Map(before.map((block, i) => [block.id, i]));
 	const beforeAtAfter = Int32Array.from(
 		after,
 		(block) => oldIndex.get(block.id) ?? -1,
 	);
-	const moved = movedPositions(beforeAtAfter);
+	const moved = movedOf(after, beforeAtAfter, known);
 	const remaining = new Set(after.map((block) => block.id));
 	const changes: ReviewChange[] = [];
 	/** Blocks that stay where they are, up to here. */
@@ -228,6 +265,9 @@ export function fitChange(
 	if (!current) return { state: "gone", before, after };
 	if (sameBlock(current, after) && (!change.moved || inPlace))
 		return { state: "done" };
+	// It only goes elsewhere, and is there, whatever was written in it since.
+	if (change.moved && inPlace && sameBlock(before, after))
+		return { state: "done" };
 	if (sameBlock(current, before))
 		return { state: "ready", before: current, after };
 	const merged = mergeBlock(before, current, after);
@@ -245,11 +285,9 @@ export function applyChanges(
 	blocks: readonly Block[],
 	changes: readonly ReviewChange[],
 	chosen: (change: ReviewChange) => boolean = () => true,
-	/** Among more than these. */
-	placedFor?: (change: ReviewChange) => Placed,
 ): Block[] {
 	const order = new BlockOrder(blocks);
-	const placed = placedFor ? null : placedBy(changes);
+	const placed = placedBy(changes);
 	const lookup = {
 		has: (id: string) => order.get(id) !== undefined,
 		next: (id: string | null) =>
@@ -257,11 +295,7 @@ export function applyChanges(
 	};
 	/** After what; the last block when nothing is left to go by. */
 	const target = (change: ReviewChange) => {
-		const id = placeOf(
-			change,
-			placed ?? (placedFor as NonNullable<typeof placedFor>)(change),
-			lookup,
-		);
+		const id = placeOf(change, placed, lookup);
 		if (id === undefined) return order.end;
 		return id === null ? null : (order.get(id) ?? null);
 	};

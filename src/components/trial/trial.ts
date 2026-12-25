@@ -9,16 +9,13 @@ import {
 	type FolioInstance,
 	parseMarkdown,
 } from "../../../packages/folio/src/index";
-import {
-	makeChanges,
-	type ReviewChange,
-} from "../../../packages/folio/src/review";
 import type {
 	ReviewDecision,
 	ReviewRecord,
 } from "../../../packages/folio/src/review/types";
 import { nextAct } from "./acts";
-import { type Ask, type Editing, notes, type TrialNote } from "./notes";
+import { type Asked, editing, newId, propose } from "./asks";
+import { notes, type TrialNote } from "./notes";
 import "./trial.css";
 
 /*
@@ -43,64 +40,6 @@ function save(key: string, value: string) {
 	} catch {
 		// Private mode: it holds until the page closes.
 	}
-}
-
-/* ---------------------------------- asks --------------------------------- */
-
-/** Changes a copy of the blocks; a block is found by some words in it. */
-function editing(blocks: Block[]): Editing {
-	const at = (text: string) => {
-		const index = blocks.findIndex((block) =>
-			JSON.stringify(block).includes(text),
-		);
-		if (index < 0) throw new Error(`There is no block with: ${text}`);
-		return index;
-	};
-	return {
-		get: (text) => blocks[at(text)],
-		say(text, next) {
-			blocks[at(text)].content = parseMarkdown(next)[0].content;
-		},
-		swap(text, from, to) {
-			for (const run of blocks[at(text)].content ?? [])
-				if ("text" in run && run.text) run.text = run.text.replace(from, to);
-		},
-		remove(text) {
-			blocks.splice(at(text), 1);
-		},
-		after(text, markdown) {
-			blocks.splice(at(text) + 1, 0, ...parseMarkdown(markdown));
-		},
-		move(text, behind) {
-			const [block] = blocks.splice(at(text), 1);
-			blocks.splice(at(behind) + 1, 0, block);
-		},
-	};
-}
-
-interface Asked {
-	id: string;
-	by: string;
-	changes: ReviewChange[];
-}
-let made = 0;
-
-function propose(blocks: Block[], ask: Ask): Asked {
-	const wanted = structuredClone(blocks);
-	ask.edit(editing(wanted));
-	const changes = makeChanges(blocks, wanted).map((change) => {
-		const words = JSON.stringify(change.after ?? change.before);
-		const said = ask.why?.find(([part]) => words.includes(part));
-		const group = (ask.together ?? []).findIndex((parts) =>
-			parts.some((part) => words.includes(part)),
-		);
-		return {
-			...change,
-			...(said && { why: said[1] }),
-			...(group >= 0 && { group: `together-${group}` }),
-		};
-	});
-	return { id: `ask-${++made}`, by: ask.by, changes };
 }
 
 interface Open {
@@ -378,7 +317,7 @@ export function startTrial(host: HTMLElement): () => void {
 		const next = nextAct(editor.getBlocks(), due, page);
 		if (!next) return null;
 		const { by } = open.note.asks[0];
-		open.asked.push({ id: `ask-${++made}`, by, changes: next.changes });
+		open.asked.push({ id: newId(), by, changes: next.changes });
 		editor.review.show(dueOf(open), { onDecide: decide });
 		return next.said;
 	}
