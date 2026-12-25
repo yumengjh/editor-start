@@ -188,7 +188,10 @@ test("both edits of a block are kept when they are to different words", async ({
 			content: [{ text: "Our meeting is next week." }],
 		}));
 	});
-	await expect(page.locator('[data-review-state="adjusted"]')).toBeVisible();
+	const both = page.locator('[data-review-state="adjusted"]');
+	await expect(both).toBeVisible();
+	// Nothing is asked of anyone, so nothing is said about it.
+	await expect(both).not.toContainText(/adjusted|conflict/i);
 	await run(page, (w) => w.a.review.accept());
 	expect(await markdown(page)).toContain("Our meeting is on Friday.");
 });

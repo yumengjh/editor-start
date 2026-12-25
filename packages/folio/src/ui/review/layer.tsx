@@ -163,7 +163,6 @@ export const Row = memo(function Row({
 	if (fit.state === "conflict")
 		notes.push(t(change.after ? "review.changed" : "review.changedRemoval"));
 	else if (fit.state === "gone") notes.push(t("review.gone"));
-	else if (fit.state === "adjusted") notes.push(t("review.adjusted"));
 	const { move } = item;
 	/** The move that ends here, and the one that starts here. */
 	const comes = place === "between" && move ? item : null;

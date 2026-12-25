@@ -425,10 +425,10 @@ export const en = {
 			moved: "Will move",
 			here: "Will move here",
 		},
-		adjusted: "Adjusted to later edits",
-		changed: "This was edited since; accepting replaces what is above",
+		changed:
+			"Conflict: this was edited since; accepting replaces what is above",
 		changedRemoval: "Would remove what is above, which was edited since",
-		gone: "This was removed since; accepting brings it back, changed",
+		gone: "Conflict: this was removed since; accepting brings it back, changed",
 		over: "Back to writing, nothing is marked",
 		me: "Me",
 		addNote: "Add a note (optional)",
