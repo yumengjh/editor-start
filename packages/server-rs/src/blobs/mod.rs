@@ -68,6 +68,11 @@ pub trait BlobStore: Send + Sync + 'static {
     fn open(&self, _owner: &str, _name: &str) -> Result<Option<Box<dyn Read + Send>>> {
         Err(elsewhere())
     }
+
+    /// For this server itself, also where devices get their files elsewhere.
+    fn fetch(&self, owner: &str, name: &str) -> Result<Option<Box<dyn Read + Send>>> {
+        self.open(owner, name)
+    }
 }
 
 /// A file on its way in. Dropped before it is finished, it leaves nothing.
@@ -384,6 +389,21 @@ impl<S: DocStore, H: Host> ServerCore<S, H> {
         let store = there.get(name).ok_or_else(missing)?.store;
         let file = store.open(&owner, name)?.ok_or_else(missing)?;
         Ok((file, store.size(&owner, name)?.ok_or_else(missing)?))
+    }
+
+    /// A whole file, for the server itself: to open it for an agent, say. The
+    /// host has decided that already. Fails when it is larger than `max` bytes.
+    pub fn read_blob(&self, owner: &str, name: &str, max: u64) -> Result<Vec<u8>> {
+        check_name(name)?;
+        let missing = || Error::new(ErrorCode::NotFound, "No such file");
+        let store = self.there(owner, &[name.into()], None)?.get(name).ok_or_else(missing)?.store;
+        let mut bytes = Vec::new();
+        let file = store.fetch(owner, name)?.ok_or_else(missing)?;
+        file.take(max.saturating_add(1)).read_to_end(&mut bytes).map_err(Error::internal)?;
+        if bytes.len() as u64 > max {
+            return Err(Error::new(ErrorCode::TooLarge, "The file is too large to be read"));
+        }
+        Ok(bytes)
     }
 
     /// The files these blocks name are in use from now on: the cleaning may

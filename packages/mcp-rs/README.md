@@ -51,7 +51,7 @@ impl Host for App {
 
 let source = Source {
     store,                                       // 和同步用的是同一个 DocStore
-    fetch: Arc::new(|place, name| /* 取一个封好的大文件 */),
+    fetch: Arc::new(|place, name| core.read_blob(place.trim_end_matches('/'), name, 32 << 20)), // 封好的大文件
     script: Arc::new(Script::new(None)?),        // 或者传入应用自己的插件脚本
 };
 let names = Names { document: "note", documents: "notes", folder: "notebook", folders: "notebooks" };
@@ -64,6 +64,7 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 
 - 从反向代理后面来的请求，`proxies` 写代理有几层，否则按地址限制的密钥会看到代理的地址。写 0 时不相信 `X-Forwarded-For`。
 - 自己的工具用 `endpoint.tool(…)` 加。这时要换一个认识它们的 `gate`：把 `reading` 返回的列表加上自己的，交给 `Permissions::new`。不在列表里的工具，谁也看不到。
+- 正式构建不要设 `panic = "abort"`：工具里出错崩溃时，这里只让那一次调用失败；设了它，整个后端都会停。
 - 删掉一把密钥时想马上抹掉它打开的内容，用 `endpoint.build()`，它另外返回 `Sessions`，有 `forget`。不调用也会在 10 分钟没有请求后抹掉，而且密钥本身立刻就不能用了。
 
 ## 密钥从哪里来

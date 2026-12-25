@@ -25,9 +25,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
-use axum::body::Body;
+use axum::body::{to_bytes, Body};
 use axum::extract::{ConnectInfo, Request, State};
-use axum::http::{header, uri::Authority, HeaderMap, HeaderValue, StatusCode};
+use axum::http::{header, request::Parts, uri::Authority, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
 use rmcp::model as mcp;
@@ -53,6 +53,9 @@ const KEY_START: &str = "ym_";
 const MAX_KEY: usize = 256;
 /// To send a request. A client that stops halfway would hold it for ever.
 const BODY_TIME: Duration = Duration::from_secs(30);
+/// Of a request that is refused, so much is read and so long.
+const REST: usize = 64 << 10;
+const REST_TIME: Duration = Duration::from_secs(1);
 const MINUTE: i64 = 60_000;
 /// So many mistakes in the arguments are told at once.
 const MAX_WRONG: usize = 5;
@@ -817,28 +820,15 @@ async fn answer<T: Send + Sync + 'static>(
     request: Request,
 ) -> std::result::Result<Response, No> {
     let options = &shared.options;
-    if !matches!(request.uri().path(), "" | "/") {
-        return Err(No::Path);
-    }
-    // Before the key: a page that is not allowed learns nothing about keys.
-    let host = request.uri().authority().map(Authority::as_str);
-    if !options.hosts.is_empty() && !host_listed(request.headers(), host, &options.hosts) {
-        return Err(No::Host);
-    }
-    let mut origins = request.headers().get_all(header::ORIGIN).iter();
-    if !origins.all(|sent| sent.to_str().ok().and_then(origin).is_some_and(|sent| shared.origins.contains(&sent)))
-    {
-        return Err(No::Origin);
-    }
-    let key = key(request.headers())?;
-    let peer = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|peer| peer.0.ip());
-    let from = address(request.headers(), peer, options.proxies);
-
-    let caller = {
-        let shared = shared.clone();
-        // The application asks its database.
-        spawn_blocking(move || recognize(&shared, key, from)).await.map_err(|_| No::Internal)??
+    let (parts, body) = request.into_parts();
+    let caller = match admit(shared, &parts).await {
+        Ok(caller) => caller,
+        Err(no) => {
+            drain(&parts.headers, body).await;
+            return Err(no);
+        }
     };
+    let request = Request::from_parts(parts, body);
 
     let service = Service { shared: shared.clone(), caller: Arc::new(caller) };
     let config = StreamableHttpServerConfig::default()
@@ -854,6 +844,44 @@ async fn answer<T: Send + Sync + 'static>(
     let longest = BODY_TIME.saturating_add(options.tool_time);
     let response = timeout(longest, service.handle(without_key(request))).await.map_err(|_| No::TooSlow)?;
     Ok(response.map(Body::new))
+}
+
+/// Who asks, if they may.
+async fn admit<T: Send + Sync + 'static>(
+    shared: &Arc<Shared<T>>,
+    parts: &Parts,
+) -> std::result::Result<Caller<T>, No> {
+    let options = &shared.options;
+    if !matches!(parts.uri.path(), "" | "/") {
+        return Err(No::Path);
+    }
+    // Before the key: a page that is not allowed learns nothing about keys.
+    let host = parts.uri.authority().map(Authority::as_str);
+    if !options.hosts.is_empty() && !host_listed(&parts.headers, host, &options.hosts) {
+        return Err(No::Host);
+    }
+    let mut origins = parts.headers.get_all(header::ORIGIN).iter();
+    if !origins.all(|sent| sent.to_str().ok().and_then(origin).is_some_and(|sent| shared.origins.contains(&sent)))
+    {
+        return Err(No::Origin);
+    }
+    let key = key(&parts.headers)?;
+    let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|peer| peer.0.ip());
+    let from = address(&parts.headers, peer, options.proxies);
+
+    let shared = shared.clone();
+    // The application asks its database.
+    spawn_blocking(move || recognize(&shared, key, from)).await.map_err(|_| No::Internal)?
+}
+
+/// Reads what is left of a small request. Closed before that, the connection
+/// breaks while the client is still sending, and it may never see why.
+async fn drain(headers: &HeaderMap, body: Body) {
+    let length =
+        headers.get(header::CONTENT_LENGTH).and_then(|length| length.to_str().ok()?.parse::<usize>().ok());
+    if length.is_some_and(|length| length <= REST) {
+        let _ = timeout(REST_TIME, to_bytes(body, REST)).await;
+    }
 }
 
 fn recognize<T: Send + Sync + 'static>(

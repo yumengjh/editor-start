@@ -1027,3 +1027,32 @@ async fn no_key_in_any_log_alone() {
     let debug = logged(LevelFilter::DEBUG).await;
     assert!(debug.contains("received request") && !debug.contains("SECRET"));
 }
+
+/// Whoever is still sending when it is refused gets to the end of that, and
+/// then the answer, instead of a connection that breaks.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refusal_waits_for_the_rest() {
+    let server = serve(Options::default()).await;
+    let at = server.at;
+    let refused = move |announced: usize| -> std::io::Result<String> {
+        let head = "POST /mcp HTTP/1.1\r\nHost: x\r\nConnection: close\r\nAuthorization: Bearer ym_wrong\r\n";
+        let mut stream = TcpStream::connect(at)?;
+        write!(stream, "{head}Content-Length: {announced}\r\n\r\n")?;
+        for _ in 0..4 {
+            std::thread::sleep(Duration::from_millis(30));
+            stream.write_all(&[b' '; 5_000])?;
+        }
+        let mut answer = Vec::new();
+        // What comes after the answer does not matter.
+        let _ = stream.read_to_end(&mut answer);
+        Ok(String::from_utf8_lossy(&answer).lines().next().unwrap_or_default().to_owned())
+    };
+    let answers = tokio::task::spawn_blocking(move || (0..5).map(|_| refused(20_000)).collect::<Vec<_>>());
+    for answer in answers.await.unwrap() {
+        assert_eq!(answer.unwrap(), "HTTP/1.1 401 Unauthorized");
+    }
+    // But not for ever: one that never comes, and not for much.
+    let start = std::time::Instant::now();
+    let answer = tokio::task::spawn_blocking(move || refused(20_001)).await.unwrap().unwrap();
+    assert!(answer.contains("401") && start.elapsed() < Duration::from_secs(3), "{answer} {:?}", start.elapsed());
+}

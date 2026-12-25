@@ -399,6 +399,7 @@ fn a_document_of_nobody_stops_the_cleaning() {
     let folder = Folder::new();
     let server = Server::new(Blobs::new(folder.store()));
     assert_eq!(server.put("ann", &name(1), b"x"), 204);
+    assert_eq!(server.core.read_blob("ann", &name(1), 1).unwrap(), b"x");
     server.later(8);
     let body = json!({ "v": 1, "model": "blocks/v1", "pushId": "p", "base": encode_cursor(0), "changes": [
         { "op": "put", "id": "a", "baseHash": null, "after": null, "block": { "id": "a", "type": "x", "props": {} } }] });
@@ -539,6 +540,13 @@ mod s3 {
         // Nothing goes through the server.
         assert_eq!(server.request("ann", "GET", &format!("blobs/{a}"), &[]).0, 415);
         assert_eq!(server.put("ann", &a, b"x"), 415);
+        // Except what it reads itself.
+        assert_eq!(server.core.read_blob("ann", &a, 12).unwrap(), b"in the cloud");
+        let code = |owner: &str, name: &str, max| server.core.read_blob(owner, name, max).unwrap_err().code;
+        assert_eq!(code("ann", &a, 11), ErrorCode::TooLarge);
+        assert_eq!(code("ann", &b, 12), ErrorCode::NotFound);
+        assert_eq!(code("bob", &a, 12), ErrorCode::NotFound);
+        assert_eq!(code("ann", "../x", 12), ErrorCode::BadRequest);
         assert_eq!(server.missing("bob", "links", &[&a]), [a.as_str()]);
         assert_eq!(server.missing("bob", "stored", &[&a]), [a.as_str()]);
     }

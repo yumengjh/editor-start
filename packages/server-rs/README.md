@@ -162,7 +162,7 @@ impl Host for App {
 | 类型 | 说明 |
 | --- | --- |
 | `DiskStore` | 一个目录，里面按归属分文件夹。边收边写，60 MB 的文件上传或下载时，每个请求多占 1–4 MB 内存；先写临时文件，写完再改名，断开的上传不留东西。同一个目录只能给一个进程用 |
-| `S3Store` | S3 兼容的存储，要打开 feature `s3`。设备拿着签名的地址直接上传和下载，地址一小时内有效；服务器自己只问文件在不在（HEAD）和删除（DELETE）。支持 `bucket.endpoint` 和 `endpoint/bucket` 两种写法 |
+| `S3Store` | S3 兼容的存储，要打开 feature `s3`。设备拿着签名的地址直接上传和下载，地址一小时内有效；服务器自己只问文件在不在（HEAD）和删除（DELETE）；宿主要在服务器上打开文件时（例如给 agent 看图片），`ServerCore::read_blob(owner, name, max)` 由服务器去取，目录和 S3 都能用。支持 `bucket.endpoint` 和 `endpoint/bucket` 两种写法 |
 
 中途可以换。每个文件记着自己在哪里，新文件放第一个，后面的只用来找旧文件：
 

@@ -1,3 +1,4 @@
+use std::io::Read;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
@@ -23,8 +24,9 @@ pub struct S3Options {
 }
 
 /// Files in a bucket of S3 or of anything that speaks its language. Devices
-/// send and get them there; this server signs the addresses, and only asks
-/// whether a file has arrived and deletes it.
+/// send and get them there; this server signs the addresses, asks whether a file
+/// has arrived, and deletes it. It gets one only for itself, see
+/// [`read_blob`](crate::ServerCore::read_blob).
 ///
 /// The bucket has to allow requests from the pages of the application (CORS),
 /// and the key to get, put, delete and list: without the last one, a file that
@@ -100,21 +102,25 @@ impl S3Store {
         format!("{}{}/{name}", self.folder, folder_of(owner))
     }
 
-    /// The status, and for a `GET` the beginning of the body or else the size.
-    fn ask(&self, method: &str, path: &str) -> Result<(u16, String)> {
+    fn request(&self, method: &str, path: &str) -> Result<ureq::Response> {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
-        let answer = match self.agent.request(method, &self.sign(method, path, now, EXPIRES)).call() {
-            Ok(answer) | Err(ureq::Error::Status(_, answer)) => answer,
+        match self.agent.request(method, &self.sign(method, path, now, EXPIRES)).call() {
+            Ok(answer) | Err(ureq::Error::Status(_, answer)) => Ok(answer),
             // Not as a whole: that would write a signed address to the log.
             Err(ureq::Error::Transport(error)) => {
                 let message = error.message().unwrap_or_default();
-                return Err(Error::internal(format!("S3 at {}: {} {message}", self.host, error.kind())));
+                Err(Error::internal(format!("S3 at {}: {} {message}", self.host, error.kind())))
             }
-        };
+        }
+    }
+
+    /// The status, and for a `GET` the beginning of the body or else the size.
+    fn ask(&self, method: &str, path: &str) -> Result<(u16, String)> {
+        let answer = self.request(method, path)?;
         let status = answer.status();
         if method == "GET" {
             let mut body = String::new();
-            let _ = std::io::Read::read_to_string(&mut std::io::Read::take(answer.into_reader(), 4096), &mut body);
+            let _ = answer.into_reader().take(4096).read_to_string(&mut body);
             return Ok((status, body));
         }
         Ok((status, answer.header("content-length").unwrap_or_default().into()))
@@ -166,6 +172,15 @@ impl BlobStore for S3Store {
     fn url(&self, method: &str, owner: &str, name: &str) -> String {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
         self.sign(method, &self.path(owner, name), now, EXPIRES)
+    }
+
+    fn fetch(&self, owner: &str, name: &str) -> Result<Option<Box<dyn Read + Send>>> {
+        let answer = self.request("GET", &self.path(owner, name))?;
+        match answer.status() {
+            200 => Ok(Some(answer.into_reader())),
+            404 => Ok(None),
+            status => Err(Error::internal(format!("S3 answered {status} to GET"))),
+        }
     }
 }
 
