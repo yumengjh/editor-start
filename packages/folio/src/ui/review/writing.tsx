@@ -296,7 +296,6 @@ function Words({ item, whole }: { item: ReviewItem; whole: boolean }) {
 	// biome-ignore lint/correctness/useExhaustiveDependencies: another item is another text
 	useLayoutEffect(() => measure.current(), [item, whole]);
 	return (
-		// biome-ignore lint/a11y/noStaticElementInteractions: a press here must not take the caret away
 		<div
 			ref={ref}
 			className="fo-review-words"
