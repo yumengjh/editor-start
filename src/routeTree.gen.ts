@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as BoardRouteImport } from './routes/board'
 import { Route as RenderRouteImport } from './routes/render'
+import { Route as TrialRouteImport } from './routes/trial'
 import { Route as EnIndexRouteImport } from './routes/en/index'
 
 const IndexRoute = IndexRouteImport.update({
@@ -29,6 +30,11 @@ const RenderRoute = RenderRouteImport.update({
   path: '/render',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TrialRoute = TrialRouteImport.update({
+  id: '/trial',
+  path: '/trial',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const EnIndexRoute = EnIndexRouteImport.update({
   id: '/en/',
   path: '/en/',
@@ -39,12 +45,14 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/board': typeof BoardRoute
   '/render': typeof RenderRoute
+  '/trial': typeof TrialRoute
   '/en/': typeof EnIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/board': typeof BoardRoute
   '/render': typeof RenderRoute
+  '/trial': typeof TrialRoute
   '/en': typeof EnIndexRoute
 }
 export interface FileRoutesById {
@@ -52,20 +60,22 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/board': typeof BoardRoute
   '/render': typeof RenderRoute
+  '/trial': typeof TrialRoute
   '/en/': typeof EnIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/board' | '/render' | '/en/'
+  fullPaths: '/' | '/board' | '/render' | '/trial' | '/en/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/board' | '/render' | '/en'
-  id: '__root__' | '/' | '/board' | '/render' | '/en/'
+  to: '/' | '/board' | '/render' | '/trial' | '/en'
+  id: '__root__' | '/' | '/board' | '/render' | '/trial' | '/en/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   BoardRoute: typeof BoardRoute
   RenderRoute: typeof RenderRoute
+  TrialRoute: typeof TrialRoute
   EnIndexRoute: typeof EnIndexRoute
 }
 
@@ -92,6 +102,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RenderRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/trial': {
+      id: '/trial'
+      path: '/trial'
+      fullPath: '/trial'
+      preLoaderRoute: typeof TrialRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/en/': {
       id: '/en/'
       path: '/en'
@@ -106,8 +123,18 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   BoardRoute: BoardRoute,
   RenderRoute: RenderRoute,
+  TrialRoute: TrialRoute,
   EnIndexRoute: EnIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
+import type { getRouter } from './router.tsx'
+import type { createStart } from '@tanstack/react-start'
+declare module '@tanstack/react-start' {
+  interface Register {
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+  }
+}

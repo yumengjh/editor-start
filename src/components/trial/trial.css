@@ -1,0 +1,119 @@
+/* The trial page: see src/routes/trial.tsx. The look is that of @yumg/float-glass. */
+.trial {
+	position: fixed;
+	inset: 0;
+	overflow: hidden;
+	background: var(--ui-paper);
+	/* What the page's own buttons cover. */
+	--ui-room-top: calc(72px + var(--ui-safe-top));
+}
+.trial-list,
+.trial-note,
+.trial-page,
+.trial-page > div,
+.trial .folio {
+	height: 100%;
+}
+.trial [hidden] {
+	display: none;
+}
+.trial .folio[data-skin] .fo-workspace {
+	font-size: 17px;
+}
+.trial .ui-sheet {
+	max-width: 420px;
+}
+.trial .ui-scroll {
+	box-sizing: border-box;
+	padding-top: 28px;
+}
+.trial .ask {
+	--indent: 14px;
+}
+.trial .ask .ui-row {
+	min-height: 64px;
+	gap: 14px;
+}
+.trial .ask .words {
+	flex: 1;
+	min-width: 0;
+	display: grid;
+	gap: 2px;
+}
+.trial .ask b {
+	font-size: 16px;
+	font-weight: var(--ui-strong);
+}
+.trial .ask small {
+	color: var(--ui-soft);
+	font-size: 13px;
+}
+.trial .ask .ui-row-value {
+	flex: none;
+	font-size: 14px;
+}
+.trial .ask .ui-row-value.due {
+	color: var(--ui-accent);
+}
+.trial .open {
+	gap: 12px;
+}
+.trial .open .ui-segments {
+	flex: 1;
+	max-width: 260px;
+}
+.trial .tips {
+	margin: 0;
+	padding: 10px 14px 10px 30px;
+	font-size: 15px;
+	line-height: 1.5;
+}
+.trial .tips li + li {
+	margin-top: 5px;
+}
+.trial .again {
+	margin-top: 24px;
+}
+.trial .again .ui-row {
+	justify-content: center;
+	color: var(--ui-accent);
+	font-size: 16px;
+}
+.trial .wait {
+	padding: 120px 24px;
+	color: var(--ui-soft);
+	text-align: center;
+	font: 15px / 1.5 var(--ui-font);
+}
+.trial .scrim {
+	position: fixed;
+	inset: 0;
+	z-index: 20;
+}
+.trial .scrim .ui-menu {
+	position: absolute;
+	top: 70px;
+	right: 12px;
+	transform-origin: calc(100% - 25px) -10px;
+}
+/* What the three ways to see changes are. */
+.trial .review-help {
+	display: grid;
+	gap: 14px;
+	margin: 8px 0 0;
+}
+.trial .review-help dt {
+	font-weight: var(--ui-strong);
+}
+.trial .review-help dd {
+	margin: 2px 0 0;
+	color: var(--ui-soft);
+	line-height: 1.5;
+}
+.trial .review-help-note {
+	margin: 16px 0 0;
+	padding-top: 14px;
+	border-top: 1px solid var(--ui-line);
+	font-size: 14px;
+	line-height: 1.5;
+}
