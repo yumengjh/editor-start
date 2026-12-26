@@ -157,19 +157,44 @@ function drawAsked(run: Run, context: ViewContext): Part<Of<"asked">> {
 			choices.hidden = !waits || !step.options?.length;
 			hint.hidden = !waits;
 			showText(answer, step.answer ?? "");
-			const key = JSON.stringify([step.options, step.quotes]);
+			const key = JSON.stringify([step.options, step.quotes, step.many]);
 			if (key === drawn) return;
 			drawn = key;
 			quotes.replaceChildren(
 				...(step.quotes ?? []).map((quote) => make("p", "ya-quote", quote)),
 			);
 			quotes.hidden = !step.quotes?.length;
-			choices.replaceChildren(
-				...(step.options ?? []).map((option) =>
-					pressable(make("button", "ya-soft-button", option), () =>
-						talk.answer(run.id, step.id, option),
+			const say = (text: string) => talk.answer(run.id, step.id, text);
+			const { options = [] } = step;
+			if (!step.many) {
+				choices.replaceChildren(
+					...options.map((option) =>
+						pressable(make("button", "ya-soft-button", option), () =>
+							say(option),
+						),
 					),
-				),
+				);
+				return;
+			}
+			const chosen = new Set<string>();
+			const send = pressable(
+				make("button", "ya-soft-button ya-options-send", t("agent.chat.send")),
+				() => say(options.filter((option) => chosen.has(option)).join(" / ")),
+			);
+			const ready = () =>
+				send.setAttribute("aria-disabled", String(!chosen.size));
+			ready();
+			choices.replaceChildren(
+				...options.map((option) => {
+					const button = make("button", "ya-soft-button", option);
+					button.setAttribute("aria-pressed", "false");
+					return pressable(button, () => {
+						if (!chosen.delete(option)) chosen.add(option);
+						button.setAttribute("aria-pressed", String(chosen.has(option)));
+						ready();
+					});
+				}),
+				send,
 			);
 		},
 	};

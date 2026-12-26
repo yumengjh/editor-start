@@ -1,6 +1,8 @@
-import { plainTextOf } from "@yumg/yueditor/core";
+import { newId, plainTextOf } from "@yumg/yueditor/core";
 import {
 	amountOf,
+	DOCUMENT_TOOLS,
+	type DocumentToolName,
 	type Edit,
 	type Edited,
 	edit,
@@ -8,8 +10,10 @@ import {
 	isLimit,
 	partsOf,
 	passagesOf,
+	type ToolSchema,
 } from "@yumg/yueditor/edit";
 import {
+	applyChanges,
 	blockIdOf,
 	kindOf,
 	makeChanges,
@@ -20,34 +24,32 @@ import { foundPlaces } from "../state";
 import { hasText, splitsPair, textOf } from "../text";
 import type { DocBlock, Mark, Place } from "../types";
 import { clip, NOTE_LIMIT, noteBlocks, noteOutline } from "./context";
-import type { Asked, Desk, Proposal, Said, Tool } from "./host";
+import { fileBlock, filesOf, getFile, listFiles } from "./files";
+import type {
+	Asked,
+	Desk,
+	Picture,
+	Proposal,
+	Said,
+	Tool,
+	Versions,
+} from "./host";
 import { allowed, check, type Scope } from "./scope";
+import { hasDates, type TodoArgs, tasksIn, todoProps } from "./todos";
 
 type Args = Record<string, unknown>;
 interface Result {
 	text: string;
 	said: Said;
 	wrong?: boolean;
+	pictures?: Picture[];
 }
-type Schema = {
-	type?: string;
+type Schema = Partial<Omit<ToolSchema, "properties" | "items">> & {
 	properties?: Record<string, Schema>;
-	required?: string[];
-	additionalProperties?: false;
-	anyOf?: Schema[];
 	items?: Schema;
-	enum?: string[];
-	minLength?: number;
-	maxLength?: number;
-	minItems?: number;
-	maxItems?: number;
-	minimum?: number;
-	maximum?: number;
-	default?: boolean | number;
-	description?: string;
+	anyOf?: Schema[];
 };
 
-const MOST = 200_000;
 const object = (
 	properties: Record<string, Schema>,
 	...required: string[]
@@ -85,35 +87,9 @@ const integer = (
 });
 const id = string(128);
 const number = integer(1);
-const why = string(
-	300,
-	"What it is for, in one short sentence in the language of the user. They see it.",
-	1,
-);
-const ownWhy = string(300, "Why this one, where that is not what `why` says.");
-const together = string(
-	40,
-	"The same word for edits that only make sense together, wherever they are: the user accepts or rejects them as one. Leave it out for all others, so that they can take a part.",
-	1,
-);
 const mark = {
 	anyOf: [number, array(number, 1)],
 	description: "The number or numbers of the marks this is for.",
-};
-const editInfo = { why: ownWhy, together };
-const updateFields = {
-	do: { type: "string", enum: ["set", "insert", "move", "delete"] },
-	block: string(128, "For `set`: the id of the block."),
-	blocks: {
-		...array(id, 1, 500),
-		description: "For `move` and `delete`: the ids of the blocks.",
-	},
-	after: string(
-		128,
-		"For `insert` and `move`: the id of the block they come after, or `start`.",
-	),
-	markdown: string(MOST, "For `set` and `insert`."),
-	...editInfo,
 };
 const updateKeys = {
 	set: ["block", "markdown"],
@@ -236,6 +212,47 @@ function tool(
 			return error ? wrong(error) : run(args, signal);
 		},
 	};
+}
+
+/** The document is this one, and there is no other. */
+const inHere = (text: string) =>
+	text
+		.replaceAll("{rev}", "")
+		.replaceAll("a {document}", "the note")
+		.replaceAll("{document}", "note");
+function here(schema: Schema): Schema {
+	const { description, properties, items } = schema;
+	return {
+		...schema,
+		...(description && { description: inHere(description) }),
+		...(items && { items: here(items) }),
+		...(properties && { properties: fieldsHere(properties) }),
+	};
+}
+const fieldsHere = (fields: Record<string, Schema>) =>
+	Object.fromEntries(
+		Object.entries(fields).map(([name, field]) => [name, here(field)]),
+	);
+
+/**
+ * One that agents outside have as well, with the same name, words and
+ * arguments: they are said once, in the editor. `and` is what is only true
+ * here; `more` are arguments that only it has here.
+ */
+function common(
+	name: DocumentToolName,
+	begin: string,
+	run: Parameters<typeof tool>[4],
+	{ and, more }: { and?: string; more?: Record<string, Schema> } = {},
+): Tool {
+	const { about, fields, required } = DOCUMENT_TOOLS[name];
+	return tool(
+		name.replace("{document}", "note"),
+		[inHere(about), and].filter(Boolean).join(" "),
+		object({ ...fieldsHere(fields), ...more }, ...required),
+		begin,
+		run,
+	);
 }
 
 interface ReadArgs {
@@ -507,17 +524,6 @@ function updates(edits: Update[]): Edit[] | string {
 	return result;
 }
 
-function* sources(value: unknown): Generator<string> {
-	if (Array.isArray(value)) {
-		for (const item of value) yield* sources(item);
-	} else if (value && typeof value === "object") {
-		for (const [key, item] of Object.entries(value)) {
-			if (key === "src" && typeof item === "string" && item.trim()) yield item;
-			else yield* sources(item);
-		}
-	}
-}
-
 function draftOf(blocks: DocBlock[], edits: Edit[]) {
 	const prepared = noteBlocks(blocks);
 	let edited: Edited;
@@ -547,8 +553,7 @@ function draftOf(blocks: DocBlock[], edits: Edit[]) {
 	for (const [i, block] of blocks.entries()) {
 		if (prepared[i] !== block)
 			known.set(prepared[i].props.src as string, block.props.src as string);
-		if (block.type !== "code")
-			for (const src of sources(block.props)) existing.add(src);
+		for (const src of filesOf(block)) existing.add(src);
 	}
 	const next: DocBlock[] = [];
 	for (const item of edited.blocks) {
@@ -561,7 +566,7 @@ function draftOf(blocks: DocBlock[], edits: Edit[]) {
 			const ref = block.props.src;
 			if (typeof ref === "string" && known.has(ref))
 				block = { ...block, props: { ...block.props, src: known.get(ref) } };
-			for (const src of sources(block.props)) {
+			for (const src of filesOf(block)) {
 				if (existing.has(src) || /^data:/i.test(src)) continue;
 				return {
 					error: wrong(
@@ -714,6 +719,36 @@ function plainOf(block: DocBlock): string {
 	} catch {
 		return "";
 	}
+}
+
+/** What is different between two versions at one block, for the model. */
+function differs(change: ReviewChange) {
+	const { before, after, moved } = change;
+	const said = (block?: ReviewChange["before"]) =>
+		block && (partsOf(noteBlocks([block as DocBlock]))[0] ?? "").trimEnd();
+	const [was, is] = [said(before), said(after)];
+	const block = blockIdOf(change);
+	if (was === undefined) return { id: block, kind: "added", after: is };
+	if (is === undefined) return { id: block, kind: "removed", before: was };
+	const same =
+		before?.type === after?.type &&
+		JSON.stringify([before?.content, before?.props]) ===
+			JSON.stringify([after?.content, after?.props]);
+	return moved && same
+		? { id: block, kind: "moved", markdown: is }
+		: {
+				id: block,
+				kind: "changed",
+				...(moved && { moved }),
+				before: was,
+				after: is,
+			};
+}
+
+/** An argument that has no meaning here. */
+function forget(parameters: Record<string, unknown>, name: string) {
+	const { properties } = parameters as Schema;
+	if (properties) delete properties[name];
 }
 
 function brief(changes: ReviewChange[]) {
@@ -886,9 +921,24 @@ export function makeTools(desk: Desk): Tool[] {
 		const blocks = desk.blocks();
 		const draft = draftOf(blocks, edits);
 		if (draft.error) return draft.error;
+		goOn(signal);
+		return proposed(about, blocks, draft, info);
+	}
+
+	/** To what the document would be, however it was found. */
+	function proposed(
+		about: Proposal,
+		blocks: DocBlock[],
+		draft: {
+			next: DocBlock[];
+			changes: ReviewChange[];
+			touched: Record<string, number>;
+			moved: string[];
+		},
+		info: Info[] = [],
+	): Result {
 		const { next, changes, touched, moved } = draft;
 		if (!changes.length) return wrong("This changes nothing.");
-		goOn(signal);
 		const error = checkDraft(blocks, next, changes, true);
 		if (error) return error;
 		about.moved = moved;
@@ -953,96 +1003,37 @@ export function makeTools(desk: Desk): Tool[] {
 			`Mark ${no} is at this place already, and a second one would not be seen. Change what it says with \`update_mark\`, answer it with \`answer_mark\`, or offer other words for this place with \`offer_versions\`.`,
 		);
 
-	return [
-		tool(
-			"read_note",
-			"What the note says, as Markdown, block by block, with the id of each block. A long one comes in parts: `next` is the block to go on `from`. For one part under a heading give its id as `section`. `![…](yueditor:file/…)` stands for a picture or a file already in the note.",
-			object({
-				section: string(
-					128,
-					"The id of a heading: only that heading and what is under it.",
-				),
-				from: string(128, "The id of the block to begin with."),
-				limit: {
-					...integer(500, NOTE_LIMIT, NOTE_LIMIT),
-					description: "Characters, about.",
-				},
-			}),
-			"reading",
-			(args) => readNote(desk.blocks(), args),
+	const { versions } = desk;
+
+	/** The document as it is now, or as it was. */
+	async function blocksAt(
+		version: unknown,
+		signal: AbortSignal,
+	): Promise<DocBlock[] | Result> {
+		if (!version || !versions) return desk.blocks();
+		const blocks = await versions.blocks(version as string);
+		goOn(signal);
+		return (
+			blocks ??
+			wrong(
+				"There is no version with this id. `list_versions` has those that are there.",
+			)
+		);
+	}
+
+	const all = [
+		common("read_{document}", "reading", async (args, signal) => {
+			const blocks = await blocksAt(args.version, signal);
+			return Array.isArray(blocks) ? readNote(blocks, args) : blocks;
+		}),
+		common("search_{document}", "finding", (args) =>
+			findNote(desk.blocks(), args),
 		),
-		tool(
-			"find_in_note",
-			"Finds words in the note: all words have to be in it, in any order and case; with `exact`, the whole phrase. Shows the blocks where they are, with their ids, and what is before and after. This is a search for words, not for meaning: try other words when nothing is found.",
-			object({
-				query: string(500),
-				exact: {
-					type: "boolean",
-					default: false,
-					description: "As one phrase.",
-				},
-				has: {
-					...array(string(64), 0, 10),
-					description:
-						"Only with blocks of all these kinds, such as todo, image, table, code, attachment, board.",
-				},
-				limit: integer(1, 50, 20),
-				offset: integer(0, undefined, 0),
-			}),
-			"finding",
-			(args) => findNote(desk.blocks(), args),
+		common("count_{document}", "counting", (args) =>
+			countNote(desk.blocks(), args),
 		),
-		tool(
-			"count_in_note",
-			"Count what is in the note, or in one part of it, exactly: words, characters, blocks of every kind (todo, image, table, heading …), to-dos that are done and open, and how often some words are there. Use this for every question about how many, how long or how often: do not count by reading.",
-			object({
-				section: string(
-					128,
-					"The id of a heading: only that heading and what is under it.",
-				),
-				phrases: {
-					...array(string(200, undefined, 1), 1, 20),
-					description: "Words or phrases to count, in any case.",
-				},
-				whole_words: {
-					type: "boolean",
-					default: false,
-					description:
-						"`cat` is then not found in `category`. It makes no difference for Chinese.",
-				},
-			}),
-			"counting",
-			(args) => countNote(desk.blocks(), args),
-		),
-		tool(
-			"edit_note",
-			"Put other words in the place of some in the note. `old` is Markdown exactly as reading it gives, and has to be there only once; give more of the text around it if it is not. Everything else stays as it is.",
-			object(
-				{
-					edits: array(
-						object(
-							{
-								old: string(MOST, undefined, 1),
-								new: string(MOST),
-								all: {
-									type: "boolean",
-									default: false,
-									description: "Everywhere it is.",
-								},
-								...editInfo,
-							},
-							"old",
-							"new",
-						),
-						1,
-						100,
-					),
-					why,
-					mark,
-				},
-				"edits",
-				"why",
-			),
+		common(
+			"edit_{document}",
 			"trying",
 			(args, signal) => {
 				const input = args as unknown as WriteArgs & { edits: Replacement[] };
@@ -1058,15 +1049,10 @@ export function makeTools(desk: Desk): Tool[] {
 					signal,
 				);
 			},
+			{ more: { mark } },
 		),
-		tool(
+		common(
 			"update_blocks",
-			"Change blocks of the note by their ids: `set` one to other Markdown, `insert` Markdown as new blocks after one, `move` some, or `delete` some. They are done in order, all or none.",
-			object(
-				{ edits: array(object(updateFields, "do"), 1, 200), why, mark },
-				"edits",
-				"why",
-			),
 			"trying",
 			(args, signal) => {
 				const input = args as unknown as WriteArgs & { edits: Update[] };
@@ -1075,37 +1061,10 @@ export function makeTools(desk: Desk): Tool[] {
 					? wrong(edits)
 					: propose(input, edits, input.edits, signal);
 			},
+			{ more: { mark } },
 		),
-		tool(
+		common(
 			"offer_versions",
-			"Offer two or more versions of one block of the note, for the user to choose from: when they ask for some, or when it is a matter of taste. They are shown in the note, in the place of the block; the user looks at each there and takes one, or none. It is always the user who decides about this.",
-			object(
-				{
-					block: string(128, "The id of the block.", 1),
-					versions: array(
-						object(
-							{
-								name: string(
-									24,
-									"What to tell it from the others by, in a word or two, in the language of the user: `shorter`.",
-									1,
-								),
-								markdown: string(MOST, "The whole block, in this version."),
-								why: ownWhy,
-							},
-							"name",
-							"markdown",
-						),
-						2,
-						6,
-					),
-					why,
-					mark,
-				},
-				"block",
-				"versions",
-				"why",
-			),
 			"offering",
 			(args, signal) => {
 				const input = args as unknown as WriteArgs & {
@@ -1156,6 +1115,7 @@ export function makeTools(desk: Desk): Tool[] {
 					shown(options),
 				);
 			},
+			{ more: { mark } },
 		),
 		tool(
 			"list_changes",
@@ -1412,17 +1372,8 @@ export function makeTools(desk: Desk): Tool[] {
 				);
 			},
 		),
-		tool(
+		common(
 			"ask_user",
-			"Ask the user a question and wait for their answer. Give up to four short options when there are choices. To change blocks outside your allowed places, ask with their ids in `blocks`: the user allows it or not.",
-			object(
-				{
-					question: string(undefined, undefined, 1),
-					options: array(string(undefined, undefined, 1), 0, 4),
-					blocks: array(string(undefined, undefined, 1), 0, 20),
-				},
-				"question",
-			),
 			"asking",
 			async (args, signal) => {
 				const question = args.question as string;
@@ -1442,11 +1393,308 @@ export function makeTools(desk: Desk): Tool[] {
 				}
 				const answer = await desk.ask(
 					question,
-					args.options as string[] | undefined,
+					args.choices as string[] | undefined,
+					args.many === true,
 				);
 				goOn(signal);
 				return done({ answer }, "asked", undefined, question);
 			},
+			{
+				and: "The run waits for their answer. To change blocks outside your allowed places, ask with their ids in `blocks`: the user allows it or not.",
+				more: { blocks: array(string(undefined, undefined, 1), 0, 20) },
+			},
 		),
 	];
+	all.push(...fileTools(), ...restTools());
+	if (hasDates()) all.push(...todoTools());
+	if (versions) all.push(...versionTools(versions));
+	// Where there are no versions nothing takes one.
+	else for (const { parameters } of all) forget(parameters, "version");
+	return all;
+
+	function restTools(): Tool[] {
+		return [
+			common("get_outline", "reading", async (args, signal) => {
+				const blocks = await blocksAt(args.version, signal);
+				if (!Array.isArray(blocks)) return blocks;
+				const headings = noteOutline(blocks).map(({ id, level, text }) => ({
+					id,
+					level,
+					text,
+				}));
+				const { words, characters } = amountOf(passagesOf(blocks), []);
+				return done(
+					{ headings, blocks: blocks.length, words, characters },
+					"outlined",
+					{ count: headings.length },
+					headings.map(({ text }) => line(text)).join("\n"),
+				);
+			}),
+			common(
+				"append_to_{document}",
+				"trying",
+				(args, signal) => {
+					const { section, markdown } = args as {
+						section?: string;
+						markdown: string;
+					};
+					return propose(
+						args as unknown as WriteArgs,
+						[{ do: "append", section, markdown }],
+						[],
+						signal,
+					);
+				},
+				{ more: { mark } },
+			),
+			common(
+				"replace_{document}",
+				"trying",
+				(args, signal) =>
+					propose(
+						args as unknown as WriteArgs,
+						[{ do: "write", markdown: args.markdown as string }],
+						[],
+						signal,
+					),
+				{ more: { mark } },
+			),
+		];
+	}
+
+	function fileTools(): Tool[] {
+		return [
+			common("list_files", "looking", async (args, signal) => {
+				const blocks = await blocksAt(args.version, signal);
+				if (!Array.isArray(blocks)) return blocks;
+				const files = listFiles(blocks);
+				return done({ files }, "files", { count: files.length });
+			}),
+			common("get_file", "looking", async (args, signal) => {
+				const blocks = await blocksAt(args.version, signal);
+				if (!Array.isArray(blocks)) return blocks;
+				const block = blocks.find(({ id }) => id === args.block);
+				if (!block) return notFound("There is no block with this id.");
+				const src = filesOf(block)[(args.index as number | undefined) ?? 0];
+				if (src === undefined)
+					return wrong(
+						"There is no such file in this block. `list_files` has those that are there.",
+					);
+				const got = await getFile(src, desk.sees, signal);
+				goOn(signal);
+				if (typeof got === "string") return wrong(got);
+				const { about, picture } = got;
+				const { name, alt } = block.props;
+				return {
+					...done(
+						{ block: block.id, ...about },
+						"filed",
+						undefined,
+						line(String(name || alt || about.type)),
+					),
+					...(picture && { pictures: [picture] }),
+				};
+			}),
+			common(
+				"add_file",
+				"trying",
+				(args, signal) => {
+					const made = fileBlock(
+						newId(),
+						args as Parameters<typeof fileBlock>[1],
+					);
+					if (typeof made === "string") return wrong(made);
+					const blocks = desk.blocks();
+					const after = args.after
+						? (args.after as string)
+						: (blocks[blocks.length - 1]?.id ?? "start");
+					return propose(
+						args as unknown as WriteArgs,
+						[
+							{
+								do: "insert",
+								after: after === "start" ? null : after,
+								markdown: "",
+								blocks: [made],
+							},
+						],
+						[],
+						signal,
+					);
+				},
+				{ more: { mark } },
+			),
+		];
+	}
+
+	function todoTools(): Tool[] {
+		const each = (args: Args) => args.todos as TodoArgs[];
+		return [
+			common("list_todos", "looking", (args) => {
+				const {
+					view = "all",
+					done: finished = false,
+					offset = 0,
+					limit = 100,
+				} = args as {
+					view?: Parameters<typeof tasksIn>[1];
+					done?: boolean;
+					offset?: number;
+					limit?: number;
+				};
+				const today = desk.today();
+				const found = tasksIn(desk.blocks(), view, finished, today);
+				const next = offset + limit;
+				return done(
+					{
+						todos: found.slice(offset, next),
+						total: found.length,
+						today,
+						...(next < found.length && { next }),
+					},
+					"todos",
+					{ count: found.length },
+					found.map(({ text }) => line(text)).join("\n"),
+				);
+			}),
+			common(
+				"add_todos",
+				"trying",
+				(args, signal) => {
+					const todos = [];
+					for (const todo of each(args)) {
+						const props = todoProps(todo);
+						if (typeof props === "string") return wrong(props);
+						todos.push({ text: todo.text as string, props });
+					}
+					return propose(
+						args as unknown as WriteArgs,
+						[{ do: "todos", todos }],
+						[],
+						signal,
+					);
+				},
+				{
+					and: "They go after the last one in the note, or at its end.",
+					more: { mark },
+				},
+			),
+			common(
+				"update_todos",
+				"trying",
+				(args, signal) => {
+					const edits: Edit[] = [];
+					for (const todo of each(args)) {
+						const props = todoProps(todo);
+						if (typeof props === "string") return wrong(props);
+						const { todo: id, text } = todo;
+						edits.push({ do: "todo", todo: id as string, text, props });
+					}
+					return propose(args as unknown as WriteArgs, edits, [], signal);
+				},
+				{ more: { mark } },
+			),
+			common(
+				"delete_todos",
+				"trying",
+				(args, signal) =>
+					propose(
+						args as unknown as WriteArgs,
+						[{ do: "deleteTodos", todos: args.todos as string[] }],
+						[],
+						signal,
+					),
+				{ more: { mark } },
+			),
+		];
+	}
+
+	function versionTools(versions: Versions): Tool[] {
+		return [
+			common("list_versions", "looking", async (args, signal) => {
+				const { offset = 0, limit = 50 } = args as {
+					offset?: number;
+					limit?: number;
+				};
+				const found = await versions.list();
+				goOn(signal);
+				const next = offset + limit;
+				const said = found.slice(offset, next).map((version) => ({
+					id: version.id,
+					time: new Date(version.createdAt).toISOString(),
+					automatic: version.kind === "auto",
+					characters: version.characters,
+					...(version.name && { name: version.name }),
+					...(version.trigger && { trigger: version.trigger }),
+					...(version.note && { note: inShort(version.note, 500) }),
+				}));
+				return done(
+					{
+						versions: said,
+						total: found.length,
+						...(next < found.length && { next }),
+					},
+					"history",
+					{ count: found.length },
+					said.map(({ name, time }) => name ?? time).join("\n"),
+				);
+			}),
+			common("compare_versions", "looking", async (args, signal) => {
+				const before = await blocksAt(args.before, signal);
+				if (!Array.isArray(before)) return before;
+				const after = await blocksAt(args.after, signal);
+				if (!Array.isArray(after)) return after;
+				const offset = (args.offset as number | undefined) ?? 0;
+				const changes = makeChanges(before, after);
+				const { items, next } = fitting(
+					changes.slice(offset).map((change) => differs(change)),
+				);
+				return done(
+					{
+						changes: items,
+						total: changes.length,
+						...(next && { next: offset + items.length }),
+					},
+					"compared",
+					{ count: changes.length },
+					shown(changes),
+				);
+			}),
+			common(
+				"save_version",
+				"saving",
+				async (args) => {
+					const { name, note } = args as { name: string; note?: string };
+					const version = await versions.save(name, note);
+					return done({ version }, "saved", { name }, name);
+				},
+				{ and: "What is only proposed is not in it." },
+			),
+			common(
+				"restore_version",
+				"trying",
+				async (args, signal) => {
+					const was = await blocksAt(args.version, signal);
+					if (!Array.isArray(was)) return was;
+					const about = aboutOf(args as unknown as WriteArgs);
+					if ("text" in about) return about;
+					const blocks = desk.blocks();
+					const only = args.blocks as string[] | undefined;
+					const next = only
+						? (applyChanges(blocks, makeChanges(blocks, was), (change) =>
+								only.includes(blockIdOf(change)),
+							) as DocBlock[])
+						: was;
+					const changes = makeChanges(blocks, next);
+					return proposed(about, blocks, {
+						next,
+						changes,
+						touched: {},
+						moved: changes.filter(({ moved }) => moved).map(blockIdOf),
+					});
+				},
+				{ more: { mark } },
+			),
+		];
+	}
 }

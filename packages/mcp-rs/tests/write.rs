@@ -523,6 +523,19 @@ async fn pictures_are_the_same_wherever_they_go() {
         .await;
     assert_eq!(added["status"], "pending");
 
+    // Its words are enough where it is text.
+    server.grant(free());
+    let words = "名,价\n茶,3\n";
+    let sheet = json!({ "id": "n1", "name": "价目.csv", "type": "text/csv", "text": words, "why": "x" });
+    let added = server.ok("add_file", sheet).await;
+    let file = server.ok("get_file", json!({ "id": "n1", "block": added["changes"][0]["block"] })).await;
+    assert_eq!((text(&file["content"]), &file["whole"]), (words, &json!(true)), "{file}");
+    let both = json!({ "id": "n1", "name": "a", "type": "text/csv", "text": "a", "base64": "YQ==", "why": "x" });
+    let neither = json!({ "id": "n1", "name": "a", "type": "text/csv", "why": "x" });
+    for wrong in [both, neither] {
+        assert!(server.error("add_file", wrong).await.contains("one of the two"));
+    }
+
     // Not yet, and it is said so that nobody guesses.
     server.grant(free());
     let pdf = json!({ "id": "n1", "name": "合同.pdf", "type": "application/pdf", "base64": "JVBERi0=", "after": "h", "why": "x" });

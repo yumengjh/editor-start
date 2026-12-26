@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use base64::prelude::{Engine, BASE64_STANDARD};
 use serde_json::json;
 
-use super::{cut, id_schema, number, text, the, tool, version_schema, Args, Names, MOST};
+use super::{common, cut, id_schema, number, text, the, tool, Args, Names, MOST};
 use crate::http::{Answer, Picture, Tool};
 use crate::policy::Action;
 use crate::view::{Reader, Told, View};
@@ -14,30 +14,11 @@ const PICTURES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp
 const MAX_PICTURE: usize = 5 << 20;
 
 pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
+    let of_one = |name| common(name, &["id"], json!({ "id": id_schema() }));
+    let (listed, got) = (of_one("list_files"), of_one("get_file"));
     vec![
-        tool(
-            names,
-            Action::FilesRead,
-            "list_files",
-            "Files in a {document}",
-            "The pictures and attachments that are in a {document}: the block each is in, and which one in it.",
-            json!({ "required": ["id"], "properties": { "id": id_schema(), "version": version_schema() } }),
-            list,
-        ),
-        tool(
-            names,
-            Action::FilesRead,
-            "get_file",
-            "Get a file",
-            "A picture to look at, or the words of a text file, that is in a {document}. Of other files only what they are: PDFs cannot be read yet. In Markdown, `yueditor:file/<block>` says the block.",
-            json!({ "required": ["id", "block"], "properties": {
-                "id": id_schema(),
-                "block": { "type": "string", "minLength": 1, "maxLength": 128, "description": "The id of the block it is in." },
-                "index": { "type": "integer", "minimum": 0, "default": 0, "description": "Which one, where a block has several." },
-                "version": version_schema(),
-            } }),
-            get,
-        ),
+        tool(names, Action::FilesRead, "list_files", "Files in a {document}", &listed.about, listed.schema, list),
+        tool(names, Action::FilesRead, "get_file", "Get a file", &got.about, got.schema, get),
     ]
 }
 

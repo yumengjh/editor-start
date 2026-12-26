@@ -18,3 +18,9 @@ export {
 	partsOf,
 } from "./edit/blocks";
 export { type Edit, type Edited, edit } from "./edit/edit";
+export {
+	DOCUMENT_TOOLS,
+	type DocumentTool,
+	type DocumentToolName,
+	type ToolSchema,
+} from "./edit/tools";

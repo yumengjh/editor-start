@@ -4,7 +4,7 @@ use std::sync::Arc;
 use serde_json::json;
 
 use super::write::deed;
-use super::{flag, text, texts, token_schema, tool, why_schema, writing, Args, Names};
+use super::{common, flag, text, texts, token_schema, tool, why_schema, writing, Args, Names};
 use crate::http::{Answer, Tool};
 use crate::manage::told;
 use crate::policy::Action;
@@ -43,6 +43,15 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
         }),
         ..listed
     };
+    let asks = common(
+        "ask_user",
+        &[],
+        json!({
+            "id": { "type": "string", "maxLength": 128, "description": "The {document} it is about, if there is one." },
+            "request_id": token_schema(),
+        }),
+    )
+    .and("They see it in the application, maybe much later: `get_requests` has the answer. If the user is talking with you right now, ask there instead. For several versions of a passage there is `offer_versions`: those are shown where the passage is.");
     vec![
         (action, listed),
         writing(
@@ -69,14 +78,8 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
                 Action::BlocksAppend,
                 "ask_user",
                 "Ask the user",
-                "Ask the user something you need to know to go on. They see it in the application, maybe much later: `get_requests` has the answer. If the user is talking with you right now, ask there instead. For several versions of a passage there is `offer_versions`: those are shown where the passage is.",
-                json!({ "required": ["question"], "properties": {
-                    "question": { "type": "string", "minLength": 1, "maxLength": 1000 },
-                    "choices": { "type": "array", "minItems": 2, "maxItems": 8, "items": { "type": "string", "minLength": 1, "maxLength": 100 }, "description": "Answers to choose from. They can always write one of their own." },
-                    "many": { "type": "boolean", "default": false, "description": "More than one can be chosen." },
-                    "id": { "type": "string", "maxLength": 128, "description": "The {document} it is about, if there is one." },
-                    "request_id": token_schema(),
-                } }),
+                &asks.about,
+                asks.schema,
                 |view, args| {
                     let (question, many) = (text(args, "question").unwrap_or_default(), flag(args, "many") == Some(true));
                     let choices = texts(args, "choices");

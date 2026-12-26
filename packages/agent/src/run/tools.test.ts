@@ -92,6 +92,8 @@ function fixture(
 		async askFor() {
 			return { answer: "不用", allowed: false };
 		},
+		sees: false,
+		today: () => "2026-12-26",
 	};
 	const tools = new Map(makeTools(desk).map((tool) => [tool.name, tool]));
 	const call = (
@@ -184,7 +186,7 @@ describe("note tools", () => {
 			paragraph("b", "blue"),
 			paragraph("c", "前后"),
 		]);
-		const reply = await call("find_in_note", { query: "BLUE 猫", limit: 1 });
+		const reply = await call("search_note", { query: "BLUE 猫", limit: 1 });
 		expect(reply.said).toMatchObject({
 			key: "find",
 			vars: { query: "BLUE 猫", count: 2 },
@@ -196,18 +198,17 @@ describe("note tools", () => {
 		});
 		expect(
 			JSON.parse(
-				(await call("find_in_note", { query: "BLUE 猫", offset: 1 })).text,
+				(await call("search_note", { query: "BLUE 猫", offset: 1 })).text,
 			).blocks[0],
 		).toMatchObject({ id: "b", before: "猫 Blue", after: "前后" });
 		expect(
 			JSON.parse(
-				(await call("find_in_note", { query: "BLUE 猫", exact: true })).text,
+				(await call("search_note", { query: "BLUE 猫", exact: true })).text,
 			).places,
 		).toBe(0);
 		expect(
 			JSON.parse(
-				(await call("find_in_note", { has: ["paragraph"], query: "前后" }))
-					.text,
+				(await call("search_note", { has: ["paragraph"], query: "前后" })).text,
 			).places,
 		).toBe(1);
 	});
@@ -603,7 +604,7 @@ describe("note tools", () => {
 		);
 		const { call } = fixture(blocks);
 		const count = async (args: Record<string, unknown>) =>
-			JSON.parse((await call("count_in_note", args)).text);
+			JSON.parse((await call("count_note", args)).text);
 		expect(await count({ phrases: ["定价", "没有"] })).toMatchObject({
 			words: 11,
 			blocks: 5,
@@ -618,7 +619,7 @@ describe("note tools", () => {
 		expect(second).toMatchObject({ words: 2, blocks: 2 });
 		expect(second).not.toHaveProperty("todos");
 		expect(second).not.toHaveProperty("found");
-		expect(await call("count_in_note", { section: "b" })).toMatchObject({
+		expect(await call("count_note", { section: "b" })).toMatchObject({
 			wrong: true,
 		});
 	});
@@ -646,7 +647,7 @@ describe("note tools", () => {
 		};
 		const result = call("ask_user", {
 			question: "继续吗？",
-			options: ["可以", "停"],
+			choices: ["可以", "停"],
 		});
 		respond("可以");
 		expect(await result).toMatchObject({
@@ -673,8 +674,8 @@ describe("note tools", () => {
 			["read_note", { id: "p" }],
 			["read_note", { limit: 499 }],
 			["read_note", { limit: 40_001 }],
-			["find_in_note", { exact: "true" }],
-			["find_in_note", {}],
+			["search_note", { exact: "true" }],
+			["search_note", {}],
 			["edit_note", { edits: [] }],
 			["edit_note", change([{ old: "", new: "a" }])],
 			["edit_note", change([{ old: "原文", new: 42 }])],
@@ -700,10 +701,7 @@ describe("note tools", () => {
 				},
 			],
 			["answer_mark", { mark: 1 }],
-			[
-				"ask_user",
-				{ question: "继续吗？", options: ["1", "2", "3", "4", "5"] },
-			],
+			["ask_user", { question: "继续吗？", choices: ["1"] }],
 		];
 		for (const [name, args] of bad)
 			expect(

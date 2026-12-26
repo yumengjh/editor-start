@@ -14,6 +14,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { connectionBase } from "./connect";
 import { explain, type Failure, plainFetch } from "./fetch";
+import { seesPictures } from "./files";
 import type { Event, Job, Said, Tool, Working } from "./host";
 import type { Connection } from "./types";
 
@@ -108,7 +109,7 @@ function makeModel(connection: Connection): Model<Api> {
 		provider: format === "gemini" ? "google" : service,
 		baseUrl: format === "anthropic" ? base.replace(/\/v1$/, "") : base,
 		reasoning,
-		input: ["text"],
+		input: seesPictures(connection) ? ["text", "image"] : ["text"],
 		cost,
 		contextWindow: 128_000,
 		maxTokens: reasoning ? 16_384 : 8192,
@@ -227,7 +228,14 @@ function agentTool(
 			try {
 				const result = await tool.run(args as Record<string, unknown>, current);
 				return {
-					content: [{ type: "text", text: result.text }],
+					content: [
+						{ type: "text", text: result.text },
+						...(result.pictures ?? []).map(({ mime, base64 }) => ({
+							type: "image" as const,
+							data: base64,
+							mimeType: mime,
+						})),
+					],
 					details: { said: result.said },
 					isError: result.wrong,
 				};

@@ -1,0 +1,692 @@
+{
+	"read_{document}": {
+		"about": "What a {document} says, as Markdown, block by block, with the id of each block. A long one comes in parts: `next` is the block to go on `from`. For one part under a heading give its id as `section`. `![…](yueditor:file/…)` stands for a picture or a file: `get_file` with the id of that block shows it.",
+		"fields": {
+			"section": {
+				"type": "string",
+				"maxLength": 128,
+				"description": "The id of a heading: only that heading and what is under it."
+			},
+			"from": {
+				"type": "string",
+				"maxLength": 128,
+				"description": "The id of the block to begin with."
+			},
+			"limit": {
+				"type": "integer",
+				"minimum": 500,
+				"maximum": 40000,
+				"default": 40000,
+				"description": "Characters, about."
+			},
+			"version": {
+				"type": "string",
+				"maxLength": 128,
+				"description": "The id of an earlier version of it. Without it: as it is now."
+			}
+		},
+		"required": []
+	},
+	"search_{document}": {
+		"about": "Finds words in a {document}: all words of `query` have to be in it, in any order and case; with `exact`, the whole phrase. Shows the blocks where they are, with their ids, and what is before and after. This is a search for words, not for meaning: try other words when nothing is found.",
+		"fields": {
+			"query": {
+				"type": "string",
+				"maxLength": 500
+			},
+			"exact": {
+				"type": "boolean",
+				"default": false,
+				"description": "As one phrase."
+			},
+			"has": {
+				"type": "array",
+				"minItems": 0,
+				"maxItems": 10,
+				"items": {
+					"type": "string",
+					"maxLength": 64
+				},
+				"description": "Only with blocks of all these kinds, such as todo, image, table, code, attachment, board."
+			},
+			"limit": {
+				"type": "integer",
+				"minimum": 1,
+				"maximum": 50,
+				"default": 20
+			},
+			"offset": {
+				"type": "integer",
+				"minimum": 0,
+				"default": 0
+			}
+		},
+		"required": []
+	},
+	"count_{document}": {
+		"about": "Count what is in a {document}, or in one part of it, exactly: words, characters, blocks of every kind (todo, image, table, heading …), to-dos that are done and open, and how often each of `phrases` is there. Use this for every question about how many, how long or how often: do not count by reading.",
+		"fields": {
+			"section": {
+				"type": "string",
+				"maxLength": 128,
+				"description": "The id of a heading: only that heading and what is under it."
+			},
+			"phrases": {
+				"type": "array",
+				"minItems": 1,
+				"maxItems": 20,
+				"items": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 200
+				},
+				"description": "Words or phrases to count, in any case."
+			},
+			"whole_words": {
+				"type": "boolean",
+				"default": false,
+				"description": "`cat` is then not found in `category`. It makes no difference for Chinese."
+			}
+		},
+		"required": []
+	},
+	"get_outline": {
+		"about": "The headings of a {document} with their ids, and how long it is. Good to begin with when a {document} is long.",
+		"fields": {
+			"version": {
+				"type": "string",
+				"maxLength": 128,
+				"description": "The id of an earlier version of it. Without it: as it is now."
+			}
+		},
+		"required": []
+	},
+	"edit_{document}": {
+		"about": "Put other words in the place of some in a {document}: each of `edits` is `{\"old\":…,\"new\":…}`. `old` is Markdown exactly as reading it gives, and has to be there only once; give more of the text around it if it is not. Everything else stays as it is.",
+		"fields": {
+			"edits": {
+				"type": "array",
+				"minItems": 1,
+				"maxItems": 100,
+				"items": {
+					"type": "object",
+					"required": [
+						"old",
+						"new"
+					],
+					"additionalProperties": false,
+					"properties": {
+						"old": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 200000
+						},
+						"new": {
+							"type": "string",
+							"maxLength": 200000
+						},
+						"all": {
+							"type": "boolean",
+							"default": false,
+							"description": "Everywhere it is."
+						},
+						"why": {
+							"type": "string",
+							"maxLength": 300,
+							"description": "Why this one, where that is not what `why` says."
+						},
+						"together": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 40,
+							"description": "The same word for edits that only make sense together, wherever they are: the user accepts or rejects them as one. Leave it out for all others, so that they can take a part."
+						}
+					}
+				}
+			},
+			"why": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 300,
+				"description": "What it is for, in one short sentence in the language of the user. They see it."
+			}
+		},
+		"required": [
+			"edits",
+			"why"
+		]
+	},
+	"update_blocks": {
+		"about": "Change blocks by their ids{rev}; `edits` are `{\"do\":\"set\",\"block\":…,\"markdown\":…}`, `{\"do\":\"insert\",\"after\":…,\"markdown\":…}`, `{\"do\":\"move\",\"blocks\":[…],\"after\":…}` or `{\"do\":\"delete\",\"blocks\":[…]}`. They are done in order, all or none. What is inserted comes as new blocks after the one that is named.",
+		"fields": {
+			"edits": {
+				"type": "array",
+				"minItems": 1,
+				"maxItems": 200,
+				"items": {
+					"type": "object",
+					"required": [
+						"do"
+					],
+					"additionalProperties": false,
+					"properties": {
+						"do": {
+							"type": "string",
+							"enum": [
+								"set",
+								"insert",
+								"move",
+								"delete"
+							]
+						},
+						"block": {
+							"type": "string",
+							"maxLength": 128,
+							"description": "For `set`: the id of the block."
+						},
+						"blocks": {
+							"type": "array",
+							"minItems": 1,
+							"maxItems": 500,
+							"items": {
+								"type": "string",
+								"maxLength": 128
+							},
+							"description": "For `move` and `delete`: the ids of the blocks."
+						},
+						"after": {
+							"type": "string",
+							"maxLength": 128,
+							"description": "For `insert` and `move`: the id of the block they come after, or `start`."
+						},
+						"markdown": {
+							"type": "string",
+							"maxLength": 200000,
+							"description": "For `set` and `insert`."
+						},
+						"why": {
+							"type": "string",
+							"maxLength": 300,
+							"description": "Why this one, where that is not what `why` says."
+						},
+						"together": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 40,
+							"description": "The same word for edits that only make sense together, wherever they are: the user accepts or rejects them as one. Leave it out for all others, so that they can take a part."
+						}
+					}
+				}
+			},
+			"why": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 300,
+				"description": "What it is for, in one short sentence in the language of the user. They see it."
+			}
+		},
+		"required": [
+			"edits",
+			"why"
+		]
+	},
+	"offer_versions": {
+		"about": "Offer the user two or more `versions` of one block to choose from, each `{\"name\":…,\"markdown\":…}`{rev}. Use it when they ask for some, or when it is a matter of taste. They are shown in the {document}, in the place of the block; the user looks at each there and takes one, or none. It is always the user who decides about this.",
+		"fields": {
+			"block": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 128,
+				"description": "The id of the block."
+			},
+			"versions": {
+				"type": "array",
+				"minItems": 2,
+				"maxItems": 6,
+				"items": {
+					"type": "object",
+					"required": [
+						"name",
+						"markdown"
+					],
+					"additionalProperties": false,
+					"properties": {
+						"name": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 24,
+							"description": "What to tell it from the others by, in a word or two, in the language of the user: `shorter`."
+						},
+						"markdown": {
+							"type": "string",
+							"maxLength": 200000,
+							"description": "The whole block, in this version."
+						},
+						"why": {
+							"type": "string",
+							"maxLength": 300,
+							"description": "Why this one, where that is not what `why` says."
+						}
+					}
+				}
+			},
+			"why": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 300,
+				"description": "What it is for, in one short sentence in the language of the user. They see it."
+			}
+		},
+		"required": [
+			"block",
+			"versions",
+			"why"
+		]
+	},
+	"append_to_{document}": {
+		"about": "Add Markdown at the end of a {document}, or at the end of the part under a heading.",
+		"fields": {
+			"markdown": {
+				"type": "string",
+				"maxLength": 200000,
+				"description": "What to add."
+			},
+			"section": {
+				"type": "string",
+				"maxLength": 128,
+				"description": "The id of a heading."
+			},
+			"why": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 300,
+				"description": "What it is for, in one short sentence in the language of the user. They see it."
+			}
+		},
+		"required": [
+			"markdown",
+			"why"
+		]
+	},
+	"replace_{document}": {
+		"about": "Give a {document} other content, all of it. Only for a real rewrite: the user has to look at everything that is different. Blocks that say the same as before stay.",
+		"fields": {
+			"markdown": {
+				"type": "string",
+				"maxLength": 200000,
+				"description": "The whole {document}."
+			},
+			"why": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 300,
+				"description": "What it is for, in one short sentence in the language of the user. They see it."
+			}
+		},
+		"required": [
+			"markdown",
+			"why"
+		]
+	},
+	"list_files": {
+		"about": "The pictures and attachments that are in a {document}: the block each is in, and which one in it.",
+		"fields": {
+			"version": {
+				"type": "string",
+				"maxLength": 128,
+				"description": "The id of an earlier version of it. Without it: as it is now."
+			}
+		},
+		"required": []
+	},
+	"get_file": {
+		"about": "A picture to look at, or the words of a text file, that is in a {document}. Of other files only what they are: PDFs cannot be read yet. In Markdown, `yueditor:file/<block>` says the block.",
+		"fields": {
+			"block": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 128,
+				"description": "The id of the block it is in."
+			},
+			"index": {
+				"type": "integer",
+				"minimum": 0,
+				"default": 0,
+				"description": "Which one, where a block has several."
+			},
+			"version": {
+				"type": "string",
+				"maxLength": 128,
+				"description": "The id of an earlier version of it. Without it: as it is now."
+			}
+		},
+		"required": [
+			"block"
+		]
+	},
+	"add_file": {
+		"about": "Put a small picture or attachment, up to about 700 KB, into a {document} as a block of its own: its words as `text`, such as those of an SVG or CSV, or any file as `base64`. Larger ones are not supported yet: the user can add them in the application.",
+		"fields": {
+			"name": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 200,
+				"description": "The name of the file, or what is to be seen on a picture."
+			},
+			"type": {
+				"type": "string",
+				"maxLength": 100,
+				"description": "Such as image/svg+xml, text/csv or image/png.",
+				"minLength": 3
+			},
+			"text": {
+				"type": "string",
+				"minLength": 1,
+				"description": "What is in the file, where that is text."
+			},
+			"base64": {
+				"type": "string",
+				"minLength": 1,
+				"description": "The file, in place of `text`."
+			},
+			"after": {
+				"type": "string",
+				"maxLength": 128,
+				"description": "The id of the block it comes after, or `start`. Without it: at the end."
+			},
+			"why": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 300,
+				"description": "What it is for, in one short sentence in the language of the user. They see it."
+			}
+		},
+		"required": [
+			"name",
+			"type",
+			"why"
+		]
+	},
+	"list_todos": {
+		"about": "To-dos of a {document}, in the lists the user sees them in. `todo` is the id of its block, `parent` the to-do it is a step of.",
+		"fields": {
+			"view": {
+				"type": "string",
+				"enum": [
+					"all",
+					"today",
+					"important",
+					"planned"
+				],
+				"default": "all",
+				"description": "`today`: due today or before. `planned`: all with a date, by date."
+			},
+			"done": {
+				"type": "boolean",
+				"default": false,
+				"description": "Those that are done, instead of the others."
+			},
+			"limit": {
+				"type": "integer",
+				"minimum": 1,
+				"maximum": 500,
+				"default": 100
+			},
+			"offset": {
+				"type": "integer",
+				"minimum": 0,
+				"default": 0
+			}
+		},
+		"required": []
+	},
+	"add_todos": {
+		"about": "Add to-dos, each `{\"text\":…,\"due\":\"2026-12-30\",\"time\":\"09:30\",\"important\":true}` with only `text` needed.",
+		"fields": {
+			"todos": {
+				"type": "array",
+				"minItems": 1,
+				"maxItems": 50,
+				"items": {
+					"type": "object",
+					"required": [
+						"text"
+					],
+					"additionalProperties": false,
+					"properties": {
+						"text": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 2000,
+							"description": "One line of Markdown, without the box in front."
+						},
+						"due": {
+							"type": "string",
+							"maxLength": 10,
+							"description": "The day, 2026-12-30."
+						},
+						"time": {
+							"type": "string",
+							"maxLength": 5,
+							"description": "To be reminded at on that day, 09:30. Only with a day."
+						},
+						"important": {
+							"type": "boolean"
+						}
+					}
+				}
+			},
+			"why": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 300,
+				"description": "What it is for, in one short sentence in the language of the user. They see it."
+			}
+		},
+		"required": [
+			"todos",
+			"why"
+		]
+	},
+	"update_todos": {
+		"about": "Tick to-dos of a {document}, or give them another date, star or text: each of `todos` is `{\"todo\":…}` with what is to be different of `checked`, `text`, `due`, `time`, `important`. What is not said stays as it is.",
+		"fields": {
+			"todos": {
+				"type": "array",
+				"minItems": 1,
+				"maxItems": 100,
+				"items": {
+					"type": "object",
+					"required": [
+						"todo"
+					],
+					"additionalProperties": false,
+					"properties": {
+						"todo": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 128,
+							"description": "The id of its block."
+						},
+						"checked": {
+							"type": "boolean"
+						},
+						"text": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 2000,
+							"description": "One line of Markdown, without the box in front. Instead of all that is there."
+						},
+						"due": {
+							"type": "string",
+							"maxLength": 10,
+							"description": "The day, 2026-12-30. `none` takes it away, and the time."
+						},
+						"time": {
+							"type": "string",
+							"maxLength": 5,
+							"description": "To be reminded at on that day, 09:30. Only with a day. `none` takes it away."
+						},
+						"important": {
+							"type": "boolean"
+						}
+					}
+				}
+			},
+			"why": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 300,
+				"description": "What it is for, in one short sentence in the language of the user. They see it."
+			}
+		},
+		"required": [
+			"todos",
+			"why"
+		]
+	},
+	"delete_todos": {
+		"about": "Take to-dos out of a {document}, with the steps beneath them. One that is done is ticked with `update_todos`, not deleted.",
+		"fields": {
+			"todos": {
+				"type": "array",
+				"minItems": 1,
+				"maxItems": 100,
+				"items": {
+					"type": "string",
+					"maxLength": 128
+				},
+				"description": "The ids of their blocks."
+			},
+			"why": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 300,
+				"description": "What it is for, in one short sentence in the language of the user. They see it."
+			}
+		},
+		"required": [
+			"todos",
+			"why"
+		]
+	},
+	"list_versions": {
+		"about": "The earlier versions that were kept of a {document}, the newest first. To read one, read the {document} with its id as `version`.",
+		"fields": {
+			"limit": {
+				"type": "integer",
+				"minimum": 1,
+				"maximum": 200,
+				"default": 50
+			},
+			"offset": {
+				"type": "integer",
+				"minimum": 0,
+				"default": 0
+			}
+		},
+		"required": []
+	},
+	"compare_versions": {
+		"about": "What changed in a {document}, block by block: `added`, `removed`, `changed`, `moved`. From the version `before` to the version `after`, or without `after` to how it is now. A long answer comes in parts: `next` is the `offset` for the following one.",
+		"fields": {
+			"before": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 128,
+				"description": "The id of the earlier version."
+			},
+			"after": {
+				"type": "string",
+				"maxLength": 128,
+				"description": "The id of the later one. Without it: as it is now."
+			},
+			"offset": {
+				"type": "integer",
+				"minimum": 0,
+				"default": 0,
+				"description": "Changes to leave out."
+			}
+		},
+		"required": [
+			"before"
+		]
+	},
+	"save_version": {
+		"about": "Keep a {document} as it is now as a version with a name, before something larger.",
+		"fields": {
+			"name": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 100
+			},
+			"note": {
+				"type": "string",
+				"maxLength": 500
+			}
+		},
+		"required": [
+			"name"
+		]
+	},
+	"restore_version": {
+		"about": "Make a {document} what it was in an earlier version, or only some of its blocks. The user sees what would be different.",
+		"fields": {
+			"version": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 128,
+				"description": "The id of the version."
+			},
+			"blocks": {
+				"type": "array",
+				"minItems": 1,
+				"maxItems": 500,
+				"items": {
+					"type": "string",
+					"maxLength": 128
+				},
+				"description": "Only these blocks of it. Without it: all."
+			},
+			"why": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 300,
+				"description": "What it is for, in one short sentence in the language of the user. They see it."
+			}
+		},
+		"required": [
+			"version",
+			"why"
+		]
+	},
+	"ask_user": {
+		"about": "Ask the user something you need to know to go on.",
+		"fields": {
+			"question": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 1000
+			},
+			"choices": {
+				"type": "array",
+				"minItems": 2,
+				"maxItems": 8,
+				"items": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 100
+				},
+				"description": "Answers to choose from. They can always write one of their own."
+			},
+			"many": {
+				"type": "boolean",
+				"default": false,
+				"description": "More than one can be chosen."
+			}
+		},
+		"required": [
+			"question"
+		]
+	}
+}

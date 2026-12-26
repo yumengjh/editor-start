@@ -5,7 +5,7 @@
 use serde_json::json;
 
 use super::write::{answer, deed, wish};
-use super::{flag, id_schema, number, text, texts, the, token_schema, tool, why_schema, writing, Args, Names};
+use super::{common, flag, id_schema, number, text, texts, the, token_schema, tool, writing, Args, Names};
 use crate::change::Edit;
 use crate::http::{Answer, Tool};
 use crate::manage::Deed;
@@ -20,70 +20,49 @@ pub const OWN: &[OwnAction] =
     &[OwnAction { name: "todos.add", defaults: [Decision::No, Decision::Auto, Decision::Auto] }];
 
 pub fn tools(names: Names, inbox: &'static str, writes: bool) -> Vec<(Action, Tool<Reader>)> {
-    let line = |more: &str| json!({ "type": "string", "minLength": 1, "maxLength": 2000, "description": format!("One line of Markdown, without the box in front.{more}") });
-    let due = "The day, 2026-12-30.";
-    let time = "To be reminded at on that day, 09:30. Only with a day.";
     let list = tool(
         names,
         Action::Read,
         "list_todos",
         "List to-dos",
         "To-dos of all {documents}, in the lists the user sees them in, without those that they left out there. `todo` is the id of its block, `parent` the to-do it is a step of.",
-        json!({ "properties": {
-            "view": { "type": "string", "enum": ["all", "today", "important", "planned"], "default": "all", "description": "`today`: due today or before. `planned`: all with a date, by date." },
-            "done": { "type": "boolean", "default": false, "description": "Those that are done, instead of the others." },
-            "today": { "type": "string", "maxLength": 10, "description": "The date where the user is, 2026-12-26. Without it: that in UTC, which may be another one." },
-            "id": { "type": "string", "maxLength": 128, "description": "Only in this {document}." },
-            "folder": { "type": "string", "maxLength": 128, "description": "Only in the {folder} with this id." },
-            "limit": { "type": "integer", "minimum": 1, "maximum": 500, "default": 100 },
-            "offset": { "type": "integer", "minimum": 0, "default": 0 },
-        } }),
+        common(
+            "list_todos",
+            &[],
+            json!({
+                "today": { "type": "string", "maxLength": 10, "description": "The date where the user is, 2026-12-26. Without it: that in UTC, which may be another one." },
+                "id": { "type": "string", "maxLength": 128, "description": "Only in this {document}." },
+                "folder": { "type": "string", "maxLength": 128, "description": "Only in the {folder} with this id." },
+            }),
+        )
+        .schema,
         list_todos,
     );
     if !writes {
         return vec![list];
     }
-    let add = tool(
-        names,
-        ADD,
+    let adds = common(
         "add_todos",
-        "Add to-dos",
-        "Add to-dos, each `{\"text\":…,\"due\":\"2026-12-30\",\"time\":\"09:30\",\"important\":true}` with only `text` needed. They go into the {document} where the user keeps them, after the last one there; it is begun if there is none. With `id` they go into another one. The answer says what was understood.",
-        json!({ "required": ["todos", "why"], "properties": {
-            "todos": { "type": "array", "minItems": 1, "maxItems": 50, "items": {
-                "type": "object", "required": ["text"], "additionalProperties": false, "properties": {
-                    "text": line(""),
-                    "due": { "type": "string", "maxLength": 10, "description": due },
-                    "time": { "type": "string", "maxLength": 5, "description": time },
-                    "important": { "type": "boolean" },
-                },
-            } },
+        &[],
+        json!({
             "id": { "type": "string", "maxLength": 128, "description": "Another {document} than that for to-dos." },
             "folder": { "type": "string", "maxLength": 128, "description": "The {folder} for a new {document}, if one has to be begun and there are several." },
-            "why": why_schema(), "request_id": token_schema(),
-        } }),
-        move |view, args| add_todos(view, args, inbox),
-    );
+            "request_id": token_schema(),
+        }),
+    )
+    .and("They go into the {document} where the user keeps them, after the last one there; it is begun if there is none. With `id` they go into another one. The answer says what was understood.");
+    let of_one = |name| common(name, &["id"], json!({ "id": id_schema(), "request_id": token_schema() }));
+    let (updates, deletes) = (of_one("update_todos"), of_one("delete_todos"));
+    let add = tool(names, ADD, "add_todos", "Add to-dos", &adds.about, adds.schema, move |view, args| {
+        add_todos(view, args, inbox)
+    });
     let update = tool(
         names,
         Action::BlocksEdit,
         "update_todos",
         "Change to-dos",
-        "Tick to-dos of a {document}, or give them another date, star or text: each of `todos` is `{\"todo\":…}` with what is to be different of `checked`, `text`, `due`, `time`, `important`. What is not said stays as it is.",
-        json!({ "required": ["id", "todos", "why"], "properties": {
-            "id": id_schema(),
-            "todos": { "type": "array", "minItems": 1, "maxItems": 100, "items": {
-                "type": "object", "required": ["todo"], "additionalProperties": false, "properties": {
-                    "todo": { "type": "string", "minLength": 1, "maxLength": 128, "description": "The id of its block." },
-                    "checked": { "type": "boolean" },
-                    "text": line(" Instead of all that is there."),
-                    "due": { "type": "string", "maxLength": 10, "description": format!("{due} `none` takes it away, and the time.") },
-                    "time": { "type": "string", "maxLength": 5, "description": format!("{time} `none` takes it away.") },
-                    "important": { "type": "boolean" },
-                },
-            } },
-            "why": why_schema(), "request_id": token_schema(),
-        } }),
+        &updates.about,
+        updates.schema,
         update_todos,
     );
     let delete = tool(
@@ -91,12 +70,8 @@ pub fn tools(names: Names, inbox: &'static str, writes: bool) -> Vec<(Action, To
         Action::BlocksEdit,
         "delete_todos",
         "Delete to-dos",
-        "Take to-dos out of a {document}, with the steps beneath them. One that is done is ticked with `update_todos`, not deleted.",
-        json!({ "required": ["id", "todos", "why"], "properties": {
-            "id": id_schema(),
-            "todos": { "type": "array", "minItems": 1, "maxItems": 100, "items": { "type": "string", "maxLength": 128 }, "description": "The ids of their blocks." },
-            "why": why_schema(), "request_id": token_schema(),
-        } }),
+        &deletes.about,
+        deletes.schema,
         delete_todos,
     );
     vec![list, writing(true, add), writing(false, update), writing(false, delete)]

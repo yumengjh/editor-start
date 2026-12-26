@@ -1,5 +1,6 @@
 /** What tools and models have to do with each other, and with the document. */
 import type { ReviewChange } from "@yumg/yueditor/review";
+import type { EditorVersion } from "../editor";
 import type { DocBlock, Mark, Place } from "../types";
 import type { Failure } from "./fetch";
 import type { Message } from "./log";
@@ -43,12 +44,27 @@ export interface Desk {
 	 */
 	propose(next: DocBlock[], about: Proposal): void;
 	/** Shows a question and waits. Rejects when the run is stopped. */
-	ask(text: string, options?: string[]): Promise<string>;
+	ask(text: string, choices?: string[], many?: boolean): Promise<string>;
 	/** Asks whether these blocks may be changed as well; then they are of `places`. */
 	askFor(
 		text: string,
 		blocks: string[],
 	): Promise<{ answer: string; allowed: boolean }>;
+	/** Earlier versions of the document, where the editor keeps some. */
+	versions?: Versions;
+	/** Whether the model can look at pictures. */
+	sees: boolean;
+	/** The day where the user is, "2026-12-26". */
+	today(): string;
+}
+
+export interface Versions {
+	/** The newest first. */
+	list(): Promise<EditorVersion[]>;
+	/** What it was then; null: there is no such version. */
+	blocks(id: string): Promise<DocBlock[] | null>;
+	/** The document without what is only proposed. Says its id. */
+	save(name: string, note?: string): Promise<string>;
 }
 
 /** A change on its way to the user, or past them. */
@@ -81,6 +97,12 @@ export interface Said {
 	detail?: string;
 }
 
+/** For the model to look at. */
+export interface Picture {
+	mime: string;
+	base64: string;
+}
+
 export interface Tool {
 	name: string;
 	description: string;
@@ -92,7 +114,12 @@ export interface Tool {
 	run(
 		args: Record<string, unknown>,
 		signal: AbortSignal,
-	): Promise<{ text: string; said: Said; wrong?: boolean }>;
+	): Promise<{
+		text: string;
+		said: Said;
+		wrong?: boolean;
+		pictures?: Picture[];
+	}>;
 }
 
 export type Event =

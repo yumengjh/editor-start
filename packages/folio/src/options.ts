@@ -988,8 +988,12 @@ export interface FolioAPI extends AnnotateAPI, SideAPI {
 	 * history is turned off.
 	 */
 	saveVersion(name?: string): Promise<FolioVersion>;
+	/** Whether version history is on; without it these reject. */
+	readonly hasVersions: boolean;
 	/** All versions of the document, newest first. */
 	listVersions(): Promise<FolioVersion[]>;
+	/** What the document was in a version; undefined when there is none with this id. */
+	getVersion(id: string): Promise<Block[] | undefined>;
 	/** Open the version history panel. */
 	openHistory(): void;
 	/**

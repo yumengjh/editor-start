@@ -164,8 +164,11 @@ export interface ReviewAPI {
 	leave(): void;
 	next(): void;
 	previous(): void;
-	/** Makes the change of a block the current one, where it is; false: it has none. */
-	goTo(blockId: string): boolean;
+	/**
+	 * Makes the change of a block the current one; false: it has none. `scroll`
+	 * also brings it into view, even a block that is only proposed.
+	 */
+	goTo(blockId: string, scroll?: boolean): boolean;
 	/**
 	 * The current one, or all that are left. All of them leaves out those whose
 	 * words were changed since: they are decided on one by one.

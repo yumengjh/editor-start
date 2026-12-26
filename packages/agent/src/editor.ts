@@ -90,7 +90,7 @@ export interface AgentEditor {
 				onDecide?(decision: Decision): void;
 			},
 		): Promise<void>;
-		goTo(blockId: string): boolean;
+		goTo(blockId: string, scroll?: boolean): boolean;
 		setOpen(open: boolean): void;
 		close(source?: string): void;
 	};
@@ -106,6 +106,23 @@ export interface AgentEditor {
 	getRange(): EditorRange | null;
 	annotate(owner: string, annotations: readonly Annotation[]): void;
 	pick(picking: Picking | null): void;
+	/** Whether it keeps earlier versions. The rest is only asked then. */
+	readonly hasVersions?: boolean;
+	listVersions?(): Promise<EditorVersion[]>;
+	getVersion?(id: string): Promise<DocBlock[] | undefined>;
+	saveVersion?(name?: string): Promise<EditorVersion>;
+	updateVersion?(id: string, patch: { note?: string }): Promise<unknown>;
+}
+
+/** An earlier version of the document. */
+export interface EditorVersion {
+	id: string;
+	createdAt: number;
+	kind: "manual" | "auto";
+	name?: string;
+	note?: string;
+	trigger?: string;
+	characters: number;
 }
 
 /** An element with a class name, text or children. */

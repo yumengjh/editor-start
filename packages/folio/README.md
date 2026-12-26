@@ -1172,6 +1172,7 @@ React 中通过 `ref` 获取，原生用法由 `createEditor` 返回（另有 `u
 | `isReadOnly()`、`locale`、`t(key, vars?)` | 是否只读、语言、翻译 |
 | `openFind()` | 打开查找面板，和 Ctrl/⌘F 相同，焦点进入输入框。手机没有快捷键，宿主可以放一个自己的按钮。只在所见即所得和分栏模式下有效；`shortcuts: false` 时也能用 |
 | `selectAll()` | 选中整篇的所有块，和连按两次 `Ctrl/⌘ + A` 相同；键盘会收起，手机上工具栏换成复制、删除等。只在所见即所得和分栏模式下有效，只读时不起作用 |
+| `hasVersions`、`getVersion(id)` | 有没有开版本历史；一个版本当时的块，不存在时为 `undefined` |
 | `saveVersion(name?)`、`listVersions()`、`openHistory()`、`restoreVersion(id)` | 版本历史：保存版本（可命名）、列出版本（新的在前）、打开历史面板、恢复版本（算一个撤销步骤；文档已经和这个版本相同时返回 `false`）。关闭了版本历史时，异步方法都会 reject |
 | `updateVersion(id, { name?, note?, pinned? })`、`deleteVersion(id)`、`exportVersion(id)` | 管理版本：命名、备注、保留（空字符串清除名称或备注；返回更新后的版本，不存在时为 `undefined`），删除任意版本，把版本导出为 Markdown 文本 |
 | `review` | 把提议的改动显示在正文里，一处一处接受或拒绝，见[审阅改动](#审阅改动) |
@@ -1263,7 +1264,7 @@ await editor.review.show(
 | `takeBack(n?)` | 撤回刚才的决定，默认一次，`n` 是最近几次；重新等人决定 |
 | `setOpen(open)` | 展开，或收起成边上的彩条 |
 | `setLook(look)` | `"after"`：假设全部接受以后的样子；`"before"`：现在的样子；`"diff"`：回到对照。只是看，不算决定 |
-| `goTo(blockId)` | 把“正在看的一处”换成这一段的改动，不滚动；那里没有改动时返回 `false` |
+| `goTo(blockId, scroll?)` | 把“正在看的一处”换成这一段的改动。默认不滚动；`scroll` 是 `true` 时滚过去，还没加进正文的块也到得了（`scrollToBlock` 找不到它）；那里没有改动时返回 `false` |
 | `leave()` | 返回键该做的事：看改前改后时先回到对照；收起；`temporary` 的则结束 |
 | `openRecords(blockId?)`、`closeRecords()` | 修改记录，要有选项 `review.records` |
 | `getState()`、`subscribe(listener)` | `{ open, look, count, index, conflict, decided }`（`decided` 是能撤回几次），没有时为 `null`；手机 app 用它接上返回键 |

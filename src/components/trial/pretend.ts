@@ -36,7 +36,8 @@ interface Message {
 }
 type Part =
 	| { think: string }
-	| { say: string }
+	/** `whole`: not letter by letter. */
+	| { say: string; whole?: boolean }
 	| { call: string; args: unknown };
 
 const textOf = ({ content }: Message) =>
@@ -285,6 +286,19 @@ function next(messages: Message[]): Part[] {
 	if (/connection_check/.test(asked))
 		return calls ? [{ say: "OK" }] : [{ call: "connection_check", args: {} }];
 
+	// Any tool by its name, and what it answers: `工具 list_files {}`.
+	const [, tool, args] =
+		/^(?:工具|tool) (\w+) (\{.*?\})\s*(?:\n\n\[|$)/s.exec(said) ?? [];
+	if (tool)
+		return calls
+			? [
+					{
+						say: `\`\`\`json\n${textOf(since[since.length - 1])}\n\`\`\``,
+						whole: true,
+					},
+				]
+			: [{ call: tool, args: JSON.parse(args) }];
+
 	if (/This is said at mark/.test(said))
 		return atMark(said, marks[0], since, blocks);
 	if (/^Work through the marks/.test(said) || /处理带上的标记/.test(said)) {
@@ -416,6 +430,24 @@ function next(messages: Message[]): Part[] {
 			},
 		];
 	}
+	if (/选几个|several of them/i.test(said)) {
+		if (!calls)
+			return [
+				{
+					call: "ask_user",
+					args: {
+						question: l("要改哪几样？", "What should I work on?"),
+						choices: [
+							l("错字", "Spelling"),
+							l("标点", "Punctuation"),
+							l("语气", "Tone"),
+						],
+						many: true,
+					},
+				},
+			];
+		return [{ say: l("好，就改这些。", "Good, only these.") }];
+	}
 	if (/问我|不确定|ask me/i.test(said)) {
 		if (!calls)
 			return [
@@ -432,7 +464,7 @@ function next(messages: Message[]): Part[] {
 							"语气要正式一点，还是随意一点？",
 							"Should it sound more formal, or more relaxed?",
 						),
-						options: [
+						choices: [
 							l("正式一点", "More formal"),
 							l("随意一点", "More relaxed"),
 						],
@@ -563,8 +595,9 @@ function answer(messages: Message[], signal?: AbortSignal | null): Response {
 					}
 					const thinks = "think" in part;
 					const text = thinks ? part.think : part.say;
-					for (let i = 0; i < text.length; i += 2) {
-						const piece = text.slice(i, i + 2);
+					const step = "whole" in part && part.whole ? text.length : 2;
+					for (let i = 0; i < text.length; i += step) {
+						const piece = text.slice(i, i + step);
 						send(thinks ? { reasoning_content: piece } : { content: piece });
 						await wait(thinks ? 45 : 28, signal);
 					}

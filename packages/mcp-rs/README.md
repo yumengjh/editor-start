@@ -176,7 +176,7 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 | `append_to_document` | 加在末尾，或某个标题下面的末尾 | `blocks.append` |
 | `replace_document` | 整篇重写，要带 `rev`。内容一样的块还是原来的 | `blocks.replaceAll` |
 | `create_document` | 新建。只看得到一个文件夹时可以不写放在哪 | `items.create` |
-| `add_file` | 加一张小图片或小附件，自成一块，最大约 700 KB（base64 以后加上别的不超过一次请求的 1 MB）。**更大的还不支持**：回答 413，说明正在做、什么也没改、人可以在应用里自己加 | `files.add` |
+| `add_file` | 加一张小图片或小附件，自成一块：文字内容（SVG、CSV）用 `text`，别的用 `base64`，两样给一样。最大约 700 KB（base64 以后加上别的不超过一次请求的 1 MB）。**更大的还不支持**：回答 413，说明正在做、什么也没改、人可以在应用里自己加 | `files.add` |
 | `update_documents` | 置顶、只读 | `items.flags` |
 | `move_documents`（有文件夹时） | 换文件夹，两头的规则都要看，按严的算。`new_folder` 是移到一个新建的文件夹：两件事合成一份申请，人同意一次。分成两次的话，新文件夹还在等人同意，没有编号可以移进去 | `items.move` |
 | `trash_documents`、`restore_documents` | 放进、拿出回收站 | `items.trash` |
@@ -185,9 +185,10 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 | `restore_version` | 变回某个版本，可以只变几块 | `history.restore` |
 | `get_requests` | 提的那些怎么样了，一处一处写，带标题。`wait` 等到有变化，最多约 50 秒；`done` 连没有问、直接做的也列 | `blocks.append` |
 | `withdraw_request` | 收回还在等的 | `blocks.append` |
-| `ask_user` | 问人一句，可以给选项 | `blocks.append` |
+| `ask_user` | 问人一句，可以给选项（`choices`），`many` 是可以多选 | `blocks.append` |
 | `request_access` | 想看或想改更多，用文字说 | `blocks.append` |
 
+- **和编辑器里的助手是同一套**：作用在一篇里的工具，名字、说明、参数写在编辑器的 `packages/folio/src/edit/tools.ts`，这里从 `js/tools.json` 取（`tools/mod.rs` 的 `common`），只加 `id`、`rev`、`request_id`。改这些工具要改那一份，再运行 `js/build.mjs`。这里多出来的都是平台级的：跨文档、文件夹、权限和申请。全部对照见[助手的设计](https://github.com/yumengjh/editor-start/blob/main/docs/design/2026-12-26-agent.md#全部工具对照)。
 - **一项一项的参数（`edits`、`versions`、`todos`）长什么样，写在工具说明的第一句。** 有的 agent（omp）在脚本里调用工具，只看得到说明的开头，看不到里面一层的字段，会写成 `op`、`label`、`date`。加新工具时也这样写：第一句说清做什么、关键的参数叫什么。
 - **等人同意才有编号的，回答里写明下一步**：先建了文件夹再想移东西进去的，告诉它收回，改用 `new_folder`。
 - **没有给的**：永久删除、删除历史版本。权限里有这两种（`items.erase`、`history.delete`），但没有工具，丢了就找不回来的事只由人在应用里做。
@@ -308,6 +309,6 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt
 ```
 
-- `js/core.js` 是编辑器核心打成的一个文件，直接编进程序。编辑器改了 Markdown、对比或大纲的写法，或者改了 `js/` 里别的文件，要先构建编辑器，再运行 `node js/build.mjs` 和 `node js/fixture.mjs`，结果一起提交。
+- `js/core.js` 是编辑器核心打成的一个文件，直接编进程序。`js/tools.json` 是和助手共用的工具，从编辑器生成，不手改。编辑器改了 Markdown、对比、大纲的写法或这些工具，或者改了 `js/` 里别的文件，要先构建编辑器，再运行 `node js/build.mjs` 和 `node js/fixture.mjs`，结果一起提交。
 - `tests/fixtures/library.json` 是编辑器自己的同步在真的服务端上留下的，加密格式变了才要重做，见 `make.mjs`。
 - `Cargo.toml` 里让依赖在测试时也优化：QuickJS 不优化要慢很多，长文的测试会碰到 2 秒的限制，时过时不过。

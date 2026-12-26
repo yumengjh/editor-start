@@ -389,6 +389,18 @@
 	flex-wrap: wrap;
 	gap: 8px;
 }
+/* Several can be the answer: those that are chosen, and what sends them. */
+.ya-options > [aria-pressed="true"],
+.ya-options > .ya-options-send {
+	background: var(--fo-primary);
+	color: var(--fo-primary-text);
+}
+.ya-options > .ya-options-send[aria-disabled="true"] {
+	background: var(--fo-active);
+	color: var(--fo-text-2);
+	cursor: default;
+	transform: none;
+}
 
 /* ------------------------------ what came of it --------------------------- */
 

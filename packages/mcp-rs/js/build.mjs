@@ -1,6 +1,7 @@
 /**
  * Bundles the core of the editor into core.js, and the to-dos into todos.js,
- * which `script.rs` has inside.
+ * which `script.rs` has inside; and writes what tools the server has in common
+ * with the assistant in the editor into tools.json, for `src/tools`.
  *
  *     node js/build.mjs [the package of the editor, already built]
  *
@@ -9,7 +10,7 @@
  */
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "vite";
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
@@ -42,3 +43,11 @@ async function bundle(entry, file, name) {
 
 await bundle("entry.js", "core.js", "yueditor");
 await bundle("todos-entry.js", "todos.js", "yueditorTodos");
+
+const { DOCUMENT_TOOLS } = await import(
+	pathToFileURL(`${editor}/dist/edit.js`).href
+);
+await writeFile(
+	here("tools.json"),
+	`${JSON.stringify(DOCUMENT_TOOLS, null, "\t")}\n`,
+);

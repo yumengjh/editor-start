@@ -23,6 +23,8 @@ function emitStyle(): Plugin {
 
 export default defineConfig({
 	plugins: [emitStyle()],
+	// Only the rules for dates and lists; they go into the bundle.
+	resolve: { alias: { "@yumg/yuetodo/tasks": src("../../todo/src/tasks.ts") } },
 	build: {
 		outDir: "dist",
 		lib: {

@@ -17,7 +17,7 @@ mod write;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use serde_json::{json, Map};
 
@@ -252,6 +252,40 @@ fn tool(
     (action, tool)
 }
 
+/// What the assistant in the editor can do in its document as well: said once,
+/// in `packages/folio/src/edit/tools.ts`, and written out by `js/build.mjs`.
+static COMMON: LazyLock<Json> =
+    LazyLock::new(|| serde_json::from_str(include_str!("../../js/tools.json")).unwrap_or_default());
+
+/// Such a tool, with the arguments that only it has here: which document, and
+/// the like. Those that `needs` names have to be given.
+struct Common {
+    about: String,
+    schema: Json,
+}
+
+fn common(name: &str, needs: &[&str], more: Json) -> Common {
+    let known = &COMMON[name];
+    let mut schema = json!({ "properties": known["fields"], "required": known["required"] });
+    if let (Some(fields), Json::Object(more)) = (schema["properties"].as_object_mut(), more) {
+        fields.extend(more);
+    }
+    if let Some(required) = schema["required"].as_array_mut() {
+        required.extend(needs.iter().map(|name| Json::from(*name)));
+    }
+    let about = known["about"].as_str().unwrap_or_default().replace("{rev}", ", with the `rev` from reading");
+    Common { about, schema }
+}
+
+impl Common {
+    /// What is only true here.
+    fn and(mut self, words: &str) -> Self {
+        self.about.push(' ');
+        self.about.push_str(words);
+        self
+    }
+}
+
 /// One that changes something: `adds` nothing but new things, or not.
 fn writing(adds: bool, (action, tool): (Action, Tool<Reader>)) -> (Action, Tool<Reader>) {
     let annotations = if adds { Annotations::ADD } else { Annotations::CHANGE };
@@ -287,11 +321,11 @@ fn id_schema() -> Json {
 }
 
 fn version_schema() -> Json {
-    json!({ "type": "string", "maxLength": 128, "description": "The id of an earlier version of it. Without it: as it is now." })
+    COMMON["get_outline"]["fields"]["version"].clone()
 }
 
 fn why_schema() -> Json {
-    json!({ "type": "string", "minLength": 1, "maxLength": 300, "description": "What it is for, in one short sentence in the language of the user. They see it." })
+    COMMON["update_blocks"]["fields"]["why"].clone()
 }
 
 fn rev_schema() -> Json {
@@ -341,5 +375,42 @@ fn cut(text: &str, most: usize) -> (&str, bool) {
     match text.char_indices().nth(most) {
         Some((at, _)) => (&text[..at], false),
         None => (text, true),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What the assistant can do in its document agents can do here, with the
+    /// same words and arguments.
+    #[test]
+    fn everything_in_common_is_here() {
+        let names = Names { document: "note", documents: "notes", folder: None, todos: Some("To-dos") };
+        let tools = all(names, true);
+        let common = COMMON.as_object().unwrap();
+        assert!(common.len() > 20, "js/tools.json");
+        for (name, known) in common {
+            // Here they go through all documents, and say so.
+            let wide = ["search_{document}", "count_{document}", "list_todos"].contains(&name.as_str());
+            let name = if wide { name.replace("{document}", "{documents}") } else { name.clone() };
+            let name = names.said(&name);
+            let (_, tool) = tools.iter().find(|(_, tool)| tool.name == name).expect(&name);
+            for (field, schema) in known["fields"].as_object().unwrap() {
+                if name == "count_notes" && field == "section" {
+                    continue;
+                }
+                let mut said = schema.clone();
+                if let Some(Json::String(text)) = said.get_mut("description") {
+                    *text = names.said(text);
+                }
+                assert_eq!(tool.input_schema["properties"][field], said, "{name}: {field}");
+            }
+            for field in known["required"].as_array().unwrap() {
+                assert!(tool.input_schema["required"].as_array().unwrap().contains(field), "{name}: {field}");
+            }
+            let first = known["about"].as_str().unwrap().split(['{', '.']).next().unwrap();
+            assert!(wide || tool.description.starts_with(first), "{name}: {}", tool.description);
+        }
     }
 }

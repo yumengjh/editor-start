@@ -21,7 +21,11 @@ const heading = (id: string, text: string, level = 1): DocBlock => ({
 
 describe("model context", () => {
 	it("keeps the prompt stable for the same language and access, with notes treated as data", () => {
-		const options = { language: "中文", readOnly: false };
+		const options = {
+			language: "中文",
+			readOnly: false,
+			today: "2026-12-26",
+		};
 		const prompt = systemPrompt(options);
 		expect(systemPrompt({ ...options })).toBe(prompt);
 		for (const words of [
@@ -33,6 +37,7 @@ describe("model context", () => {
 			"without editing",
 			"中文",
 			"external links",
+			"2026-12-26",
 		])
 			expect(prompt).toContain(words);
 		expect(systemPrompt({ ...options, readOnly: true })).toContain("read-only");

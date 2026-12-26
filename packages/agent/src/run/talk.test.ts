@@ -182,7 +182,7 @@ describe("a conversation", () => {
 		const { talk } = createEditorCore(async (job) => {
 			const ask = job.tools.find(({ name }) => name === "ask_user");
 			heard.push(
-				await ask?.run({ question: "Which?", options: ["x", "y"] }, job.signal),
+				await ask?.run({ question: "Which?", choices: ["x", "y"] }, job.signal),
 			);
 		});
 		talk.send({ text: "ask" });

@@ -50,6 +50,8 @@ export type Step =
 			id: string;
 			text: string;
 			options?: string[];
+			/** More than one of them can be the answer. */
+			many?: boolean;
 			/** What it wants to change as well, as it begins: it is asked for that. */
 			quotes?: string[];
 			answer?: string;

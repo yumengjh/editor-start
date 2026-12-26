@@ -700,7 +700,11 @@ function EditorRoot({
 				store.selectAllBlocks();
 			},
 			saveVersion: (name) => versions.saveVersion(name),
+			get hasVersions() {
+				return hasVersions(store);
+			},
 			listVersions: () => versions.listVersions(),
+			getVersion: (id) => versions.getVersion(id),
 			openHistory: () => versions.openHistory(),
 			restoreVersion: (id) => versions.restoreVersion(id),
 			updateVersion: (id, patch) => versions.updateVersion(id, patch),

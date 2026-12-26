@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use serde_json::json;
 
-use super::{date, described, flag, folders, number, text, texts, tool, Args, Names};
+use super::{date, described, flag, folders, number, text, texts, tool, Args, Names, COMMON};
 use crate::http::{Answer, Tool};
 use crate::policy::{format_date, Action};
 use crate::script::Amount;
@@ -19,6 +19,7 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
     let days = ["created_day", "created_month", "created_year", "updated_day", "updated_month", "updated_year"];
     let folder = names.folder.map(|(one, _)| one);
     let by: Vec<&str> = [names.document].into_iter().chain(folder).chain(days).collect();
+    let both = &COMMON["count_{document}"]["fields"];
     vec![tool(
         names,
         Action::Read,
@@ -28,8 +29,7 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
         json!({ "properties": {
             "ids": { "type": "array", "minItems": 1, "maxItems": 500, "items": { "type": "string", "minLength": 1, "maxLength": 128 }, "description": "Only these {documents}. Without it: all that are not in the trash." },
             "folder": { "type": "string", "maxLength": 128, "description": "Only in the {folder} with this id." },
-            "phrases": { "type": "array", "minItems": 1, "maxItems": 20, "items": { "type": "string", "minLength": 1, "maxLength": 200 }, "description": "Words or phrases to count, in any case: how often each is there, and in how many {documents}." },
-            "whole_words": { "type": "boolean", "default": false, "description": "`cat` is then not found in `category`. It makes no difference for Chinese." },
+            "phrases": both["phrases"], "whole_words": both["whole_words"],
             "by": { "type": "string", "enum": by, "description": format!("Also for each of these, in `groups`. `{}`: those with the most of `phrases` first, or else the longest.", names.document) },
             "utc_offset": { "type": "string", "maxLength": 6, "default": "+00:00", "description": "Where the days of the user begin, for `by`: `+08:00`." },
             "created_after": day("Only what was begun since."),

@@ -12,7 +12,16 @@ import {
 	systemPrompt,
 } from "./context";
 import type { Failure } from "./fetch";
-import type { Event, Job, Proposal, Said, Tool, Working } from "./host";
+import { seesPictures } from "./files";
+import type {
+	Event,
+	Job,
+	Proposal,
+	Said,
+	Tool,
+	Versions,
+	Working,
+} from "./host";
 import { append, type Entry, type Log, toMessages } from "./log";
 import { Proposals } from "./proposals";
 import { createSchedule } from "./schedule";
@@ -124,6 +133,27 @@ const answerOf = ({ steps }: Run) => {
 };
 const short = (text: string, most: number) =>
 	text.length > most ? `${text.slice(0, most)}…` : text;
+
+/** Where the user is, not in UTC. */
+const today = () => {
+	const now = new Date();
+	const two = (n: number) => String(n).padStart(2, "0");
+	return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+};
+
+function versionsOf(editor: AgentEditor): Versions | undefined {
+	if (!editor.hasVersions) return;
+	return {
+		list: async () => (await editor.listVersions?.()) ?? [],
+		blocks: async (id) => (await editor.getVersion?.(id)) ?? null,
+		async save(name, note) {
+			const made = await editor.saveVersion?.(name);
+			if (!made) throw new Error("The version was not saved.");
+			if (note) await editor.updateVersion?.(made.id, { note });
+			return made.id;
+		},
+	};
+}
 
 function chosen(): { id?: string; thinking?: Thinking } {
 	try {
@@ -594,7 +624,11 @@ export function createTalk(options: TalkOptions) {
 				);
 				hold();
 			},
-			ask: (text, choices) => question(work, { text, options: choices }),
+			ask: (text, choices, many) =>
+				question(work, { text, options: choices, ...(many && { many }) }),
+			versions: versionsOf(editor),
+			sees: seesPictures(connection),
+			today,
 			async askFor(text, blocks) {
 				const yes = t("chat.allow");
 				const answer = await question(work, {
@@ -630,7 +664,11 @@ export function createTalk(options: TalkOptions) {
 		const working = engine.work({
 			connection,
 			thinking,
-			system: systemPrompt({ language: editor.locale, readOnly }),
+			system: systemPrompt({
+				language: editor.locale,
+				readOnly,
+				today: today(),
+			}),
 			messages,
 			tools: [...tools, ...(options.tools?.(editor) ?? [])],
 			signal,
@@ -643,7 +681,12 @@ export function createTalk(options: TalkOptions) {
 
 	const question = (
 		{ run, answers }: Active,
-		step: { text: string; options?: string[]; quotes?: string[] },
+		step: {
+			text: string;
+			options?: string[];
+			many?: boolean;
+			quotes?: string[];
+		},
 	) =>
 		new Promise<string>((resolve, reject) => {
 			const id = newId();
@@ -883,7 +926,9 @@ export function createTalk(options: TalkOptions) {
 			if (!block) return;
 			options.onGo?.();
 			editor.review.setOpen(true);
-			editor.scrollToBlock(block, "center");
+			// One that is only proposed is not in the document to scroll to.
+			if (!editor.review.goTo(block, true))
+				editor.scrollToBlock(block, "center");
 		},
 		showMark(id) {
 			const mark = marks.all().find((each) => each.id === id);
@@ -1033,7 +1078,15 @@ const stopped = { failure: "stopped" } as const;
 const WRITES = new Set([
 	"edit_note",
 	"update_blocks",
+	"append_to_note",
+	"replace_note",
+	"add_file",
+	"add_todos",
+	"update_todos",
+	"delete_todos",
 	"offer_versions",
+	"save_version",
+	"restore_version",
 	"list_changes",
 	"withdraw_changes",
 ]);

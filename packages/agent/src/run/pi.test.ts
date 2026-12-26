@@ -92,6 +92,41 @@ function toolEvents(events: Event[]) {
 	);
 }
 
+test("lets a model look at a picture that a tool has, if it can", async () => {
+	const looked = tool(async () => ({
+		text: '{"block":"i"}',
+		said: { key: "filed" },
+		pictures: [{ mime: "image/png", base64: "AAAA" }],
+	}));
+	for (const [name, input_] of [
+		["gpt-4o", ["text", "image"]],
+		["example-chat", ["text"]],
+	] as const) {
+		const { input } = job({
+			tools: [looked],
+			connection: { ...connection, model: name },
+		});
+		const seen: unknown[] = [];
+		const model = fake(
+			calls({ text: "a" }),
+			(context, _options, _state, to) => {
+				seen.push(to?.input, context.messages[context.messages.length - 1]);
+				return fauxAssistantMessage("Seen");
+			},
+		);
+		expect(await work(input, { stream: model.stream }).done).toBeNull();
+		expect(seen).toEqual([
+			input_,
+			expect.objectContaining({
+				content: [
+					{ type: "text", text: '{"block":"i"}' },
+					{ type: "image", data: "AAAA", mimeType: "image/png" },
+				],
+			}),
+		]);
+	}
+});
+
 test("sends the system prompt, history, and tool result before streaming the final answer", async () => {
 	const { events, input } = job({
 		tools: [tool()],

@@ -260,12 +260,12 @@ export class ReviewHost implements ReviewAPI {
 		this.shown?.session.step(-1);
 	}
 
-	goTo(blockId: string) {
+	goTo(blockId: string, scroll = false) {
 		const { session, view } = this.shown ?? {};
 		for (const { key, items } of view?.groups ?? []) {
 			const item = items.find(({ change }) => blockOf(change) === blockId);
 			if (!item) continue;
-			session?.goTo(key, false, { key: item.key, leaves: false });
+			session?.goTo(key, scroll, { key: item.key, leaves: false });
 			return true;
 		}
 		return false;
