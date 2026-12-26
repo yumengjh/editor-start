@@ -1658,7 +1658,7 @@ createEditor("#editor", { plugins: [review] });
 | `panels` | 面板 | 见[面板](#面板) |
 | `slash` | 做一件事的 `/` 菜单项 | `{ id, label, icon, keywords, group, hint, run(editor) }`，也在手机的“＋”面板里。执行时打的 `/…` 已经去掉，光标在原处。插入块的菜单项不写在这里，由块自己的 `slash` 提供 |
 | `inputRules` | 打字时的转换 | 见[输入规则](#输入规则与粘贴) |
-| `keys` | 快捷键 | 见[快捷键](#快捷键) |
+| `keys`、`keyHelp` | 快捷键，和它在帮助里的分组 | 见[快捷键](#快捷键) |
 | `transformPasted(blocks, editor)` | 改将要粘贴的块 | 见[输入规则与粘贴](#输入规则与粘贴) |
 | `onChange(change, editor)` | 每次修改文档后 | 参数和 `onChange` 选项相同 |
 | `setup(editor)` | 每个编辑器一次 | 在第一次显示之前执行，这时 `editor.root` 已经有了；返回的函数在卸载、插件被移除时执行。计时器、事件监听写在这里 |
@@ -1734,7 +1734,7 @@ extendBlock("todo", {
 | `keyboard` | 手机键盘工具栏 | `true`，或 `{ before?, after?, contexts? }`。`contexts` 不写时是 `text`、`selection`、`list`、`block` |
 | `toolbar` | 格式工具栏 | `true`，或 `{ before?, after? }` |
 | `header` | 顶栏 | `true`，或 `{ before?, after? }` |
-| `corner` | 右上角，给打开[侧面板](#一直开着的侧面板)这类按钮。有顶栏时排在顶栏最后；没有顶栏时在格式工具栏的最右端；工具栏也没有、或工具栏在底部时，单独在右上角。没有顶栏、编辑器又窄（≤ 720 px，例如手机）时**不出现**，不然会压住正文，也不进键盘工具栏：宿主自己放一个按钮 | `true` |
+| `corner` | 右上角，给打开[侧面板](#一直开着的侧面板)这类按钮。有顶栏时排在顶栏最后；没有顶栏时在格式工具栏的最右端；工具栏也没有、或工具栏在底部时，单独在右上角。手机这样窄的地方也一样，宿主不用自己再放一个；它不进键盘工具栏。页面在右上角有自己的按钮时，要给它让出位置 | `true` |
 | `inline` | 选中文字时的浮动工具栏 | `true` |
 | `menu` | 手柄菜单 | `true`，菜单里显示 `label`，没有时显示 `title` |
 
@@ -1800,6 +1800,17 @@ keys: {
 ```
 
 修饰键有 `Mod`（苹果设备是 ⌘，其他是 Ctrl）、`Ctrl`、`Meta`、`Alt`、`Shift`，用 `-` 连接，最后是 `KeyboardEvent.key` 的名字，不分大小写。必须和按下的修饰键完全一致。它们在编辑器自己的快捷键之前执行，所以可以替换内置的；返回 `false` 表示这次不处理，交回给编辑器。输入法组字时和只读时不执行。
+
+有 `label` 的默认列在帮助的“通用”里。键比较多的插件用 `keyHelp` 要一个自己的分组，排在 Markdown 之前：先是 `keys` 里有 `label` 的，再是 `items`。`items` 只是说明，不会执行，用来列出插件的卡片、面板自己处理的键：
+
+```ts
+keyHelp: {
+	title: "agent.keys.title", // 文案的键，或直接写字
+	items: [{ keys: "Mod-Enter", label: "agent.keys.now" }], // keys 也可以是几个
+}
+```
+
+`getShortcuts()` 里这一组的 `id` 是 `plugin:` 加插件的名字。按钮的 `title` 和某个快捷键的 `label` 相同时，鼠标停在按钮上会带出那个键，例如“对话  ⌘J”；读屏软件读到的名字不变。
 
 ### 隐藏块
 

@@ -4,7 +4,7 @@ import type { Failure } from "../run/fetch";
 import { checkUrl, detect, type Service, services } from "../run/services";
 import type { Connection } from "../run/types";
 import { drawTitle } from "./history";
-import { drawChoices, showText } from "./menu";
+import { drawChoices, drawSelect, placeList, showText } from "./menu";
 import { type ViewContext, viewOf } from "./view";
 
 const OWN = "custom";
@@ -91,33 +91,31 @@ export function drawConnect(
 
 	/* -------------------------------- service -------------------------------- */
 
-	const service = make("select", "ya-input ya-select");
-	const choice = (value: string, text: string) => {
-		const option = make("option", "", text);
-		option.value = value;
-		return option;
-	};
-	const none = choice("", t("agent.chat.pickService"));
-	none.disabled = true;
-	service.append(
-		none,
-		...services.map((each) =>
-			choice(
-				each.id,
-				each.direct === "no"
-					? t("agent.chat.notDirect", { service: each.name })
-					: each.name,
-			),
-		),
-		choice(OWN, t("agent.chat.own")),
-	);
-	service.value = edit?.service ?? "";
+	const service = drawSelect({
+		label: t("agent.chat.serviceLabel"),
+		place: t("agent.chat.pickService"),
+		options: [
+			...services.map((each) => ({
+				value: each.id,
+				label:
+					each.direct === "no"
+						? t("agent.chat.notDirect", { service: each.name })
+						: each.name,
+			})),
+			{ value: OWN, label: t("agent.chat.own") },
+		],
+		value: edit?.service ?? "",
+		onChange() {
+			model.value = "";
+			changed();
+		},
+	});
 	const serviceNote = make("p", "ya-note-line");
 	const serviceLine = make(
 		"div",
 		"ya-line",
-		drawLine(t("agent.chat.serviceLabel"), service, `${id}-service`),
-		make("div", "ya-with", service, makeIcon(icons.unfold)),
+		drawLine(t("agent.chat.serviceLabel"), service.field, `${id}-service`),
+		service.element,
 		serviceNote,
 	);
 
@@ -130,11 +128,15 @@ export function drawConnect(
 	url.placeholder = "https://…/v1";
 	url.value = edit?.service === OWN ? edit.url : "";
 	const urlNote = make("p", "ya-note-line");
-	const format = make("select", "ya-input ya-select");
-	format.append(
-		...FORMATS.map((each) => choice(each, t(`agent.chat.format.${each}`))),
-	);
-	format.value = edit?.format ?? "openai";
+	const format = drawSelect({
+		label: t("agent.chat.formatLabel"),
+		options: FORMATS.map((each) => ({
+			value: each,
+			label: t(`agent.chat.format.${each}`),
+		})),
+		value: edit?.format ?? "openai",
+		onChange: () => changed(),
+	});
 	const own = make(
 		"div",
 		"ya-own",
@@ -148,8 +150,8 @@ export function drawConnect(
 		make(
 			"div",
 			"ya-line",
-			drawLine(t("agent.chat.formatLabel"), format, `${id}-format`),
-			make("div", "ya-with", format, makeIcon(icons.unfold)),
+			drawLine(t("agent.chat.formatLabel"), format.field, `${id}-format`),
+			format.element,
 		),
 	);
 
@@ -180,9 +182,14 @@ export function drawConnect(
 			.filter((name) => name.toLowerCase().includes(typed))
 			.slice(0, MOST_MODELS);
 		list.show(
-			shown.map((name) => ({ id: name, label: name })),
+			shown.map((name) => ({
+				id: name,
+				label: name,
+				on: name === model.value.trim(),
+			})),
 			shown.indexOf(model.value.trim()),
 		);
+		if (list.isOpen) placeList(list.element, model);
 	};
 	const modelLine = make(
 		"div",
@@ -422,12 +429,7 @@ export function drawConnect(
 		}
 		changed();
 	});
-	service.addEventListener("change", () => {
-		model.value = "";
-		changed();
-	});
 	url.addEventListener("input", changed);
-	format.addEventListener("change", changed);
 	model.addEventListener("input", () => {
 		if (failure === "model") failure = null;
 	});
@@ -455,6 +457,8 @@ export function drawConnect(
 			window.clearTimeout(timer);
 			window.clearTimeout(sure);
 			list.destroy();
+			service.destroy();
+			format.destroy();
 			root.remove();
 		},
 	};

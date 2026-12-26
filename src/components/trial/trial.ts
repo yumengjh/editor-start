@@ -136,7 +136,7 @@ const PAGE = `<div data-part="list" class="ui-screen trial-list">
 	<div class="trial-page" data-part="page"></div>
 	<div class="ui-layer">
 		<div class="ui-top-left"><div class="ui-glass ui-round"><button type="button" class="ui-btn" data-part="back" aria-label="返回"></button></div></div>
-		<div class="ui-top-right"><div class="ui-glass ui-round" data-part="mark-place" hidden><button type="button" class="ui-btn" data-part="mark" aria-label="标记" aria-pressed="false"></button></div><div class="ui-glass ui-round" data-part="talk-place" hidden><button type="button" class="ui-btn" data-part="talk" aria-label="对话" aria-pressed="false"></button></div><div class="ui-glass ui-round"><button type="button" class="ui-btn" data-part="more" aria-label="更多" aria-expanded="false"></button></div></div>
+		<div class="ui-top-right"><div class="ui-glass ui-round" data-part="mark-place" hidden><button type="button" class="ui-btn" data-part="mark" aria-label="标记" aria-pressed="false"></button></div><div class="ui-glass ui-round"><button type="button" class="ui-btn" data-part="more" aria-label="更多" aria-expanded="false"></button></div></div>
 	</div>
 </div>
 <div class="ui-toast-place" aria-live="polite"><div class="ui-toast" data-part="toast"></div></div>`;
@@ -176,6 +176,9 @@ export function startTrial(host: HTMLElement): () => void {
 	const part = (name: string) =>
 		host.querySelector<HTMLElement>(`[data-part="${name}"]`) as HTMLElement;
 	const page = part("page");
+	/** What opens over all: a panel that floats is beside the page, not in it. */
+	const over = element("div", "trial-over");
+	document.body.append(over);
 	const root = document.documentElement;
 	const theme = () =>
 		root.dataset.theme === "light" || root.dataset.theme === "dark"
@@ -332,17 +335,40 @@ export function startTrial(host: HTMLElement): () => void {
 		page.replaceChildren();
 	}
 
+	/* The window may become a phone's while a note is open. */
+	const hovers = matchMedia("(hover: hover)");
+	const isWide = () => hovers.matches && window.innerWidth >= 700;
+	let fits: boolean | null = null;
+	/** The toolbar has the button to mark; without one the page has it. */
+	function fit() {
+		const marking = Boolean(open && isToMark(open));
+		const wide = isWide();
+		part("mark-place").hidden = !marking || wide;
+		if (marking && wide !== fits) editor?.update({ toolbar: wide });
+		fits = wide;
+	}
+
+	const reviewOf = (state: Open) => ({
+		own,
+		cards,
+		records: {
+			list: async () => state.records,
+			add: async (more: ReviewRecord[]) => {
+				state.records = [...state.records, ...more];
+			},
+			remove: async (ids: string[]) => {
+				state.records = state.records.filter(({ id }) => !ids.includes(id));
+			},
+		},
+	});
+
 	function show(state: Open) {
 		close();
 		open = state;
 		const place = element("div");
 		page.replaceChildren(place);
-		const wide = matchMedia("(hover: hover) and (min-width: 700px)").matches;
+		const wide = isWide();
 		const marking = isToMark(state);
-		// The toolbar has the button already.
-		part("mark-place").hidden = !marking || wide;
-		part("talk-place").hidden = !marking || wide;
-		part("talk").setAttribute("aria-pressed", "false");
 		part("mark").setAttribute("aria-pressed", "false");
 		editor = createEditor(place, {
 			locale: "zh",
@@ -350,32 +376,20 @@ export function startTrial(host: HTMLElement): () => void {
 			skin: floatGlass,
 			header: false,
 			statusbar: false,
-			toolbar: marking && wide ? undefined : false,
+			toolbar: marking && wide,
 			plugins: marking ? [agent] : undefined,
 			versions: false,
 			touchZoom: false,
-			onSide: (width) => host.style.setProperty("--trial-side", `${width}px`),
+			onSide(width) {
+				for (const each of [host, over])
+					each.style.setProperty("--trial-side", `${width}px`);
+			},
 			settings: { outline: false, width: "narrow" },
 			defaultBlocks: state.blocks,
-			review: marking
-				? undefined
-				: {
-						own,
-						cards,
-						records: {
-							list: async () => state.records,
-							add: async (more) => {
-								state.records = [...state.records, ...more];
-							},
-							remove: async (ids) => {
-								state.records = state.records.filter(
-									({ id }) => !ids.includes(id),
-								);
-							},
-						},
-					},
+			review: reviewOf(state),
 		});
-		if (marking) return;
+		fit();
+		if (marking && !dueOf(state).length) return;
 		editor.review.show(dueOf(state), {
 			open: how === "open" || (how === "auto" && wide),
 			look: "auto",
@@ -400,7 +414,7 @@ export function startTrial(host: HTMLElement): () => void {
 		const due = dueOf(open).flatMap(({ changes }) => changes);
 		const next = nextAct(editor.getBlocks(), due, page);
 		if (!next) return null;
-		const { by } = open.note.asks[0];
+		const by = open.note.asks[0]?.by ?? "另一个 AI";
 		open.asked.push({ id: newId(), by, changes: next.changes });
 		editor.review.show(dueOf(open), { onDecide: decide });
 		return next.said;
@@ -441,9 +455,12 @@ export function startTrial(host: HTMLElement): () => void {
 		if (!editor || !open) return;
 		const now = editor;
 		const state = open;
-		const shown = now.review.getState()?.open;
-		const none = !countsOf(state).due;
-		let items: (Item | null)[] = [
+		const review = now.review.getState();
+		const shown = review?.open;
+		// Also those of the AI beside the text, which are not in `state`.
+		const none = !review?.count;
+		const marking = isToMark(state);
+		const items: (Item | null)[] = [
 			[
 				shown ? "收起改动" : "显示改动",
 				"copy",
@@ -461,47 +478,37 @@ export function startTrial(host: HTMLElement): () => void {
 				() => {
 					cards = cards === "all" ? "current" : "all";
 					save(KEYS.cards, cards);
-					show(state);
+					now.update({ review: reviewOf(state) });
 				},
 			]);
-		items.push(
-			["撤销", "restore", () => now.undo(), !now.store.state.canUndo],
-			null,
-			["模拟 AI 改一处", "bell", actOnce],
-		);
+		const lines = agent.getLines() === "all" ? "current" : "all";
+		if (marking && window.innerWidth >= 1000)
+			items.push([
+				lines === "all" ? "显示全部连线" : "只显示点开的连线",
+				"read",
+				() => {
+					agent.setLines(lines);
+					save(KEYS.lines, lines);
+				},
+			]);
+		items.push(["撤销", "restore", () => now.undo(), !now.store.state.canUndo]);
+		if (hovers.matches)
+			items.push(["快捷键", "keyboard", () => now.openHelp()]);
+		items.push(null, ["模拟 AI 改一处", "bell", actOnce]);
 		if (state.note.since)
 			items.push([
-				"模拟我后来又改了",
+				marking ? "模拟别处改了前两段" : "模拟我后来又改了",
 				"edit",
-				() => changeSince(),
-				state.since || none,
+				() =>
+					changeSince(
+						marking ? "改了前两段：看看标在那里的还在不在" : undefined,
+					),
+				state.since || (none && !marking),
 			]);
 		items.push(
 			["模拟 AI 连着改几处", "history", () => actOften()],
 			["这一篇重新来", "sync", () => startAgain(state)],
 		);
-		const lines = agent.getLines() === "all" ? "current" : "all";
-		if (isToMark(state))
-			items = [
-				["撤销", "restore", () => now.undo(), !now.store.state.canUndo],
-				null,
-				[
-					"模拟别处改了前两段",
-					"edit",
-					() => changeSince("改了前两段：看看标在那里的还在不在"),
-					state.since,
-				],
-				[
-					lines === "all" ? "显示全部连线" : "只显示点开的连线",
-					"read",
-					() => {
-						agent.setLines(lines);
-						save(KEYS.lines, lines);
-					},
-					window.innerWidth < 1000,
-				],
-				["这一篇重新来", "sync", () => startAgain(state)],
-			];
 
 		const scrim = element("div", "scrim");
 		const box = element("div", "ui-glass ui-popover ui-menu");
@@ -509,6 +516,7 @@ export function startTrial(host: HTMLElement): () => void {
 		const shut = () => {
 			part("more").setAttribute("aria-expanded", "false");
 			delete box.dataset.open;
+			window.removeEventListener("keydown", onKey, true);
 			scrim.style.pointerEvents = "none";
 			window.setTimeout(() => scrim.remove(), 220);
 		};
@@ -534,16 +542,21 @@ export function startTrial(host: HTMLElement): () => void {
 		scrim.addEventListener("click", (e) => {
 			if (e.target === scrim) shut();
 		});
-		scrim.addEventListener("keydown", (e) => {
+		// Of the window: also before the focus is in it.
+		const onKey = (e: KeyboardEvent) => {
 			if (e.key !== "Escape") return;
+			e.preventDefault();
+			e.stopPropagation();
 			shut();
 			part("more").focus({ preventScroll: true });
-		});
-		host.append(scrim);
+		};
+		window.addEventListener("keydown", onKey, true);
+		over.append(scrim);
 		part("more").setAttribute("aria-expanded", "true");
 		// Two frames, for the way it opens to begin from closed.
 		requestAnimationFrame(() =>
 			requestAnimationFrame(() => {
+				if (scrim.style.pointerEvents) return;
 				box.dataset.open = "";
 				box
 					.querySelector<HTMLElement>("button:not(:disabled)")
@@ -553,8 +566,8 @@ export function startTrial(host: HTMLElement): () => void {
 	}
 
 	function help() {
-		const over = element("div", "ui-overlay");
-		over.dataset.modal = "";
+		const layer = element("div", "ui-overlay");
+		layer.dataset.modal = "";
 		const place = element("div", "ui-overlay-place");
 		const sheet = element("div", "ui-glass ui-sheet");
 		sheet.setAttribute("role", "dialog");
@@ -576,17 +589,17 @@ export function startTrial(host: HTMLElement): () => void {
 		sheet.append(head, list, element("p", "review-help-note", LOOKS_NOTE));
 		place.append(sheet);
 		const backdrop = element("div", "ui-backdrop");
-		over.append(backdrop, place);
+		layer.append(backdrop, place);
 		const end = () => {
-			over.remove();
+			layer.remove();
 			part("more").focus({ preventScroll: true });
 		};
 		backdrop.addEventListener("click", end);
 		shut.addEventListener("click", end);
-		over.addEventListener("keydown", (e) => {
+		layer.addEventListener("keydown", (e) => {
 			if (e.key === "Escape") end();
 		});
-		host.append(over);
+		over.append(layer);
 		sheet.focus({ preventScroll: true });
 	}
 
@@ -608,13 +621,7 @@ export function startTrial(host: HTMLElement): () => void {
 	// The words that are selected stay so, and the keyboard stays up.
 	part("mark").addEventListener("mousedown", (e) => e.preventDefault());
 	part("mark").addEventListener("click", () => editor && agent.mark(editor));
-	part("talk").innerHTML = agentIcons.chat;
-	part("talk").addEventListener("mousedown", (e) => e.preventDefault());
-	part("talk").addEventListener("click", () => {
-		if (editor) agent.toggleChat(editor);
-	});
 	const offMarks = agent.subscribe((on) => {
-		part("talk").setAttribute("aria-pressed", String(agent.isChatOpen(on)));
 		part("mark").setAttribute("aria-pressed", String(agent.isPicking(on)));
 	});
 	part("back").addEventListener("click", () => {
@@ -627,15 +634,20 @@ export function startTrial(host: HTMLElement): () => void {
 		drawList();
 		toast("都放回去了");
 	});
+	window.addEventListener("resize", fit);
+	hovers.addEventListener("change", fit);
 	window.addEventListener("hashchange", go);
 	go();
 
 	return () => {
 		window.removeEventListener("hashchange", go);
+		window.removeEventListener("resize", fit);
+		hovers.removeEventListener("change", fit);
 		clearTimeout(hiding);
 		close();
 		offMarks();
 		stopPretending();
 		host.replaceChildren();
+		over.remove();
 	};
 }

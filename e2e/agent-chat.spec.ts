@@ -14,7 +14,7 @@ async function open(page: Page) {
 	await block(page, 0).waitFor();
 	// Outside the editor on a phone, in its corner elsewhere.
 	await page
-		.locator('[data-part="talk"]:visible, [data-item="agentChat"]:visible')
+		.locator('[data-item="agentChat"]:visible')
 		.click();
 	await field(page).waitFor();
 }

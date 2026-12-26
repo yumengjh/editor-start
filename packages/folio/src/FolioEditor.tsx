@@ -988,7 +988,10 @@ function EditorRoot({
 						onHelp={() => setHelp(true)}
 					/>
 				) : (
-					<Corner toolbar={toolbarItems} />
+					<Corner
+						toolbar={toolbarItems}
+						alone={!toolbarItems.length || keyboardBar.replaces}
+					/>
 				)}
 				<Body toolbarItems={keyboardBar.replaces ? [] : toolbarItems} />
 				{props.statusbar !== false ? (

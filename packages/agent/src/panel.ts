@@ -82,10 +82,16 @@ export class Conversation {
 			title: "agent.chat.title",
 			onClose: () => session.tell(),
 			from: () => editor.root?.querySelector(`[data-item="${BUTTON}"]`) ?? null,
-			header: (element) =>
-				this.draw(element, ({ drawChatHeader }, context) =>
+			header: (element) => {
+				const stop = this.draw(element, ({ drawChatHeader }, context) =>
 					drawChatHeader(element, context),
-				),
+				);
+				element.addEventListener("keydown", this.onKey);
+				return () => {
+					element.removeEventListener("keydown", this.onKey);
+					stop();
+				};
+			},
 			render: (element) => {
 				const stop = this.draw(element, ({ drawChat }, context) => {
 					const chat = drawChat(element, context);
@@ -93,22 +99,46 @@ export class Conversation {
 					this.wanted = false;
 					return chat;
 				});
-				// The document's own shortcut does not reach into the panel.
-				const onKey = (event: KeyboardEvent) => {
-					if (event.key.toLowerCase() !== "j" || event.altKey || event.shiftKey)
-						return;
-					if (!(event.metaKey || event.ctrlKey) || event.isComposing) return;
-					event.preventDefault();
-					event.stopPropagation();
-					editor.closeSide();
-				};
-				element.addEventListener("keydown", onKey);
+				element.addEventListener("keydown", this.onKey);
 				return () => {
-					element.removeEventListener("keydown", onKey);
+					element.removeEventListener("keydown", this.onKey);
 					stop();
 				};
 			},
 		};
+	}
+
+	/** The document's shortcuts do not reach into the panel: the same ones. */
+	private readonly onKey = (event: KeyboardEvent) => {
+		const { metaKey, ctrlKey, altKey, shiftKey } = event;
+		if (!(metaKey || ctrlKey) || shiftKey || event.isComposing) return;
+		const key = event.key.toLowerCase();
+		const { session } = this;
+		if (key === "j" && !altKey) session.editor.closeSide();
+		else if (key === "." && !altKey) this.stop(true);
+		else if (altKey && key === "arrowdown") session.step(1);
+		else if (altKey && key === "arrowup") session.step(-1);
+		else return;
+		event.preventDefault();
+		event.stopPropagation();
+	};
+
+	/**
+	 * Stops what one looks at: in the panel (`here`) the conversation, else the
+	 * open card; and where that is at rest, everything that is at work.
+	 */
+	stop(here = false): boolean {
+		const talk = this.host?.talk;
+		if (!talk) return false;
+		const work = talk
+			.runs()
+			.filter(({ state }) => state === "running" || state === "waiting");
+		const open = this.session.open?.id;
+		const mine = here
+			? work.find(({ where }) => where === "side")
+			: work.find((run) => run.id === (open && talk.worksOn(open)?.id));
+		for (const { id } of mine ? [mine] : work) talk.stop(id);
+		return work.length > 0;
 	}
 
 	get isOpen() {

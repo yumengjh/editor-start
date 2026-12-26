@@ -24,6 +24,8 @@ import { matchesKey } from "./keys";
 interface Shortcut {
 	keys: string;
 	label?: string;
+	/** The plugin, if it has a part of its own in the help. */
+	in?: string;
 	run: KeyCommand;
 }
 
@@ -36,6 +38,12 @@ export interface Extras {
 	slash: readonly SlashItem[];
 	rules: readonly InputRule[];
 	shortcuts: readonly Shortcut[];
+	/** Parts of the help, by the plugin they are of. */
+	keyHelp: readonly {
+		plugin: string;
+		title: string;
+		items: readonly { keys: string | string[]; label: string }[];
+	}[];
 }
 
 /** One plugin's looks and items: made once, so that nothing is mounted anew. */
@@ -105,8 +113,13 @@ export function gather(plugins: readonly FolioPlugin[]): Extras {
 			Object.entries(plugin.keys ?? {}).map(([keys, command]) =>
 				typeof command === "function"
 					? { keys, run: command }
-					: { keys, ...command },
+					: { keys, in: plugin.keyHelp && plugin.name, ...command },
 			),
+		),
+		keyHelp: plugins.flatMap(({ name, keyHelp }) =>
+			keyHelp
+				? { plugin: name, title: keyHelp.title, items: keyHelp.items ?? [] }
+				: [],
 		),
 	};
 }

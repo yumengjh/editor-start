@@ -16,6 +16,7 @@ import type { PluginButton } from "./plugin";
 import { applyRules, gather, transformPasted } from "./ui/plugins/extras";
 import { keyLabel, matchesKey } from "./ui/plugins/keys";
 import { placeItems } from "./ui/plugins/place";
+import { shortcutGroups } from "./ui/shortcuts";
 
 const undo: (() => void)[] = [];
 afterEach(() => {
@@ -267,7 +268,44 @@ describe("shortcuts of plugins", () => {
 	});
 	it("are written as the system does", () => {
 		expect(keyLabel("Mod-Shift-d", true)).toBe("⌘ ⇧ D");
-		expect(keyLabel("Mod-Alt-Enter", false)).toBe("Ctrl Alt Enter");
+		expect(keyLabel("Mod-Alt-Enter", false)).toBe("Ctrl Alt ↵");
+		expect(keyLabel("Mod-.", true)).toBe("⌘ .");
+	});
+	it("are among the editor's, or in a part of their own", () => {
+		const run = () => true;
+		const groups = shortcutGroups({
+			t: (key) => key,
+			mac: true,
+			extras: gather([
+				{ name: "a", keys: { "Mod-1": { label: "One", run }, "Mod-2": run } },
+				{
+					name: "b",
+					keys: { "Mod-3": { label: "Three", run } },
+					keyHelp: {
+						title: "Mine",
+						items: [{ keys: ["Enter", "Shift-Enter"], label: "In a card" }],
+					},
+				},
+			]),
+			modes: ["wysiwyg"],
+			saves: false,
+			versions: false,
+			keys: true,
+			slash: true,
+			typing: true,
+		});
+		const itemsOf = (id: string) => groups.find((g) => g.id === id)?.items;
+		expect(itemsOf("general")).toContainEqual({ keys: "⌘ 1", label: "One" });
+		expect(JSON.stringify(itemsOf("general"))).not.toContain("Three");
+		expect(groups.find(({ id }) => id === "plugin:b")).toEqual({
+			id: "plugin:b",
+			title: "Mine",
+			items: [
+				{ keys: "⌘ 3", label: "Three" },
+				{ keys: "↵ / ⇧ ↵", label: "In a card" },
+			],
+		});
+		expect(groups.at(-1)?.id).toBe("markdown");
 	});
 });
 

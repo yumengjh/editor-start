@@ -3754,18 +3754,19 @@
 	);
 	gap: 0;
 	box-sizing: border-box;
-	height: 44px;
+	/* As large as `.ui-round`, beside which it is. */
+	height: 50px;
 	padding: 3px;
-	border-radius: 22px;
+	border-radius: 25px;
 	background: var(--ui-glass);
 	box-shadow: var(--fg-island);
 	-webkit-backdrop-filter: var(--ui-blur);
 	backdrop-filter: var(--ui-blur);
 }
-.folio[data-skin="float-glass"] > .fo-corner .fo-icon-btn {
-	min-width: 38px;
-	height: 38px;
-	border-radius: 19px;
+.folio[data-skin="float-glass"][data-skin] > .fo-corner .fo-icon-btn {
+	min-width: 44px;
+	height: 44px;
+	border-radius: 22px;
 }
 /* The plain look keeps them apart by a padding, this one by where it ends. */
 .folio[data-skin="float-glass"][data-toolbar]:not(
@@ -3783,16 +3784,7 @@
 .folio[data-skin="float-glass"][data-toolbar="top"]:not([data-layout="compact"])
 	> .fo-corner
 	+ .fo-format-toolbar {
-	--tools-side: calc(var(--fo-side, 0px) + 14px + var(--fo-corner, 1) * 38px);
-}
-@container folio (max-width: 720px) {
-	.folio[data-skin="float-glass"][data-toolbar="top"]:not(
-			[data-layout="compact"]
-		)
-		> .fo-corner
-		+ .fo-format-toolbar {
-		--tools-side: var(--fo-side, 0px);
-	}
+	--tools-side: calc(var(--fo-side, 0px) + 14px + var(--fo-corner, 1) * 44px);
 }
 @media (prefers-reduced-motion: reduce) {
 	:is(.folio, .folio-layer)[data-skin="float-glass"][data-skin]

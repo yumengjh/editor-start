@@ -742,6 +742,8 @@ export class ReviewSession {
 			if (this.entered !== store.state.activeId) this.entered = null;
 			this.letGoSoon();
 		});
+		// The caret may have left just before this one took over.
+		this.letGoSoon();
 	}
 
 	/** What nobody has decided on yet, for the one that goes on with it. */
@@ -894,7 +896,13 @@ export class ReviewSession {
 		const now = this.store.state.blocks;
 		this.last = now;
 		if (now !== was) this.layout = this.layout.follow(now);
-		if (!this.base || now === was) return;
+		if (!this.base) {
+			// Nothing is marked any more. What was until now would else be shown as
+			// written by the user, and could not be decided on.
+			if (this.own.changes.length) this.own = { ...this.own, changes: [] };
+			return;
+		}
+		if (now === was) return;
 		const undoing = origin === "undo" || origin === "redo";
 		const known = undoing ? this.bases.get(now) : undefined;
 		const written = undoing || origin === "edit" || origin === "source";
@@ -2213,6 +2221,8 @@ export class ReviewSession {
 		this.look = "diff";
 		this.update();
 		if (back && this.open) this.show();
+		// It may have been accepted with the caret in it, and nothing written.
+		this.letGoSoon();
 	}
 
 	/** Returns the groups that have to stay as they were decided. */

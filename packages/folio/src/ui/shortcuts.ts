@@ -13,7 +13,9 @@ export interface ShortcutGroup {
 		| "code"
 		| "table"
 		| "general"
-		| "markdown";
+		| "markdown"
+		/** Of a plugin, by its name. */
+		| `plugin:${string}`;
 	title: string;
 	/** `keys` is ready to be shown: "⌘ ⇧ X", or what is typed ("## "). */
 	items: Array<{ keys: string; label: string }>;
@@ -53,6 +55,13 @@ export function shortcutGroups({
 	const mod = mac ? "⌘" : "Ctrl";
 	const alt = mac ? "⌥" : "Alt";
 	const only = (shown: boolean, ...row: Row): Row[] => (shown ? [row] : []);
+	const ofPlugin = (name: string | undefined) =>
+		extras.shortcuts.flatMap(({ keys, label, in: own }) =>
+			only(Boolean(label) && own === name, keyLabel(keys, mac), label ?? ""),
+		);
+	const titles = new Map(
+		extras.keyHelp.map(({ plugin, title }) => [`plugin:${plugin}`, title]),
+	);
 	const groups: Array<[ShortcutGroup["id"], Row[]]> = [
 		[
 			"format",
@@ -125,11 +134,24 @@ export function shortcutGroups({
 				...only(versions, `${alt} ↑ / ↓`, "help.changes"),
 				...only(versions, `${mod} ↵ / ⌫`, "help.decide"),
 				...only(keys, `${mod} /`, "help.title"),
-				...extras.shortcuts.flatMap(({ keys, label }) =>
-					only(Boolean(label), keyLabel(keys, mac), label ?? ""),
-				),
+				...ofPlugin(undefined),
 			],
 		],
+		...extras.keyHelp.map(({ plugin, items }): [ShortcutGroup["id"], Row[]] => [
+			`plugin:${plugin}`,
+			[
+				...ofPlugin(plugin),
+				...items.map(
+					({ keys, label }): Row => [
+						[keys]
+							.flat()
+							.map((each) => keyLabel(each, mac))
+							.join(" / "),
+						label,
+					],
+				),
+			],
+		]),
 		[
 			"markdown",
 			typing
@@ -154,7 +176,7 @@ export function shortcutGroups({
 		.filter(([, rows]) => rows.length)
 		.map(([id, rows]) => ({
 			id,
-			title: t(`help.groups.${id}`),
+			title: t(titles.get(id) ?? `help.groups.${id}`),
 			items: rows.map(([keys, label]) => ({ keys, label: t(label) })),
 		}));
 }

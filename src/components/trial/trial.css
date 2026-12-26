@@ -22,7 +22,7 @@
 .trial .folio[data-skin] .fo-workspace {
 	font-size: 17px;
 }
-.trial .ui-sheet {
+.trial-over .ui-sheet {
 	max-width: 420px;
 }
 .trial .ui-scroll {
@@ -87,11 +87,15 @@
 	text-align: center;
 	font: 15px / 1.5 var(--ui-font);
 }
-/* On a phone; elsewhere the toolbar has it. */
 .trial .ui-top-right {
 	gap: 10px;
 	/* A docked panel takes the place: these make way, as the text does. */
 	right: calc(12px + var(--trial-side, 0px));
+}
+/* On a phone; elsewhere the toolbar has it. Between it and what is at the end is
+   the editor's own button, which opens the conversation. */
+.trial [data-part="mark-place"] {
+	margin-right: 60px;
 }
 .trial [data-part="mark"] svg {
 	width: 24px;
@@ -101,36 +105,34 @@
 	background: var(--ui-tint);
 	color: var(--ui-accent);
 }
-.trial .scrim {
+/* Over what the editor has open, a panel that floats as well. */
+.trial-over .scrim {
 	position: fixed;
 	inset: 0;
-	z-index: 20;
+	z-index: 1500;
 }
-.trial .scrim .ui-menu {
+.trial-over .scrim .ui-menu {
 	position: absolute;
 	top: 70px;
-	right: 12px;
+	/* Below its button, which made way for a docked panel. */
+	right: calc(12px + var(--trial-side, 0px));
 	transform-origin: calc(100% - 25px) -10px;
 }
-/* In the middle of the page's own buttons, which are 50px high. */
-.trial .folio[data-skin] > .fo-corner {
-	margin-top: 3px;
-}
 /* What the three ways to see changes are. */
-.trial .review-help {
+.trial-over .review-help {
 	display: grid;
 	gap: 14px;
 	margin: 8px 0 0;
 }
-.trial .review-help dt {
+.trial-over .review-help dt {
 	font-weight: var(--ui-strong);
 }
-.trial .review-help dd {
+.trial-over .review-help dd {
 	margin: 2px 0 0;
 	color: var(--ui-soft);
 	line-height: 1.5;
 }
-.trial .review-help-note {
+.trial-over .review-help-note {
 	margin: 16px 0 0;
 	padding-top: 14px;
 	border-top: 1px solid var(--ui-line);

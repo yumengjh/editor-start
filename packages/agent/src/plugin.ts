@@ -379,6 +379,51 @@ export class Session {
 		void chat.say({ at: open.id, text });
 	}
 
+	/**
+	 * Opens the mark after the open one, or after the caret, in the order of the
+	 * text and round and round; `by` -1: the one before. False: there is none.
+	 */
+	step(by: 1 | -1): boolean {
+		const { editor, list, open } = this;
+		const order = new Map(editor.getBlocks().map(({ id }, i) => [id, i]));
+		const all = list.marks
+			.map((mark) => {
+				const part = mark.parts.find(({ lost }) => !lost) ?? mark.parts[0];
+				return {
+					mark,
+					block: part.block,
+					line: order.get(part.block) ?? order.size,
+					from: part.kind === "text" ? part.from : 0,
+				};
+			})
+			.sort(
+				(a, b) => a.line - b.line || a.from - b.from || a.mark.no - b.mark.no,
+			);
+		if (!all.length) return false;
+		const now = all.findIndex(({ mark }) => mark.id === open?.id);
+		let next = now + by;
+		if (now < 0) {
+			const caret = document.activeElement?.closest("[data-block-id]");
+			const line =
+				order.get(caret?.getAttribute("data-block-id") ?? "") ??
+				(by > 0 ? -1 : order.size);
+			const after = all.findIndex((each) => each.line >= line);
+			next = by > 0 ? after : (after < 0 ? all.length : after) - 1;
+			if (by > 0 && after < 0) next = 0;
+		}
+		const { mark, block } = all[(next + all.length) % all.length];
+		if (!this.inSight(block)) editor.scrollToBlock(block, "center");
+		this.openMark(mark.id);
+		return true;
+	}
+
+	private inSight(block: string) {
+		const box = this.editor.root
+			?.querySelector(`.fo-blk[data-block-id="${CSS.escape(block)}"]`)
+			?.getBoundingClientRect();
+		return Boolean(box && box.top >= 80 && box.top < window.innerHeight * 0.75);
+	}
+
 	/** Without a word about it: for the host. The card's button says so. */
 	remove(id: string) {
 		this.keepWords();
@@ -615,6 +660,8 @@ export function createAgent(options: AgentOptions = {}) {
 	const listeners = new Set<(editor: AgentEditor) => void>();
 	const sessionOf = (editor: AgentEditor) => sessions.get(editor.store);
 	const press = (editor: AgentEditor) => sessionOf(editor)?.press();
+	const step = (by: 1 | -1) => (editor: AgentEditor) =>
+		sessionOf(editor)?.step(by) ?? false;
 	const hasChat = options.chat !== false;
 	const talk = (editor: AgentEditor) => sessionOf(editor)?.chat?.toggle();
 	const isPicking = (editor: AgentEditor) =>
@@ -672,9 +719,35 @@ export function createAgent(options: AgentOptions = {}) {
 				label: "agent.mark",
 				run: (editor: AgentEditor) => press(editor),
 			},
+			"Mod-Alt-ArrowDown": { label: "agent.keys.next", run: step(1) },
+			"Mod-Alt-ArrowUp": { label: "agent.keys.previous", run: step(-1) },
 			...(hasChat && {
 				"Mod-j": { label: "agent.chat.title", run: talk },
+				"Mod-.": {
+					label: "agent.keys.stop",
+					run: (editor: AgentEditor) =>
+						sessionOf(editor)?.chat?.stop() ?? false,
+				},
 			}),
+		},
+		// What a card and the conversation take themselves.
+		keyHelp: {
+			title: "agent.keys.title",
+			items: [
+				...(hasChat ? [{ keys: "Mod-Enter", label: "agent.keys.now" }] : []),
+				{
+					keys: "Enter",
+					label: hasChat ? "agent.keys.enter" : "agent.keys.keep",
+				},
+				{ keys: "Shift-Enter", label: "agent.keys.line" },
+				...(hasChat
+					? [
+							{ keys: "/", label: "agent.keys.commands" },
+							{ keys: "@", label: "agent.keys.places" },
+						]
+					: []),
+				{ keys: "Escape", label: "agent.keys.close" },
+			],
 		},
 		onChange(change: { origin: string }, editor: AgentEditor) {
 			sessionOf(editor)?.textChanged(change.origin);

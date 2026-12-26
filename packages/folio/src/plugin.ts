@@ -176,7 +176,7 @@ export interface PluginButton extends CustomItem {
 		/**
 		 * The top right corner, for what opens a panel beside the document: last in
 		 * the top bar; without one, at the right end of the formatting toolbar, or by
-		 * itself. Where neither is there and the editor is narrow, it is not shown.
+		 * itself, also where it is narrow: nothing else opens it on a phone.
 		 */
 		corner?: boolean;
 		/** The floating toolbar over selected text. */
@@ -285,6 +285,16 @@ export interface FolioPlugin {
 	 * text) the shortcut is listed in the help.
 	 */
 	keys?: Record<string, KeyCommand | { label: string; run: KeyCommand }>;
+	/**
+	 * A part of its own in the help, for a plugin with many: those of `keys` that
+	 * have a label, then `items`, which its cards and panels take themselves.
+	 * Without it the former are listed among the editor's.
+	 */
+	keyHelp?: {
+		/** Message key or literal text. */
+		title: string;
+		items?: { keys: string | string[]; label: string }[];
+	};
 	/** Blocks about to be pasted. Return them, changed or not. */
 	transformPasted?(blocks: Block[], editor: FolioAPI): Block[];
 	/** After every change of the document. */

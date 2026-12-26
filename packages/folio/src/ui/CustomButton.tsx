@@ -1,6 +1,8 @@
 import { isValidElement, type ReactNode, useSyncExternalStore } from "react";
 import type { CustomItem, IconSource } from "../options";
 import { useEditor, useRuntime } from "./context";
+import { keyLabel } from "./plugins/keys";
+import { isMac } from "./shortcuts";
 
 /** Render an icon given as SVG markup or a React element. */
 export function IconSlot({
@@ -41,7 +43,7 @@ export function CustomButton({
 	expanded?: boolean;
 	onPanel?(name: string): void;
 }) {
-	const { api, panels, t } = useRuntime();
+	const { api, panels, extras, t } = useRuntime();
 	// Re-evaluate active / disabled whenever the editor state changes.
 	useEditor((s) => s);
 	const floating = useSyncExternalStore(
@@ -51,6 +53,10 @@ export function CustomButton({
 	);
 	if (item.visible?.(api) === false) return null;
 	const title = t(item.title);
+	// With the shortcut that does the same, as the editor's own buttons.
+	const same = extras.shortcuts.find(({ label }) => label === item.title);
+	const mac = isMac();
+	const keys = same && keyLabel(same.keys, mac);
 	const active = item.active?.(api) ?? false;
 	const { panel } = item;
 	return (
@@ -58,7 +64,7 @@ export function CustomButton({
 			type="button"
 			data-item={item.key}
 			className={`fo-icon-btn fo-custom-btn${item.label ? " with-label" : ""}${active ? " on" : ""}`}
-			title={title}
+			title={keys ? `${title}  ${mac ? keys.replace(/ /g, "") : keys}` : title}
 			aria-label={title}
 			aria-pressed={item.active ? active : undefined}
 			aria-haspopup={panel ? "dialog" : undefined}

@@ -357,6 +357,8 @@
 	left: 50%;
 	z-index: 21;
 	display: grid;
+	/* No wider than the screen: by itself a column is as wide as what is in it. */
+	grid-template-columns: minmax(0, auto);
 	justify-items: center;
 	align-items: end;
 	width: max-content;
@@ -399,6 +401,7 @@
 	font-family: var(--ui-font);
 }
 .ya-bar .ya-tool {
+	flex: none;
 	width: 44px;
 	height: 40px;
 	border-radius: 20px;
@@ -406,7 +409,8 @@
 .ya-bar [hidden] {
 	display: none;
 }
-/* As wide as the hint it begins with: the buttons stay where they are. */
+/* As wide as the hint it begins with: the buttons stay where they are. Where
+   there is no room for that, it is what gives way, and not they. */
 .ya-bar-text {
 	width: 14.5em;
 	min-width: 0;
@@ -420,10 +424,12 @@
 	padding-inline-start: 0.9rem;
 }
 .ya-bar-button {
+	flex: none;
 	height: 36px;
 	padding: 0 14px;
 	border-radius: 18px;
 	color: var(--fo-primary);
+	white-space: nowrap;
 }
 /* As high as a finger, without looking so. */
 .ya-bar-button::after {

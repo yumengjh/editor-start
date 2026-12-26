@@ -24,9 +24,16 @@ export function SideControls() {
 
 /**
  * The buttons for the corner of the page, where there is no header to take
- * them: at the right end of the toolbar, or by themselves.
+ * them: at the right end of the toolbar, or by themselves. `alone`: there is no
+ * toolbar above the text, as on a phone.
  */
-export function Corner({ toolbar }: { toolbar: readonly ToolbarItem[] }) {
+export function Corner({
+	toolbar,
+	alone,
+}: {
+	toolbar: readonly ToolbarItem[];
+	alone: boolean;
+}) {
 	const { root } = useRuntime();
 	const buttons = useButtons().filter(
 		(button) => button.in.corner && !toolbar.includes(button.key),
@@ -40,6 +47,14 @@ export function Corner({ toolbar }: { toolbar: readonly ToolbarItem[] }) {
 			element.style.removeProperty("--fo-corner");
 		};
 	}, [root, count]);
+	useLayoutEffect(() => {
+		const element = root.current;
+		if (!element || !count || !alone) return;
+		element.dataset.corner = "alone";
+		return () => {
+			delete element.dataset.corner;
+		};
+	}, [root, count, alone]);
 	return count ? (
 		<div className="fo-corner">
 			{buttons.map((button) => (

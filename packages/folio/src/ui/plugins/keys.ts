@@ -41,6 +41,16 @@ export function matchesKey(text: string, event: KeyboardEvent, mac: boolean) {
 	return /^\d$/.test(key) && event.code === `Digit${key}`;
 }
 
+const NAMES: Record<string, string> = {
+	arrowup: "↑",
+	arrowdown: "↓",
+	arrowleft: "←",
+	arrowright: "→",
+	enter: "↵",
+	escape: "Esc",
+	backspace: "⌫",
+};
+
 /** As it is written in the help. */
 export function keyLabel(text: string, mac: boolean) {
 	const { key, mod, ctrl, meta, alt, shift } = parse(text);
@@ -50,7 +60,7 @@ export function keyLabel(text: string, mac: boolean) {
 		meta && "⌘",
 		alt && (mac ? "⌥" : "Alt"),
 		shift && "⇧",
-		key.length === 1 ? key.toUpperCase() : key[0].toUpperCase() + key.slice(1),
+		NAMES[key] ?? key.charAt(0).toUpperCase() + key.slice(1),
 	]
 		.filter(Boolean)
 		.join(" ");

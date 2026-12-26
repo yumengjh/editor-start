@@ -412,7 +412,7 @@ async function run(
 			}
 			continue;
 		}
-		if (what === 13 && writes) {
+		if (what === 13) {
 			// In what an AI proposes, before saying yes or no.
 			const some = session.view.groups.filter(
 				({ set, conflict, items }) =>
@@ -429,7 +429,7 @@ async function run(
 			const group = random.pick(some);
 			const item = random.pick(group.items.filter((i) => i.change.after));
 			const id = (item.change.before ?? item.change.after)?.id as string;
-			const steps = random.chance(0.6);
+			const steps = writes && random.chance(0.6);
 			log.push(`${steps ? "write in" : "look into"} ${item.key}`);
 			session.take(group.key, id);
 			vi.runAllTimers();
@@ -680,6 +680,67 @@ describe("the order on the page", () => {
 		}
 		expect(wrong.slice(0, 3).join("\n\n")).toBe("");
 	}, 60_000);
+	describe("a change that was looked into, and nothing written", () => {
+		const settled = async () => {
+			await Promise.resolve();
+			await Promise.resolve();
+			vi.runAllTimers();
+		};
+		const begin = (writes: boolean) => {
+			const blocks = [text("a", "one two"), text("b", "three")];
+			const store = new EditorStore(blocks);
+			const next = [text("a", "one 2"), blocks[1]];
+			const set = { id: "s", by: "AI", changes: makeChanges(blocks, next) };
+			const session = start(store, [set], writes);
+			return { store, session, set, key: session.view.groups[0].key };
+		};
+		const asked = (session: ReviewSession) =>
+			session.view.groups.map(({ set, items }) => [
+				set.id,
+				items.length,
+				Boolean(items[0].edited),
+			]);
+
+		for (const writes of [false, true]) {
+			const how = writes ? "" : ", where one's own is not marked";
+			it(`is proposed as before, and can be accepted${how}`, async () => {
+				const { store, session, key } = begin(writes);
+				for (let i = 0; i < 2; i++) {
+					session.take(key, "a");
+					await settled();
+					store.setActive(null);
+					await settled();
+					expect(asked(session)).toEqual([["s", 1, false]]);
+					expect(wordsOf(store.state.blocks[0])).toBe("one two");
+				}
+				session.decide(true);
+				expect(wordsOf(store.state.blocks[0])).toBe("one 2");
+				expect(asked(session)).toEqual([]);
+			});
+			it(`also when more comes as one leaves it${how}`, async () => {
+				const { store, session, set, key } = begin(writes);
+				session.take(key, "a");
+				store.setActive(null);
+				const next = start(store, [set], writes, session);
+				await settled();
+				expect(asked(next)).toEqual([["s", 1, false]]);
+				expect(wordsOf(store.state.blocks[0])).toBe("one two");
+			});
+			it(`also accepted from inside, and taken back${how}`, async () => {
+				const { store, session, key } = begin(writes);
+				session.take(key, "a");
+				session.decide(true);
+				store.setActive(null);
+				await settled();
+				expect(asked(session)).toEqual([]);
+				session.takeBack(1);
+				await settled();
+				expect(asked(session)).toEqual([["s", 1, false]]);
+				expect(wordsOf(store.state.blocks[0])).toBe("one two");
+			});
+		}
+	});
+
 	it("only changes where one decides", () => all(false, 3000), 60_000);
 	it("also when the person writes, and undoes", () => all(true, 3000), 60_000);
 	it(

@@ -7376,12 +7376,16 @@ button.fo-review-rest::after,
 	right: calc(0.375rem + var(--fo-side, 0px));
 	height: 2.5rem;
 }
-/* Over the text it would be in the way: the page has its own buttons. */
-@container folio (max-width: 720px) {
-	.fo-corner {
-		display: none;
-	}
-	.folio[data-toolbar="top"] > .fo-corner + .fo-format-toolbar {
-		padding-right: 0.75rem;
-	}
+/* With no tools under it, it is over the text. */
+.folio[data-corner="alone"] > .fo-corner {
+	top: 0.5rem;
+	height: auto;
+	border-radius: 1.375rem;
+	background: var(--fo-elev);
+	box-shadow: var(--fo-shadow);
+}
+.folio[data-corner="alone"] > .fo-corner .fo-icon-btn {
+	min-width: 2.75rem;
+	height: 2.75rem;
+	border-radius: 1.375rem;
 }

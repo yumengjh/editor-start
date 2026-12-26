@@ -1425,6 +1425,21 @@ test.describe("writing in what is proposed", () => {
 		expect(await markdown(page)).toBe(before);
 	});
 
+	test("looked into only, it can be accepted, also when one's own is not marked", async ({
+		page,
+	}) => {
+		await open(page, TEXT, KEEPS.replace("own: true", "own: false"));
+		await propose(page);
+		await enter(page);
+		await page.keyboard.press("Escape");
+		await expect(friday(page)).toHaveCount(1);
+		await expect(card(page)).toHaveText("Helper：It was said");
+		await expect(page.locator(".fo-review-card textarea")).toHaveCount(0);
+		await page.locator(".fo-review-bar .fo-review-accept").click();
+		expect(await markdown(page)).toContain("The meeting is on Friday.");
+		expect(await state(page)).toMatchObject({ count: 1, decided: 1 });
+	});
+
 	const writing = (page: Page) => page.locator(".fo-blk[data-review-writing]");
 	/** Where the first line of a text is. */
 	const lineOf = (text: Locator) =>
