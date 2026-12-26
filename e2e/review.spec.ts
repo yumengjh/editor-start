@@ -319,6 +319,45 @@ test("more that comes in leaves the reader where they are", async ({ page }) => 
 	expect(await state(page)).toMatchObject({ open: false, count: 4 });
 });
 
+test("several sources show theirs together, and are told only of their own", async ({ page }) => {
+	await open(page);
+	await run(page, async (w) => {
+		const make = (id: string, find: string, text: string) => {
+			const before = w.a.getBlocks();
+			const after = structuredClone(before);
+			after.find((b: { content?: { text: string }[] }) => b.content?.[0]?.text.startsWith(find)).content = [{ text }];
+			return { id, by: id, changes: w.makeChanges(before, after) };
+		};
+		w.told = [];
+		const show = (sets: unknown[], source?: string) =>
+			w.a.review.show(sets, { source, onDecide: (d: { set: string; accepted: boolean }) => w.told.push([source ?? "", d.set, d.accepted]) });
+		w.again = () => show([make("b", "The last", "The end.")], "agent");
+		await show([make("a", "The meeting", "It is on Monday."), make("a2", "Old notes", "Notes.")]);
+		await w.again();
+	});
+	await expect(rows(page)).toHaveCount(3);
+	// Turned down, it does not come back with what another source shows.
+	await run(page, (w) => w.a.review.reject());
+	await expect(rows(page)).toHaveCount(2);
+	await run(page, (w) => w.again());
+	await expect(rows(page)).toHaveCount(2);
+	expect(await run(page, (w) => w.told)).toEqual([["", "a", false]]);
+	// Taken back, it is still that of the first.
+	await run(page, (w) => w.a.review.takeBack());
+	await expect(rows(page)).toHaveCount(3);
+	await run(page, (w) => w.a.review.close("agent"));
+	await expect(rows(page)).toHaveCount(2);
+	await run(page, (w) => w.again());
+	await expect(rows(page)).toHaveCount(3);
+	await run(page, (w) => w.a.review.accept(true));
+	expect((await run(page, (w) => w.told)).map(String).sort()).toEqual(
+		[",a,", ",a,false", ",a,true", ",a2,true", "agent,b,true"],
+	);
+	expect(await markdown(page)).toContain("The end.");
+	await run(page, (w) => w.a.review.close());
+	expect(await state(page)).toBeNull();
+});
+
 test("the text can be read before and after, without marks", async ({ page }) => {
 	await page.setViewportSize({ width: 700, height: 300 });
 	await open(page, `${TEXT}\n1. One\n2. Two\n`);

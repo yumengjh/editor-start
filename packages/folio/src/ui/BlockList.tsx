@@ -24,6 +24,7 @@ import {
 	writeBlocksToClipboard,
 } from "../store/commands";
 import { isVirtual, preloadsNow } from "../virtualConfig";
+import { AnnotationMarks, BesideText } from "./annotations";
 import { BlockMenu } from "./BlockMenu";
 import { BlockView } from "./BlockView";
 import { startBlockDrag } from "./blockDrag";
@@ -1039,11 +1040,12 @@ export function BlockList(props: Props) {
 			)}
 			<div ref={overlay} className="fo-selection-overlay" aria-hidden="true" />
 			{reviewed?.open && reviewed.look === "diff" && review ? (
-				<>
-					<review.layer.MoveLine view={reviewed} />
-					<review.layer.Beside view={reviewed} />
-				</>
+				<review.layer.MoveLine view={reviewed} />
 			) : null}
+			<BesideText
+				review={reviewed?.open && reviewed.look === "diff" ? review : null}
+			/>
+			<AnnotationMarks />
 			{readOnly ? null : (
 				<TouchSelection root={root} blockAt={blockAt} text={textSelection} />
 			)}

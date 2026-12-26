@@ -28,6 +28,7 @@
 	--fo-callout-note-fg: #2f6bd9;
 	--fo-callout-tip: #eef9f1;
 	--fo-callout-tip-fg: #1f8a4c;
+	--fo-mark: #7a4ad9;
 	--fo-callout-warning: #fff7e6;
 	--fo-callout-warning-fg: #b76e00;
 	--fo-callout-danger: #fff1f1;
@@ -86,6 +87,7 @@
 	--fo-callout-note-fg: #7aaeff;
 	--fo-callout-tip: #172a20;
 	--fo-callout-tip-fg: #5fd394;
+	--fo-mark: #b79bff;
 	--fo-callout-warning: #2e2514;
 	--fo-callout-warning-fg: #f2b54b;
 	--fo-callout-danger: #301a1d;
@@ -131,6 +133,7 @@
 		--fo-callout-note-fg: #7aaeff;
 		--fo-callout-tip: #172a20;
 		--fo-callout-tip-fg: #5fd394;
+		--fo-mark: #b79bff;
 		--fo-callout-warning: #2e2514;
 		--fo-callout-warning-fg: #f2b54b;
 		--fo-callout-danger: #301a1d;

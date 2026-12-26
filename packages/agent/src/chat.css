@@ -1,0 +1,1464 @@
+/* The conversation: in the panel of the editor, and a run of it on a card. */
+.ya-chat,
+.ya-top,
+.ya-run,
+.ya-ask {
+	box-sizing: border-box;
+	color: var(--fo-text);
+	font: 400 0.9375rem / 1.45 var(--fo-font-sans);
+	-webkit-tap-highlight-color: transparent;
+}
+.folio[data-skin="float-glass"] :is(.ya-chat, .ya-top, .ya-run, .ya-ask) {
+	font-family: var(--ui-font, var(--fo-font-sans));
+}
+:is(.ya-chat, .ya-top, .ya-run, .ya-ask) *,
+:is(.ya-chat, .ya-top, .ya-run, .ya-ask) *::after {
+	box-sizing: border-box;
+}
+:where(.ya-chat, .ya-top, .ya-run, .ya-ask)
+	:where(p, h2, ul, ol, pre, blockquote, hr) {
+	margin: 0;
+}
+:is(.ya-chat, .ya-top, .ya-run, .ya-ask) [hidden] {
+	display: none;
+}
+.ya-chat {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	min-height: 0;
+}
+.ya-page {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+	padding: 4px 16px 20px;
+}
+.ya-page-talk {
+	display: flex;
+	flex-direction: column;
+	overflow: visible;
+	padding: 0;
+}
+.ya-soft {
+	color: var(--fo-text-2);
+	font-size: 0.8125rem;
+	line-height: 1.5;
+}
+/* For screen readers, or to copy from. */
+.ya-hidden {
+	position: absolute;
+	overflow: hidden;
+	width: 1px;
+	height: 1px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+/* -------------------------------- buttons ------------------------------- */
+
+.ya-send,
+.ya-latest,
+.ya-soft-button,
+.ya-fold,
+.ya-changed,
+.ya-card-line,
+.ya-chip-text,
+.ya-chip-back,
+.ya-no-button,
+.ya-example,
+.ya-row,
+.ya-menu-row,
+.ya-model-button,
+.ya-levels button {
+	position: relative;
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+	touch-action: manipulation;
+	-webkit-tap-highlight-color: transparent;
+	transition:
+		background-color 0.18s,
+		opacity 0.18s,
+		transform 0.4s cubic-bezier(0.34, 1.36, 0.5, 1);
+}
+:is(
+		.ya-send,
+		.ya-latest,
+		.ya-soft-button,
+		.ya-fold,
+		.ya-changed,
+		.ya-card-line,
+		.ya-chip-text,
+		.ya-chip-back,
+		.ya-no-button,
+		.ya-example,
+		.ya-row,
+		.ya-menu-row,
+		.ya-model-button,
+		.ya-link,
+		.ya-code,
+		.ya-switch
+	):focus-visible,
+.ya-levels button:focus-visible {
+	outline: 2px solid var(--fo-primary);
+	outline-offset: 1px;
+}
+.ya-send:active,
+.ya-latest:active,
+.ya-soft-button:active {
+	transform: scale(0.94);
+}
+.ya-soft-button {
+	min-height: 32px;
+	padding: 5px 13px;
+	border-radius: 16px;
+	background: var(--fo-hover);
+	color: var(--fo-primary);
+	font-size: 0.875rem;
+	overflow-wrap: anywhere;
+}
+.ya-soft-button:active,
+.ya-changed:active,
+.ya-card-line:active,
+.ya-example:active,
+.ya-row:active,
+.ya-menu-row:active {
+	background: var(--fo-active);
+}
+@media (hover: hover) {
+	.ya-soft-button:hover,
+	.ya-changed:hover {
+		background: var(--fo-active);
+	}
+	.ya-model-button:hover,
+	.ya-card-line:hover,
+	.ya-example:hover,
+	.ya-row:hover,
+	.ya-menu-row:hover {
+		background: var(--fo-hover);
+	}
+}
+
+/* ------------------------------ what is said ----------------------------- */
+
+.ya-talk-frame {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+}
+.ya-talk {
+	height: 100%;
+	overflow-x: hidden;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+}
+.ya-talk-inside {
+	display: flex;
+	flex-direction: column;
+	gap: 22px;
+	min-height: 100%;
+	padding: 8px 16px 20px;
+}
+.ya-latest {
+	position: absolute;
+	bottom: 10px;
+	left: 50%;
+	z-index: 1;
+	gap: 4px;
+	min-height: 32px;
+	margin-left: -48px;
+	width: 96px;
+	justify-content: center;
+	border-radius: 16px;
+	background: var(--fo-elev);
+	box-shadow: var(--fo-shadow);
+	font-size: 0.8125rem;
+	white-space: nowrap;
+	animation: ya-fade 0.16s ease-out;
+}
+.ya-latest svg {
+	width: 16px;
+	height: 16px;
+}
+
+.ya-run,
+.ya-steps {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	min-width: 0;
+}
+.ya-told {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: 6px;
+}
+.ya-bubble {
+	align-self: flex-end;
+	width: fit-content;
+	max-width: 86%;
+	margin-inline-start: auto;
+	padding: 7px 13px;
+	border-radius: 18px;
+	background: var(--fo-accent-soft);
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+	-webkit-user-select: text;
+	user-select: text;
+}
+.ya-asked-marks {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 2px;
+}
+.ya-no-button {
+	min-width: 26px;
+	height: 26px;
+	justify-content: center;
+	border-radius: 13px;
+}
+/* On a card it is not a conversation yet. */
+.ya-run[data-where="card"] > .ya-told {
+	align-items: flex-start;
+}
+.ya-run[data-where="card"] > .ya-told > .ya-bubble {
+	align-self: auto;
+	max-width: none;
+	margin-inline-start: 0;
+	padding: 0;
+	background: none;
+	color: var(--fo-text-2);
+}
+
+/* --------------------------------- steps --------------------------------- */
+
+.ya-step {
+	min-width: 0;
+}
+.ya-fold {
+	display: flex;
+	max-width: 100%;
+	min-height: 24px;
+	gap: 7px;
+	border-radius: 8px;
+	color: var(--fo-text-2);
+	font-size: 0.8125rem;
+	line-height: 1.4;
+	font-variant-numeric: tabular-nums;
+}
+.ya-fold:not([aria-expanded]) {
+	cursor: default;
+}
+.ya-fold-text {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.ya-fold .ya-fold-arrow {
+	flex: none;
+	margin-inline-start: -4px;
+	transition: transform 0.18s;
+}
+.ya-fold-arrow svg {
+	width: 14px;
+	height: 14px;
+}
+.ya-fold[aria-expanded="true"] .ya-fold-arrow {
+	transform: rotate(90deg);
+}
+@media (hover: hover) {
+	.ya-fold[aria-expanded]:hover {
+		color: var(--fo-text);
+	}
+}
+.ya-dot {
+	flex: none;
+	width: 5px;
+	height: 5px;
+	margin: 0 1px;
+	border-radius: 50%;
+	background: var(--fo-text-3);
+}
+.ya-waits {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	min-height: 24px;
+	color: var(--fo-text-2);
+	font-size: 0.8125rem;
+}
+[data-live] > .ya-thought .ya-fold-text::after {
+	content: "";
+	display: inline-block;
+	width: 5px;
+	height: 5px;
+	margin-inline-start: 7px;
+	border-radius: 50%;
+	background: var(--fo-primary);
+	vertical-align: middle;
+}
+.ya-waits .ya-dot,
+.ya-step[data-state="doing"] .ya-dot {
+	background: var(--fo-primary);
+}
+.ya-waits .ya-dot,
+.ya-step[data-state="doing"] .ya-dot,
+[data-live] > .ya-thought .ya-fold-text::after {
+	animation: ya-breathe 1.8s ease-in-out infinite;
+}
+.ya-run[data-state="waiting"] .ya-waits .ya-dot {
+	background: var(--fo-text-3);
+	animation: none;
+}
+.ya-step[data-state="failed"] .ya-dot {
+	background: var(--fo-danger);
+}
+.ya-detail {
+	max-height: 220px;
+	overflow-y: auto;
+	margin: 4px 0 2px 14px;
+	padding: 8px 11px;
+	border-radius: 11px;
+	background: var(--fo-hover);
+	color: var(--fo-text-2);
+	font-size: 0.8125rem;
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+	scrollbar-width: thin;
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+/* Five lines of it, the newest at the bottom. */
+.ya-thinking-frame {
+	position: relative;
+	margin-top: 4px;
+	border-inline-start: 2px solid var(--fo-border);
+	padding-inline-start: 11px;
+}
+.ya-thinking {
+	max-height: calc(5 * 1.5 * 0.8125rem);
+	overflow-y: auto;
+	scrollbar-width: thin;
+}
+.ya-thinking-inside.ya-prose {
+	color: var(--fo-text-2);
+	font-size: 0.8125rem;
+	line-height: 1.5;
+}
+.ya-thinking-frame > .ya-latest {
+	right: 4px;
+	bottom: 2px;
+	left: auto;
+	width: auto;
+	min-height: 26px;
+	margin: 0;
+	padding: 0 10px 0 7px;
+	border-radius: 13px;
+	font-size: 0.75rem;
+}
+
+.ya-asked {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.ya-question {
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+.ya-options {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+/* ------------------------------ what came of it --------------------------- */
+
+.ya-changed {
+	display: flex;
+	width: 100%;
+	min-height: 40px;
+	gap: 10px;
+	padding: 8px 8px 8px 13px;
+	border-radius: 14px;
+	background: var(--fo-hover);
+	font-size: 0.875rem;
+	font-variant-numeric: tabular-nums;
+}
+.ya-changed-text {
+	flex: 1;
+	min-width: 0;
+}
+.ya-go {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	color: var(--fo-primary);
+}
+.ya-go svg {
+	width: 16px;
+	height: 16px;
+}
+.ya-trouble {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.ya-trouble-text {
+	color: var(--fo-text-2);
+	font-size: 0.8125rem;
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+}
+.ya-trouble[data-failed] > .ya-trouble-text,
+.ya-form > .ya-trouble-text {
+	color: var(--fo-danger);
+}
+.ya-after {
+	display: flex;
+	align-items: center;
+	margin: -6px -5px 0;
+	color: var(--fo-text-2);
+}
+.ya-after .ya-icon svg {
+	width: 18px;
+	height: 18px;
+}
+.ya-model {
+	overflow: hidden;
+	min-width: 0;
+	margin-inline-start: auto;
+	padding-inline: 12px 5px;
+	font-size: 0.75rem;
+	font-variant-numeric: tabular-nums;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Beside the text: only a small line here for each. */
+.ya-cards {
+	display: flex;
+	flex-direction: column;
+	margin: -4px -8px;
+}
+.ya-card-line {
+	display: flex;
+	width: 100%;
+	min-height: 32px;
+	gap: 7px;
+	padding: 4px 6px 4px 8px;
+	border-radius: 10px;
+	color: var(--fo-text-2);
+	font-size: 0.8125rem;
+	font-variant-numeric: tabular-nums;
+}
+.ya-card-name {
+	flex: 0 1 auto;
+	overflow: hidden;
+	min-width: 3em;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.ya-card-state {
+	flex: 1 0 auto;
+	overflow: hidden;
+	max-width: 65%;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.ya-card-state::before {
+	content: "· ";
+}
+.ya-card-line[data-state="running"] .ya-card-state::after {
+	content: "";
+	display: inline-block;
+	width: 5px;
+	height: 5px;
+	margin-inline-start: 6px;
+	border-radius: 50%;
+	background: var(--fo-primary);
+	vertical-align: middle;
+	animation: ya-breathe 1.8s ease-in-out infinite;
+}
+.ya-card-line > .ya-icon {
+	flex: none;
+	margin-inline-start: auto;
+	opacity: 0.6;
+}
+.ya-card-line > .ya-icon svg {
+	width: 14px;
+	height: 14px;
+}
+
+/* --------------------------------- words --------------------------------- */
+
+.ya-prose {
+	line-height: 1.62;
+	overflow-wrap: anywhere;
+	-webkit-user-select: text;
+	user-select: text;
+}
+/* Twice, to count more than the plain paragraphs of a card. */
+.ya-prose.ya-prose > * + *,
+.ya-prose.ya-prose blockquote > * + *,
+.ya-prose.ya-prose li > * + * {
+	margin-top: 0.6em;
+}
+.ya-prose.ya-prose li > :is(ul, ol),
+.ya-prose.ya-prose li + li {
+	margin-top: 0.25em;
+}
+.ya-prose .ya-heading {
+	font-weight: var(--ui-strong, 600);
+}
+.ya-prose.ya-prose > * + .ya-heading {
+	margin-top: 1em;
+}
+.ya-prose strong {
+	font-weight: var(--ui-strong, 600);
+}
+.ya-prose :is(ul, ol) {
+	padding-inline-start: 1.5em;
+}
+.ya-prose.ya-prose > * + :is(ul, ol) {
+	margin-top: 0.4em;
+}
+.ya-prose ul {
+	list-style: disc;
+}
+.ya-prose ol {
+	list-style: decimal;
+}
+.ya-prose li::marker {
+	color: var(--fo-text-2);
+}
+.ya-prose .ya-task {
+	display: flex;
+	gap: 0.5em;
+	margin-inline-start: -1.5em;
+	list-style: none;
+}
+.ya-box {
+	flex: none;
+	width: 0.95em;
+	height: 0.95em;
+	margin-top: 0.33em;
+	border: 1.5px solid var(--fo-text-3);
+	border-radius: 50%;
+}
+.ya-box[data-on] {
+	border-color: var(--fo-primary);
+	background: var(--fo-primary);
+	box-shadow: inset 0 0 0 2px var(--fo-bg);
+}
+.ya-prose blockquote {
+	padding-inline-start: 0.8em;
+	border-inline-start: 2px solid var(--fo-border);
+	color: var(--fo-text-2);
+}
+.ya-prose code {
+	padding: 0.1em 0.35em;
+	border-radius: 5px;
+	background: var(--fo-hover);
+	font-family: var(--fo-font-mono);
+	font-size: 0.875em;
+}
+.ya-prose .ya-code {
+	overflow-x: auto;
+	padding: 10px 13px;
+	border-radius: 12px;
+	background: var(--fo-hover);
+	line-height: 1.55;
+	overflow-wrap: normal;
+	scrollbar-width: thin;
+	white-space: pre;
+}
+.ya-prose .ya-code > code {
+	padding: 0;
+	background: none;
+}
+.ya-table {
+	overflow-x: auto;
+	scrollbar-width: thin;
+}
+.ya-table table {
+	border-collapse: collapse;
+	font-size: 0.875rem;
+	line-height: 1.45;
+}
+.ya-table :is(th, td) {
+	min-width: 4em;
+	padding: 6px 12px 6px 0;
+	border-bottom: 1px solid var(--fo-border);
+	text-align: start;
+	vertical-align: top;
+}
+.ya-table th {
+	color: var(--fo-text-2);
+	font-weight: 500;
+}
+.ya-prose hr,
+.ya-menu-rule {
+	height: 1px;
+	border: 0;
+	background: var(--fo-border);
+}
+.ya-prose.ya-prose hr {
+	margin: 1em 0;
+}
+.ya-link {
+	color: var(--fo-primary);
+	overflow-wrap: anywhere;
+	text-decoration: underline;
+	text-decoration-thickness: 1px;
+	text-underline-offset: 2px;
+	border-radius: 3px;
+}
+
+/* ------------------------------- the field ------------------------------- */
+
+.ya-ask {
+	position: relative;
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	gap: 8px;
+	padding: 6px 12px 12px;
+}
+.ya-ask-box {
+	display: flex;
+	align-items: flex-end;
+	gap: 4px;
+	min-height: 40px;
+	padding: 4px;
+	border-radius: 20px;
+	background: var(--fo-hover);
+	cursor: text;
+}
+.ya-ask-box:focus-within {
+	box-shadow: inset 0 0 0 1.5px var(--fo-primary);
+}
+.ya-ask-words.ya-say {
+	flex: 1;
+	min-width: 0;
+	padding: 5px 4px 5px 11px;
+	border-radius: 0;
+	background: none;
+	box-shadow: none;
+	font-size: 0.9375rem;
+}
+/* Nine lines, then it is scrolled. */
+.ya-ask-words.ya-say::after,
+.ya-ask-words > .ya-field {
+	max-height: 13.05em;
+}
+.ya-ask-words > .ya-field {
+	caret-color: var(--fo-primary);
+}
+.ya-send {
+	justify-content: center;
+	min-width: 32px;
+	height: 32px;
+	border-radius: 16px;
+	background: var(--fo-primary);
+	color: var(--fo-primary-text);
+	font-size: 0.875rem;
+	font-weight: 500;
+	white-space: nowrap;
+}
+.ya-send[data-look="handle"] {
+	padding: 0 14px;
+}
+.ya-send[data-look="stop"] {
+	background: var(--fo-active);
+	color: var(--fo-text);
+}
+.ya-send[data-look="off"] {
+	background: var(--fo-active);
+	color: var(--fo-text-2);
+	cursor: default;
+	transform: none;
+}
+@media (hover: hover) {
+	.ya-send:is([data-look="send"], [data-look="handle"]):hover {
+		background: var(--fo-primary-hover);
+	}
+}
+
+/* Marks that go along. */
+.ya-taken {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	max-height: 70px;
+	overflow-y: auto;
+	scrollbar-width: thin;
+}
+.ya-chip {
+	display: flex;
+	align-items: center;
+	max-width: 100%;
+	height: 30px;
+	border-radius: 15px;
+	background: var(--fo-hover);
+	font-size: 0.8125rem;
+}
+.ya-chip-text {
+	flex: 0 1 auto;
+	min-width: 0;
+	height: 100%;
+	gap: 6px;
+	padding-inline-start: 6px;
+	border-radius: 15px;
+}
+.ya-chip-words {
+	overflow: hidden;
+	max-width: 9.5em;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.ya-chip-leave svg {
+	width: 14px;
+	height: 14px;
+}
+.ya-chip-leave {
+	color: var(--fo-text-2);
+}
+.ya-chip-back {
+	padding: 0 11px;
+	color: var(--fo-primary);
+}
+
+/* What there is to choose from, while the caret stays in the field. */
+.ya-choices {
+	position: absolute;
+	right: 12px;
+	bottom: calc(100% + 2px);
+	left: 12px;
+	z-index: 3;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	max-height: 300px;
+	padding: 6px;
+	border-radius: 18px;
+	background: var(--fo-elev);
+	box-shadow: var(--fo-shadow);
+	scrollbar-width: thin;
+	-webkit-user-select: none;
+	user-select: none;
+	animation: ya-fade 0.12s ease-out;
+}
+.ya-choice {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	min-height: 36px;
+	padding: 5px 10px;
+	border-radius: 12px;
+	cursor: pointer;
+}
+.ya-choice[aria-selected="true"] {
+	background: var(--fo-hover);
+}
+.ya-choice:active {
+	background: var(--fo-active);
+}
+.ya-choice-name {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.ya-choice-hint {
+	flex: 1 1 4em;
+	overflow: hidden;
+	min-width: 0;
+	color: var(--fo-text-2);
+	font-size: 0.8125rem;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* ------------------------------ nothing said ------------------------------ */
+
+.ya-empty {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin: auto 0;
+	padding: 12px 0;
+}
+.ya-empty-title {
+	font-size: 1.0625rem;
+	font-weight: var(--ui-strong, 600);
+}
+.ya-examples {
+	display: flex;
+	flex-direction: column;
+	margin: 10px -10px 0;
+}
+.ya-example {
+	display: flex;
+	width: 100%;
+	min-height: 38px;
+	gap: 10px;
+	padding: 6px 10px;
+	border-radius: 12px;
+}
+.ya-example-name {
+	flex: none;
+	color: var(--fo-primary);
+}
+.ya-example-hint {
+	overflow: hidden;
+	min-width: 0;
+	color: var(--fo-text-2);
+	font-size: 0.8125rem;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* ------------------------------- the top row ------------------------------ */
+
+.ya-top {
+	position: relative;
+	z-index: 4;
+	display: flex;
+	flex: 1;
+	align-items: center;
+	gap: 2px;
+	min-width: 0;
+}
+.ya-top .ya-tool {
+	width: 34px;
+	height: 34px;
+	border-radius: 17px;
+}
+.ya-model-button {
+	flex: 0 1 auto;
+	gap: 6px;
+	min-width: 0;
+	height: 34px;
+	/* Its words are in line with what is below. */
+	margin-inline: -7px auto;
+	padding: 0 8px 0 11px;
+	border-radius: 17px;
+	white-space: nowrap;
+}
+.ya-model-button[aria-expanded="true"] {
+	background: var(--fo-hover);
+}
+.ya-model-button > .ya-icon svg {
+	width: 16px;
+	height: 16px;
+	margin-inline-start: -3px;
+	color: var(--fo-text-2);
+}
+.ya-model-name {
+	overflow: hidden;
+	min-width: 0;
+	font-weight: 500;
+	text-overflow: ellipsis;
+}
+.ya-model-level {
+	flex: none;
+	color: var(--fo-text-2);
+	font-size: 0.8125rem;
+}
+.ya-model-level:empty {
+	display: none;
+}
+
+/* Out of its button, and back into it. */
+.ya-menu {
+	position: absolute;
+	top: calc(100% + 6px);
+	left: 0;
+	overflow-y: auto;
+	width: 280px;
+	max-width: calc(100vw - 32px);
+	max-height: min(420px, 60vh);
+	padding: 6px;
+	border-radius: 20px;
+	background: var(--fo-elev);
+	box-shadow: var(--fo-shadow);
+	scrollbar-width: thin;
+	-webkit-user-select: none;
+	user-select: none;
+	opacity: 0;
+	pointer-events: none;
+	transform: scale(0.4);
+	transform-origin: 60px -22px;
+	transition:
+		transform 0.2s cubic-bezier(0.4, 0, 0.7, 0.2),
+		opacity 0.16s 0.03s;
+}
+.ya-menu[data-open] {
+	opacity: 1;
+	pointer-events: auto;
+	transform: none;
+	transition:
+		transform 0.46s cubic-bezier(0.34, 1.2, 0.42, 1),
+		opacity 0.1s;
+}
+.ya-menu-line {
+	display: flex;
+	align-items: center;
+}
+.ya-menu-row {
+	display: flex;
+	flex: 1;
+	min-width: 0;
+	min-height: 38px;
+	gap: 8px;
+	padding: 5px 8px;
+	border-radius: 13px;
+}
+.ya-menu > .ya-menu-row {
+	width: 100%;
+	color: var(--fo-primary);
+}
+.ya-menu-row > .ya-icon {
+	flex: none;
+	width: 18px;
+	color: var(--fo-primary);
+}
+.ya-menu-row > .ya-icon svg {
+	width: 18px;
+	height: 18px;
+}
+.ya-menu-words {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	line-height: 1.3;
+}
+.ya-menu-name,
+.ya-menu-more {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.ya-menu-more {
+	color: var(--fo-text-2);
+	font-size: 0.75rem;
+}
+.ya-menu-line .ya-tool {
+	color: var(--fo-text-2);
+}
+.ya-menu-rule {
+	margin: 6px 10px;
+}
+.ya-menu .ya-menu-label {
+	padding: 2px 10px 6px;
+	color: var(--fo-text-2);
+	font-size: 0.75rem;
+}
+.ya-levels {
+	display: flex;
+	margin: 0 4px 4px;
+	padding: 2px;
+	border-radius: 11px;
+	background: var(--fo-hover);
+}
+.ya-levels button {
+	flex: 1;
+	justify-content: center;
+	height: 32px;
+	border-radius: 9px;
+	font-size: 0.8125rem;
+	white-space: nowrap;
+}
+.ya-levels button[aria-checked="true"] {
+	background: var(--ui-raised, var(--fo-bg));
+	box-shadow: var(--ui-raised-shadow, 0 1px 3px var(--fo-active));
+}
+
+/* ------------------------------ other pages ------------------------------- */
+
+.ya-page-top {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	min-height: 36px;
+	margin-bottom: 4px;
+}
+.ya-page-top > .ya-tool {
+	margin-inline-start: -8px;
+}
+.ya-page-title {
+	font-size: 1.0625rem;
+	font-weight: var(--ui-strong, 600);
+	line-height: 1.35;
+}
+.ya-list {
+	margin: 4px -10px 0;
+}
+.ya-row {
+	display: flex;
+	width: 100%;
+	min-height: 40px;
+	gap: 12px;
+	padding: 6px 10px;
+	border-radius: 12px;
+}
+.ya-row-name {
+	flex: 1;
+	overflow: hidden;
+	min-width: 0;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.ya-row-more {
+	flex: none;
+	color: var(--fo-text-2);
+	font-size: 0.8125rem;
+	font-variant-numeric: tabular-nums;
+}
+.ya-row[aria-current] {
+	background: var(--fo-accent-soft);
+}
+.ya-none {
+	padding: 12px 0;
+}
+
+.ya-form {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	max-width: 420px;
+	margin-top: 16px;
+}
+.ya-own {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
+.ya-line {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+}
+.ya-label {
+	color: var(--fo-text-2);
+	font-size: 0.8125rem;
+}
+.ya-with {
+	position: relative;
+}
+.ya-with > .ya-icon {
+	position: absolute;
+	top: 0;
+	right: 10px;
+	bottom: 0;
+	align-items: center;
+	color: var(--fo-text-2);
+	pointer-events: none;
+}
+.ya-input {
+	-webkit-appearance: none;
+	appearance: none;
+	display: block;
+	width: 100%;
+	height: 40px;
+	margin: 0;
+	padding: 0 12px;
+	border: 0;
+	border-radius: 11px;
+	outline: none;
+	background: var(--fo-hover);
+	color: var(--fo-text);
+	font: inherit;
+	line-height: 1.3;
+	text-overflow: ellipsis;
+}
+.ya-input:focus {
+	box-shadow: inset 0 0 0 1.5px var(--fo-primary);
+}
+.ya-input::placeholder {
+	color: var(--fo-text-2);
+	opacity: 0.8;
+}
+.ya-select {
+	padding-inline-end: 36px;
+	cursor: pointer;
+}
+/* The list is the system's own, on its own background. */
+.ya-select option {
+	background: var(--fo-elev);
+	color: var(--fo-text);
+}
+.ya-with > .ya-peek {
+	position: absolute;
+	top: 3px;
+	right: 4px;
+	width: 34px;
+	height: 34px;
+	border-radius: 17px;
+	color: var(--fo-text-2);
+}
+.ya-with > .ya-input:not(:only-child, .ya-select) {
+	padding-inline-end: 42px;
+}
+.ya-with-list > .ya-input.ya-input {
+	padding-inline-end: 12px;
+}
+.ya-with-list > .ya-choices {
+	top: calc(100% + 6px);
+	right: 0;
+	bottom: auto;
+	left: 0;
+	max-height: 232px;
+}
+.ya-note-line {
+	color: var(--fo-text-2);
+	font-size: 0.8125rem;
+	line-height: 1.45;
+}
+.ya-note-line[data-bad] {
+	color: var(--fo-danger);
+}
+.ya-switch-line {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	min-height: 32px;
+	cursor: pointer;
+}
+.ya-switch {
+	-webkit-appearance: none;
+	appearance: none;
+	position: relative;
+	flex: none;
+	width: 46px;
+	height: 28px;
+	margin: 0;
+	border-radius: 14px;
+	background: var(--fo-active);
+	cursor: pointer;
+	transition: background-color 0.18s;
+}
+.ya-switch::after {
+	content: "";
+	position: absolute;
+	top: 2px;
+	left: 2px;
+	width: 24px;
+	height: 24px;
+	border-radius: 50%;
+	background: var(--fo-primary-text);
+	box-shadow: var(--ui-raised-shadow, 0 1px 3px var(--fo-active));
+	transition: transform 0.4s cubic-bezier(0.34, 1.36, 0.5, 1);
+}
+.ya-switch:checked {
+	background: var(--fo-primary);
+}
+.ya-switch:checked::after {
+	transform: translateX(18px);
+}
+.ya-form > .ya-connect-button {
+	min-height: 40px;
+	border-radius: 20px;
+	font-size: 0.9375rem;
+}
+.ya-connect-button[aria-disabled="true"] {
+	background: var(--fo-active);
+	color: var(--fo-text-2);
+	cursor: default;
+	transform: none;
+}
+.ya-form > .ya-remove {
+	align-self: center;
+}
+
+/* ------------------------------- on a card ------------------------------- */
+
+.ya-go-on,
+.ya-at {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+}
+/* The field stays where it is; what was said is scrolled above it. */
+.ya-at > .ya-beside-frame {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+}
+.ya-beside {
+	overflow-x: hidden;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	min-height: 0;
+	max-height: 300px;
+	margin-inline: -4px;
+	padding-inline: 4px;
+	scrollbar-width: thin;
+}
+.ya-beside-inside {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding-bottom: 2px;
+}
+.ya-beside-inside > .ya-run + .ya-run {
+	padding-top: 11px;
+	border-top: 1px solid var(--fo-border);
+}
+.ya-at .ya-run,
+.ya-at .ya-ask {
+	font-size: 0.8125rem;
+}
+.ya-at .ya-run {
+	gap: 7px;
+}
+.ya-at .ya-steps {
+	gap: 3px;
+}
+.ya-at .ya-steps > .ya-prose {
+	margin-block: 3px;
+}
+.ya-at :is(.ya-fold, .ya-waits, .ya-trouble-text, .ya-detail) {
+	font-size: 0.75rem;
+}
+.ya-at .ya-thinking-inside.ya-prose {
+	font-size: 0.75rem;
+}
+.ya-at .ya-thinking {
+	max-height: calc(5 * 1.5 * 0.75rem);
+}
+/* On the card one decides on them right there. */
+.ya-at .ya-changed {
+	min-height: 0;
+	padding: 0;
+	border-radius: 6px;
+	background: none;
+	color: var(--fo-text-2);
+	font-size: 0.75rem;
+}
+.ya-at .ya-changed > .ya-go {
+	display: none;
+}
+.ya-at .ya-after {
+	margin: -4px -5px -2px;
+}
+.ya-at .ya-after svg {
+	width: 16px;
+	height: 16px;
+}
+.ya-at .ya-model {
+	font-size: 0.6875rem;
+}
+.ya-at .ya-ask {
+	padding: 8px 0 0;
+}
+.ya-at .ya-ask-words.ya-say {
+	font-size: 0.875rem;
+}
+/* Under the field, which then stays under the caret; at the bottom above it. */
+.ya-card .ya-choices {
+	position: static;
+	order: 1;
+	max-height: 176px;
+	padding: 4px;
+	border-radius: 12px;
+	background: var(--fo-hover);
+	box-shadow: none;
+}
+.ya-card .ya-choice[aria-selected="true"] {
+	background: var(--fo-active);
+}
+.ya-card .ya-choice {
+	min-height: 30px;
+	padding: 3px 8px;
+	border-radius: 9px;
+	font-size: 0.8125rem;
+}
+.ya-card .ya-choice-hint {
+	font-size: 0.75rem;
+}
+.ya-card[data-where="below"] .ya-choices {
+	order: -1;
+}
+.ya-card[data-where="below"][data-look="open"] .ya-choices {
+	order: 0;
+}
+.ya-quotes {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+/* -------------------------------- a finger ------------------------------- */
+
+@media (pointer: coarse) {
+	.ya-chat,
+	.ya-top,
+	.ya-ask {
+		font-size: 1rem;
+	}
+	.ya-ask-words.ya-say,
+	.ya-at .ya-ask-words.ya-say,
+	.ya-input {
+		font-size: 16px;
+	}
+	.ya-at .ya-run {
+		font-size: 0.9375rem;
+	}
+	.ya-at :is(.ya-fold, .ya-waits, .ya-trouble-text, .ya-changed) {
+		font-size: 0.8125rem;
+	}
+	.ya-card .ya-choice {
+		min-height: 44px;
+		font-size: 0.9375rem;
+	}
+	.ya-ask-box {
+		min-height: 44px;
+		border-radius: 22px;
+	}
+	.ya-ask-words.ya-say {
+		padding-block: 6px;
+	}
+	.ya-send {
+		min-width: 36px;
+		height: 36px;
+		border-radius: 18px;
+	}
+	/* As large as a finger, without looking so. */
+	.ya-send::after,
+	.ya-latest::after,
+	.ya-fold::after,
+	.ya-chip-text::after,
+	.ya-chip-back::after,
+	.ya-chip-leave::after,
+	.ya-no-button::after {
+		content: "";
+		position: absolute;
+		inset: -6px 0;
+	}
+	.ya-send::after {
+		inset: -4px;
+	}
+	.ya-fold::after {
+		inset: -10px 0;
+	}
+	.ya-latest,
+	.ya-thinking-frame > .ya-latest {
+		min-height: 34px;
+		border-radius: 17px;
+	}
+	.ya-soft-button,
+	.ya-row,
+	.ya-example,
+	.ya-card-line,
+	.ya-changed,
+	.ya-choice,
+	.ya-menu-row,
+	.ya-switch-line {
+		min-height: 44px;
+	}
+	.ya-soft-button {
+		padding-inline: 16px;
+		border-radius: 22px;
+		font-size: 0.9375rem;
+	}
+	.ya-top .ya-tool,
+	.ya-page-top > .ya-tool,
+	.ya-menu-line .ya-tool,
+	.ya-after > .ya-tool {
+		width: 44px;
+		height: 44px;
+		border-radius: 22px;
+	}
+	.ya-after {
+		margin: -10px -12px -6px;
+	}
+	.ya-page-top > .ya-tool {
+		margin-inline-start: -12px;
+	}
+	.ya-model {
+		padding-inline-end: 12px;
+	}
+	.ya-model-button {
+		height: 44px;
+		border-radius: 22px;
+	}
+	.ya-no-button {
+		min-width: 36px;
+		height: 32px;
+	}
+	/* A row of its own for each finger: the hidden part must not be cut. */
+	.ya-taken {
+		gap: 10px 8px;
+		max-height: 96px;
+		margin: -6px 0;
+		padding: 6px 0;
+	}
+	.ya-chip {
+		height: 34px;
+		border-radius: 17px;
+	}
+	.ya-chip > .ya-chip-leave {
+		width: 40px;
+		height: 34px;
+	}
+	.ya-input,
+	.ya-form > .ya-connect-button {
+		height: 44px;
+	}
+	.ya-form > .ya-connect-button {
+		border-radius: 22px;
+	}
+	.ya-with > .ya-peek {
+		top: 0;
+		right: 0;
+		width: 44px;
+		height: 44px;
+	}
+	.ya-with > .ya-input:not(:only-child, .ya-select) {
+		padding-inline-end: 48px;
+	}
+	.ya-levels button {
+		height: 40px;
+	}
+	.ya-form > .ya-remove {
+		min-height: 44px;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.ya-chat *,
+	.ya-top *,
+	.ya-run *,
+	.ya-ask *,
+	.ya-chat *::after,
+	.ya-run *::after,
+	.ya-ask *::after {
+		transition: none;
+		animation: none;
+	}
+	.ya-top .ya-menu {
+		transform: none;
+		transition: opacity 0.16s;
+	}
+}

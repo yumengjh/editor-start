@@ -35,6 +35,10 @@
       "types": "./dist/types/review.d.ts",
       "import": "./dist/review.js"
     },
+    "./edit": {
+      "types": "./dist/types/edit.d.ts",
+      "import": "./dist/edit.js"
+    },
     "./sync": {
       "types": "./dist/types/sync.d.ts",
       "import": "./dist/sync.js"

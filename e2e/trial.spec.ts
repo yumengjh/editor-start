@@ -96,3 +96,69 @@ test("fits a phone", async ({ page }) => {
 	await expect(page.locator(".fo-blk").first()).toBeVisible();
 	expect(await wide()).toBeLessThanOrEqual(0);
 });
+
+test("marks: said in the list, gone when it starts again", async ({ page }) => {
+	await page.setViewportSize({ width: 1300, height: 900 });
+	await page.goto("/trial");
+	await page.locator('[data-part="marks"] button').click();
+	const first = page.locator(".fo-blocks [data-rich]").nth(1);
+	await expect(page.locator('.fo-format-toolbar [title^="标记"]')).toBeEnabled();
+	await first.click({ position: { x: 5, y: 12 } });
+	await page.keyboard.press("Home");
+	for (let i = 0; i < 4; i++) await page.keyboard.press("Shift+ArrowRight");
+	await page.keyboard.press("ControlOrMeta+Shift+m");
+	await page.keyboard.type("换个说法");
+	await page.keyboard.press("Enter");
+	const toolbar = await page.locator(".fo-format-toolbar").boundingBox();
+	// A narrow window: above the toolbar, which is at the bottom here.
+	await page.setViewportSize({ width: 900, height: 900 });
+	await page.locator(".fo-annotations > button").click();
+	const card = page.locator(".fo-annotation-card.is-below");
+	await expect(card).toBeVisible();
+	await page.waitForTimeout(400);
+	const box = await card.boundingBox();
+	expect((box?.y ?? 0) + (box?.height ?? 999)).toBeLessThanOrEqual(toolbar?.y ?? 0);
+	await page.locator('[data-part="back"]').click();
+	await expect(page.locator('[data-part="marks"]')).toContainText("标了 1 处");
+	await page.locator('[data-part="marks"] button').click();
+	await expect(page.locator(".fo-annotations > button")).toHaveCount(1);
+	await page.locator('[data-part="more"]').click();
+	await page.getByRole("menuitem", { name: "这一篇重新来" }).click();
+	await expect(page.locator(".fo-annotations > button")).toHaveCount(0);
+});
+
+test("what is typed before there is a card goes to the mark, not to the text", async ({
+	page,
+}) => {
+	let release = () => {};
+	const wait = new Promise<void>((done) => {
+		release = done;
+	});
+	// The part that draws cards is on its way for long.
+	let held = 0;
+	await page.route("**/*.js", async (route) => {
+		const response = await route.fetch();
+		if ((await response.text()).includes("fo-annotation-controls")) {
+			held++;
+			await wait;
+		}
+		await route.fulfill({ response });
+	});
+	await page.setViewportSize({ width: 1300, height: 900 });
+	await page.goto("/trial#mark");
+	const first = page.locator(".fo-blocks [data-rich]").nth(1);
+	await first.click({ position: { x: 5, y: 12 } });
+	const text = await first.innerText();
+	await page.keyboard.press("Home");
+	for (let i = 0; i < 4; i++) await page.keyboard.press("Shift+ArrowRight");
+	await page.keyboard.press("ControlOrMeta+Shift+m");
+	await page.keyboard.type("early");
+	await expect(page.locator(".ya-early textarea")).toHaveValue("early");
+	expect(held).toBe(1);
+	release();
+	const field = page.locator(".fo-annotation-card textarea");
+	await expect(field).toBeFocused();
+	await page.keyboard.type("!");
+	await expect(field).toHaveValue("early!");
+	expect(await first.innerText()).toBe(text);
+});

@@ -33,7 +33,7 @@ import {
 	type VersionsOptions,
 } from "./options";
 import { watchOutline } from "./outline";
-import type { FolioPlugin } from "./plugin";
+import type { FolioPlugin, PluginButton } from "./plugin";
 import { enhanceHtml } from "./render/enhance";
 import { type Skin, withSkin } from "./skin";
 import { readStats, watchStats } from "./stats";
@@ -54,6 +54,9 @@ import {
 	typographyAttributes,
 	withSpacing,
 } from "./typography";
+import { AnnotationControls } from "./ui/annotations";
+import { AnnotationHost } from "./ui/annotations/host";
+import { readPlace, readRange } from "./ui/annotations/places";
 import {
 	MODES,
 	ModeSwitch,
@@ -93,6 +96,8 @@ import { ReviewHost } from "./ui/review/host";
 import { SlashMenu } from "./ui/SlashMenu";
 import { StickerToolbar } from "./ui/StickerToolbar";
 import { isMac, shortcutGroups } from "./ui/shortcuts";
+import { Corner, SideControls } from "./ui/side";
+import { SideHost } from "./ui/side/host";
 import { preloadSourceViews, SourceViews } from "./ui/sourceViewLoader";
 import { Typewriter } from "./ui/typewriter";
 import { type UploadKind, UploadNotice, Uploads } from "./ui/uploads";
@@ -507,6 +512,15 @@ function EditorRoot({
 			),
 	);
 	useEffect(() => () => review.close(), [review]);
+	const [annotations] = useState(() => new AnnotationHost());
+	const [side] = useState(
+		() =>
+			new SideHost(
+				() => store.refresh(),
+				(width) => propsRef.current.onSide?.(width),
+			),
+	);
+	useEffect(() => () => side.drop(), [side]);
 	const reviewRecords = props.review?.records;
 	useEffect(() => {
 		if (reviewRecords)
@@ -608,6 +622,13 @@ function EditorRoot({
 			setHidden: (owner, ids) => store.setHidden(owner, ids),
 			isHidden: (id) => store.isHidden(id),
 			refresh: () => store.refresh(),
+			getRange: () => readRange(store, rootRef.current),
+			placeAt: (x, y) => readPlace(store, rootRef.current, x, y),
+			annotate: (owner, list) => annotations.set(owner, list),
+			pick: (picking) => annotations.pick(picking),
+			openSide: (panel) => side.open(panel, handle),
+			closeSide: () => side.close(),
+			getSide: () => side.getName(),
 			insertBlock: (type, blockProps) => insertBlock(store, type, blockProps),
 			setBlockType: (type, blockProps) =>
 				setBlocksType(store, type, blockProps),
@@ -725,6 +746,8 @@ function EditorRoot({
 			extras,
 			panels,
 			review,
+			annotations,
+			side,
 			root: rootRef,
 			layer,
 			slash,
@@ -761,6 +784,8 @@ function EditorRoot({
 			extras,
 			panels,
 			review,
+			annotations,
+			side,
 			layer,
 			slash,
 			uploads,
@@ -962,7 +987,9 @@ function EditorRoot({
 						onNew={newDoc}
 						onHelp={() => setHelp(true)}
 					/>
-				) : null}
+				) : (
+					<Corner toolbar={toolbarItems} />
+				)}
 				<Body toolbarItems={keyboardBar.replaces ? [] : toolbarItems} />
 				{props.statusbar !== false ? (
 					<StatusBar saved={storage ? saved : null} sync={syncStatus} />
@@ -998,6 +1025,8 @@ function EditorRoot({
 					/>
 				) : null}
 				<ReviewControls />
+				<AnnotationControls />
+				<SideControls />
 				<RecordsOverlay />
 				<VersionsOverlay
 					confirm={confirmAction}
@@ -1173,7 +1202,11 @@ function Header(props: {
 	});
 	const mod = mac ? "⌘" : "Ctrl+";
 	const groups = splitGroups(
-		placeItems(props.items, useButtons(), (button) => button.in.header),
+		placeItems(
+			props.items,
+			useButtons(),
+			({ in: { header, corner } }) => header ?? corner,
+		),
 	);
 
 	const toggle = (
@@ -1202,7 +1235,13 @@ function Header(props: {
 
 	const render = (item: HeaderItem, i: number): ReactNode => {
 		if (typeof item === "object")
-			return <CustomButton key={item.key} item={item} />;
+			return (
+				<CustomButton
+					key={item.key}
+					item={item}
+					keepFocus={Boolean((item as Partial<PluginButton>).in?.corner)}
+				/>
+			);
 		switch (item) {
 			case "|":
 				return <span key={`sep${i}`} className="fo-sep" />;

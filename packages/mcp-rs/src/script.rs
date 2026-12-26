@@ -216,7 +216,7 @@ impl Script {
         Ok(changes)
     }
 
-    /// Does edits, as `js/edit.js` has them. The inner `Err` is for the agent:
+    /// Does edits, as the `edit` of the editor has them. The inner `Err` is for the agent:
     /// what it has to put right.
     ///
     /// Files in new blocks are `yueditor:file/<block>` or, from the second in a

@@ -116,6 +116,7 @@ export default defineConfig(({ mode }) => {
 							core: src("core.ts"),
 							versions: src("versions.ts"),
 							review: src("review.ts"),
+							edit: src("edit.ts"),
 							sync: src("sync.ts"),
 							modular: src("modular.ts"),
 							extensions: src("extensions.ts"),

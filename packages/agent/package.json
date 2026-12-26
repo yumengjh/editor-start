@@ -1,0 +1,51 @@
+{
+  "name": "@yumg/yueagent",
+  "version": "0.1.0",
+  "description": "Marks in a document of @yumg/yueditor, and a conversation with an assistant that proposes changes to it.",
+  "license": "MIT",
+  "type": "module",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./style.css": "./dist/style.css",
+    "./package.json": "./package.json"
+  },
+  "sideEffects": [
+    "*.css"
+  ],
+  "scripts": {
+    "build": "vite build && tsc -p tsconfig.build.json"
+  },
+  "keywords": [
+    "annotation",
+    "marks",
+    "agent",
+    "editor plugin"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yumengjh/editor-start.git",
+    "directory": "packages/agent"
+  },
+  "homepage": "https://yueditor.yumg.cn",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "dependencies": {
+    "@earendil-works/pi-agent-core": "1.12.0",
+    "@earendil-works/pi-ai": "1.12.0"
+  },
+  "peerDependencies": {
+    "@yumg/yueditor": "*"
+  }
+}

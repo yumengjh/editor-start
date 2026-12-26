@@ -202,7 +202,7 @@ fn is_here(address: &str) -> bool {
 pub struct Wish<'a> {
     /// The strictest thing that is in it.
     pub action: Action,
-    /// For `js/edit.js`, and what the agent says about each.
+    /// For the `edit` of the editor, and what the agent says about each.
     pub edits: Vec<Edit>,
     /// Instead of edits: all of it as it should be.
     pub whole: Option<Body>,

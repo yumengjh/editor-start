@@ -95,11 +95,27 @@ export interface ReviewOptions {
 	 * `"auto"` the text as it would be, when more than half of it changes.
 	 */
 	look?: "diff" | "auto";
+	/** The page stays where it is: one is at something else as they come. */
+	stay?: boolean;
 	/** Leaving puts them away for good, instead of only out of sight. */
 	temporary?: boolean;
 	/** The editor's own buttons at the bottom. Default true. */
 	bar?: boolean;
-	/** What was decided, right after the document has it. */
+	/**
+	 * Whose these are, where several show changes in one document: each replaces
+	 * only its own, and is told only of its own. The ids of sets have to differ
+	 * between them. Default "".
+	 */
+	source?: string;
+	/**
+	 * Blocks that are being worked on once more: what was proposed for them is
+	 * still shown, but cannot be decided on until they are given anew.
+	 */
+	busy?: readonly string[];
+	/**
+	 * What was decided, right after the document has it. What the user wrote
+	 * (`"own"`) is told to every source.
+	 */
 	onDecide?(decision: ReviewDecision): void;
 }
 
@@ -128,12 +144,12 @@ export interface ReviewState {
  */
 export interface ReviewAPI {
 	/**
-	 * Show proposed changes in place of those shown so far. Those the document
-	 * has already count as accepted.
+	 * Show proposed changes in place of those shown so far by the same `source`.
+	 * Those the document has already count as accepted.
 	 */
 	show(sets: readonly ReviewSet[], options?: ReviewOptions): Promise<void>;
-	/** Put them away without deciding. */
-	close(): void;
+	/** Put them away without deciding: all, or those of one source. */
+	close(source?: string): void;
 	/** Null when there are none. */
 	getState(): ReviewState | null;
 	subscribe(listener: () => void): () => void;
@@ -148,6 +164,8 @@ export interface ReviewAPI {
 	leave(): void;
 	next(): void;
 	previous(): void;
+	/** Makes the change of a block the current one, where it is; false: it has none. */
+	goTo(blockId: string): boolean;
 	/**
 	 * The current one, or all that are left. All of them leaves out those whose
 	 * words were changed since: they are decided on one by one.

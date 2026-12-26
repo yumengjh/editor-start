@@ -36,6 +36,8 @@ const lazyEditorParts = [
 	{ part: "keyboard toolbar", marker: "fo-dock-grid" },
 	{ part: "sticker screen", marker: "fo-st-paper" },
 	{ part: "review of changes", marker: "fo-review-count" },
+	{ part: "what plugins show at places", marker: "fo-annotation-controls" },
+	{ part: "the panel beside the document", marker: "fo-side-grip" },
 ];
 
 const lazyParts = [

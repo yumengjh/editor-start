@@ -4,7 +4,13 @@ const KINDS = ["modified", "removed", "moved", "added"] as const;
 type Kind = (typeof KINDS)[number];
 
 /** A dashed frame that runs around what is about to change. */
-export const Frame = ({ kind, joins = "" }: { kind: Kind; joins?: string }) => (
+export const Frame = ({
+	kind,
+	joins = "",
+}: {
+	kind: Kind | "busy";
+	joins?: string;
+}) => (
 	<svg className={`fo-review-frame is-${kind}${joins}`} aria-hidden="true">
 		<rect width="100%" height="100%" rx="10" />
 	</svg>

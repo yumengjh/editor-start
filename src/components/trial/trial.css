@@ -6,6 +6,8 @@
 	background: var(--ui-paper);
 	/* What the page's own buttons cover. */
 	--ui-room-top: calc(72px + var(--ui-safe-top));
+	--ui-tools-right: 72px;
+	--ui-side-top: calc(11px + var(--ui-safe-top));
 }
 .trial-list,
 .trial-note,
@@ -85,6 +87,20 @@
 	text-align: center;
 	font: 15px / 1.5 var(--ui-font);
 }
+/* On a phone; elsewhere the toolbar has it. */
+.trial .ui-top-right {
+	gap: 10px;
+	/* A docked panel takes the place: these make way, as the text does. */
+	right: calc(12px + var(--trial-side, 0px));
+}
+.trial [data-part="mark"] svg {
+	width: 24px;
+	height: 24px;
+}
+.trial [data-part="mark"][aria-pressed="true"] {
+	background: var(--ui-tint);
+	color: var(--ui-accent);
+}
 .trial .scrim {
 	position: fixed;
 	inset: 0;
@@ -95,6 +111,10 @@
 	top: 70px;
 	right: 12px;
 	transform-origin: calc(100% - 25px) -10px;
+}
+/* In the middle of the page's own buttons, which are 50px high. */
+.trial .folio[data-skin] > .fo-corner {
+	margin-top: 3px;
 }
 /* What the three ways to see changes are. */
 .trial .review-help {

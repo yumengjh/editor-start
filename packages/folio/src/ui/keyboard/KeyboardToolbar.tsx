@@ -445,9 +445,13 @@ export default function KeyboardToolbar({
 			// Beside a list, say, it is as wide as the editor. A phone's margins
 			// are not worth a toolbar that ends before the screen does.
 			const box = editor.getBoundingClientRect();
-			const beside = window.innerWidth - box.width > BESIDE;
+			// Without what a panel beside the text takes.
+			const width =
+				box.width -
+				(Number.parseFloat(editor.style.getPropertyValue("--fo-side")) || 0);
+			const beside = window.innerWidth - width > BESIDE;
 			el.style.left = beside ? `${box.left}px` : "";
-			el.style.width = beside ? `${box.width}px` : "";
+			el.style.width = beside ? `${width}px` : "";
 			el.style.setProperty("--fo-room", `${top - view.top}px`);
 			if (!el.hasAttribute("data-placed")) {
 				// Styles may animate moves, but not the one to the first place.

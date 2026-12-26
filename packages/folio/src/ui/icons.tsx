@@ -492,6 +492,15 @@ export const Icons = {
 		"Keyboard",
 	),
 	Check: make(<path d="M5 12.5l4.5 4.5L19 7.5" />, "Check"),
+	/** A panel at the side of the page, or over it. */
+	SideDock: make(
+		<path d="M7 4.5h10a3.5 3.5 0 0 1 3.5 3.5v8a3.5 3.5 0 0 1-3.5 3.5H7A3.5 3.5 0 0 1 3.5 16V8A3.5 3.5 0 0 1 7 4.5zM14.3 4.5v15" />,
+		"SideDock",
+	),
+	SideFloat: make(
+		<path d="M20.5 9V8A3.5 3.5 0 0 0 17 4.5H7A3.5 3.5 0 0 0 3.5 8v8A3.5 3.5 0 0 0 7 19.5h2M14 12h5a1.8 1.8 0 0 1 1.8 1.8v4.4A1.8 1.8 0 0 1 19 20h-5a1.8 1.8 0 0 1-1.8-1.8v-4.4A1.8 1.8 0 0 1 14 12z" />,
+		"SideFloat",
+	),
 	Close: make(<path d="M6 6l12 12M18 6L6 18" />, "Close"),
 	ChevronDown: make(<path d="M7 10l5 5 5-5" />, "ChevronDown"),
 	ChevronUp: make(<path d="M7 14l5-5 5 5" />, "ChevronUp"),

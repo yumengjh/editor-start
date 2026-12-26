@@ -56,6 +56,7 @@ export function CustomButton({
 	return (
 		<button
 			type="button"
+			data-item={item.key}
 			className={`fo-icon-btn fo-custom-btn${item.label ? " with-label" : ""}${active ? " on" : ""}`}
 			title={title}
 			aria-label={title}

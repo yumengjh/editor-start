@@ -201,7 +201,7 @@
 		background-color 0.12s,
 		color 0.12s;
 }
-.fo-icon-btn:hover:not(:disabled) {
+.fo-icon-btn:hover:not(:disabled, [aria-disabled="true"]) {
 	background: var(--fo-hover);
 	color: var(--fo-text);
 }
@@ -209,7 +209,8 @@
 	background: var(--fo-active);
 	color: var(--fo-text);
 }
-.fo-icon-btn:disabled {
+.fo-icon-btn:disabled,
+.fo-icon-btn[aria-disabled="true"] {
 	opacity: 0.32;
 	cursor: default;
 }
@@ -3718,6 +3719,8 @@ button.fo-code-lang[aria-expanded="true"] {
 		var(--fo-callout-warning-fg) 12%,
 		transparent
 	);
+	--fo-mark-bg: color-mix(in srgb, var(--fo-mark) 13%, transparent);
+	--fo-mark-deep: color-mix(in srgb, var(--fo-mark) 26%, transparent);
 	--fo-ver-move: var(--fo-callout-note-fg);
 	--fo-ver-move-bg: color-mix(
 		in srgb,
@@ -3757,6 +3760,8 @@ button.fo-code-lang[aria-expanded="true"] {
 /* Browsers without color-mix(): the tints of the notes. */
 @supports not (color: color-mix(in srgb, red, red)) {
 	.folio {
+		--fo-mark-bg: rgb(122 74 217 / 0.13);
+		--fo-mark-deep: rgb(122 74 217 / 0.26);
 		--fo-ver-add-bg: var(--fo-callout-tip);
 		--fo-ver-del-bg: var(--fo-callout-danger);
 		--fo-ver-mod-bg: var(--fo-callout-warning);
@@ -6677,6 +6682,273 @@ button.fo-review-rest::after,
 }
 
 /* ==================================================================== */
+/* What plugins show at places in the text (ui/annotations)              */
+/* ==================================================================== */
+
+.folio ::highlight(fo-annotation-hint) {
+	text-decoration: underline dashed var(--fo-mark) 1px;
+}
+.folio ::highlight(fo-annotation-mark) {
+	background-color: var(--fo-mark-bg);
+	text-decoration: underline dashed var(--fo-mark) 1px;
+}
+.folio ::highlight(fo-annotation-deep) {
+	background-color: var(--fo-mark-deep);
+}
+.folio ::highlight(fo-annotation-current) {
+	background-color: var(--fo-mark-deep);
+	text-decoration: underline solid var(--fo-mark) 2px;
+}
+.fo-annotations {
+	position: absolute;
+	top: 0;
+	left: 0;
+	z-index: 2;
+	width: 100%;
+	height: 0;
+}
+.fo-annotation-boxes {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+}
+.fo-annotation-boxes > div {
+	position: absolute;
+	box-sizing: border-box;
+	background: var(--fo-mark-bg);
+}
+.fo-annotation-boxes > [data-look="hint"] {
+	background: none;
+	border-bottom: 1px dashed var(--fo-mark);
+}
+.fo-annotation-boxes > [data-look="frame"] {
+	margin: -3px;
+	padding: 3px;
+	box-sizing: content-box;
+	border-radius: 6px;
+	background: none;
+	outline: 1.5px dashed var(--fo-mark);
+}
+.fo-annotations > button {
+	position: absolute;
+	top: 0;
+	left: 0;
+	box-sizing: border-box;
+	min-width: 15px;
+	height: 15px;
+	padding: 0 3px;
+	border: 1px solid var(--fo-mark);
+	border-radius: 999px;
+	background: var(--fo-mark);
+	color: var(--fo-bg, Canvas);
+	font: 700 10px / 13px var(--fo-font-sans);
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+	cursor: pointer;
+	animation: fo-annotation-in 0.18s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+/* A finger needs more than one sees. */
+.fo-annotations > button::before {
+	content: "";
+	position: absolute;
+	inset: -4px;
+}
+.fo-annotations > button[data-look="hint"] {
+	background: var(--fo-bg, Canvas);
+	color: var(--fo-mark);
+}
+.fo-annotations > button[data-look="none"] {
+	border-color: var(--fo-text-3);
+	background: var(--fo-bg, Canvas);
+	color: var(--fo-text-2);
+	border-style: dashed;
+}
+.fo-annotations > button[aria-pressed="true"] {
+	box-shadow: 0 0 0 3px var(--fo-mark-deep);
+}
+.fo-annotations > button:focus-visible {
+	outline: 2px solid var(--fo-primary);
+	outline-offset: 2px;
+}
+.fo-annotations > button[data-news]::after {
+	content: "";
+	position: absolute;
+	top: -4px;
+	right: -4px;
+	width: 7px;
+	height: 7px;
+	border: 1.5px solid var(--fo-bg, Canvas);
+	border-radius: 50%;
+	background: var(--fo-primary);
+}
+/* Only seen: the place is set by a transform. */
+@keyframes fo-annotation-in {
+	from {
+		opacity: 0;
+	}
+}
+/* The number tells which card is whose: by itself only the current one
+   has a line, and the one the mouse is on. */
+.fo-review-ties path.is-annotation {
+	stroke: var(--fo-mark);
+	/* Fainter than what is under the words: those it passes are not marked. */
+	stroke-width: 1px;
+	stroke-opacity: 0.6;
+}
+.fo-review-ties path.is-annotation:not(.is-current, .is-near) {
+	stroke-opacity: 0;
+}
+.fo-review-ties path.has-line:not(.is-current, .is-near) {
+	stroke-opacity: 0.4;
+}
+[data-card] > .fo-annotation-card.is-current {
+	border-color: var(--fo-mark);
+}
+.fo-annotation-card.is-below {
+	width: min(30rem, calc(100vw - 1.5rem));
+	max-height: min(22rem, 50vh);
+}
+.fo-annotation-body {
+	min-width: 0;
+}
+/* What can be scrolled in it is, and all else stays in sight. */
+.fo-annotation-card.is-below > .fo-annotation-body {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+}
+.fo-annotation-card.is-below > .fo-review-joined {
+	flex: none;
+}
+/* What is decided on there comes first, and more about it below. */
+.fo-review-joined {
+	padding-bottom: 0.45rem;
+	border-bottom: 1px solid var(--fo-border);
+}
+.fo-review-card.is-beside > .fo-review-joined + .fo-annotation-body {
+	margin-top: 0.5rem;
+}
+/* Where somebody is at work. Nothing over the words: one goes on reading. */
+.fo-annotation-busy {
+	position: absolute;
+	top: 0;
+	left: 0;
+	pointer-events: none;
+}
+.fo-review-frame.is-busy {
+	--ring: var(--fo-mark);
+	--ring-bg: transparent;
+}
+.fo-review-frame.is-busy rect {
+	stroke-width: 1.5px;
+	animation: fo-review-run 1.7s linear infinite;
+}
+/* The others, where only one card can be open: how far they are. */
+.fo-annotation-strip {
+	display: flex;
+	gap: 6px;
+	overflow-x: auto;
+	max-width: min(30rem, calc(100vw - 1.5rem));
+	margin-inline: auto;
+	padding: 4px;
+	scrollbar-width: none;
+	pointer-events: auto;
+}
+.fo-annotation-strip::-webkit-scrollbar {
+	display: none;
+}
+.fo-annotation-strip > button {
+	position: relative;
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 6px;
+	height: 34px;
+	margin: 0;
+	padding: 0 12px 0 8px;
+	border: 1px solid var(--fo-border);
+	border-radius: 17px;
+	background: var(--fo-elev);
+	box-shadow: var(--fo-shadow);
+	color: var(--fo-text);
+	font: 400 0.8125rem / 1 var(--fo-font-sans);
+	white-space: nowrap;
+	cursor: pointer;
+	touch-action: manipulation;
+	animation: fo-annotation-in 0.18s ease-out;
+}
+.fo-annotation-strip > button::before {
+	content: "";
+	position: absolute;
+	inset: -5px 0;
+}
+.fo-annotation-strip b {
+	min-width: 18px;
+	height: 18px;
+	padding: 0 4px;
+	box-sizing: border-box;
+	border-radius: 999px;
+	background: var(--fo-mark);
+	color: var(--fo-bg, Canvas);
+	font: 700 0.6875rem / 18px var(--fo-font-sans);
+	text-align: center;
+}
+.fo-annotation-strip > button[data-busy]::after {
+	content: "";
+	width: 5px;
+	height: 5px;
+	border-radius: 50%;
+	background: var(--fo-mark);
+	animation: fo-annotation-breathe 1.8s ease-in-out infinite;
+}
+@keyframes fo-annotation-breathe {
+	50% {
+		opacity: 0.25;
+	}
+}
+/* The bar of the review stays, and one card at a time is enough. */
+.folio[data-annotating] > .fo-review-controls:not(.fo-annotation-controls)
+	.fo-review-below {
+	display: none;
+}
+/* It would be dragged otherwise, and iOS lets one write nothing there. */
+[data-card] :is(input, textarea) {
+	user-select: text;
+	-webkit-user-select: text;
+	touch-action: auto;
+}
+/* Pointing at things instead of writing. */
+.fo-block-list[data-picking] {
+	cursor: pointer;
+	caret-color: transparent;
+}
+.fo-block-list[data-picking] :is(.fo-rich, textarea, a, button, input) {
+	cursor: inherit;
+	caret-color: transparent;
+}
+/* What is under it is meant: the end of the words that are pointed at. */
+.fo-block-list[data-picking] .fo-annotations > button {
+	pointer-events: none;
+}
+.fo-block-list[data-picking] .fo-blk-gutter {
+	visibility: hidden;
+}
+@media (pointer: coarse) {
+	/* More would take the taps that put the caret into the words around it. */
+	.fo-annotations > button::before {
+		inset: -12px -9px -8px;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.fo-annotations > button,
+	.fo-annotation-strip > button,
+	.fo-annotation-strip > button::after,
+	.fo-review-frame.is-busy rect {
+		animation: none;
+	}
+}
+
+/* ==================================================================== */
 /* Cross-block text selection (ui/selection)                             */
 /* ==================================================================== */
 
@@ -6766,4 +7038,350 @@ button.fo-review-rest::after,
 	position: absolute;
 	background: var(--fo-sel);
 	opacity: 0.6;
+}
+
+/* ==================================================================== */
+/* A panel beside the document (ui/side)                                 */
+/* ==================================================================== */
+
+/* Taken from the box, not from what is in it: all that is laid out by the
+   editor's width, and the text, make way at once. */
+.folio[data-side="docked"] {
+	box-sizing: border-box;
+	padding-right: var(--fo-side, 0px);
+	/* In a page that scrolls, what is in the panel stays in view. */
+	overflow: clip;
+}
+/* The text goes to the left first, for the cards beside it (312px, with the
+   gutter), and gets narrower only when that is used up. */
+.folio[data-side="docked"][data-mode="wysiwyg"]:not([data-layout="compact"])
+.fo-page {
+	--rest: calc(100% - var(--page-w) - var(--gutter) * 2);
+	margin-right: max(
+		0px,
+		var(--rest) /
+		2,
+		min(312px - var(--gutter), var(--rest))
+	);
+}
+.folio[data-side="docked"] > .fo-review-controls {
+	left: calc((100% - var(--fo-side, 0px)) / 2);
+}
+.folio[data-side="docked"] > .fo-find {
+	inset-inline-end: calc(1rem + var(--fo-side, 0px));
+	max-width: calc(100% - 2rem - var(--fo-side, 0px));
+}
+/* The bottom of a phone is for one thing at a time. */
+.folio[data-side="sheet"] > :is(.fo-review-controls, .fo-statusbar) {
+	visibility: hidden;
+}
+.folio[data-side="sheet"] .fo-scroller {
+	scroll-padding-bottom: var(--fo-side-high, 0px);
+}
+.folio[data-side="sheet"]:not([data-layout="compact"]) .fo-block-list {
+	padding-bottom: max(40vh, var(--fo-side-high, 0px) + 3rem);
+}
+
+.fo-side {
+	--fo-side-ground: var(--fo-bg);
+	--fo-side-radius: 22px;
+	--fo-side-push: cubic-bezier(0.32, 0.72, 0, 1);
+	--fo-side-glide: cubic-bezier(0.34, 1.2, 0.42, 1);
+	--fo-side-leave: cubic-bezier(0.4, 0, 0.7, 0.2);
+	color: var(--fo-text);
+	font-family: var(--fo-font-sans);
+	font-size: 15px;
+	line-height: 1.5;
+}
+.fo-side:not([data-shown]) {
+	pointer-events: none;
+}
+.fo-side:is([data-covered], [data-away]):not([data-look="docked"]) {
+	visibility: hidden;
+}
+.fo-side[data-look="docked"] {
+	position: absolute;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	z-index: 30;
+}
+/* Where the docked one is not in the way of the menus, these are not either. */
+.fo-side:is([data-look="floating"], [data-look="sheet"]) {
+	position: fixed;
+	top: 0;
+	left: 0;
+	z-index: 0;
+}
+.fo-side[data-look="sheet"] {
+	right: 0;
+}
+.fo-side-box {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	box-sizing: border-box;
+	height: 100%;
+	background: var(--fo-side-ground);
+	transition:
+		transform 0.24s var(--fo-side-push),
+		opacity 0.24s;
+}
+.fo-side[data-shown] > .fo-side-box {
+	transition-duration: 0.36s;
+}
+.fo-side[data-look="docked"] > .fo-side-box {
+	position: sticky;
+	top: 0;
+	height: min(100%, 100vh);
+	border-left: 1px solid var(--fo-border);
+}
+.fo-side[data-look="docked"]:not([data-shown]) > .fo-side-box {
+	transform: translateX(100%);
+}
+.fo-side[data-look="floating"] > .fo-side-box {
+	border-radius: var(--fo-side-radius);
+	background: var(--fo-elev);
+	box-shadow:
+		0 0 0 1px var(--fo-border),
+		var(--fo-shadow);
+	/* Without a button it opens from the corner. */
+	transform-origin: 100% 0;
+	transition:
+		transform 0.16s var(--fo-side-leave),
+		opacity 0.16s;
+}
+.fo-side[data-look="floating"][data-shown] > .fo-side-box {
+	transition:
+		transform 0.26s var(--fo-side-glide),
+		opacity 0.16s;
+}
+.fo-side[data-look="floating"]:not([data-shown]) > .fo-side-box {
+	transform: scale(var(--fo-from, 0.92));
+	opacity: 0;
+}
+.fo-side[data-look="sheet"] > .fo-side-box {
+	padding-bottom: var(--fo-safe-bottom);
+	border-radius: var(--fo-side-radius) var(--fo-side-radius) 0 0;
+	box-shadow: var(--fo-shadow);
+}
+.fo-side[data-look="sheet"][data-keyboard] > .fo-side-box {
+	padding-bottom: 0;
+}
+.fo-side[data-look="sheet"]:not([data-shown]) > .fo-side-box {
+	transform: translateY(calc(100% + 1rem));
+}
+/* It goes on below the screen: there is no gap while it is on its way up. */
+.fo-side[data-look="sheet"] > .fo-side-box::after {
+	content: "";
+	position: absolute;
+	top: 100%;
+	right: 0;
+	left: 0;
+	height: 100vh;
+	background: inherit;
+}
+
+.fo-side-head {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 0.125rem;
+	min-height: 2.75rem;
+	padding: 0.25rem 0.5rem 0.25rem 0.75rem;
+	user-select: none;
+	-webkit-user-select: none;
+}
+.fo-side[data-look="floating"] .fo-side-head {
+	cursor: grab;
+	touch-action: none;
+}
+.fo-side[data-look="floating"][data-held] .fo-side-head {
+	cursor: grabbing;
+}
+.fo-side-header {
+	flex: 1;
+	display: flex;
+	align-items: center;
+	min-width: 0;
+}
+.fo-side-head > .fo-icon-btn {
+	flex: none;
+}
+.fo-side-body {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	overflow: auto;
+	/* At its end it does not take the page along. */
+	overscroll-behavior: contain;
+}
+
+/* Only the height, never closing it: that is the button's. */
+.fo-side-grip {
+	flex: none;
+	display: grid;
+	place-items: center;
+	height: 24px;
+	touch-action: none;
+	cursor: ns-resize;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-tap-highlight-color: transparent;
+}
+.fo-side-grip > i {
+	width: 36px;
+	height: 5px;
+	border-radius: 3px;
+	background: var(--fo-text-3);
+	opacity: 0.55;
+	transition:
+		transform 0.18s,
+		opacity 0.18s;
+}
+/* 44px wide: one has hold of it. */
+.fo-side-grip[data-pressed] > i {
+	transform: scaleX(1.222);
+	opacity: 1;
+}
+.fo-side[data-look="sheet"] .fo-side-head {
+	min-height: 3rem;
+	padding-top: 0;
+	touch-action: none;
+}
+
+.fo-side-edge {
+	position: absolute;
+	z-index: 1;
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+}
+.fo-side-edge:is([data-edge="n"], [data-edge="s"]) {
+	right: 14px;
+	left: 14px;
+	height: 10px;
+	cursor: ns-resize;
+}
+.fo-side-edge:is([data-edge="e"], [data-edge="w"]) {
+	top: 14px;
+	bottom: 14px;
+	width: 10px;
+	cursor: ew-resize;
+}
+.fo-side-edge:is(
+		[data-edge="nw"],
+		[data-edge="ne"],
+		[data-edge="sw"],
+		[data-edge="se"]
+	) {
+	width: 18px;
+	height: 18px;
+}
+.fo-side-edge:is([data-edge="nw"], [data-edge="se"]) {
+	cursor: nwse-resize;
+}
+.fo-side-edge:is([data-edge="ne"], [data-edge="sw"]) {
+	cursor: nesw-resize;
+}
+.fo-side-edge[data-edge^="n"] {
+	top: -5px;
+}
+.fo-side-edge[data-edge^="s"] {
+	bottom: -5px;
+}
+.fo-side-edge[data-edge$="e"] {
+	right: -5px;
+}
+.fo-side-edge[data-edge$="w"] {
+	left: -5px;
+}
+/* The one that is docked: a line shows that it is held. */
+.fo-side-edge[role="separator"] {
+	top: 0;
+	bottom: 0;
+	left: -6px;
+	width: 11px;
+}
+.fo-side-edge[role="separator"]::after {
+	content: "";
+	position: absolute;
+	inset: 0 4px;
+	background: var(--fo-primary);
+	opacity: 0;
+	transition: opacity 0.15s;
+}
+.fo-side-edge[role="separator"]:is(:focus-visible, [data-pressed])::after {
+	opacity: 1;
+}
+.fo-side-edge[role="separator"]:focus-visible {
+	outline: none;
+}
+@media (hover: hover) {
+	.fo-side-edge[role="separator"]:hover::after {
+		opacity: 0.5;
+	}
+	.fo-side-edge[role="separator"]:is(:focus-visible, [data-pressed])::after {
+		opacity: 1;
+	}
+}
+@media (pointer: coarse) {
+	.fo-side {
+		font-size: 16px;
+	}
+	.fo-side-head > .fo-icon-btn {
+		min-width: 44px;
+		height: 44px;
+	}
+	/* Fingers need more of it, mostly outside, where the text scrolls. */
+	.fo-side-edge[role="separator"] {
+		left: -22px;
+		width: 30px;
+	}
+	.fo-side-edge[role="separator"]::after {
+		inset: 0 9px 0 20px;
+	}
+	.fo-side-edge[data-edge="se"],
+	.fo-side-edge[data-edge="sw"] {
+		width: 30px;
+		height: 30px;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.fo-side[data-look][data-look][data-look] > .fo-side-box {
+		transform: none;
+		transition: opacity 0.15s;
+	}
+	.fo-side[data-look]:not([data-shown]) > .fo-side-box {
+		opacity: 0;
+	}
+}
+
+/* What opens such a panel, where there is no top bar. */
+.fo-corner {
+	position: absolute;
+	top: 0;
+	right: calc(0.75rem + var(--fo-side, 0px));
+	z-index: 16;
+	display: flex;
+	align-items: center;
+	gap: 0.25rem;
+	height: 2.75rem;
+}
+.folio[data-toolbar="top"] > .fo-corner + .fo-format-toolbar {
+	padding-right: calc(1rem + var(--fo-corner, 1) * 2.25rem);
+}
+.folio[data-layout="compact"] > .fo-corner {
+	right: calc(0.375rem + var(--fo-side, 0px));
+	height: 2.5rem;
+}
+/* Over the text it would be in the way: the page has its own buttons. */
+@container folio (max-width: 720px) {
+	.fo-corner {
+		display: none;
+	}
+	.folio[data-toolbar="top"] > .fo-corner + .fo-format-toolbar {
+		padding-right: 0.75rem;
+	}
 }

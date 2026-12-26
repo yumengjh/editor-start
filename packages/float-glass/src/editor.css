@@ -1821,6 +1821,13 @@
 	bottom: calc(14px + var(--ui-safe-bottom));
 	gap: 8px;
 }
+/* The tools are there as well: above them, or it covers half of them. */
+.folio[data-skin="float-glass"][data-toolbar="bottom"]:not(
+		[data-layout="compact"]
+	) > .fo-format-toolbar
+	~ .fo-review-controls {
+	bottom: calc(72px + var(--ui-safe-bottom));
+}
 .folio[data-skin="float-glass"] .fo-review-bar {
 	gap: 0;
 	height: 44px;
@@ -1921,6 +1928,10 @@
 	.fo-review-card.is-beside.is-current {
 	box-shadow: 0 0 0 1px var(--fo-primary);
 }
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-annotation-card.is-beside.is-current {
+	box-shadow: 0 0 0 1px var(--fo-mark);
+}
 :is(.folio, .folio-layer)[data-skin="float-glass"] .fo-review-card.is-below {
 	padding-top: 13px;
 	background: var(--ui-glass);
@@ -1932,6 +1943,15 @@
 	.fo-review-card
 	.fo-review-why {
 	font: inherit;
+}
+.folio[data-skin="float-glass"] .fo-annotation-strip > button {
+	border: 0;
+	background: var(--ui-glass);
+	box-shadow: var(--fg-island);
+	-webkit-backdrop-filter: var(--ui-blur);
+	backdrop-filter: var(--ui-blur);
+	color: var(--ui-ink);
+	font: 400 14px / 1 var(--ui-font);
 }
 :is(.folio, .folio-layer)[data-skin="float-glass"] .fo-load-card {
 	gap: 10px;
@@ -3649,6 +3669,136 @@
 			.fo-hide-sm {
 			display: none;
 		}
+	}
+}
+
+/* ----------------------- a panel beside the document --------------------- */
+
+/* Docked it is paper, as the text is; floating it is an island; on a phone a
+   sheet, which one reads: paper as well. */
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-side {
+	--fo-side-ground: var(--ui-paper);
+	--fo-side-push: var(--ui-push);
+	--fo-side-glide: var(--ui-glide);
+	--fo-side-leave: var(--ui-leave);
+	color: var(--ui-ink);
+	font-family: var(--ui-font);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-side[data-look="floating"]
+	> .fo-side-box {
+	background: var(--ui-glass);
+	box-shadow: var(--fg-island);
+	-webkit-backdrop-filter: var(--ui-blur);
+	backdrop-filter: var(--ui-blur);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-side[data-look="sheet"]
+	> .fo-side-box {
+	box-shadow: var(--fg-island);
+}
+/* Clear of what the page lays over the editor. Where that makes way too (the
+   editor's `onSide`), --ui-side-top puts the top row where its buttons are. */
+.folio[data-skin="float-glass"] > .fo-side[data-look="docked"] > .fo-side-box {
+	padding-top: var(--ui-side-top, var(--ui-room-top, var(--ui-safe-top)));
+	padding-right: var(--ui-safe-right);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-side-grip > i {
+	background: var(--ui-soft);
+}
+.folio[data-skin="float-glass"][data-side="sheet"] .fo-scroller {
+	--fo-room-bottom: var(--fo-side-high);
+	scroll-padding-bottom: var(--fo-side-high);
+}
+.folio[data-skin="float-glass"][data-side="sheet"]:not([data-layout="compact"])
+	.fo-stage
+	.fo-block-list {
+	padding-bottom: max(40vh, var(--fo-side-high) + 48px);
+}
+.folio[data-skin="float-glass"][data-side="sheet"]:not([data-toolbar="top"])
+	> .fo-format-toolbar {
+	visibility: hidden;
+}
+
+/* The islands are laid out by the box of the editor: they make way. */
+.folio[data-skin="float-glass"][data-side="docked"]:not([data-layout="compact"])
+> .fo-topbar {
+	right: calc(12px + var(--fo-side));
+}
+.folio[data-skin="float-glass"][data-side="docked"]:not([data-layout="compact"])
+	> .fo-format-toolbar {
+	right: var(--fo-side);
+	max-width: calc(100% - 24px - var(--fo-side));
+}
+.folio[data-skin="float-glass"][data-side="docked"]:not(
+		[data-layout="compact"],
+		[data-toolbar="top"]
+	)
+	> .fo-format-toolbar
+	~ .fo-statusbar {
+	max-width: calc(50% - 558px - var(--fo-side) / 2);
+}
+.folio[data-skin="float-glass"][data-side="docked"] > .fo-find {
+	right: calc(12px + var(--fo-side));
+	max-width: min(616px, calc(100% - 24px - var(--fo-side)));
+}
+
+/* The buttons for the corner, without a header: an island in the row of the
+   page's own buttons. The tools end before it. */
+.folio[data-skin="float-glass"]:not([data-layout="compact"]) > .fo-corner {
+	top: calc(12px + var(--ui-safe-top));
+	right: calc(
+		var(--ui-tools-right, 12px) +
+		var(--ui-safe-right) +
+		var(--fo-side, 0px)
+	);
+	gap: 0;
+	box-sizing: border-box;
+	height: 44px;
+	padding: 3px;
+	border-radius: 22px;
+	background: var(--ui-glass);
+	box-shadow: var(--fg-island);
+	-webkit-backdrop-filter: var(--ui-blur);
+	backdrop-filter: var(--ui-blur);
+}
+.folio[data-skin="float-glass"] > .fo-corner .fo-icon-btn {
+	min-width: 38px;
+	height: 38px;
+	border-radius: 19px;
+}
+/* The plain look keeps them apart by a padding, this one by where it ends. */
+.folio[data-skin="float-glass"][data-toolbar]:not(
+		[data-layout="compact"]
+	) > .fo-corner
+	+ .fo-format-toolbar {
+	padding-right: 0;
+}
+.folio[data-skin="float-glass"][data-toolbar="top"]:not([data-layout="compact"])
+	> .fo-format-toolbar {
+	--tools-side: var(--fo-side, 0px);
+	right: calc(var(--right) + var(--tools-side));
+	max-width: calc(100% - var(--left) - var(--right) - var(--tools-side));
+}
+.folio[data-skin="float-glass"][data-toolbar="top"]:not([data-layout="compact"])
+	> .fo-corner
+	+ .fo-format-toolbar {
+	--tools-side: calc(var(--fo-side, 0px) + 14px + var(--fo-corner, 1) * 38px);
+}
+@container folio (max-width: 720px) {
+	.folio[data-skin="float-glass"][data-toolbar="top"]:not(
+			[data-layout="compact"]
+		)
+		> .fo-corner
+		+ .fo-format-toolbar {
+		--tools-side: var(--fo-side, 0px);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	:is(.folio, .folio-layer)[data-skin="float-glass"][data-skin]
+		.fo-side
+		> .fo-side-box {
+		transition-duration: 0.15s;
 	}
 }
 

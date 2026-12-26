@@ -1,4 +1,13 @@
 import {
+	icons as agentIcons,
+	createAgent,
+	type Mark,
+} from "../../../packages/agent/src/index";
+import { browserKeys } from "../../../packages/agent/src/run/connect";
+import type { Run } from "../../../packages/agent/src/run/types";
+import "../../../packages/agent/src/style.css";
+import "../../../packages/agent/src/chat.css";
+import {
 	floatGlass,
 	type IconName,
 	iconSvg,
@@ -15,17 +24,24 @@ import type {
 } from "../../../packages/folio/src/review/types";
 import { nextAct } from "./acts";
 import { type Asked, editing, newId, propose } from "./asks";
-import { notes, type TrialNote } from "./notes";
+import { notes, type TrialNote, toMark } from "./notes";
+import { PRETEND, pretend } from "./pretend";
 import "./trial.css";
 
 /*
- * Reviewing what an AI proposes, to try out: made-up notes, made-up asks, the
- * real editor. Nothing is kept but three choices of how to show it.
+ * Reviewing what an AI proposes, and marking places for it, to try out:
+ * made-up notes, made-up asks, the real editor. Nothing is kept but three
+ * choices of how to show it.
  */
 
 const HOW = { auto: "自动", open: "展开", closed: "收起" } as const;
 type How = keyof typeof HOW;
-const KEYS = { how: "trial-how", own: "trial-own", cards: "trial-cards" };
+const KEYS = {
+	how: "trial-how",
+	own: "trial-own",
+	cards: "trial-cards",
+	lines: "trial-lines",
+};
 
 function load(key: string): string | null {
 	try {
@@ -58,6 +74,8 @@ function begin(note: TrialNote): Open {
 	return { note, blocks, asked, decided: new Map(), records: [] };
 }
 
+const isToMark = ({ note }: Open) => note === toMark;
+
 const keyOf = (set: string, change: string) => `${set}/${change}`;
 const dueOf = ({ asked, decided }: Open): Asked[] =>
 	asked
@@ -86,6 +104,10 @@ const PAGE = `<div data-part="list" class="ui-screen trial-list">
 	<div class="ui-scroll">
 		<h1 class="ui-title">AI 的请求</h1>
 		<p class="ui-title-note">试用：笔记和 AI 的申请都是编的，改动只留在这个页面里，刷新就没有了</p>
+		<h2 class="ui-heading">标记</h2>
+		<div class="ui-card ask" data-part="marks"></div>
+		<p class="ui-hint">指出哪里要改，附一句话；再打开右上角的对话让 AI 来做。先用一个假的模型，不花钱、什么都不会发出去；也可以在对话顶上换成自己的密钥。</p>
+		<h2 class="ui-heading">审阅改动</h2>
 		<div class="ui-card ask" data-part="rows"></div>
 		<h2 class="ui-heading">打开笔记时</h2>
 		<div class="ui-card"><div class="ui-row open">
@@ -114,7 +136,7 @@ const PAGE = `<div data-part="list" class="ui-screen trial-list">
 	<div class="trial-page" data-part="page"></div>
 	<div class="ui-layer">
 		<div class="ui-top-left"><div class="ui-glass ui-round"><button type="button" class="ui-btn" data-part="back" aria-label="返回"></button></div></div>
-		<div class="ui-top-right"><div class="ui-glass ui-round"><button type="button" class="ui-btn" data-part="more" aria-label="更多" aria-expanded="false"></button></div></div>
+		<div class="ui-top-right"><div class="ui-glass ui-round" data-part="mark-place" hidden><button type="button" class="ui-btn" data-part="mark" aria-label="标记" aria-pressed="false"></button></div><div class="ui-glass ui-round" data-part="talk-place" hidden><button type="button" class="ui-btn" data-part="talk" aria-label="对话" aria-pressed="false"></button></div><div class="ui-glass ui-round"><button type="button" class="ui-btn" data-part="more" aria-label="更多" aria-expanded="false"></button></div></div>
 	</div>
 </div>
 <div class="ui-toast-place" aria-live="polite"><div class="ui-toast" data-part="toast"></div></div>`;
@@ -166,12 +188,50 @@ export function startTrial(host: HTMLElement): () => void {
 	/** Every reason beside the text, or only the current one. */
 	let cards: "all" | "current" =
 		load(KEYS.cards) === "current" ? "current" : "all";
-	let all = notes.map(begin);
+	const beginAll = () => [toMark, ...notes].map(begin);
+	let all = beginAll();
 	let editor: FolioInstance | null = null;
 	let open: Open | null = null;
 	/** The next thing the AI does. */
 	let coming = 0;
 	let hiding = 0;
+	/** What a real host would write to its database. */
+	const marked = new Map<string, Mark[]>();
+	const without = (doc: string, ids: string[]) =>
+		(marked.get(doc) ?? []).filter(({ id }) => !ids.includes(id));
+	const stopPretending = pretend();
+	const keys = browserKeys("trial-connections");
+	/** What was said, by the note. */
+	const said = new Map<string, Run[]>();
+	const agent = createAgent({
+		chat: {
+			keys: {
+				read: async () => {
+					const own = await keys.read();
+					return own.some(({ id }) => id === PRETEND.id)
+						? own
+						: [PRETEND, ...own];
+				},
+				write: (all) => keys.write(all.filter(({ id }) => id !== PRETEND.id)),
+			},
+			runs: {
+				load: (doc) => said.get(doc) ?? [],
+				put: (doc, run) => {
+					said.set(doc, [...(said.get(doc) ?? []), run]);
+				},
+			},
+		},
+		lines: load(KEYS.lines) === "all" ? "all" : "current",
+		doc: () => open?.note.id ?? "",
+		store: {
+			load: (doc) => marked.get(doc) ?? [],
+			put: (doc, marks) => {
+				const ids = marks.map(({ id }) => id);
+				marked.set(doc, [...without(doc, ids), ...marks]);
+			},
+			remove: (doc, ids) => void marked.set(doc, without(doc, ids)),
+		},
+	});
 
 	function toast(words: string) {
 		part("toast").textContent = words;
@@ -204,29 +264,36 @@ export function startTrial(host: HTMLElement): () => void {
 		);
 	}
 
+	function rowOf(note: TrialNote, about: string, value: string, due: boolean) {
+		const row = element("button", "ui-row");
+		row.type = "button";
+		const words = element("span", "words");
+		words.append(element("b", "", note.title), element("small", "", about));
+		row.append(
+			words,
+			element("span", `ui-row-value${due ? " due" : ""}`, value),
+		);
+		row.addEventListener("click", () => {
+			location.hash = note.id;
+		});
+		return row;
+	}
+
 	function drawList() {
+		const marks = marked.get(toMark.id)?.length ?? 0;
+		part("marks").replaceChildren(
+			rowOf(toMark, toMark.about, marks ? `标了 ${marks} 处` : "试一试", true),
+		);
 		part("rows").replaceChildren(
-			...all.map((state) => {
-				const { note } = state;
-				const row = element("button", "ui-row");
-				row.type = "button";
-				const words = element("span", "words");
-				const by = [...new Set(note.asks.map((ask) => ask.by))].join("、");
-				words.append(
-					element("b", "", note.title),
-					element("small", "", `${by} · ${note.about}`),
-				);
-				const { due, yes, no } = countsOf(state);
-				const value = due ? `${due} 处` : `接受 ${yes} · 拒绝 ${no}`;
-				row.append(
-					words,
-					element("span", `ui-row-value${due ? " due" : ""}`, value),
-				);
-				row.addEventListener("click", () => {
-					location.hash = note.id;
-				});
-				return row;
-			}),
+			...all
+				.filter((state) => !isToMark(state))
+				.map((state) => {
+					const { note } = state;
+					const by = [...new Set(note.asks.map((ask) => ask.by))].join("、");
+					const { due, yes, no } = countsOf(state);
+					const value = due ? `${due} 处` : `接受 ${yes} · 拒绝 ${no}`;
+					return rowOf(note, `${by} · ${note.about}`, value, Boolean(due));
+				}),
 		);
 		choose("how", Object.entries(HOW) as [How, string][], how, (value) => {
 			how = value;
@@ -270,32 +337,45 @@ export function startTrial(host: HTMLElement): () => void {
 		open = state;
 		const place = element("div");
 		page.replaceChildren(place);
+		const wide = matchMedia("(hover: hover) and (min-width: 700px)").matches;
+		const marking = isToMark(state);
+		// The toolbar has the button already.
+		part("mark-place").hidden = !marking || wide;
+		part("talk-place").hidden = !marking || wide;
+		part("talk").setAttribute("aria-pressed", "false");
+		part("mark").setAttribute("aria-pressed", "false");
 		editor = createEditor(place, {
 			locale: "zh",
 			theme: theme(),
 			skin: floatGlass,
 			header: false,
 			statusbar: false,
-			toolbar: false,
+			toolbar: marking && wide ? undefined : false,
+			plugins: marking ? [agent] : undefined,
 			versions: false,
 			touchZoom: false,
+			onSide: (width) => host.style.setProperty("--trial-side", `${width}px`),
 			settings: { outline: false, width: "narrow" },
 			defaultBlocks: state.blocks,
-			review: {
-				own,
-				cards,
-				records: {
-					list: async () => state.records,
-					add: async (more) => {
-						state.records = [...state.records, ...more];
+			review: marking
+				? undefined
+				: {
+						own,
+						cards,
+						records: {
+							list: async () => state.records,
+							add: async (more) => {
+								state.records = [...state.records, ...more];
+							},
+							remove: async (ids) => {
+								state.records = state.records.filter(
+									({ id }) => !ids.includes(id),
+								);
+							},
+						},
 					},
-					remove: async (ids) => {
-						state.records = state.records.filter(({ id }) => !ids.includes(id));
-					},
-				},
-			},
 		});
-		const wide = matchMedia("(hover: hover) and (min-width: 700px)").matches;
+		if (marking) return;
 		editor.review.show(dueOf(state), {
 			open: how === "open" || (how === "auto" && wide),
 			look: "auto",
@@ -305,6 +385,10 @@ export function startTrial(host: HTMLElement): () => void {
 
 	function startAgain(state: Open) {
 		const next = begin(state.note);
+		// Closed first: it writes down what it still has.
+		close();
+		marked.delete(state.note.id);
+		said.delete(state.note.id);
 		all = all.map((each) => (each === state ? next : each));
 		show(next);
 	}
@@ -341,13 +425,13 @@ export function startTrial(host: HTMLElement): () => void {
 		});
 	}
 	/** After the ask: in front of one's eyes, not beforehand. */
-	function changeSince() {
+	function changeSince(said = "替你改了「纸箱」，删了「冰箱」") {
 		if (!editor || !open?.note.since) return;
 		open.since = true;
 		const blocks = structuredClone(editor.getBlocks());
 		open.note.since(editing(blocks));
 		editor.setBlocks(blocks);
-		toast("替你改了「纸箱」，删了「冰箱」");
+		toast(said);
 	}
 
 	/* the menu */
@@ -359,7 +443,7 @@ export function startTrial(host: HTMLElement): () => void {
 		const state = open;
 		const shown = now.review.getState()?.open;
 		const none = !countsOf(state).due;
-		const items: (Item | null)[] = [
+		let items: (Item | null)[] = [
 			[
 				shown ? "收起改动" : "显示改动",
 				"copy",
@@ -389,13 +473,35 @@ export function startTrial(host: HTMLElement): () => void {
 			items.push([
 				"模拟我后来又改了",
 				"edit",
-				changeSince,
+				() => changeSince(),
 				state.since || none,
 			]);
 		items.push(
 			["模拟 AI 连着改几处", "history", () => actOften()],
 			["这一篇重新来", "sync", () => startAgain(state)],
 		);
+		const lines = agent.getLines() === "all" ? "current" : "all";
+		if (isToMark(state))
+			items = [
+				["撤销", "restore", () => now.undo(), !now.store.state.canUndo],
+				null,
+				[
+					"模拟别处改了前两段",
+					"edit",
+					() => changeSince("改了前两段：看看标在那里的还在不在"),
+					state.since,
+				],
+				[
+					lines === "all" ? "显示全部连线" : "只显示点开的连线",
+					"read",
+					() => {
+						agent.setLines(lines);
+						save(KEYS.lines, lines);
+					},
+					window.innerWidth < 1000,
+				],
+				["这一篇重新来", "sync", () => startAgain(state)],
+			];
 
 		const scrim = element("div", "scrim");
 		const box = element("div", "ui-glass ui-popover ui-menu");
@@ -498,12 +604,26 @@ export function startTrial(host: HTMLElement): () => void {
 	}
 	part("back").innerHTML = iconSvg("back");
 	part("more").innerHTML = iconSvg("more");
+	part("mark").innerHTML = agentIcons.mark;
+	// The words that are selected stay so, and the keyboard stays up.
+	part("mark").addEventListener("mousedown", (e) => e.preventDefault());
+	part("mark").addEventListener("click", () => editor && agent.mark(editor));
+	part("talk").innerHTML = agentIcons.chat;
+	part("talk").addEventListener("mousedown", (e) => e.preventDefault());
+	part("talk").addEventListener("click", () => {
+		if (editor) agent.toggleChat(editor);
+	});
+	const offMarks = agent.subscribe((on) => {
+		part("talk").setAttribute("aria-pressed", String(agent.isChatOpen(on)));
+		part("mark").setAttribute("aria-pressed", String(agent.isPicking(on)));
+	});
 	part("back").addEventListener("click", () => {
 		location.hash = "list";
 	});
 	part("more").addEventListener("click", menu);
 	part("reset").addEventListener("click", () => {
-		all = notes.map(begin);
+		all = beginAll();
+		marked.clear();
 		drawList();
 		toast("都放回去了");
 	});
@@ -514,6 +634,8 @@ export function startTrial(host: HTMLElement): () => void {
 		window.removeEventListener("hashchange", go);
 		clearTimeout(hiding);
 		close();
+		offMarks();
+		stopPretending();
 		host.replaceChildren();
 	};
 }

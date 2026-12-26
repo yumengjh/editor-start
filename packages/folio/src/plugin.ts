@@ -173,6 +173,12 @@ export interface PluginButton extends CustomItem {
 		toolbar?: boolean | Place;
 		/** The top bar. */
 		header?: boolean | Place;
+		/**
+		 * The top right corner, for what opens a panel beside the document: last in
+		 * the top bar; without one, at the right end of the formatting toolbar, or by
+		 * itself. Where neither is there and the editor is narrow, it is not shown.
+		 */
+		corner?: boolean;
 		/** The floating toolbar over selected text. */
 		inline?: boolean;
 		/** The menu of the handle beside a block. */

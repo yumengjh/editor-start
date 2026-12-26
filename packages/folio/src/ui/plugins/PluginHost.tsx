@@ -13,7 +13,8 @@ export function PluginHost({
 }: {
 	sibling: RefObject<HTMLElement | null>;
 }) {
-	const { store, api, extras, options, mac, root, panels } = useRuntime();
+	const { store, api, extras, options, mac, root, panels, annotations, side } =
+		useRuntime();
 	const { plugins } = extras;
 	const { readOnly } = options;
 
@@ -28,18 +29,23 @@ export function PluginHost({
 				off?.();
 				clean?.();
 				store.setHidden(plugin.name, []);
+				annotations.clear(plugin.name);
+				side.drop(plugin.name);
 			};
 		});
 		return () => {
 			panels.close();
 			for (const clean of cleanups.reverse()) clean();
 		};
-	}, [plugins, store, api, root, sibling, panels]);
+	}, [plugins, store, api, root, sibling, panels, annotations, side]);
 
 	useLayoutEffect(() => {
 		const element = root.current;
 		if (!element || readOnly || !extras.shortcuts.length) return;
 		const onKeyDown = (event: KeyboardEvent) => {
+			// In a panel the keys are its own, wherever it is.
+			if (event.target instanceof Element && event.target.closest(".fo-side"))
+				return;
 			if (!runShortcut(extras, event, api, mac)) return;
 			event.preventDefault();
 			event.stopPropagation();

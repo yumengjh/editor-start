@@ -1,4 +1,5 @@
 import type { FocusPosition } from "../../model/types";
+import type { ReviewChange } from "../../review/changes";
 import { makeRecord } from "../../review/record";
 import {
 	OWN,
@@ -65,6 +66,12 @@ export class ReviewHost implements ReviewAPI {
 	private readonly kept = new Map<string, string>();
 	/** The blocks there are records about. */
 	private recorded: ReadonlySet<string> = new Set();
+	/** Who shows changes, and how. */
+	private readonly sources = new Map<string, ReviewOptions>();
+	/** Whose a set is; also of one that is decided on, it may be taken back. */
+	private readonly owners = new Map<string, string>();
+	/** Given, but not drawn yet. */
+	private readonly given = new Map<string, readonly ReviewSet[]>();
 	/** Why, by the set. */
 	private readonly reasons = new Map<string, string>();
 
@@ -90,20 +97,33 @@ export class ReviewHost implements ReviewAPI {
 
 	async show(sets: readonly ReviewSet[], options: ReviewOptions = {}) {
 		const asked = ++this.asked;
-		for (const { id, why } of sets) if (why) this.reasons.set(id, why);
+		const { source = "", temporary } = options;
+		if (temporary) this.forget();
+		this.sources.set(source, options);
+		this.given.set(source, sets);
+		for (const { id, why } of sets) {
+			this.owners.set(id, source);
+			if (why) this.reasons.set(id, why);
+		}
 		const layer = await loadLayer();
 		if (asked !== this.asked) return;
-		const previous = options.temporary ? undefined : this.shown?.session;
+		const previous = temporary ? undefined : this.shown?.session;
+		const all = this.together(previous);
+		const { sources } = this;
 		this.shown?.session.dispose(Boolean(previous));
 		const { own = false } = this.settings() ?? {};
 		const session: ReviewSession = new layer.ReviewSession(
 			this.store,
-			sets.map(withReason),
+			all.map(withReason),
 			{
 				...options,
+				bar: ![...sources.values()].some(({ bar }) => bar === false),
+				busy: [...sources.values()].flatMap(({ busy = [] }) => busy),
 				onDecide: (decision) => {
 					this.keep(decision);
-					options.onDecide?.(decision);
+					const owner = this.owners.get(decision.set);
+					for (const [name, { onDecide }] of [...sources])
+						if (decision.set === OWN || name === owner) onDecide?.(decision);
 				},
 			},
 			() => {
@@ -120,15 +140,50 @@ export class ReviewHost implements ReviewAPI {
 		);
 		this.shown = { layer, session, view: session.view };
 		this.publish();
-		if (!previous) session.begin();
+		if (!previous && !options.stay) session.begin();
 	}
 
-	close() {
+	/** Those just given, and what is left of the others. */
+	private together(session?: ReviewSession): ReviewSet[] {
+		const left = session?.left() ?? [];
+		const all = [...this.sources.keys()].flatMap(
+			(source) =>
+				this.given.get(source) ??
+				left.filter(({ id }) => this.owners.get(id) === source),
+		);
+		this.given.clear();
+		return all;
+	}
+
+	private forget() {
+		this.sources.clear();
+		this.owners.clear();
+		this.given.clear();
+	}
+
+	close(source?: string) {
+		if (source !== undefined) {
+			if (!this.sources.has(source)) return;
+			if (this.sources.size > 1) {
+				const { onDecide: _, ...options } = this.sources.get(source) ?? {};
+				void this.show([], {
+					...options,
+					open: undefined,
+					busy: undefined,
+					source,
+				}).then(() => {
+					if (!this.given.has(source)) this.sources.delete(source);
+				});
+				return;
+			}
+		}
 		this.asked++;
-		if (!this.shown) return;
-		const { session } = this.shown;
+		const session = this.shown?.session;
 		this.shown = null;
-		session.dispose();
+		// What the user wrote in is told to whom it was from.
+		session?.dispose();
+		this.forget();
+		if (!session) return;
 		this.publish();
 	}
 
@@ -203,6 +258,17 @@ export class ReviewHost implements ReviewAPI {
 
 	previous() {
 		this.shown?.session.step(-1);
+	}
+
+	goTo(blockId: string) {
+		const { session, view } = this.shown ?? {};
+		for (const { key, items } of view?.groups ?? []) {
+			const item = items.find(({ change }) => blockOf(change) === blockId);
+			if (!item) continue;
+			session?.goTo(key, false, { key: item.key, leaves: false });
+			return true;
+		}
+		return false;
 	}
 
 	accept(all = false) {
@@ -298,6 +364,8 @@ export class ReviewHost implements ReviewAPI {
 		this.settings()?.records?.onClose?.();
 	}
 }
+
+const blockOf = ({ before, after }: ReviewChange) => (before ?? after)?.id;
 
 const blocksOf = ({ change }: ReviewRecord) => {
 	const block = change.before ?? change.after;

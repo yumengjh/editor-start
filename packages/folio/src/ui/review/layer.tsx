@@ -29,7 +29,8 @@ import {
 	type ReviewView,
 } from "./session";
 
-export { Below, Beside } from "./card";
+export { SideColumn } from "../beside";
+export { Below, Joined, reviewCards, Together } from "./card";
 export { ReviewSession } from "./session";
 export { Over, Under } from "./writing";
 
@@ -139,7 +140,7 @@ export const Row = memo(function Row({
 	const runtime = useRuntime();
 	const { t, options, review, store } = runtime;
 	const ref = useRef<HTMLDivElement>(null);
-	const { fit, change, kind, set, group, part } = item;
+	const { fit, change, kind, set, group, part, busy } = item;
 	// The buttons are where the change ends up.
 	const lead = item.lead && place !== "leaves";
 	/** The first at each place its group is at. */
@@ -287,7 +288,7 @@ export const Row = memo(function Row({
 					</RuntimeContext.Provider>
 				</div>
 			) : null}
-			{head && !options.readOnly ? <RowTools group={group} /> : null}
+			{head && !options.readOnly && !busy ? <RowTools group={group} /> : null}
 			{coming ? <Coming coming={coming} /> : null}
 		</div>
 	);
@@ -800,11 +801,14 @@ function DecideButton({
 	accepted,
 	label,
 	count,
+	busy,
 	children,
 }: {
 	accepted: boolean;
 	label: string;
 	count: number;
+	/** The current one is being done anew. */
+	busy: boolean;
 	children: ReactNode;
 }) {
 	const { review, t } = useRuntime();
@@ -824,6 +828,7 @@ function DecideButton({
 							: label
 					}
 					aria-label={label}
+					aria-disabled={busy || undefined}
 				>
 					{children}
 				</button>
@@ -1079,7 +1084,8 @@ export function Bar({ view }: { view: ReviewView }) {
 				return;
 			}
 			// In text these keys are for the text.
-			if (target.closest(EDITABLE) || target.closest(".fo-versions")) return;
+			if (target.closest(EDITABLE) || target.closest(".fo-versions, .fo-side"))
+				return;
 			const mod = mac ? event.metaKey : event.ctrlKey;
 			if (key === "Escape" && !target.closest("[role=dialog]")) review.leave();
 			else if (altKey && !mod && key === "ArrowDown") review.next();
@@ -1105,6 +1111,7 @@ export function Bar({ view }: { view: ReviewView }) {
 	}, [root, review, open, mac, store]);
 
 	const alt = mac ? "⌥" : "Alt+";
+	const busy = Boolean(view.groups[view.index]?.busy);
 	if (open && look === "after") return <Whole view={view} />;
 	if (!open || look !== "diff") return null;
 	return (
@@ -1164,10 +1171,16 @@ export function Bar({ view }: { view: ReviewView }) {
 							accepted={false}
 							label={t("review.reject")}
 							count={count}
+							busy={busy}
 						>
 							<VersionIcons.Close size={18} />
 						</DecideButton>
-						<DecideButton accepted label={t("review.accept")} count={count}>
+						<DecideButton
+							accepted
+							label={t("review.accept")}
+							count={count}
+							busy={busy}
+						>
 							<VersionIcons.Check size={18} />
 						</DecideButton>
 					</>

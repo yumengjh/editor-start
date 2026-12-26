@@ -21,7 +21,7 @@
     "start": "node .output/server/index.mjs",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:e2e": "pnpm build && pnpm --dir packages/folio build && pnpm --dir packages/board build && pnpm --dir packages/todo build && pnpm --dir packages/float-glass build && playwright test",
+    "test:e2e": "pnpm build && pnpm --dir packages/folio build && pnpm --dir packages/board build && pnpm --dir packages/todo build && pnpm --dir packages/agent build && pnpm --dir packages/float-glass build && playwright test",
     "bench": "pnpm build && playwright test -c playwright.perf.config.ts",
     "typecheck": "tsc --noEmit",
     "format": "biome format",
@@ -46,6 +46,8 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.4.5",
+    "@earendil-works/pi-agent-core": "1.12.0",
+    "@earendil-works/pi-ai": "1.12.0",
     "@playwright/test": "1.62.1",
     "@tailwindcss/typography": "0.5.20",
     "@tanstack/devtools-vite": "0.8.3",

@@ -1,0 +1,14 @@
+/**
+ * Changes to a document as an agent asks for them, in Markdown: done to its
+ * blocks, so that whatever is not meant stays the same block. For servers and
+ * plugins; runs anywhere. What comes of it goes to `editor.review`.
+ */
+export {
+	asPicture,
+	FILE,
+	FILES,
+	forgiving,
+	isLimit,
+	partsOf,
+} from "./edit/blocks";
+export { type Edit, type Edited, edit } from "./edit/edit";

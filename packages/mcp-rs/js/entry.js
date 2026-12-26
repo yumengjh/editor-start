@@ -5,12 +5,13 @@
 import "./globals.js";
 import { EditorStore, plainTextOf } from "@yumg/yueditor/core";
 import { renderToHtml } from "@yumg/yueditor/render-server";
+import { edit as doEdits, forgiving, isLimit, partsOf } from "@yumg/yueditor/edit";
 import { applyChanges, makeChanges } from "@yumg/yueditor/review";
-import { forgiving, isLimit, partsOf } from "./blocks.js";
 
 /** For plugins: `yueditor.installPlugin({ name, blocks, extend })`. */
 export { extendSchema, installPlugin } from "@yumg/yueditor/core";
-export { edit } from "./edit.js";
+
+export const edit = ([blocks, edits]) => doEdits(blocks, edits);
 
 /** The document in Markdown, cut before each block. */
 export const markdown = partsOf;

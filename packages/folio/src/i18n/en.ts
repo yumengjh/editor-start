@@ -632,6 +632,13 @@ export const en = {
 		next: "Next match",
 		close: "Close find",
 	},
+	side: {
+		dock: "Dock at the side",
+		float: "Let it float",
+		close: "Close",
+		width: "Width",
+		height: "Height",
+	},
 	lazy: {
 		loading: "Loading {{part}}…",
 		slow: "Still loading {{part}}. The connection seems slow.",

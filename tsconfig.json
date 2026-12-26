@@ -11,6 +11,9 @@
       "@folio/editor": ["./packages/folio/src/index.ts"],
       "@folio/editor/react": ["./packages/folio/src/react.ts"],
       "@folio/editor/core": ["./packages/folio/src/core.ts"],
+      "@yumg/yueditor/core": ["./packages/folio/src/core.ts"],
+      "@yumg/yueditor/edit": ["./packages/folio/src/edit.ts"],
+      "@yumg/yueditor/review": ["./packages/folio/src/review.ts"],
       "@yumg/yueditor/versions": ["./packages/folio/src/versions.ts"],
       "@yumg/float-glass": ["./packages/float-glass/src/index.ts"],
       "@yumg/float-glass/react": ["./packages/float-glass/src/react.tsx"]

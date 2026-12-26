@@ -14,10 +14,12 @@ import { idleThrottle } from "../store/schedule";
 import type { EditorState, EditorStore } from "../store/store";
 import { createWatcher, type StateWatcher } from "../store/watch";
 import type { ResolvedVirtual } from "../virtualConfig";
+import type { AnnotationHost } from "./annotations/host";
 import type { Anchor } from "./floating";
 import type { Extras } from "./plugins/extras";
 import type { PanelController } from "./plugins/panels";
 import type { ReviewHost } from "./review/host";
+import type { SideHost } from "./side/host";
 import type { Uploads } from "./uploads";
 
 /** Imperative bridge so the focused text block can drive the open slash menu. */
@@ -83,6 +85,10 @@ export interface Runtime {
 	panels: PanelController;
 	/** Proposed changes, shown in the text. */
 	review: ReviewHost;
+	/** What plugins show at places in the text. */
+	annotations: AnnotationHost;
+	/** A plugin's panel beside the document. */
+	side: SideHost;
 	/** The editor's root element. */
 	root: { current: HTMLElement | null };
 	/** Container for menus and popovers (carries the theme variables). */

@@ -2,7 +2,7 @@
 
 基于块的 Markdown 富文本编辑器，面向超大文档：10 万块（约 500 万字）的文档 0.6 秒打开，输入和滚动都不卡。带版本历史与双栏对比，支持跨块选区。数据默认保存在浏览器里，也可以接入可嵌入任意后端的文档服务核心，在多台设备间增量同步、共享版本历史。
 
-在线演示：<https://yueditor.yumg.cn/>（英文版在 `/en`；`?bench=100000` 载入一篇 10 万块的生成文档）；画板在 `/board`，审阅 AI 的改动在 `/trial`（十篇编的笔记，可以让它模拟 AI 接着改；只有中文，什么也不保存、不发送）
+在线演示：<https://yueditor.yumg.cn/>（英文版在 `/en`；`?bench=100000` 载入一篇 10 万块的生成文档）；画板在 `/board`，给 AI 的标记和审阅它的改动在 `/trial`（一篇试标记，十篇编的笔记可以让它模拟 AI 接着改；只有中文，什么也不保存、不发送）
 
 仓库分为七部分：
 
@@ -12,6 +12,7 @@
 - **`packages/mcp-rs/`**：让 AI agent 通过 MCP 读文档的 Rust 包 `yueditor-mcp`（尚未发布到 crates.io），和上面的服务核心一起嵌进后端，每把密钥有自己的权限，文档加密时也能用。现在只能读，提出改动还在做。见 [packages/mcp-rs/README.md](packages/mcp-rs/README.md) 和[设计](docs/design/2026-12-25-mcp.md)。
 - **`packages/board/`**：无限画布画板 `@yumg/yueboard`（尚未发布到 npm），风格类似 iOS 的无边记：手写、便笺、形状、连线、文本和图片。零依赖，可以单独使用（原生、React、Vue、CDN），也可以作为一个块放进编辑器。用法见 [packages/board/README.md](packages/board/README.md)。
 - **`packages/todo/`**：待办插件 `@yumg/yuetodo`（尚未发布到 npm），给编辑器的待办加上日期、重要、步骤进度和收起已完成，还能从文档里取出所有待办。零依赖，只用公开的插件接口。见 [packages/todo/README.md](packages/todo/README.md)。
+- **`packages/agent/`**：编辑器里的 AI `@yumg/yueagent`（尚未发布到 npm）。**标记**：在正文里指出哪里要改、附一句话，跟着正文走，不写进文档。**对话**：在正文右边问这一篇，或让它改，也可以在标记的卡片里直接叫它改、几处同时做；改动进审阅，由人接受；在网页里直接连自己的模型，不经过服务器。只用公开的插件接口。见 [packages/agent/README.md](packages/agent/README.md)。
 - **`packages/float-glass/`**：主题包“浮岛” `@yumg/float-glass`（尚未发布到 npm），从笔记应用[鱼忘](https://github.com/yumengjh/yuwang)抽出来的整套界面：毛玻璃浮岛、细线条图标、从按钮里长出来的面板。给编辑器换外观，也能单独用来做应用界面（CSS、图标、React 组件）。见 [packages/float-glass/README.md](packages/float-glass/README.md)。
 - **`packages/emoji/`**：可选的安卓 emoji 字体 `@yumg/yueditor-emoji`（尚未发布到 npm），让各种设备上的 emoji 看起来一样，用到哪些才下载哪些。见 [packages/emoji/README.md](packages/emoji/README.md)。
 - **`src/`**：基于 TanStack Start 模板的演示站。它像普通项目一样通过 `@folio/editor/react` 引入编辑器（`src/components/EditorPage.tsx`；`@folio/editor` 是指向 `packages/folio/src` 的别名），并负责路由、SEO、页面主题和语言切换。中文站点在 `/`，英文站点在 `/en`；文档自动保存在浏览器的 IndexedDB。`/board` 是单独使用的画板（`src/routes/board.tsx`），编辑器的 `/` 菜单里也有画板。整站有两种外观：浮岛和编辑器自带的，顶栏右边的调色板按钮切换，选择记在浏览器里（`src/lib/skin.ts`，第一次打开用哪种是里面的 `FIRST_SKIN`）；网址加 `?skin=float-glass` 或 `?skin=default` 可以临时指定。
@@ -146,6 +147,19 @@ packages/todo/src/
 ├── panel.ts        日期面板
 └── style.css       全部样式（`yt-` 前缀）
 
+packages/agent/src/
+├── plugin.ts       createAgent()：插件对象，状态按编辑器分开
+├── places.ts text.ts  位置、范围的级别、引用的原文、断句
+├── follow.ts       正文改了以后标记在哪里
+├── state.ts        标记的加、改、去掉，保存和合并
+├── card.ts         卡片
+├── picking.ts      连着标，底部那一条
+├── panel.ts        对话放进编辑器的侧面板，第一次打开才下载
+├── chat/           对话的界面：输入框、过程、回答、连接、历史；只认 run/types.ts 里的 Talk
+├── run/            不带界面的部分：talk.ts 总装，proposals.ts 进审阅，tools.ts context.ts 工具和给模型的话，
+│                   schedule.ts log.ts 先后和记录，connect.ts services.ts 连接，pi.ts 循环（发出去时才下载）
+└── style.css chat.css  全部样式（`ya-` 前缀）
+
 packages/board/src/
 ├── index.ts        入口：createBoard、openBoard、数据与导出
 ├── block.ts        入口：编辑器的画板块（点开时才下载画板）
@@ -218,6 +232,7 @@ createEditor(el, { plugins: [todoPlugin()] });
 | `cd packages/server && pnpm build` | 构建服务核心包（ESM 与类型声明；先构建编辑器包，类型声明要用它的） |
 | `cd packages/board && pnpm build` | 构建画板包（ESM、CDN IIFE、样式和类型声明） |
 | `cd packages/todo && pnpm build` | 构建待办插件（ESM、样式和类型声明） |
+| `cd packages/agent && pnpm build` | 构建标记和对话的插件（ESM、样式和类型声明） |
 | `cd packages/float-glass && pnpm build` | 构建主题包（ESM、样式和类型声明） |
 | `cd packages/server-rs && cargo test` | Rust 服务核心的单元测试；先 `cargo build --release --example serve`，`pnpm test` 就会连同与 TypeScript 核心的对照测试一起跑，否则跳过 |
 | `pnpm typecheck` | TypeScript 检查 |
@@ -251,6 +266,7 @@ createEditor(el, { plugins: [todoPlugin()] });
 - [插件接口与待办插件](docs/design/2026-12-24-plugins.md)：为什么给已有的块加内容而不是另做一种、哪些整页生效、插槽和面板怎么摆放、隐藏块的规则、没有采用的做法
 - [在正文里审阅改动](docs/design/2026-12-25-review.md)：改动的格式、为什么不放进文档、原文后来变了怎么办、和虚拟滚动及光标怎么相处
 - [复盘：在正文里审阅改动](docs/design/2026-12-25-review-retro.md)：出过哪些问题、为什么、以后怎么避免
+- [编辑器里的 AI：标记和对话](docs/design/2026-12-26-agent.md)（标记和右侧的对话能用了，正文旁边的卡片里还不能直接叫它改）：标记和执行为什么分开、正文旁边的卡片和右侧的对话怎么共用一份上下文、几处同时怎么办、流式和思考、保存和同步、怎么接到审阅、哪些模型服务能从网页直接连、逐条验收的清单；能点的原型在 `prototypes/agent/index.html`
 - [浮岛主题包与外观接口](docs/design/2026-12-24-float-glass-theme.md)：为什么加 `skin` 选项、哪些没有采用、样式怎么组织
 - [浮岛毛玻璃（Float Glass）UI 设计规范](docs/design/float-glass-ui.md)：画板的界面风格，给其他项目和 agent 复用：令牌、组件、弹层、动效、图标、检查清单，以及画板全部功能与细节
 - [超大文档编辑设计](docs/design/2026-12-08-large-doc-collab-design.md)：块模型、虚拟滚动、版本与块级 diff、跨块选区与输入法；协作部分只是预留

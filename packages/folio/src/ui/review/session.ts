@@ -54,6 +54,8 @@ export interface ReviewItem {
 	with?: readonly ReviewItem[];
 	/** The block it is at. */
 	at: string;
+	/** As its group. */
+	busy: boolean;
 	/** The first of its group. */
 	lead: boolean;
 	/** Its place among those of its group right next to it; undefined: it is by itself. */
@@ -121,6 +123,8 @@ export interface ReviewGroup {
 	conflict: boolean;
 	/** The keys of those it cannot be together with: to accept it is to reject them. */
 	rivals: readonly string[];
+	/** It is being done anew, and not to be decided on. */
+	busy: boolean;
 	/** The block it is at. */
 	at: string;
 	position: number;
@@ -737,6 +741,16 @@ export class ReviewSession {
 			if (!changed.has("activeId")) return;
 			if (this.entered !== store.state.activeId) this.entered = null;
 			this.letGoSoon();
+		});
+	}
+
+	/** What nobody has decided on yet, for the one that goes on with it. */
+	left(): ReviewSet[] {
+		return this.sets.flatMap((set) => {
+			const changes = set.changes.filter(
+				(change) => !this.decided.has(this.keyOf(set, change)),
+			);
+			return changes.length ? [{ ...set, changes }] : [];
 		});
 	}
 
@@ -1476,6 +1490,7 @@ export class ReviewSession {
 				at: id,
 				lead: false,
 				run: 0,
+				busy: false,
 			};
 			if (set === this.own) {
 				item.taken = this.taken.get(change.id);
@@ -1524,6 +1539,7 @@ export class ReviewSession {
 					runs: [],
 					conflict: false,
 					rivals: [],
+					busy: false,
 					at,
 					position,
 					rank: 0,
@@ -1566,6 +1582,13 @@ export class ReviewSession {
 		if (index >= 0) this.current = sorted[index].key;
 		const { places, indexOf } = placesOf(sorted);
 		const { current } = this;
+		const { busy = [] } = this.options;
+		for (const group of sorted) {
+			group.busy = group.items.some(({ change, set }) =>
+				set.id === OWN ? false : busy.includes(blockIdOf(change)),
+			);
+			for (const item of group.items) item.busy = group.busy;
+		}
 
 		moved.sort((a, b) => a.position - b.position);
 		for (const { item } of moved)
@@ -1945,7 +1968,8 @@ export class ReviewSession {
 				continue;
 			}
 			// Nobody chooses for the user.
-			if (all && (group.conflict || group.rivals.length)) continue;
+			if (all && (group.conflict || group.rivals.length || group.busy))
+				continue;
 			const parts = group.items.flatMap(partsOf);
 			// One accepted before this may have changed the same words.
 			const fit = ({ change }: ReviewItem) =>
@@ -1998,12 +2022,13 @@ export class ReviewSession {
 	) {
 		const { groups, index } = this.view;
 		const some = Array.isArray(which) ? (which as readonly string[]) : null;
-		const chosen =
+		const chosen = (
 			which === "all"
 				? groups
 				: groups.filter(({ key }) =>
 						some ? some.includes(key) : key === (which ?? this.current),
-					);
+					)
+		).filter(({ busy }) => !busy);
 		if (!chosen.length) return;
 		this.drop(
 			chosen.flatMap(({ items }) => items.flatMap(partsOf).map((i) => i.key)),

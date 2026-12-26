@@ -1,0 +1,335 @@
+import type { ViewContext } from "./chat";
+import { type AgentEditor, make, type SidePanel } from "./editor";
+import type { Session } from "./plugin";
+import type { Tool } from "./run/host";
+import type { RunStore, TalkHost } from "./run/talk";
+import type { Command, KeyStore, Run, Talk } from "./run/types";
+
+export interface ChatOptions {
+	/** Where connections with their keys are kept. Default: in this browser. */
+	keys?: KeyStore;
+	/** Where conversations are kept. Without one they are only in memory. */
+	runs?: RunStore;
+	/** More for the "/" menu. */
+	commands?: Command[];
+	/** More that the model can do. */
+	tools?(editor: AgentEditor): Tool[];
+}
+
+export const NAME = "agent";
+/** The key of its button. */
+export const BUTTON = "agentChat";
+
+type Loaded = typeof import("./chat/side");
+let loading: Promise<Loaded> | undefined;
+/** All of the conversation is fetched when it is first wanted. */
+const load = () => {
+	loading ??= import("./chat/side").catch((error) => {
+		// The network may be back the next time.
+		loading = undefined;
+		throw error;
+	});
+	return loading;
+};
+
+type Draw = (loaded: Loaded, context: ViewContext) => { destroy(): void };
+
+/** How it stands with a mark, for its number and its card. */
+export interface MarkState {
+	/** Something was said there: the card goes on with that. */
+	asked: boolean;
+	busy: boolean;
+	/** In a few words; empty: there is nothing to wait for, nor to see. */
+	status: string;
+	/** Something came of it while its card was closed. */
+	news: boolean;
+	/** Blocks with changes that are to be decided on. */
+	joins: readonly string[];
+}
+
+const QUIET: MarkState = {
+	asked: false,
+	busy: false,
+	status: "",
+	news: false,
+	joins: [],
+};
+/** So long for keys that are kept elsewhere, before one is asked for. */
+const KEYS_MS = 250;
+const PRELOAD_MS = 1200;
+
+/** The conversation about the document of one editor, and the panel it is in. */
+export class Conversation {
+	private host: TalkHost | null = null;
+	private loaded: Loaded | null = null;
+	private readonly drawn = new Set<() => void>();
+	private readonly panel: SidePanel;
+	private wanted = false;
+	private ended = false;
+	private drawnStates = "";
+	/** By a run beside the text: whether it was over when last looked at. */
+	private readonly over = new Map<string, boolean>();
+	private readonly unseen = new Set<string>();
+	private preloading?: ReturnType<typeof setTimeout>;
+
+	constructor(
+		private readonly session: Session,
+		private readonly options: ChatOptions,
+	) {
+		const { editor } = session;
+		this.panel = {
+			name: NAME,
+			title: "agent.chat.title",
+			onClose: () => session.tell(),
+			from: () => editor.root?.querySelector(`[data-item="${BUTTON}"]`) ?? null,
+			header: (element) =>
+				this.draw(element, ({ drawChatHeader }, context) =>
+					drawChatHeader(element, context),
+				),
+			render: (element) => {
+				const stop = this.draw(element, ({ drawChat }, context) => {
+					const chat = drawChat(element, context);
+					if (this.wanted) chat.focus();
+					this.wanted = false;
+					return chat;
+				});
+				// The document's own shortcut does not reach into the panel.
+				const onKey = (event: KeyboardEvent) => {
+					if (event.key.toLowerCase() !== "j" || event.altKey || event.shiftKey)
+						return;
+					if (!(event.metaKey || event.ctrlKey) || event.isComposing) return;
+					event.preventDefault();
+					event.stopPropagation();
+					editor.closeSide();
+				};
+				element.addEventListener("keydown", onKey);
+				return () => {
+					element.removeEventListener("keydown", onKey);
+					stop();
+				};
+			},
+		};
+	}
+
+	get isOpen() {
+		return this.session.editor.getSide() === NAME;
+	}
+
+	toggle() {
+		const { editor } = this.session;
+		if (this.isOpen) return editor.closeSide();
+		// A keyboard that comes up by itself would cover half of what one opened.
+		this.openPanel(!matchMedia("(pointer: coarse)").matches);
+	}
+
+	private openPanel(focus: boolean) {
+		if (this.isOpen) return;
+		this.wanted = focus;
+		this.session.editor.openSide(this.panel);
+		this.session.tell();
+	}
+
+	/* ------------------------------ at the marks ----------------------------- */
+
+	/** As soon as it is there; null: it could not be fetched, or is over. */
+	async ready(): Promise<{ loaded: Loaded; context: ViewContext } | null> {
+		try {
+			this.loaded ??= await load();
+		} catch {
+			return null;
+		}
+		return this.now();
+	}
+
+	/** If it is there already. */
+	now(): { loaded: Loaded; context: ViewContext } | null {
+		const { loaded } = this;
+		if (!loaded || this.ended) return null;
+		const { t, locale } = this.session.editor;
+		return { loaded, context: { t, locale, talk: this.talkOf(loaded) } };
+	}
+
+	/** What was said at marks before is there when one opens them. */
+	preload() {
+		clearTimeout(this.preloading);
+		this.preloading = setTimeout(() => {
+			if (this.session.list.marks.length) void this.ready();
+		}, PRELOAD_MS);
+	}
+
+	/** Says something at a mark, or works through several, and helps with a key. */
+	async say(what: { at: string; text: string } | { marks: string[] }) {
+		const ready = await this.ready();
+		const { editor, bottom } = this.session;
+		if (!ready) {
+			if (this.ended) return;
+			bottom.notice({
+				text: editor.t("agent.chat.fail.offline"),
+				action: editor.t("agent.chat.again"),
+				run: () => void this.say(what),
+				end() {},
+			});
+			return;
+		}
+		const { talk } = ready.context;
+		if ("at" in what) ready.loaded.sayAt(talk, what.at, what.text);
+		else {
+			talk.send({ text: "", marks: what.marks });
+			// On a phone it would cover them: there each says how far it is.
+			if (!matchMedia("(pointer: coarse)").matches) this.openPanel(false);
+		}
+		if (!talk.connection())
+			setTimeout(() => {
+				if (!this.ended && !talk.connection()) this.openPanel(true);
+			}, KEYS_MS);
+	}
+
+	/** Its card was opened. */
+	seen(mark: string) {
+		this.unseen.delete(mark);
+		void this.ready();
+	}
+
+	stateOf(mark: string): MarkState {
+		const { loaded } = this;
+		const talk = this.host?.talk;
+		if (!talk || !loaded) return QUIET;
+		const { t } = this.session.editor;
+		const line = (run: Run) => loaded.lineOf(run, talk.tally(run), t);
+		const runs = talk.at(mark);
+		const run = talk.worksOn(mark);
+		const joins = talk.waitsFor(mark);
+		const last = runs[runs.length - 1];
+		const news = this.unseen.has(mark);
+		return {
+			asked: runs.length > 0,
+			busy: run?.state === "running",
+			status: run
+				? line(run)
+				: joins.length
+					? t("agent.chat.toSee", { count: joins.length })
+					: news && last
+						? line(last)
+						: "",
+			news,
+			joins,
+		};
+	}
+
+	/** Draws the marks anew, if it stands otherwise with one of them. */
+	private readonly look = () => {
+		const { session, host } = this;
+		if (this.ended || !host) return;
+		const { marks } = session.list;
+		for (const { id } of marks)
+			for (const { id: run, state } of host.talk.at(id)) {
+				const over = state !== "waiting" && state !== "running";
+				if (over && this.over.get(run) === false && session.open?.id !== id)
+					this.unseen.add(id);
+				this.over.set(run, over);
+			}
+		const states = JSON.stringify(marks.map(({ id }) => this.stateOf(id)));
+		if (states === this.drawnStates) return;
+		this.drawnStates = states;
+		session.redraw();
+	};
+
+	/** Draws now, or as soon as it is there; and anew for another document. */
+	private draw(element: HTMLElement, make_: Draw): () => void {
+		let view: { destroy(): void } | null = null;
+		let over = false;
+		const again = () => {
+			view?.destroy();
+			view = null;
+			element.replaceChildren();
+			if (over || !this.loaded) return;
+			const { t, locale } = this.session.editor;
+			view = make_(this.loaded, { t, locale, talk: this.talkOf(this.loaded) });
+		};
+		this.drawn.add(again);
+		if (this.loaded) again();
+		else
+			load().then(
+				(loaded) => {
+					this.loaded = loaded;
+					if (!over && !view) again();
+				},
+				() => {
+					if (over) return;
+					const words = this.session.editor.t("agent.chat.fail.offline");
+					element.replaceChildren(make("p", "ya-chat-away", words));
+				},
+			);
+		return () => {
+			over = true;
+			this.drawn.delete(again);
+			view?.destroy();
+		};
+	}
+
+	private talkOf({ createTalk, browserKeys, engine }: Loaded): Talk {
+		if (this.host) return this.host.talk;
+		const { session, options } = this;
+		const { editor } = session;
+		this.host = createTalk({
+			editor,
+			doc: session.list.doc,
+			keys: options.keys ?? browserKeys(),
+			runs: options.runs,
+			commands: options.commands,
+			tools: options.tools,
+			engine,
+			marks: {
+				all: () => session.list.marks,
+				add: (places, note) => session.addAs("ai", places, note),
+				settle: (id) => session.settle(id),
+				open: (id) => session.openMark(id),
+			},
+			// The buttons at the bottom are about what one has open.
+			onShown: (mark) => {
+				const [block] = this.host?.talk.waitsFor(mark) ?? [];
+				if (block && session.open?.id === mark) editor.review.goTo(block);
+			},
+			onGo: () => {
+				// Where the caret is, the text is shown without what is proposed.
+				const active = document.activeElement;
+				if (
+					active instanceof HTMLElement &&
+					active.closest("[data-rich]") &&
+					editor.root?.contains(active)
+				)
+					active.blur();
+				// From below it covers what one wants to see.
+				if (editor.root?.dataset.side === "sheet") editor.closeSide();
+			},
+		});
+		this.host.talk.subscribe(this.look);
+		this.look();
+		return this.host.talk;
+	}
+
+	/** Marks changed. */
+	changed() {
+		this.host?.changed();
+	}
+
+	/** Another document is there. */
+	turn() {
+		this.host?.end();
+		this.host = null;
+		this.over.clear();
+		this.unseen.clear();
+		this.drawnStates = "";
+		this.preload();
+		for (const again of [...this.drawn]) again();
+	}
+
+	end() {
+		if (this.ended) return;
+		this.ended = true;
+		clearTimeout(this.preloading);
+		if (this.isOpen) this.session.editor.closeSide();
+		this.host?.end();
+		this.host = null;
+	}
+}

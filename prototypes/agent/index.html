@@ -1,0 +1,1080 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>原型：标记和对话</title>
+<!--
+	How marking, asking in place and the conversation should feel. Drawn by hand,
+	without the editor: the note, the thinking, the answers and the waiting are
+	all made up. Nothing is sent, nothing is kept. The design is
+	docs/design/2026-12-26-agent.md. The text cannot be written in here.
+-->
+<style>
+:root {
+	--paper: #fbfbfd; --ink: #1c1c1e; --soft: #6c6c70; --accent: #007aff; --tint: rgb(0 122 255 / 0.13); --danger: #ff3b30;
+	--glass: rgb(255 255 255 / 0.76); --rim: rgb(255 255 255 / 0.9); --edge: rgb(0 0 0 / 0.07);
+	--fill: rgb(118 118 128 / 0.13); --press: rgb(118 118 128 / 0.2); --line: rgb(60 60 67 / 0.16);
+	--shadow: 0 8px 30px rgb(20 25 45 / 0.13), 0 1px 4px rgb(20 25 45 / 0.07);
+	--mark: #af52de; --mark-bg: rgb(175 82 222 / 0.13); --add: #1f8a3b; --add-bg: rgb(52 199 89 / 0.18); --del: #c9302c; --del-bg: rgb(255 59 48 / 0.13);
+	--blur: blur(22px) saturate(1.8); --spring: cubic-bezier(0.34, 1.36, 0.5, 1); --glide: cubic-bezier(0.34, 1.2, 0.42, 1);
+	--font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", "Segoe UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+	color-scheme: light;
+}
+:root[data-theme="dark"] {
+	--paper: #1c1c1e; --ink: #fff; --soft: #a1a1a8; --accent: #0a84ff; --tint: rgb(10 132 255 / 0.26); --danger: #ff453a;
+	--glass: rgb(50 50 54 / 0.76); --rim: rgb(255 255 255 / 0.13); --edge: rgb(0 0 0 / 0.4);
+	--fill: rgb(118 118 128 / 0.28); --press: rgb(118 118 128 / 0.42); --line: rgb(235 235 245 / 0.16);
+	--shadow: 0 8px 30px rgb(0 0 0 / 0.42), 0 1px 4px rgb(0 0 0 / 0.3);
+	--mark: #cf8cf2; --mark-bg: rgb(191 90 242 / 0.26); --add: #4cd471; --add-bg: rgb(48 209 88 / 0.22); --del: #ff7a72; --del-bg: rgb(255 69 58 / 0.24);
+	color-scheme: dark;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; margin: 0; }
+body { background: #d9dbe0; font: 400 15px / 1.35 var(--font); color: var(--ink); text-autospace: normal; }
+:root[data-theme="dark"] body { background: #000; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+svg { display: block; flex: none; }
+[hidden] { display: none !important; }
+.glass { background: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--shadow), 0 0 0 0.5px var(--edge), inset 0 0.5px 0 var(--rim); }
+
+#app { position: relative; height: 100%; overflow: hidden; background: var(--paper); --side: 0px; }
+#app[data-size="phone"].framed { width: 390px; height: min(780px, calc(100% - 24px)); margin: 12px auto; border-radius: 40px; box-shadow: var(--shadow); }
+#scroll { position: absolute; inset: 0 var(--side) 0 0; overflow-y: auto; overscroll-behavior: contain; }
+#page { position: relative; max-width: 680px; margin: 0 0 0 var(--left, 0px); padding: 84px 40px 300px; font-size: 17px; line-height: 1.75; }
+[data-size="phone"] #page { padding: 80px 24px 380px; }
+
+.blk { position: relative; margin: 0 0 14px; border-radius: 8px; }
+.blk.h1 { font-size: 27px; line-height: 1.3; font-weight: 700; margin-bottom: 18px; }
+.blk.h2 { font-size: 20px; line-height: 1.4; font-weight: 600; margin: 26px 0 8px; }
+.blk.todo { padding-left: 30px; margin-bottom: 6px; }
+.blk.todo::before { content: ""; position: absolute; left: 0; top: 6px; width: 18px; height: 18px; border: 1.6px solid var(--soft); border-radius: 5.5px; }
+.mk { background: var(--mark-bg); border-bottom: 2px dotted var(--mark); border-radius: 3px; padding: 2px 0; }
+.mk.ai { background: none; }
+.mk.on { background: color-mix(in srgb, var(--mark) 26%, transparent); }
+[data-marking] #page { cursor: pointer; user-select: none; -webkit-user-select: none; }
+.no { position: absolute; right: -30px; width: 32px; height: 32px; display: grid; place-items: center; z-index: 2; }
+[data-size="phone"] .no { right: -27px; }
+.no i { font: 600 11px / 17px var(--font); min-width: 17px; height: 17px; border-radius: 9px; text-align: center; background: var(--mark); color: #fff; font-variant-numeric: tabular-nums; }
+:root[data-theme="dark"] .no:not(.ai) i, :root[data-theme="dark"] .chip b { color: #1c1c1e; }
+.no.ai i { background: var(--paper); color: var(--mark); box-shadow: inset 0 0 0 1.5px var(--mark); }
+.no.said::after { content: ""; position: absolute; right: 3px; top: 4px; width: 8px; height: 8px; border-radius: 4px; background: var(--accent); box-shadow: 0 0 0 1.5px var(--paper); }
+.ring { position: absolute; inset: -5px -8px; pointer-events: none; overflow: visible; width: calc(100% + 16px); height: calc(100% + 10px); }
+.ring rect { fill: none; stroke: var(--mark); stroke-width: 1.6; stroke-dasharray: 7 5; width: 100%; height: 100%; rx: 9px; animation: march 0.9s linear infinite; }
+@keyframes march { to { stroke-dashoffset: -24; } }
+.diff { padding: 3px 8px; margin-inline: -8px; }
+.diff::before { content: "~"; position: absolute; left: -16px; top: 3px; color: #b7791f; font-weight: 700; }
+.blk.todo .diff::before { left: -44px; }
+.diff.on { box-shadow: 0 0 0 2px var(--accent); border-radius: 9px; }
+ins { color: var(--add); background: var(--add-bg); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; border-radius: 3px; }
+del { color: var(--del); background: var(--del-bg); border-radius: 3px; }
+.landed { animation: landed 1.3s; }
+@keyframes landed { from { background: var(--add-bg); } }
+
+.top { position: absolute; top: 12px; right: calc(12px + var(--side)); display: flex; gap: 8px; z-index: 5; }
+.round { width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; position: relative; }
+.round:active, .bar button:active { background: var(--press); }
+.badge { position: absolute; top: -3px; right: -3px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: #fff; font: 600 11px / 18px var(--font); font-variant-numeric: tabular-nums; }
+.play { position: absolute; left: 12px; bottom: 12px; z-index: 5; display: flex; border-radius: 22px; padding: 3px; font-size: 13px; }
+.play button { height: 38px; padding: 0 12px; border-radius: 19px; }
+
+.pop { position: absolute; z-index: 8; border-radius: 22px; }
+.sel { display: flex; padding: 3px; animation: up 0.2s var(--spring); }
+.sel button { height: 38px; min-width: 40px; padding: 0 9px; border-radius: 19px; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.sel button:hover { background: var(--fill); }
+.sel .dead { color: var(--soft); cursor: default; }
+@keyframes up { from { opacity: 0; transform: translateY(5px) scale(0.96); } }
+
+.bottom { position: absolute; left: 0; right: var(--side); bottom: 14px; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; z-index: 6; padding: 0 12px; }
+.bottom > * { pointer-events: auto; }
+.bar { display: flex; align-items: center; height: 44px; border-radius: 22px; padding: 0 3px; animation: up 0.25s var(--spring); max-width: 100%; }
+.bar button { min-width: 42px; height: 38px; border-radius: 19px; display: grid; place-items: center; padding: 0 8px; white-space: nowrap; }
+.bar button:disabled { opacity: 0.3; }
+.bar span { font-variant-numeric: tabular-nums; padding: 0 6px; white-space: nowrap; }
+.bar .go { background: var(--accent); color: #fff; padding: 0 14px; }
+.bar .yes { color: var(--add); } .bar .nope { color: var(--danger); }
+
+textarea::placeholder, input::placeholder { color: var(--soft); opacity: 1; }
+.line { display: flex; align-items: center; gap: 6px; }
+.grow { flex: 1; min-width: 0; }
+.pill { height: 32px; padding: 0 12px; border-radius: 16px; background: var(--fill); white-space: nowrap; font-size: 14px; }
+.pill kbd { font: inherit; font-size: 11px; opacity: 0.6; margin-left: 5px; }
+.pill.main { background: var(--accent); color: #fff; }
+.pill:active { filter: brightness(0.92); }
+.icon { width: 32px; height: 32px; border-radius: 16px; display: grid; place-items: center; color: var(--soft); flex: none; }
+.icon:hover { background: var(--fill); }
+.icon.yes { color: var(--add); } .icon.nope { color: var(--danger); }
+.num, .chip b { font: 600 11px / 17px var(--font); display: inline-block; min-width: 17px; height: 17px; border-radius: 9px; text-align: center; background: var(--mark); color: #fff; flex: none; font-variant-numeric: tabular-nums; }
+:root[data-theme="dark"] .num { color: #1c1c1e; }
+.size { display: flex; align-items: center; background: var(--fill); border-radius: 14px; height: 28px; font-size: 12px; }
+.size button { width: 28px; height: 28px; display: grid; place-items: center; }
+.size button:disabled { opacity: 0.3; }
+.size span { min-width: 3.4em; text-align: center; }
+
+/* One conversation, wherever it is: beside the text, at the bottom, in the panel. */
+.card { font-size: 14px; line-height: 1.5; border-radius: 14px; background: var(--card); box-shadow: 0 0 0 1px var(--line); }
+:root { --card: #fff; } :root[data-theme="dark"] { --card: #2a2a2c; }
+.card.on { box-shadow: 0 0 0 1.5px var(--accent), var(--shadow); z-index: 3; }
+.beside { position: absolute; z-index: 2; animation: in 0.15s ease-out; }
+.beside[data-old] { animation: none; }
+@keyframes in { from { opacity: 0; } }
+.small { display: flex; align-items: center; gap: 7px; width: 100%; padding: 8px 10px; text-align: start; font-size: 13px; }
+.small .st { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--soft); }
+.top-line { display: flex; align-items: center; gap: 6px; padding: 7px 6px 3px 10px; min-height: 40px; }
+.body { max-height: 300px; overflow-y: auto; overscroll-behavior: contain; padding: 2px 12px 6px; }
+.body:empty { display: none; }
+.foot { padding: 4px 8px 8px; }
+.foot .line { margin-top: 6px; }
+.run { display: flex; flex-direction: column; gap: 6px; }
+.run + .run { margin-top: 10px; }
+.words { color: var(--soft); font-size: 13px; }
+.think > button { display: flex; align-items: center; gap: 3px; color: var(--soft); font-size: 13px; min-height: 24px; }
+.think > button svg { transition: transform 0.15s; } .think[data-open] > button svg { transform: rotate(90deg); }
+.flow { position: relative; }
+.flow > div { max-height: 8.2em; overflow-y: auto; overscroll-behavior: contain; font-size: 13px; line-height: 1.6; color: var(--soft); border-left: 2px solid var(--line); padding-left: 9px; white-space: pre-wrap; }
+.flow > button { position: absolute; right: 6px; bottom: 4px; height: 26px; padding: 0 10px; border-radius: 13px; font-size: 12px; background: var(--card); box-shadow: 0 0 0 1px var(--line), var(--shadow); }
+.did { color: var(--soft); font-size: 13px; display: flex; gap: 5px; align-items: baseline; }
+.did::before { content: "·"; font-weight: 700; }
+.saying { white-space: pre-wrap; }
+.dots::after { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 3px; background: var(--accent); margin-left: 5px; animation: beat 1s infinite alternate; }
+@keyframes beat { from { opacity: 0.25; } }
+.me { align-self: flex-end; max-width: 88%; background: var(--tint); border-radius: 16px; padding: 7px 12px; }
+.rec { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--soft); min-height: 26px; width: 100%; text-align: start; border-radius: 8px; }
+.rec:hover { background: var(--fill); } .rec .st { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rec .num { transform: scale(0.88); }
+.done { background: var(--fill); border-radius: 14px; padding: 9px 11px; display: flex; align-items: center; gap: 8px; }
+.done small { display: block; color: var(--soft); font-size: 12.5px; }
+
+.say { position: relative; background: var(--fill); border-radius: 14px; padding: 2px 4px 2px 10px; display: flex; align-items: flex-end; }
+.say textarea { flex: 1; min-width: 0; border: 0; outline: 0 !important; resize: none; background: none; color: var(--ink); font: 400 15px / 1.45 var(--font); padding: 6px 0; max-height: 9em; display: block; }
+[data-size="phone"] .say textarea { font-size: 16px; }
+.send { min-width: 30px; height: 30px; margin: 2px 0 2px 4px; border-radius: 15px; background: var(--accent); color: #fff; display: grid; place-items: center; flex: none; padding: 0 5px; font-size: 14px; }
+.send.words-in { padding: 0 11px; }
+.send:disabled { background: var(--press); color: var(--soft); }
+.menu { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 30; max-height: 244px; overflow-y: auto; border-radius: 14px; padding: 4px; background: var(--card); box-shadow: 0 0 0 1px var(--line), var(--shadow); }
+.menu.up { top: auto; bottom: calc(100% + 6px); }
+.menu button { display: flex; width: 100%; gap: 8px; align-items: baseline; padding: 7px 9px; border-radius: 10px; text-align: start; font-size: 14px; }
+.menu button small { color: var(--soft); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu button.at { background: var(--tint); }
+
+.ties { position: absolute; left: 0; top: 0; width: 100%; height: 1px; overflow: visible; pointer-events: none; z-index: 1; }
+.ties path { fill: none; stroke: var(--soft); stroke-opacity: 0.5; stroke-width: 1; }
+.ties .on { stroke: var(--accent); stroke-opacity: 1; stroke-width: 1.5; }
+#app > .ties { z-index: 5; }
+
+.low { width: min(460px, 100%); }
+.low .body { max-height: 210px; }
+.others { display: flex; gap: 6px; overflow-x: auto; max-width: 100%; scrollbar-width: none; padding: 14px; margin: -14px 0; }
+[data-had] > .bar { animation: none; }
+.others button { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px 0 9px; border-radius: 17px; white-space: nowrap; font-size: 13px; flex: none; }
+
+#panel { position: absolute; z-index: 7; display: flex; flex-direction: column; right: 0; top: 0; bottom: 0; width: var(--side); background: var(--paper); border-left: 1px solid var(--line); }
+#panel.floats { border: 0; border-radius: 22px; background: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--shadow), 0 0 0 0.5px var(--edge), inset 0 0.5px 0 var(--rim); right: auto; bottom: auto; }
+#panel.floats .head { cursor: grab; touch-action: none; }
+.edge { position: absolute; z-index: 3; touch-action: none; }
+.edge[data-e="w"] { left: -5px; top: 0; bottom: 0; width: 10px; cursor: ew-resize; }
+.edge[data-e="w"]:hover::after, .edge[data-e="w"]:focus-visible::after { content: ""; position: absolute; left: 4px; top: 0; bottom: 0; width: 2px; background: var(--accent); }
+.floats .edge[data-e="w"] { top: 18px; bottom: 18px; } .floats .edge[data-e="w"]::after { display: none; }
+.edge[data-e="e"] { right: -5px; top: 18px; bottom: 18px; width: 10px; cursor: ew-resize; }
+.edge[data-e="s"] { bottom: -5px; left: 18px; right: 18px; height: 10px; cursor: ns-resize; }
+.edge[data-e="n"] { top: -5px; left: 18px; right: 18px; height: 10px; cursor: ns-resize; }
+.edge:is([data-e="sw"], [data-e="se"], [data-e="nw"], [data-e="ne"]) { width: 20px; height: 20px; }
+.edge[data-e="sw"] { left: -5px; bottom: -5px; cursor: nesw-resize; } .edge[data-e="ne"] { right: -5px; top: -5px; cursor: nesw-resize; }
+.edge[data-e="se"] { right: -5px; bottom: -5px; cursor: nwse-resize; } .edge[data-e="nw"] { left: -5px; top: -5px; cursor: nwse-resize; }
+[data-size="phone"] #panel { left: 0; right: 0; top: auto; bottom: 0; width: auto; height: var(--high, 58%); border: 0; border-radius: 22px 22px 0 0; z-index: 9; box-shadow: var(--shadow), 0 0 0 0.5px var(--edge); }
+.grab { display: none; } [data-size="phone"] .grab { display: block; width: 100%; height: 20px; flex: none; cursor: grab; touch-action: none; }
+.grab::after { content: ""; display: block; margin: auto; width: 36px; height: 5px; border-radius: 3px; background: var(--press); }
+.head { display: flex; align-items: center; gap: 2px; padding: 8px 8px 4px 10px; user-select: none; -webkit-user-select: none; }
+.head .model { display: flex; align-items: center; gap: 4px; height: 32px; padding: 0 8px; border-radius: 10px; font-size: 14px; min-width: 0; white-space: nowrap; }
+.head .model:hover { background: var(--fill); }
+#talk { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 16px 12px; display: flex; flex-direction: column; gap: 12px; font-size: 15px; line-height: 1.55; overscroll-behavior: contain; }
+#talk > * { flex: none; }
+.empty { margin: auto; text-align: center; color: var(--soft); max-width: 18em; }
+.chips { display: flex; gap: 6px; overflow-x: auto; padding: 4px 12px; scrollbar-width: none; flex: none; }
+.chip { display: flex; align-items: center; height: 30px; padding: 0 3px 0 8px; border-radius: 15px; background: var(--fill); font-size: 13px; white-space: nowrap; flex: none; }
+.chip > button { display: flex; align-items: center; gap: 6px; height: 30px; }
+.chip em { font-style: normal; overflow: hidden; text-overflow: ellipsis; max-width: 9em; }
+.chip .x { width: 26px; justify-content: center; color: var(--soft); }
+.chip.off { opacity: 0.45; } .chip.off em { text-decoration: line-through; }
+.write { padding: 4px 10px calc(10px + env(safe-area-inset-bottom)); flex: none; }
+.write .say { border-radius: 18px; }
+.setup { padding: 8px 14px 14px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+.setup label { font-size: 13px; color: var(--soft); display: block; margin: 0 0 4px 4px; }
+.setup input, .setup select { width: 100%; height: 40px; border: 0; border-radius: 12px; background: var(--fill); color: var(--ink); font: 400 16px var(--font); padding: 0 11px; }
+.setup p { margin: 0; font-size: 12.5px; color: var(--soft); line-height: 1.5; }
+
+.tools { position: absolute; top: 12px; left: calc((100% - var(--side)) / 2); transform: translateX(-50%); z-index: 5; display: flex; align-items: center; border-radius: 22px; padding: 3px; }
+.tools button { min-width: 38px; height: 38px; border-radius: 19px; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 8px; }
+.tools button:not(.dead):hover { background: var(--fill); } .tools .dead { color: var(--soft); cursor: default; opacity: 0.6; }
+.tools [aria-pressed="true"] { color: var(--accent); }
+.tools i { width: 1px; height: 20px; background: var(--line); margin: 0 3px; }
+.tools .num { margin-left: 1px; }
+
+.toast { position: absolute; left: calc((100% - var(--side)) / 2); top: 66px; transform: translateX(-50%); z-index: 20; background: rgb(44 44 46 / 0.94); color: #fff; border-radius: 19px; padding: 9px 8px 9px 16px; font-size: 14px; display: flex; gap: 12px; animation: up 0.25s; white-space: nowrap; }
+.toast button { color: #6cb6ff; padding: 0 8px; }
+@media (prefers-reduced-motion: reduce) { *, ::before { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; } }
+</style>
+</head>
+<body>
+<div id="app">
+	<div id="scroll"><div id="page"><div id="text"></div><svg class="ties" id="ties" aria-hidden="true"></svg><div id="cards"></div></div></div>
+	<div class="play glass" id="play"></div>
+	<div id="top"></div>
+	<svg class="ties" id="lowtie" aria-hidden="true"></svg>
+	<div class="bottom" id="bottom"></div>
+	<section id="panel" aria-label="对话" hidden></section>
+	<div id="float"></div>
+</div>
+<script>
+"use strict";
+/* ------------------------------ what is made up --------------------------- */
+const NOTE = [
+	["h1", "春季读书会安排"],
+	["p", "这次读书会的目的主要是想让大家能够有机会坐下来，一起把平时没有时间读的书读完。我们计划从三月开始，每两周一次，一共八次。"],
+	["h2", "时间和地点"],
+	["p", "时间暂定在周六下午两点，地点在图书馆二楼的小会议室。会议室最多坐十二个人，来晚的人可能需要自己搬椅子。"],
+	["p", "第一次是 3 月 6 日，请大家务必准时参加，不要迟到，迟到会影响其他人。"],
+	["h2", "怎么读"],
+	["p", "每次由一个人负责领读，领读的人需要提前把重点整理出来发给大家。其他人读完指定的章节就可以了，不用写笔记。"],
+	["todo", "定下第一本书"], ["todo", "借会议室的钥匙"], ["todo", "通知报名的人"],
+];
+/** For each sentence: a first try, and what comes of "shorter". */
+const BETTER = [
+	["这次读书会的目的主要是想让大家能够有机会坐下来，一起把平时没有时间读的书读完。", "读书会是想让大家坐下来，一起把平时没时间读的书读完。", "一起把平时没时间读的书读完。"],
+	["我们计划从三月开始，每两周一次，一共八次。", "三月开始，每两周一次，一共八次。", "三月起两周一次，共八次。"],
+	["时间暂定在周六下午两点，地点在图书馆二楼的小会议室。", "暂定周六下午两点，在图书馆二楼的小会议室。", "暂定周六两点，图书馆二楼。"],
+	["会议室最多坐十二个人，来晚的人可能需要自己搬椅子。", "会议室最多坐十二个人，来晚了可能要自己搬椅子。", "最多坐十二个人，来晚要自己搬椅子。"],
+	["请大家务必准时参加，不要迟到，迟到会影响其他人。", "我们准时开始，路上请多留一点时间。", "我们准时开始。"],
+	["每次由一个人负责领读，领读的人需要提前把重点整理出来发给大家。", "每次一个人领读，提前把重点整理好发给大家。", "每次一人领读，提前发重点。"],
+	["其他人读完指定的章节就可以了，不用写笔记。", "其他人读完指定的章节就好，不用写笔记。", "其他人读完章节就好。"],
+	["定下第一本书", "选定第一本要读的书", "定第一本书"],
+	["借会议室的钥匙", "借好会议室的钥匙", "借钥匙"],
+	["通知报名的人", "通知已经报名的人", "发通知"],
+];
+/* ----------------------------------- parts --------------------------------- */
+const PATHS = {
+	spark: '<path d="M11 4.5c.7 4 2.5 5.8 6.5 6.5-4 .7-5.8 2.5-6.5 6.5-.7-4-2.5-5.8-6.5-6.5 4-.7 5.8-2.5 6.5-6.5Z"/><path d="M18 15.5v4M16 17.5h4"/>',
+	mark: '<path d="m8.2 13.2 7.6-8a2 2 0 0 1 2.9 2.7l-7.6 8.1-3.7.9z"/><path d="M4.5 20h15" stroke-dasharray="2.4 2.9"/>',
+	close: '<path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/>', check: '<path d="m5.5 12.5 4.2 4.3L18.5 7.5" stroke-width="2.2"/>', send: '<path d="M12 19V5.5M6.5 11 12 5.500l5.5 5.5"/>',
+	up: '<path d="m6 14.5 6-6 6 6"/>', down: '<path d="m6 9.5 6 6 6-6"/>', less: '<path d="M6 12h12"/>', more: '<path d="M12 6v12M6 12h12"/>',
+	back: '<path d="M4.3 5v4.600h4.6"/><path d="M4.8 9.600A8 8 0 1 1 4 13"/>', trash: '<path d="M4.5 6.500h15M9.5 6.500V5a1.2 1.2 0 0 1 1.2-1.200h2.600A1.2 1.2 0 0 1 14.5 5v1.500M6.3 6.500l.8 11.900a2 2 0 0 0 2 1.900h5.800a2 2 0 0 0 2-1.900l.8-11.9"/>',
+	right: '<path d="m9.5 6 6 6-6 6"/>', dock: '<rect x="3.8" y="5" width="16.4" height="14" rx="3"/><path d="M14.5 5v14"/>', float: '<rect x="3.8" y="5" width="16.4" height="14" rx="3"/><rect x="11.5" y="8.5" width="5.8" height="7" rx="1.6"/>',
+	stop: '<rect x="7" y="7" width="10" height="10" rx="2.5" fill="currentColor" stroke="none"/>',
+};
+const svg = (name, size = 22) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name]}</svg>`;
+const $ = (id) => document.getElementById(id);
+const app = $("app"), scroll = $("scroll"), page = $("page");
+const esc = (text) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const el = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+const isPhone = () => app.dataset.size === "phone";
+
+/* ----------------------------------- state --------------------------------- */
+let blocks = NOTE.map(([type, text], i) => ({ id: `b${i}`, type, text }));
+/** What is marked. `runs`: what was said at it, the same runs as in `log`. */
+let marks = [];
+/** By the index of a block: what is proposed there. */
+const props = new Map();
+/** The one conversation of this note: every run, wherever it was started. */
+let log = [];
+let nextNo = 1, nextRun = 1, marking = false, open = null, current = null, undo = [], marked = [];
+let ready = false, setup = null, level = "想一会儿";
+const panel = { on: false, how: "dock", width: 360, box: null, high: 58, draft: "" };
+const AT_ONCE = 3;
+
+/* ----------------------------------- range --------------------------------- */
+const LEVELS = ["这几个字", "这一句", "这一段", "这一节", "全文"];
+const sentences = (text) => { const out = []; let at = 0; for (const s of text.match(/[^。！？]+[。！？]?/g) ?? [text]) { out.push([at, at + s.length]); at += s.length; } return out; };
+const whole = (b) => ({ b, from: 0, to: blocks[b].text.length });
+function widen(seed, level) {
+	const first = seed[0].b, last = seed[seed.length - 1].b;
+	if (level === 0) return seed;
+	if (level === 1) return seed.map((p) => { const hit = sentences(blocks[p.b].text).filter(([f, t]) => f < p.to && t > p.from); return hit.length ? { b: p.b, from: hit[0][0], to: hit[hit.length - 1][1] } : p; });
+	if (level === 2) return blocks.map((_, b) => b).slice(first, last + 1).map(whole);
+	if (level === 4) return blocks.map((_, b) => whole(b));
+	let from = first; while (from > 0 && blocks[from].type[0] !== "h") from--;
+	let to = last + 1; while (to < blocks.length && blocks[to].type[0] !== "h") to++;
+	return blocks.map((_, b) => b).slice(from, to).map(whole);
+}
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+/** The next size that is not what there is already. */
+function sizeFrom(mark, step) {
+	for (let l = mark.level + step; l >= (mark.exact ? 0 : 1) && l <= 4; l += step) if (!same(widen(mark.seed, l), mark.parts)) return l;
+	return null;
+}
+const quote = (mark) => { const text = mark.parts.map((p) => blocks[p.b].text.slice(p.from, p.to)).join(" "); return text.length > 22 ? `${text.slice(0, 21)}…` : text; };
+const byNo = (no) => marks.find((m) => m.no === no);
+
+function selection() {
+	const s = getSelection();
+	if (!s.rangeCount || s.isCollapsed) return null;
+	const range = s.getRangeAt(0), parts = [];
+	for (const node of page.querySelectorAll(".blk")) {
+		const text = node.querySelector(".t");
+		if (!text || !range.intersectsNode(text)) continue;
+		const count = (container, offset, none) => { if (!text.contains(container)) return none; const r = document.createRange(); r.selectNodeContents(text); r.setEnd(container, offset); return r.toString().length; };
+		const from = count(range.startContainer, range.startOffset, 0), to = count(range.endContainer, range.endOffset, text.textContent.length);
+		if (to > from) parts.push({ b: Number(node.dataset.b), from, to });
+	}
+	return parts.length ? { parts, rect: range.getBoundingClientRect() } : null;
+}
+
+/* ----------------------------------- marks --------------------------------- */
+function add(seed, size, more = {}) {
+	const mark = { no: nextNo++, seed, level: size, exact: size === 0, parts: widen(seed, size), note: "", draft: "", by: "me", state: "kept", runs: [], round: 0, ...more };
+	marks.push(mark);
+	return mark;
+}
+function drop(mark, quiet) {
+	const at = marks.indexOf(mark);
+	for (const run of mark.runs) if (isOn(run)) halt(run);
+	marks.splice(at, 1);
+	if (open === mark) open = null;
+	if (!quiet) toast("标记去掉了", () => { marks.splice(at, 0, mark); draw(); });
+}
+/** One tap a sentence, the same again its paragraph. */
+function tap(b, offset) {
+	const there = marks.find((m) => m.state === "kept" && m.parts.some((p) => p.b === b && p.from <= offset && offset < p.to));
+	if (there) {
+		const next = sizeFrom(there, 1);
+		if (there.level >= 2 || next === null || next > 2) return;
+		marked.push([there, there.level]); there.level = next; there.parts = widen(there.seed, next);
+	} else marked.push([add([{ b, from: offset, to: offset + 1 }], 1), null]);
+	draw();
+}
+function unmark() {
+	const [mark, size] = marked.pop();
+	if (!marks.includes(mark)) return;
+	if (size === null) drop(mark, true); else { mark.level = size; mark.parts = widen(mark.seed, size); }
+	draw();
+}
+const blocksOf = (mark) => [...new Set(mark.parts.map((p) => p.b))];
+const dueOf = (mark) => blocksOf(mark).filter((b) => props.get(b)?.no.includes(mark.no));
+const kept = () => marks.filter((m) => m.state === "kept" && !m.hidden && !m.runs.some(isOn));
+const nameOf = (mark) => mark.note || quote(mark);
+
+/* -------------------------------- the made-up AI --------------------------- */
+const ASKS = /[?？]|吗|对不对|是不是|为什么/;
+const isOn = (run) => run.state === "on" || run.state === "wait";
+/** What it makes of a block, as far as the marks reach. */
+function better(b, parts, round) {
+	let text = blocks[b].text, any = false;
+	for (const [old, one, two] of BETTER) {
+		const at = blocks[b].text.indexOf(old);
+		if (at < 0 || !parts.some((p) => p.b === b && p.from < at + old.length && p.to > at)) continue;
+		text = text.replace(old, round > 1 ? two : one); any = true;
+	}
+	return any ? text : null;
+}
+/** Two marks in one block, about other sentences: both. */
+function merge(b, one, two) {
+	const old = sentences(blocks[b].text).map(([f, t]) => blocks[b].text.slice(f, t));
+	const pick = (text) => sentences(text).map(([f, t]) => text.slice(f, t));
+	const [x, y] = [pick(one), pick(two)];
+	return x.length === old.length && y.length === old.length ? old.map((s, i) => (y[i] !== s ? y[i] : x[i])).join("") : two;
+}
+function propose(mark, round, run) {
+	return blocksOf(mark).filter((b) => {
+		const after = better(b, mark.parts, round), there = props.get(b);
+		if (!after) return false;
+		const both = there && !there.no.includes(mark.no);
+		props.set(b, { after: both ? merge(b, there.after, after) : after, no: [...new Set([...(there?.no ?? []), mark.no])], runs: both ? [...there.runs, run] : [run] });
+		run.at.push(b);
+		return true;
+	});
+}
+
+/**
+ * A run: something said, and all that comes of it until it is done. Each has a
+ * loop of its own; what it starts from is all of `log` that is finished.
+ */
+function start({ words, mark, list = [], script }) {
+	const run = { id: nextRun++, words, mark, list, steps: [], state: "wait", at: [], result: {}, script: null };
+	run.holds = [...new Set((mark ? [mark] : list).flatMap(blocksOf))];
+	run.knows = log.filter((r) => !isOn(r) && r.mark && r.at.length);
+	run.make = script;
+	for (const m of mark ? [mark] : list) { m.runs.push(run); m.state = "work"; }
+	log.push(run);
+	pump();
+	return run;
+}
+/** Starts what can start: in the order it was asked for, never two at one block. */
+function pump() {
+	const busy = log.filter((r) => r.state === "on"), held = busy.flatMap((r) => r.holds);
+	for (const run of log.filter((r) => r.state === "wait")) {
+		run.behind = busy.find((r) => r.holds.some((b) => run.holds.includes(b)));
+		if (!run.behind && busy.length < AT_ONCE && !run.holds.some((b) => held.includes(b))) {
+			run.state = "on"; run.script = run.make(run); busy.push(run);
+			step(run);
+		}
+		held.push(...run.holds);
+	}
+	draw();
+}
+function step(run) {
+	if (run.state !== "on") return;
+	const next = run.script.shift();
+	if (!next) return finish(run);
+	if (next.think && level === "不想") return step(run);
+	const now = { ...next, text: "", since: Date.now() };
+	run.steps.push(now);
+	if (next.do) {
+		now.text = next.do;
+		draw(); next.act?.(run); draw();
+		return run.timer = setTimeout(() => step(run), 520);
+	}
+	now.live = true; draw();
+	const full = next.think ?? next.say, size = next.think ? 4 : 3;
+	run.timer = setTimeout(function on() {
+		now.text = full.slice(0, now.text.length + size);
+		trickle(run, now);
+		if (now.text.length < full.length) return run.timer = setTimeout(on, 34);
+		now.live = false; now.took = Math.max(1, Math.round((Date.now() - now.since) / 1000));
+		step(run);
+	}, 260);
+}
+function finish(run) {
+	run.state = "done";
+	settle(run); pump();
+}
+function halt(run) {
+	clearTimeout(run.timer);
+	for (const s of run.steps) s.live = false;
+	run.state = "stopped"; settle(run); pump();
+}
+function settle(run) {
+	for (const m of run.mark ? [run.mark] : run.list) {
+		if (!marks.includes(m)) continue;
+		m.state = dueOf(m).length ? "due" : run.state === "done" ? "answer" : "kept";
+		if (m === open) m.seen = true; else if (m.state === "answer") m.seen = false;
+	}
+	if (run.at.length && (current === null || !props.has(current))) current = run.at[0];
+}
+/** Said while it is at work: before its next step. */
+function steer(run, words) {
+	run.steps.push({ me: words, text: words });
+	run.script.unshift({ think: `又补了一句“${words}”。前面想的还作数，照这句再调一下，不从头来。` });
+	draw();
+}
+
+const PLAIN = { "/精简": "说短一点", "/润色": "读起来更顺", "/纠错": "只改错字和标点", "/换语气": "换个语气" };
+const clean = (words) => words.replace(/^(\/\S+)\s*/, (_, c) => (PLAIN[c] ? `${PLAIN[c]} ` : `${c} `)).trim();
+function scriptFor(mark, words) {
+	return (run) => {
+		const said = clean(words), text = quote(mark), round = /短|精简/.test(said) && mark.round ? 2 : mark.round ? 2 : 1;
+		const before = run.knows.filter((r) => r.mark !== mark).at(-1);
+		const known = before ? `前面 ${before.mark.no} 那一处按“${before.words || "读起来更顺"}”改过，这里口气要跟它一致。` : "";
+		const others = log.filter((r) => r !== run && r.state === "on" && r.mark).map((r) => r.mark.no);
+		const aside = others.length ? `标记 ${others.join("、")} 也正在改，不碰那几段。` : "";
+		if (ASKS.test(said) && !mark.round) return [
+			{ think: `问的是“${said}”，不是要我改字，所以只回答。${known}先看这一处写的是什么，再和前后文对一下，日期要真的算，不能凭印象。` },
+			{ do: "读了这一节" },
+			{ think: "3 月 6 日。2027 年 1 月 1 日是周五，往后数 64 天，64 除以 7 余 1，所以是周六。上面一段写的也是周六下午。" },
+			{ say: /月|日|周/.test(text) ? "是周六，2027 年 3 月 6 日，和上面写的“周六下午”对得上。" : "这一处和前后没有矛盾。要改的话，接着说想改成什么样。" },
+		];
+		if (!blocksOf(mark).some((b) => better(b, mark.parts, round))) return [{ think: `看一下“${text}”。${known}已经够短了，也没有歧义，再改只是换个说法。` }, { say: "这里我觉得不用改。（原型里只编了几处的改法）" }];
+		if (mark.round) return [
+			{ think: `上一版还不够，要“${said}”。${known}留下事实：时间、地点、人数一个都不能少。能去掉的是客套话和重复的主语。${aside}` },
+			{ do: "在上一版上又改了一版", act: () => { mark.round = 2; } },
+			{ think: "读一遍：事实都在，句子也没有断掉。" },
+			{ do: "换掉了上一版", act: (r) => propose(mark, 2, r) },
+			{ say: "更短了，事实没动。" },
+		];
+		return [
+			{ think: `要改的是“${text}”，说的是“${said || "让它读起来更顺"}”。${known}先看毛病在哪里：同一个意思绕了两层，主语出现得晚，读到一半才知道在说什么。不能动的是事实，也就是时间、地点、人数和次数。语气照旁边几段：平常说话，不用书面套话。只动标着的地方，别的句子就算也能改，先不碰，最后提一句就行。${aside}` },
+			{ do: "读了这一节" },
+			{ do: "试了一版" },
+			{ think: "把试的这一版连着前后读一遍。意思没变，可是和下一句开头重复了一个词，再收一下。" },
+			{ do: "又改了一版", act: (r) => { mark.round = 1; propose(mark, 1, r); } },
+			{ say: "去掉了绕弯的说法，事实没有动。" },
+		];
+	};
+}
+function askHere(mark, words) {
+	const on = mark.runs.find(isOn);
+	mark.draft = "";
+	if (on) return steer(on, words);
+	if (!mark.runs.length) mark.note = words;
+	mark.seen = true;
+	needsKey(mark, () => start({ words, mark, script: scriptFor(mark, words) }));
+}
+/** Several marks in one run, so that they come out alike; each shows as it is done. */
+function handle(list, words) {
+	start({ words, list, script: (run) => [
+		{ think: `有 ${list.length} 处标记：${list.map((m) => `${m.no}“${nameOf(m)}”`).join("，")}。放在一起看，口气才能一致。先读全文，再一处一处来。` },
+		{ do: "读了全文" },
+		...list.flatMap((m) => ASKS.test(m.note)
+			? [{ do: `回答了标记 ${m.no}`, act: () => { m.state = "answer"; m.seen = false; m.runs.push({ id: nextRun++, mark: m, words: "", state: "done", steps: [{ say: "", text: "是周六，2027 年 3 月 6 日，和上面写的“周六下午”对得上。" }], at: [], result: {}, holds: [] }); } }]
+			: [{ think: `标记 ${m.no}：“${quote(m)}”。${m.note ? `要“${clean(m.note)}”。` : "没有写要求，就让它顺一点。"}` }, { do: `改了标记 ${m.no}`, act: (r) => { m.round = 1; if (propose(m, 1, r).length) { m.state = "due"; current ??= r.at[0]; } } }]),
+		{ say: "都处理好了，看看正文里的红绿。" },
+	] });
+}
+function say(words) {
+	const on = log.find((r) => isOn(r) && !r.mark), list = kept().filter((m) => !m.out);
+	if (on && words) return steer(on, words);
+	if (!words || /处理/.test(words)) return list.length ? handle(list, words) : undefined;
+	if (/标|绕|检查/.test(words)) {
+		const found = [[1, 0, "一句话说得太长"], [4, 0, "语气有点硬"], [6, 0, "“领读”说了两遍"]].filter(([b]) => !marks.some((m) => blocksOf(m).includes(b)) && !props.has(b));
+		return start({ words, script: () => [
+			{ think: "只是要标出来，不要改。找的是读起来绕的地方：主语出现得晚的，一个意思说两遍的，还有命令口气的。已经标过的跳过。" },
+			{ do: "读了全文" },
+			...(found.length ? [{ do: `标了 ${found.length} 处`, act: () => { for (const [b, from, why] of found) add([{ b, from, to: from + 1 }], 1, { by: "ai", note: why }); } }] : []),
+			{ say: found.length ? `我标了 ${found.length} 处，没有动正文。不同意的去掉，剩下的可以一起处理。` : "绕的地方你都标过了，我没有别的要加。" },
+		] });
+	}
+	if (/刚才|改了什么|改过/.test(words)) {
+		const did = log.filter((r) => r.mark && !isOn(r));
+		return start({ words, script: () => [
+			{ think: "问的是前面做过的事。在原处说的也在同一个对话里，直接翻就有，不用再读正文。" },
+			{ say: did.length ? `在原处做过 ${did.length} 次：\n${did.map((r) => `${r.mark.no}  “${r.words || "没写要求"}”，${resultOf(r)}`).join("\n")}` : "还没有在原处改过。" },
+		] });
+	}
+	if (/改|短|顺|简|润/.test(words)) return start({ words, script: () => [
+		{ think: `整篇都要“${clean(words)}”。先读全文，分清哪些是事实，哪些是话。标题和待办不动。正在原处改的那几段让开，免得两边各改各的。` },
+		{ do: "读了全文" },
+		{ do: "改了几段", act: (r) => {
+			const busy = log.filter((o) => o !== r && isOn(o)).flatMap((o) => o.holds);
+			r.skipped = busy.length;
+			blocks.forEach((block, b) => {
+				if (block.type !== "p" || props.has(b) || busy.includes(b)) return;
+				const mark = add([whole(b)], 2, { hidden: true, note: words, round: 1, runs: [r], seen: true }); nextNo--; mark.no = `r${r.id}b${b}`;
+				if (propose(mark, 1, r).length) mark.state = "due"; else marks.splice(marks.indexOf(mark), 1);
+			});
+			current ??= r.at[0];
+		} },
+		{ think: "从头读一遍改过的，看前后的口气是不是一致。" },
+		{ say: "改好了，事实都没动。正在原处改的那几段我让开了，没有碰。".slice(0, log.some((r) => r.mark && isOn(r)) ? 99 : 10) },
+	] });
+	start({ words, script: () => [
+		{ think: "想知道这篇讲什么。抓三样：做什么、什么时候、还有什么没定。" },
+		{ do: "读了全文" },
+		{ say: "这篇在安排春季读书会：周六下午两点，图书馆二楼，从 3 月 6 日起每两周一次。没定的是第一本书读什么。" },
+	] });
+}
+function resultOf(run) {
+	if (run.state === "wait") return run.behind?.mark ? `等 ${run.behind.mark.no} 改完` : "排着队";
+	if (run.state === "on") { const s = run.steps.at(-1); return !s || s.me ? "正在想" : s.live ? (s.think ? "正在想" : "正在写") : s.text; }
+	const at = [...new Set(run.at)], due = at.filter((b) => props.get(b)?.runs.includes(run)).length, yes = at.filter((b) => run.result[b] === "yes").length;
+	const words = at.length ? `改了 ${at.length} 段${due ? "，等你看" : yes === at.length ? "，接受了" : yes ? `，接受了 ${yes} 段` : at.some((b) => run.result[b] === "no") ? "，没有要" : "，换成了后来的一版"}` : run.state === "done" ? "回答了" : "";
+	return run.state === "stopped" ? (words ? `停下了，${words}` : "停下了") : words;
+}
+
+function decide(b, yes) {
+	const prop = props.get(b), step = { b, prop, before: blocks[b].text, marks: marks.map((m) => [m, m.state]) };
+	props.delete(b);
+	for (const r of prop.runs) r.result[b] = yes ? "yes" : "no";
+	if (yes) { blocks[b].text = prop.after; blocks[b].landed = true; }
+	for (const m of marks.filter((each) => prop.no.includes(each.no))) {
+		// A mark is done with when all that came of it is decided.
+		if (dueOf(m).length || m.runs.some(isOn)) continue;
+		if (yes || m.hidden) { marks.splice(marks.indexOf(m), 1); if (open === m) open = null; } else m.state = "kept";
+	}
+	undo.push(step);
+	const left = waitingFor();
+	current = left.find((x) => x > b) ?? left[0] ?? null;
+	if (current === null) toast(yes ? "接受了" : "没有改，标记还在", takeBack);
+	draw(true);
+}
+function takeBack() {
+	const step = undo.pop();
+	if (!step) return;
+	blocks[step.b].text = step.before; blocks[step.b].landed = false;
+	props.set(step.b, step.prop); for (const r of step.prop.runs) delete r.result[step.b];
+	const later = marks.filter((m) => !step.marks.some(([each]) => each === m));
+	marks = [...step.marks.map(([m, state]) => Object.assign(m, { state: m.runs.some(isOn) ? "work" : state })), ...later];
+	current = step.b; draw(true);
+}
+/** What can be decided: not where it is being done once more. */
+const waitingFor = () => [...props.keys()].filter((b) => !marks.some((m) => m.state === "work" && props.get(b).no.includes(m.no))).sort((x, y) => x - y);
+
+/* ------------------------------- one conversation -------------------------- */
+function diff(a, b) {
+	const n = a.length, m = b.length, l = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+	for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) l[i][j] = a[i] === b[j] ? l[i + 1][j + 1] + 1 : Math.max(l[i + 1][j], l[i][j + 1]);
+	const out = []; const put = (k, c) => { const last = out[out.length - 1]; if (last?.k === k) last.s += c; else out.push({ k, s: c }); };
+	for (let i = 0, j = 0; i < n || j < m; ) if (i < n && j < m && a[i] === b[j]) { put("=", a[i]); i++; j++; } else if (j >= m || (i < n && l[i + 1][j] >= l[i][j + 1])) put("-", a[i++]); else put("+", b[j++]);
+	// A single letter in common between two changes only makes it harder to read.
+	let html = "", del = "", ins = "";
+	const flush = () => { html += (del && `<del>${esc(del)}</del>`) + (ins && `<ins>${esc(ins)}</ins>`); del = ins = ""; };
+	out.forEach(({ k, s }, i) => { if (k === "-") del += s; else if (k === "+") ins += s; else if (s.length < 3 && i && i < out.length - 1) { del += s; ins += s; } else { flush(); html += esc(s); } });
+	flush();
+	return html;
+}
+function rangeIn(node, from, to) {
+	const range = document.createRange(), walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+	let at = 0, begun = false;
+	for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+		const end = at + t.length;
+		if (!begun && from < end) { range.setStart(t, from - at); begun = true; }
+		if (begun && to <= end) { range.setEnd(t, to - at); break; }
+		at = end;
+	}
+	return range;
+}
+/** Everything that happened in a run. The same in the text and in the panel. */
+function runView(run, bare) {
+	const node = el(`<div class="run">${run.words && !bare ? `<div class="words">${esc(run.words)}</div>` : ""}</div>`);
+	run.steps.forEach((s, i) => {
+		if (s.me) return node.append(el(`<div class="me">${esc(s.me)}</div>`));
+		if (s.do) return node.append(el(`<div class="did">${esc(s.text)}</div>`));
+		if (s.think) {
+			const shown = s.open ?? s.live;
+			const part = el(`<div class="think" ${shown ? "data-open" : ""}><button aria-expanded="${shown}">${s.live ? '<span class="dots">正在想</span>' : `想了 ${s.took ?? 1} 秒`}${svg("right", 13)}</button></div>`);
+			part.firstChild.onclick = () => { s.open = !shown; draw(); };
+			if (shown) {
+				const flow = el(`<div class="flow"><div tabindex="0" data-live="${run.id}.${i}">${esc(s.text)}</div></div>`), box = flow.firstChild;
+				s.top ??= null;
+				requestAnimationFrame(() => { box.scrollTop = s.top ?? (s.live ? box.scrollHeight : 0); });
+				// Scrolled up to read: it stays there, until asked to go on.
+				box.onwheel = box.ontouchmove = () => requestAnimationFrame(() => { hold(s, box, flow); });
+				part.append(flow); if (s.top !== null && s.live) back(s, box, flow);
+			}
+			return node.append(part);
+		}
+		if (s.text || s.live) node.append(el(`<div class="saying" data-live="${run.id}.${i}">${esc(s.text)}</div>`));
+	});
+	if (run.state === "wait") node.append(el(`<div class="did">${resultOf(run)}，轮到了自己开始</div>`));
+	if (run.state === "stopped") node.append(el('<div class="did">停下了</div>'));
+	return node;
+}
+function hold(s, box, flow) {
+	const end = box.scrollHeight - box.scrollTop - box.clientHeight < 6;
+	s.top = end ? null : box.scrollTop;
+	flow.querySelector("button")?.remove();
+	if (!end && s.live) back(s, box, flow);
+}
+function back(s, box, flow) { const b = el("<button>到最新</button>"); b.onclick = () => { s.top = null; box.scrollTop = box.scrollHeight; b.remove(); }; flow.append(b); }
+/** While it streams only the words change; nothing else is drawn again. */
+function trickle(run, s) {
+	for (const node of document.querySelectorAll(`[data-live="${run.id}.${run.steps.indexOf(s)}"]`)) {
+		const body = node.closest(".body, #talk"), end = body && body.scrollHeight - body.scrollTop - body.clientHeight < 30;
+		node.textContent = s.text;
+		if (s.think && s.top == null) node.scrollTop = node.scrollHeight;
+		if (end) body.scrollTop = body.scrollHeight;
+	}
+	place();
+}
+
+const HERE = [["精简", "说短一点，事实不动"], ["润色", "读起来更顺，意思不变"], ["纠错", "只改错字和标点"], ["换语气", "后面写想要的语气"], ["几个版本", "给几种写法，选一种"], ["续写", "接着往下写"], ["翻译", "后面写哪种语言"], ["解释", "讲讲这一处，不改字"]];
+const WHOLE = [["检查", "标出绕的、错的、前后不一致的，不改"], ["总结", "这篇讲了什么"], ["精简", "整篇说短一点"], ["润色", "整篇读起来更顺"], ["处理标记", "带上的几处一起处理"], ["思考", "想多少"], ["新对话", "从头开始，正文和标记不动"], ["停下", "正在跑的都停"]];
+const NOW = {
+	思考: () => { level = { 不想: "想一会儿", 想一会儿: "多想想", 多想想: "不想" }[level]; toast(`思考：${level}`); },
+	新对话: () => { for (const r of log) if (isOn(r)) halt(r); log = []; },
+	停下: () => { for (const r of [...log]) if (isOn(r)) halt(r); },
+	处理标记: () => needsKey(null, () => say("")),
+};
+/** The field, with "/" and "@". `owner.draft` outlives being drawn again. */
+function field({ key, owner, hint, list, up, enter, strong, changed }) {
+	const node = el(`<div class="say"><textarea rows="1" data-key="${key}" aria-label="说点什么" placeholder="${hint}"></textarea></div>`), area = node.firstChild;
+	let menu = null, items = [], at = 0;
+	const close = () => { menu?.remove(); menu = null; };
+	const pick = ([name], sign) => {
+		close();
+		if (sign === "/" && NOW[name]) { owner.draft = ""; NOW[name](); return draw(); }
+		area.value = owner.draft = area.value.replace(/[/@][^\s/@]*$/, `${sign}${name} `); changed?.(); area.focus(); size();
+	};
+	const look = () => {
+		close();
+		const hit = area.value.match(/(?:^|\s)([/@])([^\s/@]*)$/);
+		if (!hit || document.activeElement !== area) return;
+		const [, sign, typed] = hit;
+		const from = sign === "/" ? (/^\/\S*$/.test(area.value) ? list : []) : [["全文", ""], ...blocks.filter((b) => b.type === "h2").map((b) => [b.text, "这一节"]), ...marks.filter((m) => !m.hidden).map((m) => [`标记${m.no}`, nameOf(m)])];
+		items = from.filter(([name]) => name.includes(typed)); at = 0;
+		if (!items.length) return;
+		menu = el(`<div class="menu ${up ? "up" : ""}" role="listbox">${items.map(([name, what], i) => `<button role="option" class="${i ? "" : "at"}">${sign}${esc(name)}<small>${esc(what)}</small></button>`).join("")}</div>`);
+		menu.dataset.sign = sign;
+		[...menu.children].forEach((b, i) => { b.onmousedown = (e) => e.preventDefault(); b.onclick = () => pick(items[i], sign); });
+		node.append(menu);
+	};
+	const size = () => { area.style.height = "auto"; area.style.height = `${area.scrollHeight}px`; place(); };
+	area.value = owner.draft;
+	area.oninput = () => { owner.draft = area.value; changed?.(); size(); look(); };
+	area.onblur = close;
+	area.onkeydown = (e) => {
+		if (e.isComposing) return;
+		if (menu) {
+			if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); menu.children[at].className = ""; at = (at + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length; menu.children[at].className = "at"; return menu.children[at].scrollIntoView({ block: "nearest" }); }
+			if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); return pick(items[at], menu.dataset.sign); }
+			if (e.key === "Escape") { e.stopPropagation(); return close(); }
+		}
+		if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (e.metaKey || e.ctrlKey ? (strong ?? enter) : enter)(); }
+	};
+	requestAnimationFrame(size);
+	return node;
+}
+
+/** The conversation at one mark: only its own runs, in full. */
+function threadView(mark, { up } = {}) {
+	const node = document.createDocumentFragment(), on = mark.runs.find(isOn), talked = mark.runs.length > 0;
+	const body = el('<div class="body"></div>');
+	if (setup?.mark === mark) { node.append(setupView()); return node; }
+	mark.runs.forEach((r, i) => body.append(runView(r, mark.hidden || (i === 0 && r.words === mark.note))));
+	requestAnimationFrame(() => { body.scrollTop = body.scrollHeight; });
+	node.append(body);
+	const foot = el('<div class="foot"></div>');
+	const later = () => { mark.note = mark.draft.trim(); open = null; draw(); };
+	const now = () => { const words = mark.draft.trim(); if (talked && !words) return; askHere(mark, words); draw(); };
+	const say = field({ key: `m${mark.no}`, owner: mark, up, list: HERE, hint: on ? "补一句，它下一步就看到" : talked ? "接着说，例如“再短一点”" : "想怎么改，想问什么；/ 有现成的", enter: talked ? now : later, strong: now, changed: () => { if (go) go.disabled = !on && !mark.draft.trim(); if (go) paint(); } });
+	let go = null;
+	const paint = () => { const stops = on && !mark.draft.trim(); go.innerHTML = svg(stops ? "stop" : "send", 17); go.setAttribute("aria-label", stops ? "停下" : "发送"); };
+	if (talked) { go = el('<button class="send"></button>'); go.disabled = !on && !mark.draft.trim(); paint(); go.onclick = () => { if (on && !mark.draft.trim()) halt(on); else now(); }; say.append(go); }
+	foot.append(say);
+	if (!talked) {
+		const [less, more] = [sizeFrom(mark, -1), sizeFrom(mark, 1)], apple = /Mac|iP/.test(navigator.platform);
+		const row = el(`<div class="line"><div class="size" role="group" aria-label="范围"><button aria-label="缩小范围" ${less === null ? "disabled" : ""}>${svg("less", 15)}</button><span>${LEVELS[mark.level]}</span><button aria-label="扩大范围" ${more === null ? "disabled" : ""}>${svg("more", 15)}</button></div><span class="grow"></span></div>`);
+		const [a, b] = row.querySelectorAll(".size button");
+		const to = (size) => () => { mark.level = size; mark.parts = widen(mark.seed, size); draw(); };
+		row.querySelector(".size").onpointerdown = (e) => e.preventDefault(); a.onmousedown = b.onmousedown = (e) => e.preventDefault(); a.onclick = to(less); b.onclick = to(more); foot.append(row);
+		const ends = el(`<div class="line"><span class="grow"></span><button class="pill" data-a="keep">记下${isPhone() ? "" : "<kbd>↩</kbd>"}</button><button class="pill main" data-a="now">现在改${isPhone() ? "" : `<kbd>${apple ? "⌘↩" : "Ctrl ↩"}</kbd>`}</button></div>`);
+		ends.children[1].onclick = later; ends.children[2].onclick = now;
+		if (isPhone() || innerWidth < 720) row.append(ends.children[1], ends.children[2]); else foot.append(ends);
+	}
+	node.append(foot);
+	return node;
+}
+const stateOf = (mark) => { const r = mark.runs.at(-1); return mark.state === "kept" && !r ? nameOf(mark) : r ? (r.mark ? resultOf(r) : mark.state === "work" ? "和别处一起处理" : mark.state === "due" ? "改好了，等你看" : resultOf(r)) : ""; };
+function headOf(mark) {
+	const due = dueOf(mark).filter((b) => waitingFor().includes(b)), b = due.includes(current) ? current : due[0];
+	const head = el(`<div class="top-line">${mark.hidden ? "" : `<span class="num">${mark.no}</span>`}<span class="grow words" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(mark.runs.length ? mark.note || "" : mark.by === "ai" ? mark.note : "")}</span></div>`);
+	const put = (name, label, run, more = "") => { const x = el(`<button class="icon ${more}" aria-label="${label}" title="${label}">${svg(name, name === "check" ? 20 : 18)}</button>`); x.onclick = run; head.append(x); };
+	if (due.length) { put("close", due.length > 1 ? "拒绝这一段" : "拒绝", () => decide(b, false), "nope"); put("check", due.length > 1 ? "接受这一段" : "接受", () => decide(b, true), "yes"); }
+	else {
+		if (!mark.hidden) put("trash", "去掉标记", () => { drop(mark); draw(); });
+		put("less", "收起", () => { shut(); draw(); });
+	}
+	return head;
+}
+function smallCard(mark) {
+	const node = el(`<button class="small">${mark.hidden ? "" : `<span class="num">${mark.no}</span>`}<span class="st">${mark.state === "work" ? `<span class="dots">${esc(stateOf(mark))}</span>` : esc(stateOf(mark))}</span></button>`);
+	node.onclick = (e) => { e.stopPropagation(); go(mark); };
+	return node;
+}
+function go(mark) { open = mark; mark.seen = true; const due = dueOf(mark); if (due.length && !due.includes(current)) current = due[0]; if (!isPhone()) mark.met = false; draw(); }
+/** Leaving a card: what was written stays, a mark without a word stays too. */
+function shut() { if (!open) return; if (!open.runs.length) open.note = open.draft.trim(); if (open.state === "answer") open.seen = true; if (setup?.mark === open) setup = null; open = null; }
+
+/* ----------------------------------- draw ---------------------------------- */
+const CARD = 260, GAP = 40;
+const room = { beside: false, width: 0 };
+function measure() {
+	const wide = !isPhone(), W = app.clientWidth, side = wide && panel.on && panel.how === "dock" ? Math.min(panel.width, W - 440) : 0;
+	app.style.setProperty("--side", `${side}px`);
+	const free = W - side, column = Math.min(680, free), text = column - 40;
+	// In the middle, and as far to the left as the cards need.
+	const left = Math.max(0, free - text - GAP - CARD - 12 >= 0 ? Math.min((free - column) / 2, free - text - GAP - CARD - 12) : (free - column) / 2);
+	page.style.setProperty("--left", `${left}px`);
+	let right = free;
+	if (wide && panel.on && panel.how === "float" && panel.box && panel.box.x > left + text - 40) right = Math.min(right, panel.box.x);
+	room.width = Math.min(CARD + 24, right - (left + text) - GAP - 10); room.beside = wide && room.width >= 200;
+}
+const withCard = () => marks.filter((m) => m === open || m.state === "work" || m.state === "due" || (m.state === "answer" && !m.seen) || (m.runs.length && m.draft));
+/** Where the conversation at the open mark is. */
+const where = () => (room.beside ? "beside" : panel.on && !isPhone() ? "panel" : "low");
+
+function drawText() {
+	const host = $("text"), top = scroll.scrollTop, left = waitingFor();
+	host.replaceChildren(...blocks.map((block, b) => {
+		const node = el(`<div class="blk ${block.type}" data-b="${b}"></div>`), prop = props.get(b);
+		const works = marks.some((m) => m.state === "work" && blocksOf(m).includes(b));
+		if (prop) node.append(el(`<div class="diff ${b === current && left.includes(b) ? "on" : ""}">${diff(block.text, prop.after)}</div>`));
+		else {
+			const here = marks.filter((m) => !m.hidden).flatMap((m) => m.parts.filter((p) => p.b === b).map((p) => ({ ...p, m })));
+			const cuts = [...new Set([0, block.text.length, ...here.flatMap((p) => [p.from, p.to])])].filter((x) => x <= block.text.length).sort((x, y) => x - y);
+			let html = "";
+			for (let i = 0; i + 1 < cuts.length; i++) {
+				const text = esc(block.text.slice(cuts[i], cuts[i + 1])), on = here.filter((p) => p.from <= cuts[i] && p.to >= cuts[i + 1]);
+				html += on.length ? `<span class="mk ${on.every((p) => p.m.by === "ai") ? "ai" : ""} ${on.some((p) => p.m === open) ? "on" : ""}">${text}</span>` : text;
+			}
+			node.append(el(`<div class="t ${block.landed ? "landed" : ""}">${html}</div>`)); block.landed = false;
+		}
+		if (works) node.append(el('<svg class="ring" aria-hidden="true"><rect/></svg>'));
+		return node;
+	}));
+	const taken = new Set();
+	for (const mark of marks) {
+		const b = mark.parts[0].b, node = host.children[b], text = node.querySelector(".t");
+		if (mark.hidden || !text) continue;
+		const box = node.getBoundingClientRect(), at = rangeIn(text, mark.parts[0].from, mark.parts[0].from + 1).getBoundingClientRect();
+		let y = at.top - box.top + at.height / 2 - 16;
+		while (taken.has(`${b}:${Math.round(y / 20)}`)) y += 20;
+		taken.add(`${b}:${Math.round(y / 20)}`);
+		const said = mark.state === "answer" && !mark.seen;
+		const button = el(`<button class="no ${mark.by === "ai" ? "ai" : ""} ${said ? "said" : ""}" data-no="${mark.no}" style="top:${y}px" aria-label="标记 ${mark.no}${said ? "，有回答" : ""}：${esc(nameOf(mark))}"><i>${mark.no}</i></button>`);
+		button.onclick = (e) => { e.stopPropagation(); if (open === mark) { shut(); draw(); } else { shut(); go(mark); } };
+		node.append(button);
+	}
+	scroll.scrollTop = top;
+}
+let had = new Set();
+function drawCards() {
+	const host = $("cards"), list = room.beside ? withCard() : [];
+	host.replaceChildren(...list.map((mark) => {
+		const node = el(`<div class="card beside ${mark === open ? "on" : ""}" data-card="${mark.no}" ${had.has(mark) ? "data-old" : ""} style="width:${room.width}px"></div>`);
+		if (mark === open) node.append(headOf(mark), threadView(mark)); else node.append(smallCard(mark));
+		return node;
+	}));
+	had = new Set(list);
+}
+/** Each beside its own; the one that is open stays, the others make way. */
+function place() {
+	const ties = $("ties"), low = $("lowtie");
+	ties.replaceChildren(); low.replaceChildren();
+	const origin = page.getBoundingClientRect(), line = (d, on) => `<path class="${on ? "on" : ""}" d="${d}"/>`;
+	const from = (mark) => { const node = $("text").children[mark.parts[0].b], no = node.querySelector(`[data-no="${mark.no}"]`)?.getBoundingClientRect(), box = (node.querySelector(".diff") ?? node).getBoundingClientRect(); return no ? { x: no.right - 6, y: no.top + 16, top: no.top + 2 } : { x: box.right, y: box.top + 18, top: box.top }; };
+	if (room.beside) {
+		const cards = [...$("cards").children].map((node) => { const mark = marks.find((m) => String(m.no) === node.dataset.card), at = from(mark); return { node, mark, at, want: at.top - origin.top, h: node.offsetHeight }; }).sort((a, b) => a.want - b.want);
+		const x = page.clientWidth - 40 + GAP;
+		const fixed = Math.max(0, cards.findIndex((c) => c.mark === open));
+		cards.forEach((c) => { c.y = c.want; });
+		for (let i = fixed - 1; i >= 0; i--) cards[i].y = Math.min(cards[i].want, cards[i + 1].y - cards[i].h - 8);
+		if (cards[0]?.y < 66) cards[0].y = 66;
+		for (let i = 1; i < cards.length; i++) cards[i].y = Math.max(i <= fixed ? cards[i].y : cards[i].want, cards[i - 1].y + cards[i - 1].h + 8);
+		let html = "";
+		for (const { node, mark, at, y } of cards) {
+			node.style.left = `${x}px`; node.style.top = `${y}px`;
+			const [x1, y1, y2] = [at.x - origin.left, at.y - origin.top, y + 20], mid = (x1 + x) / 2;
+			html += line(`M${x1} ${y1}C${mid} ${y1} ${mid} ${y2} ${x} ${y2}`, mark === open);
+		}
+		ties.innerHTML = html;
+	} else if (open && where() !== "beside") {
+		const node = where() === "low" ? $("bottom").querySelector(".low") : $("panel").querySelector(".top-line");
+		if (!node) return;
+		const view = app.getBoundingClientRect(), at = from(open), to = node.getBoundingClientRect();
+		if (at.y < view.top + 60 || at.y > to.top && where() === "low" || at.y > view.bottom) return;
+		if (where() === "low") { const x = view.width - 3, y = at.y - view.top + 9, end = to.top - view.top; low.innerHTML = line(`M${x - 13} ${y}Q${x} ${y + 2} ${x} ${y + 12}V${end - 12}Q${x} ${end} ${x - 16} ${end}`, true); }
+		else { const [x1, y1, x2, y2] = [at.x - view.left, at.y - view.top, to.left - view.left, to.top + 20 - view.top]; low.innerHTML = line(`M${x1} ${y1}C${(x1 + x2) / 2} ${y1} ${(x1 + x2) / 2} ${y2} ${x2} ${y2}`, true); }
+	}
+}
+function drawBottom() {
+	const host = $("bottom"), left = waitingFor(), n = kept().length, parts = [];
+	host.hidden = isPhone() && panel.on;
+	if (left.length && !left.includes(current)) current = left[0];
+	if (!room.beside && where() === "low") {
+		const others = withCard().filter((m) => m !== open);
+		if (others.length) {
+			const row = el('<div class="others"></div>');
+			for (const m of others) { const b = el(`<button class="glass">${m.hidden ? "" : `<span class="num">${m.no}</span>`}<span class="${m.state === "work" ? "dots" : ""}">${esc(stateOf(m))}</span></button>`); b.onclick = () => { shut(); go(m); reach(m.parts[0].b); }; row.append(b); }
+			parts.push(row);
+		}
+		if (open) { const card = el('<div class="card on low"></div>'); card.append(headOf(open), threadView(open, { up: true })); parts.push(card); }
+	}
+	const typing = open && where() === "low" && !left.length;
+	if (marking) {
+		const bar = el(`<div class="bar glass" role="group" aria-label="标记"><button data-a="back" aria-label="撤回上一处" ${marked.length ? "" : "disabled"}>${svg("back", 20)}</button><span>${n ? `标了 ${n} 处` : "点一句就标上，再点扩到整段"}</span>${n ? '<button data-a="go">处理</button>' : ""}<button class="go" data-a="end">完成</button></div>`);
+		const act = { back: unmark, go: () => { marking = false; needsKey(null, () => say("")); draw(); }, end: () => { marking = false; if (n) toast(`${n} 处都记着，什么时候处理都行`); draw(); } };
+		for (const x of bar.querySelectorAll("[data-a]")) x.onclick = act[x.dataset.a];
+		parts.push(bar);
+	} else if (left.length && !typing) {
+		const at = left.indexOf(current), bar = el(`<div class="bar glass" role="group" aria-label="审阅"><button data-a="back" aria-label="撤回" ${undo.length ? "" : "disabled"}>${svg("back", 20)}</button><button data-a="up" aria-label="上一处">${svg("up", 20)}</button><span>${at + 1} / ${left.length}</span><button data-a="down" aria-label="下一处">${svg("down", 20)}</button><button class="nope" data-a="no" aria-label="拒绝">${svg("close", 20)}</button><button class="yes" data-a="yes" aria-label="接受">${svg("check", 21)}</button></div>`);
+		const to = (d) => () => { current = left[(at + d + left.length) % left.length]; const m = marks.find((x) => props.get(current).no.includes(x.no)); shut(); open = m ?? null; draw(true); };
+		const act = { back: takeBack, up: to(-1), down: to(1), no: () => decide(current, false), yes: () => decide(current, true) };
+		for (const x of bar.querySelectorAll("[data-a]")) x.onclick = act[x.dataset.a];
+		parts.push(bar);
+	}
+	// Drawn again it does not come in again.
+	if (host.querySelector(".bar")) host.dataset.had = ""; else delete host.dataset.had;
+	host.replaceChildren(...parts);
+}
+function drawTop() {
+	const n = kept().length, top = $("top"), sum = marks.filter((m) => m.state === "due").length;
+	const mark = () => { const found = selection(); if (found && !marking) return markIt(found); marking = !marking; marked = []; shut(); if (isPhone()) panel.on = false; getSelection().removeAllRanges(); draw(); };
+	if (isPhone()) {
+		top.replaceChildren(el(`<div class="top"><button class="round glass" aria-label="标记" aria-pressed="${marking}" style="${marking ? "color:var(--accent)" : ""}">${svg("mark")}${n ? `<span class="badge" style="background:var(--mark)">${n}</span>` : ""}</button><button class="round glass" aria-label="对话">${svg("spark")}${sum ? `<span class="badge">${sum}</span>` : ""}</button></div>`));
+		top.hidden = panel.on;
+	} else {
+		const dead = (s) => `<button class="dead" tabindex="-1" aria-disabled="true" title="编辑器原来就有的，原型里没有做">${s}</button>`;
+		top.replaceChildren(el(`<div class="tools glass" role="toolbar" aria-label="工具栏">${dead("<b>B</b>")}${dead("<em>I</em>")}${dead("<u>U</u>")}${dead("正文")}<i></i><button aria-label="标记" title="标记 ⌘⇧M" aria-pressed="${marking}">${svg("mark", 20)}${n ? `<span class="num">${n}</span>` : ""}</button><button aria-label="对话" title="对话 ⌘J" aria-pressed="${panel.on}">${svg("spark", 20)}</button></div>`));
+		top.hidden = false;
+	}
+	const [a, b] = [...top.querySelectorAll("button:not(.dead)")];
+	a.onpointerdown = (e) => e.preventDefault(); a.onclick = (e) => { e.stopPropagation(); mark(); };
+	b.onclick = (e) => { e.stopPropagation(); toggle(); };
+}
+function toggle() { panel.on = !panel.on; if (isPhone()) { marking = false; shut(); } draw(); if (panel.on && !isPhone()) document.querySelector('[data-key="talk"]')?.focus(); }
+
+function drawPanel() {
+	const host = $("panel"); host.hidden = !panel.on;
+	if (!panel.on) return;
+	const scrolled = $("talk"), stay = scrolled && scrolled.scrollHeight - scrolled.scrollTop - scrolled.clientHeight > 40 ? scrolled.scrollTop : null;
+	const floats = !isPhone() && panel.how === "float";
+	host.className = floats ? "floats" : ""; host.style.cssText = "";
+	if (floats) {
+		const W = app.clientWidth, H = app.clientHeight, b = panel.box ??= { w: 360, h: Math.min(560, H - 100), x: W - 376, y: 66 };
+		b.w = Math.min(b.w, W - 24); b.h = Math.min(b.h, H - 24); b.x = Math.max(12, Math.min(b.x, W - b.w - 12)); b.y = Math.max(12, Math.min(b.y, H - b.h - 12));
+		Object.assign(host.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px` });
+	}
+	app.style.setProperty("--high", `${panel.high}%`);
+	const inside = open && where() === "panel" ? open : null, list = kept();
+	const parts = [el('<div class="grab" role="separator" aria-label="往上往下拖，调高度"></div>')];
+	for (const e of isPhone() ? [] : floats ? ["n", "s", "w", "e", "nw", "ne", "sw", "se"] : ["w"]) parts.push(el(`<div class="edge" data-e="${e}" ${e === "w" ? 'tabindex="0" role="separator" aria-orientation="vertical" aria-label="调宽度"' : ""}></div>`));
+	const head = el(`<div class="head"><button class="model" title="换模型">${ready ? "编的模型" : "还没有连接"} · ${level}${svg("down", 14)}</button><span class="grow"></span>${isPhone() ? "" : `<button class="icon" data-a="how" aria-label="${floats ? "停靠在右边" : "浮起来"}" title="${floats ? "停靠：正文让开" : "浮起来：正文不动，可以拖"}">${svg(floats ? "dock" : "float", 19)}</button>`}<button class="icon" data-a="new" aria-label="新对话" title="新对话">${svg("more", 19)}</button><button class="icon" data-a="close" aria-label="收起">${svg("close", 18)}</button></div>`);
+	head.querySelector(".model").onclick = () => { setup = { mark: null }; draw(); };
+	head.querySelector('[data-a="how"]')?.addEventListener("click", () => { panel.how = floats ? "dock" : "float"; draw(); });
+	head.querySelector('[data-a="new"]').onclick = () => { NOW.新对话(); draw(); };
+	head.querySelector('[data-a="close"]').onclick = toggle;
+	parts.push(head);
+	if (setup && !setup.mark) parts.push(setupView());
+	else if (inside) {
+		const line = el(`<button class="rec" style="padding:0 14px;flex:none">‹ 整个对话</button>`); line.onclick = () => { shut(); draw(); };
+		const body = el('<div style="flex:1;min-height:0;display:flex;flex-direction:column;justify-content:flex-end"></div>'); body.append(headOf(inside), threadView(inside, { up: true }));
+		body.querySelector(".body")?.style.setProperty("max-height", "none"); body.querySelector(".body")?.style.setProperty("flex", "1");
+		parts.push(line, body);
+	} else {
+		const talk = el('<div id="talk"></div>');
+		for (const run of log) {
+			if (run.mark) {
+				const row = el(`<button class="rec" title="到那一处">${run.mark.hidden ? "" : `<span class="num">${run.mark.no}</span>`}<span class="st ${isOn(run) ? "dots" : ""}">${esc([run.words, resultOf(run)].filter(Boolean).join(" · "))}</span></button>`);
+				row.onclick = (e) => { e.stopPropagation(); if (isPhone()) panel.on = false; if (marks.includes(run.mark)) { shut(); go(run.mark); } draw(); reach(run.mark.parts[0].b); };
+				if (talk.lastChild?.classList.contains("recs")) talk.lastChild.append(row); else { const g = el('<div class="recs"></div>'); g.append(row); talk.append(g); }
+				continue;
+			}
+			if (run.words) talk.append(el(`<div class="me">${esc(run.words)}</div>`)); else if (run.list.length) talk.append(el(`<div class="me">处理 ${run.list.length} 处标记</div>`));
+			talk.append(runView(run, true));
+			const at = [...new Set(run.at)], due = at.filter((b) => props.get(b)?.runs.includes(run));
+			if (at.length) { const card = el(`<div class="done"><div class="grow">改了 ${at.length} 段<small>${due.length ? `${due.length} 段等你看` : "都看过了"}</small></div>${due.length ? '<button class="pill">去看</button>' : ""}</div>`); card.querySelector("button")?.addEventListener("click", (e) => { e.stopPropagation(); if (isPhone()) panel.on = false; current = due[0]; shut(); open = marks.find((m) => props.get(current).no.includes(m.no)) ?? null; draw(true); }); talk.append(card); }
+		}
+		if (!log.length) talk.append(el('<div class="empty">问这篇笔记，或者说想怎么改。<br/>输入 / 有现成的，@ 指给它看哪里。</div>'));
+		parts.push(talk);
+		const on = log.find((r) => isOn(r) && !r.mark), out = list.filter((m) => !m.out);
+		if (list.length) {
+			const row = el(`<div class="chips" aria-label="带上的标记">${list.map((m) => `<span class="chip ${m.out ? "off" : ""}"><button><b>${m.no}</b><em>${esc(nameOf(m))}</em></button><button class="x" aria-label="${m.out ? "带上" : "这次不带"}">${svg(m.out ? "more" : "close", 13)}</button></span>`).join("")}</div>`);
+			[...row.children].forEach((c, i) => { c.children[0].onclick = (e) => { e.stopPropagation(); if (isPhone()) panel.on = false; shut(); go(list[i]); reach(list[i].parts[0].b); }; c.children[1].onclick = () => { list[i].out = !list[i].out; draw(); }; });
+			parts.push(row);
+		}
+		const send = el('<button class="send"></button>');
+		const paint = () => {
+			const empty = !panel.draft.trim(), stops = on && empty, all = !on && empty && out.length > 0;
+			send.className = `send ${all ? "words-in" : ""}`; send.innerHTML = stops ? svg("stop", 18) : all ? `处理 ${out.length} 处` : svg("send", 18);
+			send.setAttribute("aria-label", stops ? "停下" : all ? `处理 ${out.length} 处` : "发送"); send.disabled = !stops && !all && empty;
+		};
+		const sends = () => { const words = panel.draft.trim(); if (!words && on) return halt(on); if (!words && !out.length) return; panel.draft = ""; needsKey(null, () => say(words)); draw(); };
+		const box = field({ key: "talk", owner: panel, up: true, list: WHOLE, hint: on ? "补一句，它下一步就看到" : out.length ? "一起说一句，也可以直接处理" : "说点什么，/ 有现成的", enter: sends, changed: paint });
+		paint(); send.onclick = sends; box.append(send);
+		const write = el('<div class="write"></div>'); write.append(box); parts.push(write);
+	}
+	host.replaceChildren(...parts);
+	const talk = $("talk"); if (talk) talk.scrollTop = stay ?? talk.scrollHeight;
+}
+let lastDown = 0;
+/** Moving and sizing: from where the finger went down, never further than fits. */
+$("panel").addEventListener("pointerdown", (e) => {
+	const edge = e.target.closest(".edge")?.dataset.e, grab = e.target.closest(".grab"), head = e.target.closest(".head") && !e.target.closest("button");
+	if (!edge && !grab && !(head && panel.how === "float" && !isPhone())) return;
+	e.preventDefault();
+	// Twice on an edge: as large as at first. It is drawn anew in between, so there is no "dblclick".
+	if (edge && e.timeStamp - lastDown < 350) { panel.width = 360; panel.box = null; return draw(); }
+	lastDown = edge ? e.timeStamp : 0;
+	const at = { x: e.clientX, y: e.clientY, width: panel.width, high: panel.high, ...(panel.box ? { box: { ...panel.box } } : {}) }, H = app.clientHeight, W = app.clientWidth;
+	const move = (m) => {
+		const dx = m.clientX - at.x, dy = m.clientY - at.y, host = $("panel");
+		if (grab) { panel.high = Math.max(25, Math.min(92, at.high - (dy / H) * 100)); app.style.setProperty("--high", `${panel.high}%`); return; }
+		if (panel.how === "dock") { panel.width = Math.max(300, Math.min(W - 440, 640, at.width - dx)); measure(); drawCards(); place(); return; }
+		const b = panel.box, o = at.box;
+		if (!edge) { b.x = Math.max(12, Math.min(W - b.w - 12, o.x + dx)); b.y = Math.max(12, Math.min(H - b.h - 12, o.y + dy)); }
+		else {
+			if (edge.includes("e")) b.w = Math.max(300, Math.min(W - o.x - 12, o.w + dx));
+			if (edge.includes("s")) b.h = Math.max(280, Math.min(H - o.y - 12, o.h + dy));
+			if (edge.includes("w")) { b.w = Math.max(300, Math.min(o.x + o.w - 12, o.w - dx)); b.x = o.x + o.w - b.w; }
+			if (edge.includes("n")) { b.h = Math.max(280, Math.min(o.y + o.h - 12, o.h - dy)); b.y = o.y + o.h - b.h; }
+		}
+		Object.assign(host.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px` });
+	};
+	const end = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", end); removeEventListener("pointercancel", end); if (grab && panel.high < 30) { panel.on = false; panel.high = 58; } draw(); };
+	addEventListener("pointermove", move); addEventListener("pointerup", end); addEventListener("pointercancel", end);
+});
+$("panel").addEventListener("keydown", (e) => { if (!e.target.matches?.(".edge") || panel.how !== "dock") return; const d = { ArrowLeft: 16, ArrowRight: -16 }[e.key]; if (d) { e.preventDefault(); panel.width = Math.max(300, Math.min(640, panel.width + d)); draw(); $("panel").querySelector(".edge").focus(); } });
+
+/* ------------------------------------ key ---------------------------------- */
+const SERVICES = [["DeepSeek", "OpenAI 兼容", "api.deepseek.com"], ["Kimi", "OpenAI 兼容", "api.moonshot.cn"], ["通义千问", "OpenAI 兼容", "dashscope.aliyuncs.com"], ["OpenAI", "OpenAI Responses", "api.openai.com"], ["Claude", "Anthropic", "api.anthropic.com"], ["Gemini", "Gemini", "generativelanguage.googleapis.com"], ["OpenRouter", "OpenAI 兼容", "openrouter.ai"], ["自己填…", "OpenAI 兼容", "自己填的地址"]];
+const GUESS = [[/^sk-ant-/, 4], [/^AIza/, 5], [/^sk-or-/, 6], [/^sk-proj-/, 3]];
+/** Asked for where it is needed: in the card, or in the panel. */
+function needsKey(mark, run) { if (ready) return run(); setup = { mark, run }; if (mark) open = mark; else panel.on = true; draw(); }
+function setupView() {
+	const node = el(`<div class="setup"><b style="font-weight:600">连接一个模型</b>
+		<div><label for="k">API 密钥</label><input id="k" data-key="k" type="text" autocomplete="off" spellcheck="false" placeholder="粘贴进来，自动认出是哪一家" /></div>
+		<div><label for="s">服务</label><select id="s">${SERVICES.map(([n], i) => `<option value="${i}">${n}</option>`).join("")}</select></div>
+		<p id="f"></p><p>密钥只留在这台设备上，不同步，也不写进笔记。</p>
+		<div class="line"><button class="pill" data-a="no">先不连</button><button class="pill main grow" data-a="yes">连接</button></div>
+		<p>原型：不用真的填，直接点“连接”。填了也不会发出去、不会保存。</p></div>`);
+	const key = node.querySelector("#k"), service = node.querySelector("#s"), was = setup;
+	const tell = () => { const [, format, where] = SERVICES[service.value]; node.querySelector("#f").textContent = `格式：${format}。笔记会从这台设备直接发给 ${where}，不经过我们的服务器。`; };
+	key.oninput = () => { const hit = GUESS.find(([like]) => like.test(key.value.trim())); if (hit) { service.value = hit[1]; tell(); } };
+	service.onchange = tell; tell();
+	node.querySelector('[data-a="no"]').onclick = () => { setup = null; draw(); };
+	node.querySelector('[data-a="yes"]').onclick = () => { ready = true; setup = null; toast("连上了（编的）"); was.run?.(); draw(); };
+	return node;
+}
+
+/* ----------------------------------- page ---------------------------------- */
+let hiding = 0;
+function toast(words, back) {
+	app.querySelector(".toast")?.remove(); clearTimeout(hiding);
+	const node = el(`<div class="toast" role="status"><span>${esc(words)}</span>${back ? "<button>撤回</button>" : "<span></span>"}</div>`);
+	if (back) node.querySelector("button").onclick = (e) => { e.stopPropagation(); back(); node.remove(); };
+	app.append(node); hiding = setTimeout(() => node.remove(), back ? 6000 : 2600);
+}
+let composing = false, late = false;
+/** All of it again; who is writing notices nothing. */
+function draw(goes) {
+	if (composing) { late = true; return; }
+	const on = document.activeElement, key = on?.dataset?.key, at = key && [on.selectionStart, on.selectionEnd];
+	const fresh = open && !open.met; if (open) open.met = true;
+	app.toggleAttribute("data-marking", marking); measure(); drawTop(); drawText(); drawPanel(); measure(); drawCards(); drawBottom(); place();
+	const back = key && document.querySelector(`[data-key="${key}"]`);
+	if (back) { back.focus({ preventScroll: true }); try { back.setSelectionRange(...at); } catch {} }
+	if (fresh) document.querySelector(`[data-key="m${open.no}"]`)?.focus({ preventScroll: true });
+	if (goes === true && current !== null) reach(current);
+	else if (open && where() === "low") { const node = $("text").children[open.parts[0].b].getBoundingClientRect(), card = $("bottom").querySelector(".low")?.getBoundingClientRect(); if (card && (node.bottom > card.top - 8 || node.top < 60)) scroll.scrollBy({ top: Math.min(node.bottom - card.top + 16, node.top - 80) }); }
+}
+const reach = (b) => { const node = $("text").children[b], box = node.getBoundingClientRect(), view = app.getBoundingClientRect(), low = $("bottom").querySelector(".low")?.getBoundingClientRect().top ?? view.bottom - 90; if (box.top < view.top + 70 || box.bottom > low - 10) scroll.scrollBy({ top: box.top - view.top - 90, behavior: "smooth" }); };
+document.addEventListener("compositionstart", () => { composing = true; });
+document.addEventListener("compositionend", () => { composing = false; if (late) { late = false; setTimeout(draw); } });
+
+function showTools() {
+	const host = $("float"), found = !marking && !document.activeElement?.dataset?.key && selection();
+	host.replaceChildren();
+	if (!found) return;
+	const view = app.getBoundingClientRect(), dead = (s) => `<button class="dead" tabindex="-1" aria-disabled="true" title="编辑器原来就有的，原型里没有做">${s}</button>`;
+	const node = el(`<div class="sel pop glass">${dead("<b>B</b>")}${dead("<u>U</u>")}<button data-a="mark" title="标记 ⌘⇧M">${svg("mark", 20)}标记</button></div>`);
+	host.append(node);
+	node.style.left = `${Math.max(12, Math.min(found.rect.left - view.left + found.rect.width / 2 - node.offsetWidth / 2, scroll.clientWidth - node.offsetWidth - 12))}px`;
+	node.style.top = `${Math.max(12, found.rect.top - view.top - 52)}px`;
+	node.onpointerdown = (e) => e.preventDefault();
+	node.querySelector("[data-a]").onclick = (e) => { e.stopPropagation(); markIt(found); };
+}
+function markIt(found) { shut(); getSelection().removeAllRanges(); $("float").replaceChildren(); open = add(found.parts, 0); draw(); }
+
+document.addEventListener("pointerup", () => setTimeout(showTools));
+scroll.addEventListener("scroll", () => { $("float").replaceChildren(); if (!room.beside) place(); }, { passive: true });
+$("text").addEventListener("click", (e) => {
+	const node = e.target.closest(".blk");
+	if (!node || !getSelection().isCollapsed) return;
+	const b = Number(node.dataset.b), prop = props.get(b);
+	if (prop) { e.stopPropagation(); shut(); current = b; const m = marks.find((x) => prop.no.includes(x.no)); if (m) go(m); else draw(); return; }
+	if (!marking) return;
+	const at = document.caretPositionFromPoint?.(e.clientX, e.clientY) ?? (() => { const r = document.caretRangeFromPoint(e.clientX, e.clientY); return r && { offsetNode: r.startContainer, offset: r.startOffset }; })();
+	const text = node.querySelector(".t"); let offset = 0;
+	if (at && text.contains(at.offsetNode)) { const r = document.createRange(); r.selectNodeContents(text); r.setEnd(at.offsetNode, at.offset); offset = Math.min(r.toString().length, blocks[b].text.length - 1); }
+	tap(b, offset);
+});
+document.addEventListener("click", (e) => { if (open && !e.target.closest(".card, .bottom, #panel, .toast, .play, .menu, .no")) { shut(); draw(); } });
+document.addEventListener("keydown", (e) => {
+	const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
+	if (mod && !e.shiftKey && k === "j") { e.preventDefault(); toggle(); }
+	if (mod && e.shiftKey && k === "m") { e.preventDefault(); const found = selection(); if (found) markIt(found); else { marking = !marking; marked = []; draw(); } }
+	if (e.key !== "Escape" || e.isComposing) return;
+	if (open) { const empty = !open.runs.length && !open.draft.trim() && !open.note && open.by === "me"; if (empty) drop(open, true); else shut(); draw(); }
+	else if (marking) { marking = false; draw(); }
+});
+let framed = false;
+function fit() { const small = innerWidth < 720; app.classList.toggle("framed", framed && !small); app.dataset.size = small || framed ? "phone" : "wide"; drawPlay(); draw(); }
+function drawPlay() {
+	const small = innerWidth < 720; $("play").hidden = small;
+	$("play").replaceChildren(...[[framed ? "电脑大小" : "手机大小", () => { framed = !framed; fit(); }], ["深浅", () => { const r = document.documentElement; r.dataset.theme = r.dataset.theme === "dark" ? "light" : "dark"; }], ["重来", () => location.reload()]].map(([words, run]) => { const b = el(`<button>${words}</button>`); b.onclick = run; return b; }));
+}
+addEventListener("resize", fit);
+if (matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
+fit();
+</script>
+</body>
+</html>

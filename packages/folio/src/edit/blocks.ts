@@ -1,13 +1,14 @@
 /** Blocks of any document, however broken, in the shape the core relies on. */
-import { getSchema, serializeWithMap } from "@yumg/yueditor/core";
+import { type Block, getSchema, serializeWithMap } from "../core";
 
 /** Deeper than anyone nests a list; the core counts up to the number given. */
 const MAX_LEVEL = 100;
 
 /** A list item with a level and a start that the core can count with. */
-function tidy(block) {
+function tidy(block: Block): Block {
 	if (!getSchema(block.type)?.list) return block;
-	const { indent, start, ...props } = block.props;
+	const { indent, start, ...rest } = block.props;
+	const props: Block["props"] = rest;
 	const level = typeof indent === "number" ? Math.trunc(indent) : 0;
 	props.indent = Math.min(MAX_LEVEL, Math.max(0, level));
 	if (start !== null && typeof start !== "object") props.start = start;
@@ -15,15 +16,23 @@ function tidy(block) {
 }
 
 /** A table that says nothing about its columns, which the core counts on. */
-function aligned(block) {
-	const { rows, align } = block.props;
-	if (block.type !== "table" || Array.isArray(align) || !Array.isArray(rows?.[0]))
+function aligned(block: Block): Block {
+	const rows = block.props.rows as unknown[][] | undefined;
+	const { align } = block.props;
+	if (
+		block.type !== "table" ||
+		Array.isArray(align) ||
+		!Array.isArray(rows?.[0])
+	)
 		return block;
-	return { ...block, props: { ...block.props, align: rows[0].map(() => null) } };
+	return {
+		...block,
+		props: { ...block.props, align: rows[0].map(() => null) },
+	};
 }
 
 /** Out of time, memory or stack: that is not about one block. */
-export const isLimit = (error) =>
+export const isLimit = (error: unknown): boolean =>
 	!(error instanceof Error) ||
 	error instanceof RangeError ||
 	error.name === "InternalError";
@@ -33,10 +42,13 @@ export const isLimit = (error) =>
  * editor does not know: it is written as JSON, under its own name. The name
  * is an object, and so none that is registered.
  */
-const foreign = (block) => ({ ...block, type: new String(block.type) });
+const foreign = (block: Block): Block => ({
+	...block,
+	type: Object(block.type),
+});
 
 /** One broken block must not hide the others. */
-export function forgiving(input, write) {
+export function forgiving<T>(input: Block[], write: (blocks: Block[]) => T): T {
 	const blocks = input.map((block) => aligned(tidy(block)));
 	try {
 		return write(blocks);
@@ -62,12 +74,12 @@ export const FILE = "yueditor:file/";
 export const FILES = new Set(["image", "attachment", "sticker"]);
 
 /** All files look the same: a name, and where to ask for them. */
-export function asPicture(block) {
+export function asPicture(block: Block): Block {
 	if (!FILES.has(block.type)) return block;
 	const { src, alt, name, caption } = block.props;
 	if (typeof src !== "string" || !src.startsWith(FILE)) return block;
 	const text = [alt, name].find((each) => typeof each === "string") ?? "";
-	const props = { src, alt: text };
+	const props: Block["props"] = { src, alt: text };
 	if (typeof caption === "string") props.caption = caption;
 	return { ...block, type: "image", props };
 }
@@ -76,12 +88,12 @@ export function asPicture(block) {
  * The document in Markdown, cut before each block: lists are numbered and
  * nested as a whole. Joined, the parts are the document.
  */
-export function partsOf(blocks) {
+export function partsOf(blocks: Block[]): string[] {
 	const { markdown, ranges } = forgiving(
 		blocks.map(asPicture),
 		serializeWithMap,
 	);
-	const parts = [];
+	const parts: string[] = [];
 	let line = 0;
 	let from = 0;
 	let at = 0;

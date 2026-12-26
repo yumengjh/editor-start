@@ -3,11 +3,14 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
 	resolve: {
-		alias: {
-			"@yumg/yueditor/versions": fileURLToPath(
-				new URL("./packages/folio/src/versions.ts", import.meta.url),
-			),
-		},
+		alias: Object.fromEntries(
+			["core", "edit", "review", "versions"].map((name) => [
+				`@yumg/yueditor/${name}`,
+				fileURLToPath(
+					new URL(`./packages/folio/src/${name}.ts`, import.meta.url),
+				),
+			]),
+		),
 	},
 	test: {
 		environment: "node",

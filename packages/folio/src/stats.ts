@@ -38,12 +38,17 @@ function nativeText(store: EditorStore, root: HTMLElement | null) {
 		return source && end > start ? source.slice(start, end) : "";
 	}
 	// Code blocks and captions are fields of their own.
-	if (active instanceof HTMLTextAreaElement && root.contains(active))
+	const isText = (node: Node | null | undefined) => {
+		const element = node instanceof Element ? node : node?.parentElement;
+		// A panel beside the text is no part of it.
+		return Boolean(
+			element && root.contains(element) && !element.closest(".fo-side"),
+		);
+	};
+	if (active instanceof HTMLTextAreaElement && isText(active))
 		return active.value.slice(active.selectionStart, active.selectionEnd);
 	const selection = doc.getSelection();
-	return selection &&
-		!selection.isCollapsed &&
-		root.contains(selection.anchorNode)
+	return selection && !selection.isCollapsed && isText(selection.anchorNode)
 		? selection.toString()
 		: "";
 }

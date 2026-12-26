@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { AnnotateAPI } from "./annotate";
 import type { CodeBlockOptions } from "./code/info";
 import type { DeepPartial, Messages, Translate } from "./i18n";
 import type { ImageOptions } from "./model/media";
@@ -6,6 +7,7 @@ import type { Block, BlockProps, Run, ViewMode } from "./model/types";
 import type { DocumentOutline } from "./outline";
 import type { FolioPlugin } from "./plugin";
 import type { ReviewAPI, ReviewSettings } from "./review/types";
+import type { SideAPI } from "./side";
 import type { Skin } from "./skin";
 import type { TextStats } from "./stats";
 import type { EditorSelection } from "./store/selection";
@@ -23,6 +25,15 @@ import type { VersionChanges } from "./versions/integration/controller";
 import type { KVStore } from "./versions/store/kv";
 import type { VirtualSwitch } from "./virtualConfig";
 
+export type {
+	AnnotateAPI,
+	Annotation,
+	AnnotationCard,
+	AnnotationCardContext,
+	EditorRange,
+	Picking,
+	Place as DocPlace,
+} from "./annotate";
 export type { CodeBlockOptions } from "./code/info";
 export type { DocumentOutline } from "./outline";
 export type { ReviewChange } from "./review/changes";
@@ -37,6 +48,7 @@ export type {
 	ReviewSettings,
 	ReviewState,
 } from "./review/types";
+export type { OpenSide, SideAPI, SideLook, SidePanel } from "./side";
 export type { Skin, SkinDefaults } from "./skin";
 export type { SelectionStats, TextStats } from "./stats";
 export type { Typography, TypographyOptions } from "./typography";
@@ -564,6 +576,11 @@ export interface FolioOptions {
 	 * document).
 	 */
 	onChange?(change: EditorChange, editor: FolioAPI): void;
+	/**
+	 * How much a docked panel (`openSide()`) takes at the right, in px; 0 when
+	 * there is none. For what the page itself has over that side.
+	 */
+	onSide?(width: number): void;
 	/** Called once the editor is mounted. */
 	onReady?(editor: FolioAPI): void;
 
@@ -847,7 +864,7 @@ export interface OpenPanelOptions {
 }
 
 /** Imperative handle of an editor instance. */
-export interface FolioAPI {
+export interface FolioAPI extends AnnotateAPI, SideAPI {
 	readonly store: EditorStore;
 	/** The editor's root element (null before mount / after destroy). */
 	readonly root: HTMLElement | null;

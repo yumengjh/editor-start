@@ -625,6 +625,13 @@ export const zh: Messages = {
 		next: "下一个匹配项",
 		close: "关闭查找",
 	},
+	side: {
+		dock: "停靠在右边",
+		float: "浮起来",
+		close: "收起",
+		width: "宽度",
+		height: "高度",
+	},
 	lazy: {
 		loading: "正在加载{{part}}…",
 		slow: "{{part}}还在加载，网络似乎较慢。",

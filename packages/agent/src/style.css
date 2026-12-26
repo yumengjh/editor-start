@@ -1,0 +1,520 @@
+/* Drawn inside Yueditor, in its colors. The frame of a card, its line and the
+   number in the margin are the editor's. */
+.ya-icon {
+	display: inline-flex;
+}
+.ya-icon svg {
+	display: block;
+	width: 20px;
+	height: 20px;
+}
+
+/* -------------------------------- buttons ------------------------------- */
+
+.ya-tool,
+.ya-main,
+.ya-text-button,
+.ya-bar-button {
+	position: relative;
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	margin: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	white-space: nowrap;
+	cursor: pointer;
+	touch-action: manipulation;
+	-webkit-tap-highlight-color: transparent;
+	transition:
+		background-color 0.18s,
+		opacity 0.18s,
+		transform 0.4s cubic-bezier(0.34, 1.36, 0.5, 1);
+}
+.ya-tool {
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	border-radius: 14px;
+}
+.ya-main {
+	min-height: 30px;
+	padding: 0 0.85em;
+	border-radius: 999px;
+	background: var(--fo-primary);
+	color: var(--fo-primary-text);
+	font-weight: 500;
+}
+.ya-text-button {
+	min-height: 30px;
+	padding: 0 0.4em;
+	border-radius: 999px;
+	color: var(--fo-primary);
+}
+.ya-remove {
+	color: var(--fo-danger);
+}
+/* Kept, not done: what the plain key does. */
+.ya-main.ya-quiet {
+	background: var(--fo-hover);
+	color: var(--fo-text);
+}
+.ya-main .ya-key {
+	margin: 0 0 0 0.45em;
+	padding: 0;
+	border: 0;
+	background: none;
+	box-shadow: none;
+	color: inherit;
+	font: inherit;
+	opacity: 0.75;
+}
+.ya-tool:active,
+.ya-main:active,
+.ya-text-button:active,
+.ya-bar-button:active {
+	transform: scale(0.94);
+}
+.ya-tool:active {
+	background: var(--fo-active);
+}
+/* Still where the focus is, and does nothing. */
+.ya-tool[aria-disabled="true"] {
+	background: none;
+	opacity: 0.3;
+	cursor: default;
+	transform: none;
+}
+.ya-tool:focus-visible,
+.ya-main:focus-visible,
+.ya-text-button:focus-visible,
+.ya-bar-button:focus-visible,
+.ya-small:focus-visible {
+	outline: 2px solid var(--fo-primary);
+	outline-offset: 1px;
+}
+@media (hover: hover) {
+	.ya-tool:not([aria-disabled="true"], :active):hover,
+	.ya-text-button:hover {
+		background: var(--fo-hover);
+	}
+	.ya-main:hover {
+		background: var(--fo-primary-hover);
+	}
+	.ya-main.ya-quiet:hover {
+		background: var(--fo-active);
+	}
+}
+
+/* --------------------------------- card --------------------------------- */
+
+.ya-card {
+	display: flex;
+	flex-direction: column;
+	gap: 0.375rem;
+	min-width: 0;
+}
+.ya-card p {
+	margin: 0;
+}
+.ya-card [hidden] {
+	display: none;
+}
+/* As it is in the margin. */
+.ya-no {
+	flex: none;
+	box-sizing: border-box;
+	min-width: 18px;
+	height: 18px;
+	padding: 0 4px;
+	border: 1px solid var(--fo-mark);
+	border-radius: 999px;
+	background: var(--fo-mark);
+	color: var(--fo-bg);
+	font: 700 0.6875rem / 16px var(--fo-font-sans);
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+}
+[data-lost] .ya-no {
+	border-color: var(--fo-text-3);
+	border-style: dashed;
+	background: none;
+	color: var(--fo-text-2);
+}
+/* Where it goes: at the bottom, down. */
+.ya-card[data-where="below"] .ya-collapse svg {
+	transform: rotate(180deg);
+}
+
+/* −  this sentence  ＋, and what is done with the mark. */
+.ya-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0 0.375rem;
+	margin: -2px -4px 0;
+}
+.ya-head > .ya-no {
+	margin-inline-start: 4px;
+}
+.ya-range,
+.ya-tools {
+	display: flex;
+	align-items: center;
+}
+.ya-tools {
+	margin-inline-start: auto;
+}
+/* As wide as the longest usual one, or "＋" would move from under the finger. */
+.ya-level {
+	min-width: 4.7em;
+	overflow: hidden;
+	font-weight: 500;
+	text-align: center;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.ya-lost {
+	padding-inline-start: 4px;
+	font-weight: 500;
+}
+
+.ya-quote {
+	overflow: hidden;
+	padding-inline-start: 0.5rem;
+	border-inline-start: 2px solid var(--fo-mark);
+	color: var(--fo-text-2);
+	font-size: 0.75rem;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+[data-lost] .ya-quote {
+	border-color: var(--fo-text-3);
+}
+.ya-head > .ya-quote {
+	flex: 1;
+	min-width: 0;
+	margin-inline-start: 4px;
+}
+.ya-some {
+	color: var(--fo-text-2);
+	font-size: 0.75rem;
+}
+.ya-note {
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+/* A hidden copy of the words is what makes the field as high as they are. */
+.ya-say {
+	display: grid;
+	padding: 0.375rem 0.5625rem;
+	border-radius: 10px;
+	background: var(--fo-hover);
+	font-size: 0.875rem;
+	line-height: 1.45;
+}
+.ya-say:focus-within {
+	box-shadow: inset 0 0 0 1.5px var(--fo-mark);
+}
+.ya-say::after,
+.ya-field {
+	grid-area: 1 / 1;
+	box-sizing: border-box;
+	min-width: 0;
+	/* Six lines, then it is scrolled. */
+	max-height: 8.7em;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	font: inherit;
+	letter-spacing: inherit;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+.ya-say::after {
+	content: attr(data-words) " ";
+	overflow: hidden;
+	visibility: hidden;
+	pointer-events: none;
+}
+.ya-field {
+	display: block;
+	width: 100%;
+	height: 100%;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	outline: none;
+	resize: none;
+	background: none;
+	color: var(--fo-text);
+	caret-color: var(--fo-mark);
+	scrollbar-width: thin;
+	-webkit-user-select: text;
+	user-select: text;
+}
+.ya-field::placeholder {
+	color: var(--fo-text-2);
+	opacity: 0.8;
+}
+
+/* Before there is a card: it takes the words, and is not seen. */
+.ya-early {
+	position: absolute;
+	top: 0;
+	left: 0;
+	overflow: hidden;
+	width: 1px;
+	height: 1px;
+	font-size: 16px;
+	opacity: 0;
+	pointer-events: none;
+}
+
+.ya-foot {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 0.25rem 0.5rem;
+}
+.ya-add {
+	margin-inline: -0.4em auto;
+}
+
+/* One that is not worked on: all of the card is what is pressed. */
+.ya-small {
+	position: relative;
+	display: flex;
+	align-items: flex-start;
+	gap: 0.5rem;
+	border-radius: 6px;
+	cursor: pointer;
+}
+.ya-small::after {
+	content: "";
+	position: absolute;
+	inset: -0.5rem -0.7rem;
+}
+.ya-small-words {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	min-width: 0;
+}
+.ya-status {
+	color: var(--fo-text-2);
+	font-size: 0.75rem;
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+.ya-status[data-busy]::after {
+	content: "";
+	display: inline-block;
+	width: 5px;
+	height: 5px;
+	margin-inline-start: 6px;
+	border-radius: 50%;
+	background: var(--fo-mark);
+	vertical-align: middle;
+	animation: ya-breathe 1.8s ease-in-out infinite;
+}
+@keyframes ya-breathe {
+	50% {
+		opacity: 0.25;
+	}
+}
+.ya-small-text {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	line-clamp: 2;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+[data-lost] .ya-small-text {
+	color: var(--fo-text-2);
+}
+
+/* ----------------------------- at the bottom ---------------------------- */
+
+/* Above the bars that are there (--ya-lift), the keyboard's toolbar, and what
+   the system covers. One takes the place of the other. */
+.ya-bottom {
+	position: absolute;
+	bottom: max(
+		var(--ya-lift, 0px),
+		var(--fo-dock, 0px) +
+		10px,
+		var(--ui-safe-bottom, env(safe-area-inset-bottom, 0px)) +
+		14px
+	);
+	left: 50%;
+	z-index: 21;
+	display: grid;
+	justify-items: center;
+	align-items: end;
+	width: max-content;
+	max-width: calc(100% - 24px);
+	transform: translateX(-50%);
+	pointer-events: none;
+}
+.ya-bar {
+	grid-area: 1 / 1;
+	display: flex;
+	align-items: center;
+	box-sizing: border-box;
+	max-width: 100%;
+	min-height: 44px;
+	padding: 0 4px;
+	border: 1px solid var(--fo-border);
+	border-radius: 22px;
+	background: var(--fo-elev);
+	box-shadow: var(--fo-shadow);
+	color: var(--fo-text);
+	font: 400 0.9375rem / 1.3 var(--fo-font-sans);
+	-webkit-user-select: none;
+	user-select: none;
+	pointer-events: auto;
+	/* What fades must not swing. */
+	animation:
+		ya-rise 0.38s cubic-bezier(0.34, 1.36, 0.5, 1),
+		ya-fade 0.16s ease-out;
+}
+.ya-bar[data-leaves] {
+	pointer-events: none;
+	animation: ya-out 0.16s ease-in forwards;
+}
+.folio[data-skin="float-glass"] .ya-bar {
+	border: 0;
+	background: var(--ui-glass);
+	box-shadow: var(--fg-island, var(--fo-shadow));
+	-webkit-backdrop-filter: var(--ui-blur);
+	backdrop-filter: var(--ui-blur);
+	font-family: var(--ui-font);
+}
+.ya-bar .ya-tool {
+	width: 44px;
+	height: 40px;
+	border-radius: 20px;
+}
+.ya-bar [hidden] {
+	display: none;
+}
+/* As wide as the hint it begins with: the buttons stay where they are. */
+.ya-bar-text {
+	width: 14.5em;
+	min-width: 0;
+	padding: 0 0.5rem;
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+}
+.ya-notice > .ya-bar-text {
+	width: auto;
+	min-height: 1.3em;
+	padding-inline-start: 0.9rem;
+}
+.ya-bar-button {
+	height: 36px;
+	padding: 0 14px;
+	border-radius: 18px;
+	color: var(--fo-primary);
+}
+/* As high as a finger, without looking so. */
+.ya-bar-button::after {
+	content: "";
+	position: absolute;
+	inset: -4px 0;
+}
+.ya-bar-done {
+	background: var(--fo-primary);
+	color: var(--fo-primary-text);
+	font-weight: 500;
+}
+@media (hover: hover) {
+	.ya-bar-button:not(.ya-bar-done):hover {
+		background: var(--fo-hover);
+	}
+}
+@keyframes ya-rise {
+	from {
+		transform: translateY(12px) scale(0.96);
+	}
+}
+@keyframes ya-fade {
+	from {
+		opacity: 0;
+	}
+}
+@keyframes ya-out {
+	to {
+		opacity: 0;
+		transform: translateY(6px);
+	}
+}
+
+/* -------------------------------- a finger ------------------------------ */
+
+/* Where it is at the bottom, only so much is as high as one wants. */
+.ya-card[data-where="below"] {
+	min-height: 0;
+}
+.ya-card[data-where="below"] > :not(.ya-go-on) {
+	flex: none;
+}
+@media (pointer: coarse) {
+	/* There are none. */
+	.ya-main .ya-key {
+		display: none;
+	}
+	.ya-card .ya-tool {
+		width: 44px;
+		height: 44px;
+		border-radius: 22px;
+	}
+	.ya-card .ya-main,
+	.ya-card .ya-text-button {
+		min-width: 44px;
+		min-height: 44px;
+	}
+	/* The icons, not their buttons, are in line with the text. */
+	.ya-head {
+		margin: -8px -10px 0;
+	}
+	.ya-head > .ya-no,
+	.ya-head > .ya-quote {
+		margin-inline-start: 10px;
+	}
+	.ya-lost {
+		padding-inline-start: 10px;
+		line-height: 44px;
+	}
+	/* Smaller, and iOS zooms in on it. */
+	.ya-say {
+		padding: 0.5625rem 0.75rem;
+		font-size: 16px;
+	}
+	.ya-small {
+		min-height: 26px;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.ya-tool,
+	.ya-main,
+	.ya-text-button,
+	.ya-bar-button {
+		transition: none;
+	}
+	.ya-bar,
+	.ya-bar[data-leaves] {
+		animation: none;
+	}
+	.ya-bar[data-leaves] {
+		opacity: 0;
+	}
+}
