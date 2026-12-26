@@ -2,9 +2,20 @@
 
 基于块的 Markdown 富文本编辑器，面向超大文档：10 万块（约 500 万字）的文档 0.6 秒打开，输入和滚动都不卡。带版本历史与双栏对比，支持跨块选区。数据默认保存在浏览器里，也可以接入可嵌入任意后端的文档服务核心，在多台设备间增量同步、共享版本历史。
 
-在线演示：<https://yueditor.yumg.cn/>（英文版在 `/en`；`?bench=100000` 载入一篇 10 万块的生成文档）。首页的编辑器装了 [`@yumg/yueagent`](packages/agent/README.md)：标记、对话、让 AI 改这篇文档，默认是在网页里自己回答的假模型，不花钱、不外发，可以换成自己的密钥。画板在 `/board`，给 AI 的标记和审阅它的改动在 `/trial`（一篇试标记，十篇编的笔记可以让它模拟 AI 接着改；只有中文，什么也不保存、不发送）
+在线演示：<https://yueditor.yumg.cn/>，从 `main` 自动部署。
 
-仓库分为七部分：
+| 路径 | 是什么 |
+| --- | --- |
+| [`/`](https://yueditor.yumg.cn/)、[`/en`](https://yueditor.yumg.cn/en) | 编辑器，中文和英文。装了 [`@yumg/yueagent`](packages/agent/README.md)：右上角的星光打开对话，选中文字点工具栏的“标记”在原处叫 AI 改。默认是在网页里自己回答的假模型，不花钱、不外发，可以换成自己的密钥。文档保存在浏览器里 |
+| [`/trial`](https://yueditor.yumg.cn/trial) | 给 AI 的标记和审阅它的改动，十一篇编的笔记，“⋯”里可以模拟 AI 接着改。只有中文，手机上也能试；笔记不保存，刷新就回到最初。首页没有链接过去 |
+| [`/trial#mark`](https://yueditor.yumg.cn/trial#mark) | 其中专门试标记和对话的一篇，同样默认是假模型。别的直接打开也是 `#` 加名字：`meeting`、`since`、`polish`、`trip`、`moves`、`house`、`rewrite`、`code`、`two`、`long` |
+| [`/board`](https://yueditor.yumg.cn/board) | 单独使用的画板；`?lang=en` 是英文 |
+| [`/render`](https://yueditor.yumg.cn/render) | 只读渲染器，没有编辑器的代码；参数写在 `src/routes/render.tsx` 开头 |
+| `/health` | 服务是否活着，返回 `{"status":"ok"}`，给测试和监控用 |
+
+首页的参数：`?bench=100000` 载入一篇 10 万块的生成文档，不读写自己的文档，也不装 AI；`?readOnly=1` 只读。`?skin=float-glass` 或 `?skin=default` 临时换外观，`/board`、`/render` 也认；`/trial` 固定用浮岛。
+
+仓库分为这几部分：
 
 - **`packages/folio/`**：编辑器本身，以 [`@yumg/yueditor`](https://www.npmjs.com/package/@yumg/yueditor) 发布到 npm，不依赖 TanStack、i18next 或 Tailwind。它提供原生挂载 API `createEditor()`、React 组件 `<FolioEditor />`、不含 UI 的核心 `@yumg/yueditor/core`，不依赖 React 的模块化入口 `@yumg/yueditor/modular`，以及只读渲染器 `@yumg/yueditor/render`（另有 `render-react`、`render-vue`、`render-server`）。用法、配置项和自定义方式见 [packages/folio/README.md](packages/folio/README.md)。
 - **`packages/server/`**：文档服务核心 `@yumg/yueditor-server`，给编辑器提供增量同步、冲突检测、服务端版本与恢复。它不是一个后端应用，而是一组嵌进宿主后端的函数：Web 标准的 `Request → Response` 处理器，可挂到 Hono、Express 等框架上，存储可用内存、SQLite（`node:sqlite`）或 PostgreSQL，鉴权由宿主决定。接入方式见 [packages/server/README.md](packages/server/README.md)。
