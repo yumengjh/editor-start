@@ -134,12 +134,12 @@ export class ReviewHost implements ReviewAPI {
 
 	getState(): ReviewState | null {
 		if (!this.shown) return null;
-		const { open, look, groups, index } = this.shown.view;
+		const { open, look, groups, index, count, place } = this.shown.view;
 		return {
 			open: open && groups.length > 0,
 			look,
-			count: groups.length,
-			index,
+			count,
+			index: place,
 			conflict: Boolean(groups[index]?.conflict),
 			decided: this.shown.view.steps.length,
 		};

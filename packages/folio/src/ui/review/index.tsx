@@ -28,7 +28,7 @@ export function ReviewSwitch() {
 	const activeId = useEditor((s) => s.activeId);
 	if (!view?.bar || !view.groups.length) return null;
 	if (mode !== "wysiwyg" && mode !== "split") return null;
-	const { open, look, temporary, groups } = view;
+	const { open, look, temporary, count } = view;
 	const now = !open || look === "before" ? "edit" : look;
 	const writes =
 		open &&
@@ -56,7 +56,7 @@ export function ReviewSwitch() {
 					>
 						{t(`review.look.${each}`)}
 						{each === "diff" && now !== "diff" ? (
-							<span className="fo-review-badge">{groups.length}</span>
+							<span className="fo-review-badge">{count}</span>
 						) : null}
 					</button>
 				))}

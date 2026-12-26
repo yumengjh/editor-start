@@ -6482,8 +6482,26 @@ button.fo-review-rest::after,
 	margin: 0;
 	color: var(--fo-text-2);
 }
-.fo-review-choices > .fo-review-clashes {
+.fo-review-choose {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 1rem;
+}
+.fo-review-choose > p {
+	margin: 0;
 	color: var(--fo-ver-mod);
+}
+/* In sight however many there are, and none of them. */
+.fo-review-none {
+	flex: none;
+	margin: -0.5rem;
+	padding: 0.5rem;
+	border: 0;
+	background: none;
+	color: var(--fo-primary);
+	font: inherit;
+	cursor: pointer;
 }
 .fo-review-choices > button {
 	display: block;
@@ -6502,12 +6520,6 @@ button.fo-review-rest::after,
 }
 .fo-review-choices > button[aria-pressed="true"] {
 	border-color: var(--fo-primary);
-	color: var(--fo-primary);
-}
-.fo-review-choices > button.fo-review-none {
-	width: auto;
-	margin: 0.125rem 0 0 -0.625rem;
-	border-color: transparent;
 	color: var(--fo-primary);
 }
 .fo-review-choices > button > b {

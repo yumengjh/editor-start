@@ -1001,11 +1001,10 @@ const Missed = ({ count }: { count: number }) => {
 /** What is read is all of them accepted: so that is what there is to decide. */
 function Whole({ view }: { view: ReviewView }) {
 	const { t, options, review } = useRuntime();
-	const { groups, outcome, wide } = view;
+	const { groups, outcome, wide, count } = view;
 	const own = groups.filter(
 		({ set, items }) => set.id === OWN && !items[0].taken,
 	).length;
-	const count = groups.length;
 	const fitting = outcome?.taken.size ?? 0;
 	const left = outcome?.left ?? [];
 	if (options.readOnly || count === own) return null;
@@ -1059,8 +1058,7 @@ function Whole({ view }: { view: ReviewView }) {
 export function Bar({ view }: { view: ReviewView }) {
 	const { t, options, review, root, mac, store } = useRuntime();
 	const typing = useEditor((s) => s.activeId !== null);
-	const { groups, index, open, look } = view;
-	const count = groups.length;
+	const { open, look, count, place } = view;
 
 	useEffect(() => {
 		const element = root.current;
@@ -1144,7 +1142,10 @@ export function Bar({ view }: { view: ReviewView }) {
 					<VersionIcons.ChevronUp size={18} />
 				</button>
 				<output className="fo-review-count">
-					{t("versions.position", { current: index + 1, total: count })}
+					{t("versions.position", {
+						current: place + 1,
+						total: count,
+					})}
 				</output>
 				<button
 					type="button"

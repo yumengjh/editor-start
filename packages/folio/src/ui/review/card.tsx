@@ -503,6 +503,8 @@ function Card({
 	const own = set.id === OWN;
 	const nameOf = (set: ReviewSet) =>
 		set.by ?? (set.id === OWN ? t("review.me") : undefined);
+	const { choices } = item;
+	const versions = choices?.every(isOption);
 	/** Each who proposed it, once for each reason. */
 	const voices: Array<{ by?: string; why?: string }> = [];
 	for (const source of sourcesOf(item)) {
@@ -513,14 +515,16 @@ function Card({
 				: t("review.edited")
 			: name;
 		// It is said once for all that belongs together.
-		const why =
-			source.change.why ??
-			group.items
-				.flatMap(sourcesOf)
-				.find(
-					({ set, change }) =>
-						set.id === source.set.id && change.group === source.change.group,
-				)?.change.why;
+		// Of versions each has its own with its name.
+		const why = versions
+			? source.set.why
+			: (source.change.why ??
+				group.items
+					.flatMap(sourcesOf)
+					.find(
+						({ set, change }) =>
+							set.id === source.set.id && change.group === source.change.group,
+					)?.change.why);
 		if (
 			(by || why) &&
 			!voices.some((other) => other.by === by && other.why === why)
@@ -530,8 +534,6 @@ function Card({
 	const note = current && own && !taken && !options.readOnly;
 	const row = view.rows.get(blockIdOf(change));
 	const here = !leaves && row?.own?.key === item.key ? row : undefined;
-	const { choices } = item;
-	const versions = choices?.every(isOption);
 	const others = [
 		...new Set(
 			here?.others.flatMap((other) =>
@@ -687,15 +689,34 @@ function Card({
 			) : null}
 			{choices ? (
 				<div className="fo-review-choices">
-					<p className="fo-review-clashes">
-						{t(versions ? "review.versions" : "review.choose", {
-							count: choices.length,
-						})}
-					</p>
+					<div className="fo-review-choose">
+						<p className="fo-review-clashes">
+							{t(versions ? "review.versions" : "review.choose", {
+								count: choices.length,
+							})}
+						</p>
+						{versions && !options.readOnly ? (
+							<button
+								type="button"
+								className="fo-review-none"
+								onClick={(e) => {
+									e.stopPropagation();
+									review.decide(
+										false,
+										choices.map((each) => each.group),
+									);
+								}}
+							>
+								{t("review.none")}
+							</button>
+						) : null}
+					</div>
 					{choices.map((each) => {
-						const why =
+						const said =
 							each.change.why ??
 							partsOf(each).find(({ change }) => change.why)?.change.why;
+						// What is said for all of them is above.
+						const why = versions && said === each.set.why ? undefined : said;
 						// By whom, where that is not the same for all.
 						const name = choices.every(({ set }) => set.by === each.set.by)
 							? undefined
@@ -716,28 +737,13 @@ function Card({
 								}}
 							>
 								<b>{whatOf(each, t)}</b>
-								{!chosen && (name || why) ? (
+								{(!chosen || versions) && (name || why) ? (
 									<span>{[name, why].filter(Boolean).join("：")}</span>
 								) : null}
 							</button>
 						);
 					})}
 					<p>{t(versions ? "review.versionsHow" : "review.chooseHow")}</p>
-					{versions && !options.readOnly ? (
-						<button
-							type="button"
-							className="fo-review-none"
-							onClick={(e) => {
-								e.stopPropagation();
-								review.decide(
-									false,
-									choices.map((each) => each.group),
-								);
-							}}
-						>
-							{t("review.none")}
-						</button>
-					) : null}
 				</div>
 			) : null}
 			{others.length ? (

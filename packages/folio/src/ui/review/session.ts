@@ -225,6 +225,9 @@ export interface ReviewView {
 	apart: boolean;
 	groups: readonly ReviewGroup[];
 	index: number;
+	/** What there is to decide on, and which of it is current: several versions of a block are one. */
+	count: number;
+	place: number;
 	/** The key of the current group. */
 	current: string | null;
 	rows: ReadonlyMap<string, ReviewRows>;
@@ -288,6 +291,29 @@ export const canTake = ({ set, change, fit, kind }: ReviewItem) =>
 
 /** One of several versions to choose from. */
 export const isOption = ({ change }: ReviewItem) => change.option !== undefined;
+
+/**
+ * How many things there are to decide on, and which of them is this group. The
+ * versions of a block are one of them, whichever is looked at.
+ */
+function placesOf(groups: readonly ReviewGroup[]) {
+	const known = new Map<string, number>();
+	const places: ReviewGroup[][] = [];
+	const at = groups.map((group) => {
+		const [item] = group.items;
+		const block = isOption(item)
+			? `${group.set.id}\u0000${blockIdOf(item.change)}`
+			: null;
+		const there = block === null ? undefined : known.get(block);
+		if (there !== undefined) {
+			places[there].push(group);
+			return there;
+		}
+		if (block !== null) known.set(block, places.length);
+		return places.push([group]) - 1;
+	});
+	return { places, indexOf: (group: number) => at[group] ?? -1 };
+}
 
 /** What was proposed in one item. */
 export const partsOf = (item: ReviewItem): readonly ReviewItem[] =>
@@ -1538,6 +1564,7 @@ export class ReviewSession {
 			keys.includes(this.current ?? ""),
 		);
 		if (index >= 0) this.current = sorted[index].key;
+		const { places, indexOf } = placesOf(sorted);
 		const { current } = this;
 
 		moved.sort((a, b) => a.position - b.position);
@@ -1665,6 +1692,8 @@ export class ReviewSession {
 			apart: this.marking && sorted.length > 0,
 			groups: sorted,
 			index,
+			count: places.length,
+			place: indexOf(index),
 			current: index < 0 ? null : current,
 			rows,
 			coming,
@@ -1895,12 +1924,13 @@ export class ReviewSession {
 	step(by: number) {
 		const { groups, index } = this.view;
 		if (!groups.length) return;
-		const next = (index + by + groups.length) % groups.length;
+		const { places, indexOf } = placesOf(groups);
+		const next = (indexOf(index) + by + places.length) % places.length;
 		const opening = !this.open;
 		this.open = true;
 		this.look = "diff";
 		if (opening) this.announce();
-		this.goTo(groups[next].key);
+		this.goTo(places[next][0].key);
 	}
 
 	/** The document with these accepted, as far as they fit when it is about all. */

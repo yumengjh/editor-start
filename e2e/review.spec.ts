@@ -2159,6 +2159,8 @@ test.describe("writing in what is proposed", () => {
 			await expect(page.locator(".fo-review-row")).toHaveCount(1);
 			await expect(page.locator(".fo-review-clash")).toHaveText("?");
 			await expect(card(page)).toContainText("3 versions of this; choose one");
+			await expect(card(page).locator(".fo-review-why")).toHaveText("Ann：You asked for some");
+			await expect(card(page).locator(".fo-review-choice")).toHaveText(["Short", "FriendlyWarmer", "Exact"]);
 			const names = card(page).locator(".fo-review-choice b");
 			await expect(names).toHaveText(["Short", "Friendly", "Exact"]);
 			await card(page).getByRole("button", { name: "Friendly" }).click();
@@ -2186,13 +2188,20 @@ test.describe("writing in what is proposed", () => {
 		test("none of the versions, at once and taken back at once", async ({ page }) => {
 			await open(page, TEXT, KEEPS);
 			await versions(page, `window.sets.push({ id: "z", by: "Ben", changes: [{ id: "z", group: "z", before: window.a.getBlocks()[4], after: { ...window.a.getBlocks()[4], content: [{ text: "The end." }] }, place: [window.a.getBlocks()[3].id] }] });`);
-			expect(await state(page)).toMatchObject({ count: 4 });
+			expect(await state(page)).toMatchObject({ count: 2, index: 0 });
+			// They are one place to go to, and to count.
+			await card(page).getByRole("button", { name: "Exact" }).click();
+			await expect(bar(page).locator(".fo-review-count")).toHaveText("1 / 2");
+			await bar(page).locator(".fo-review-next").click();
+			await expect(bar(page).locator(".fo-review-count")).toHaveText("2 / 2");
+			await expect(page.locator(".fo-review-row.is-current")).toContainText("The last");
+			await bar(page).locator(".fo-review-next").click();
 			await card(page).getByRole("button", { name: "None of them" }).click();
 			await expect(rows(page)).toHaveCount(1);
 			await expect(page.locator(".fo-review-row.is-current")).toContainText("The last");
 			expect(await decisions(page)).toEqual([["v", ["Short", "Friendly", "Exact"], false]]);
 			await page.evaluate("window.a.review.takeBack(1)");
-			expect(await state(page)).toMatchObject({ count: 4 });
+			expect(await state(page)).toMatchObject({ count: 2 });
 		});
 
 		test("one turns down a version, and writes in another", async ({ page }) => {
