@@ -345,4 +345,99 @@ describe("where a place is in what is proposed", () => {
 			{ kind: "block", block: "n" },
 		]);
 	});
+
+	it("puts an answer on the card of the mark it is for", async () => {
+		const { talk, marks } = createEditorCore(
+			async (job) => {
+				await use(job, "answer_mark", { mark: 2, text: "Because of that." });
+				says(job, "Answered.");
+			},
+			{ marked: ["a", "b"] },
+		);
+		const states: string[] = [];
+		talk.subscribe(() => states.push(talk.at("m2")[0]?.state ?? "–"));
+		talk.send({ text: "", marks: ["m1", "m2"] });
+		await settle();
+		expect(talk.at("m1")).toHaveLength(0);
+		expect(talk.at("m2")).toMatchObject([
+			{
+				where: "card",
+				state: "done",
+				steps: [{ kind: "said", text: "Because of that.", done: true }],
+			},
+		]);
+		// It is seen as something new only when it was at work before.
+		expect(states).toContain("running");
+		expect(marks()).toEqual(["m1", "m2"]);
+	});
+
+	it("says it right there when it is at work at that mark", async () => {
+		const { talk } = createEditorCore(
+			(job) =>
+				Promise.resolve(use(job, "answer_mark", { mark: 1, text: "So." })).then(
+					() => {},
+				),
+			{ marked: ["a"] },
+		);
+		talk.send({ at: "m1", text: "Why?" });
+		await settle();
+		expect(talk.at("m1")).toHaveLength(1);
+		expect(talk.at("m1")[0].steps).toMatchObject([
+			{ kind: "said", text: "So." },
+		]);
+	});
+
+	it("removes the mark it is at only when it is done, and does not end by it", async () => {
+		const told: (string | undefined)[] = [];
+		const { talk, marks } = createEditorCore(
+			async (job) => {
+				told.push((await use(job, "remove_marks", { marks: [1, 2] }))?.text);
+				told.push(marks().join());
+				says(job, "Gone.");
+			},
+			{ marked: ["a", "b"] },
+		);
+		talk.send({ at: "m1", text: "Remove both marks" });
+		await settle();
+		expect(told).toEqual(['{"removed":[2],"when_you_are_done":[1]}', "m1"]);
+		expect(marks()).toEqual([]);
+		expect(talk.runs()[0].state).toBe("done");
+	});
+
+	it("takes back what it proposed before, and goes on from the words that are there", async () => {
+		const told: (string | undefined)[] = [];
+		const { talk, shown, words } = createEditorCore(
+			async (job) => {
+				if (job.messages.length === 1) {
+					await edit(job, "The second one.", "Two.");
+					return;
+				}
+				told.push(
+					(await use(job, "withdraw_changes", { blocks: ["b"] }))?.text,
+				);
+				told.push((await use(job, "list_changes", {}))?.text);
+				if (last(job).includes("again"))
+					await edit(job, "The second one.", "Number two.");
+			},
+			{ marked: ["b"] },
+		);
+		talk.send({ at: "m1", text: "shorter" });
+		await settle();
+		expect(shown()).toEqual(["b"]);
+		talk.send({ at: "m1", text: "take it back" });
+		await settle();
+		expect(told).toEqual(['{"withdrawn":["b"]}', '{"changes":[]}']);
+		expect(shown()).toEqual([]);
+		const [first, second] = talk.runs();
+		expect(talk.tally(first)).toMatchObject({ left: 0, withdrawn: 1 });
+		expect(second.changes).toEqual([]);
+		expect(talk.waitsFor("m1")).toEqual([]);
+
+		talk.send({ at: "m1", text: "shorter" });
+		await settle();
+		// The third time: with nothing there it says so, and proposes anew.
+		talk.send({ at: "m1", text: "again" });
+		await settle();
+		expect(words()).toEqual(["The second one. > Number two."]);
+	});
 });

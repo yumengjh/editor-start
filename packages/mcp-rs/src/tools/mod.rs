@@ -4,6 +4,7 @@
 //! An application says what its documents are called, and the tools are named
 //! after that: `list_notes`, `read_note`. It adds tools of its own beside them.
 
+mod count;
 mod files;
 mod history;
 mod list;
@@ -39,8 +40,11 @@ const MOST: usize = 40_000;
 pub struct Names {
     pub document: &'static str,
     pub documents: &'static str,
-    pub folder: &'static str,
-    pub folders: &'static str,
+    /// One and several: `Some(("folder", "folders"))`. `None`: the application
+    /// has none, and agents hear nothing of them. Then there are no tools to
+    /// list, make, name or delete them or to move documents, nothing can be
+    /// chosen by them, and new documents are in none.
+    pub folder: Option<(&'static str, &'static str)>,
     /// With tools for to-dos: what the document is called that is begun for
     /// them, in the language of the user. The [`Script`](crate::script::Script)
     /// needs [`TODOS`](crate::script::TODOS), and the grants [`TODOS`].
@@ -49,7 +53,7 @@ pub struct Names {
 
 impl Default for Names {
     fn default() -> Self {
-        Self { document: "document", documents: "documents", folder: "folder", folders: "folders", todos: None }
+        Self { document: "document", documents: "documents", folder: None, todos: None }
     }
 }
 
@@ -88,6 +92,7 @@ pub fn endpoint(
 fn all(names: Names, writes: bool) -> Vec<(Action, Tool<Reader>)> {
     let mut tools = list::tools(names);
     tools.extend(search::tools(names));
+    tools.extend(count::tools(names));
     tools.extend(read::tools(names));
     tools.extend(history::tools(names));
     tools.extend(files::tools(names));
@@ -99,10 +104,101 @@ fn all(names: Names, writes: bool) -> Vec<(Action, Tool<Reader>)> {
         tools.extend(manage::tools(names));
         tools.extend(people::tools(names));
     }
+    if names.folder.is_none() {
+        tools.retain(|(action, _)| !matches!(action, Action::ItemsMove | Action::FoldersManage));
+    }
     tools
 }
 
-/// `about` and `properties` may say `{document}` and the like.
+impl Names {
+    fn one(&self) -> &'static str {
+        self.folder.map_or("folder", |(one, _)| one)
+    }
+
+    fn several(&self) -> &'static str {
+        self.folder.map_or("folders", |(_, several)| several)
+    }
+
+    /// Words of a description that are only true where there are folders.
+    fn if_folders(&self, words: &'static str) -> &'static str {
+        if self.folder.is_some() {
+            words
+        } else {
+            ""
+        }
+    }
+
+    /// What a field is called where agents see it. In here the names are always
+    /// the same: `folder`, `folders`, `documents`.
+    fn outside(&self, field: &str) -> Option<String> {
+        match field {
+            "folder" => Some(self.one().into()),
+            "folders" => Some(self.several().into()),
+            "documents" => Some(self.documents.into()),
+            "new_folder" => Some(format!("new_{}", self.one())),
+            _ => None,
+        }
+    }
+
+    /// Arguments as the tools know them.
+    fn inside(&self, args: &Args) -> Args {
+        let name = |name: &String| {
+            let known = ["folder", "new_folder"].into_iter().find(|it| self.outside(it).as_ref() == Some(name));
+            known.map_or_else(|| name.clone(), String::from)
+        };
+        args.iter().map(|(key, value)| (name(key), value.clone())).collect()
+    }
+
+    /// The fields of a schema or an answer, all the way down. What people wrote
+    /// is in the values, and those stay as they are.
+    fn rename(&self, value: &mut Json) {
+        match value {
+            Json::Array(items) => items.iter_mut().for_each(|item| self.rename(item)),
+            Json::Object(fields) => {
+                for (name, mut value) in std::mem::take(fields) {
+                    self.rename(&mut value);
+                    match &mut value {
+                        Json::Array(names) if name == "required" => {
+                            for name in names {
+                                if let Some(outside) = name.as_str().and_then(|name| self.outside(name)) {
+                                    *name = outside.into();
+                                }
+                            }
+                        }
+                        // `create_folder`, in what was asked for.
+                        Json::String(what) if name == "do" => *what = what.replace("folder", self.one()),
+                        _ => {}
+                    }
+                    fields.insert(self.outside(&name).unwrap_or(name), value);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn answer(&self, mut answer: Answer) -> Answer {
+        let Some(mut data) = answer.data.take() else { return answer };
+        // The one of the answer itself is always ours, never what people wrote.
+        if let Some(Json::String(note)) = data.get_mut("note") {
+            *note = self.said(note);
+        }
+        self.rename(&mut data);
+        Answer { again: answer.again, pictures: answer.pictures, ..Answer::data(data) }
+    }
+
+    /// What is said in descriptions, errors and notes: `{document}` and the like
+    /// stand for the words, and a field of that name is in backticks.
+    fn said(&self, text: &str) -> String {
+        text.replace("`folder`", &format!("`{}`", self.one()))
+            .replace("`new_folder`", &format!("`new_{}`", self.one()))
+            .replace("{documents}", self.documents)
+            .replace("{document}", self.document)
+            .replace("{folders}", self.several())
+            .replace("{folder}", self.one())
+    }
+}
+
+/// `about` and `properties` are told as [`Names::said`] has it.
 fn tool(
     names: Names,
     action: Action,
@@ -112,12 +208,7 @@ fn tool(
     schema: Json,
     work: impl Fn(&View<'_>, &Args) -> Told<Answer> + Send + Sync + 'static,
 ) -> (Action, Tool<Reader>) {
-    let named = |text: &str| {
-        text.replace("{documents}", names.documents)
-            .replace("{document}", names.document)
-            .replace("{folders}", names.folders)
-            .replace("{folder}", names.folder)
-    };
+    let named = |text: &str| names.said(text);
     fn described(value: &mut Json, named: &dyn Fn(&str) -> String) {
         for (word, value) in value.as_object_mut().into_iter().flatten() {
             match value {
@@ -127,7 +218,13 @@ fn tool(
         }
     }
     let mut input_schema = schema;
+    if names.folder.is_none() {
+        if let Some(fields) = input_schema["properties"].as_object_mut() {
+            fields.remove("folder");
+        }
+    }
     described(&mut input_schema, &named);
+    names.rename(&mut input_schema);
     input_schema["type"] = "object".into();
     input_schema["additionalProperties"] = false.into();
     let tool = Tool {
@@ -141,7 +238,15 @@ fn tool(
             for id in args.get("id").into_iter().chain(ids).filter_map(Json::as_str) {
                 context.touched(id);
             }
-            View::of(context, |view| work(view, args))
+            let answer = View::of(context, |view| {
+                let args = names.inside(args);
+                if names.folder.is_some() {
+                    work(view, &args)
+                } else {
+                    work(&view.without_folders(), &args)
+                }
+            });
+            answer.map(|answer| names.answer(answer)).map_err(|text| names.said(&text))
         }),
     };
     (action, tool)

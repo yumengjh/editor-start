@@ -71,7 +71,7 @@ let source = Source {
     keep: Some(Arc::new(synced)),                // 写 None 就只有读的工具
     ledger: Arc::default(),                      // 每天改了几次，记在内存里
 };
-let names = Names { document: "note", documents: "notes", folder: "notebook", folders: "notebooks", todos: None };
+let names = Names { document: "note", documents: "notes", folder: Some(("notebook", "notebooks")), todos: None };
 let (endpoint, _) = tools::endpoint(Arc::new(app), source, names)?;
 let endpoint = endpoint.options(Options { instructions: Some(format!("{INSTRUCTIONS} {WRITING}")), proxies: 1, ..Options::default() });
 let router = router.nest("/mcp", endpoint.router());
@@ -80,6 +80,7 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 ```
 
 - 从反向代理后面来的请求，`proxies` 写代理有几层，否则按地址限制的密钥会看到代理的地址。写 0 时不相信 `X-Forwarded-For`。
+- **文件夹默认没有**（`Names::folder` 是 `None`），有的应用自己打开，见[文件夹](#文件夹)。
 - 编辑器装了 `@yumg/yuetodo` 的，要三处一起写：`Names` 的 `todos: Some("待办")`（为待办新建的那篇叫什么），`Script::new(Some(script::TODOS))`，读权限用 `Grant::parse_with(…, tools::TODOS)`。少了脚本，agent 看不到日期，它写的 `📅` 也只是文字。
 - 自己的工具用 `endpoint.tool(…)` 加。这时要换一个认识它们的 `gate`：把 `tools::endpoint` 返回的列表加上自己的，交给 `Permissions::new`。不在列表里的工具，谁也看不到。
 - 正式构建不要设 `panic = "abort"`：工具里出错崩溃时，这里只让那一次调用失败；设了它，整个后端都会停。
@@ -93,7 +94,9 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 
 ## 工具
 
-名字跟着 `Names` 变，下面是 `document` / `folder` 时的样子。只列出这把密钥用得上的。
+名字跟着 `Names` 变，下面是 `document` / `folder` 时的样子；带文件夹的要应用打开才有，见[文件夹](#文件夹)。只列出这把密钥用得上的。
+
+**参数、回答里的字段、说明、报错也跟着变**，不只是工具的名字：叫 `notebook` 的应用，参数是 `notebook`，回答里是 `notebooks`、`notes`，`do` 的值是 `create_notebook`。原来只有工具名换了，字段还是 `folder`、`documents`，真的 agent 会照工具名去猜 `notebook`，它的客户端又把不认识的参数悄悄去掉，于是要一个本子的却拿到全部。换名字只在 `tools/mod.rs` 做（字段是 `rename`，说明和报错是 `said`），里面一律是 `folder`、`folders`、`documents`；权限的 JSON 和申请的存法不变。
 
 **改了密钥的权限，已经连着的 agent 不一定看得到新的工具**：有的客户端只在连接时要一次列表（omp 是这样），`tools/list` 里写的“不要缓存”它不看。所以 `get_status` 也列出名字，并说明要重新连接；应用改权限的地方最好也写一句。不能用的工具照样用不了，和列表无关。
 
@@ -102,14 +105,16 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 | 工具 | 给什么 | 权限 |
 | --- | --- | --- |
 | `get_status` | 名字、预设、到期时间、这一分钟还剩几次，**现在能用哪些工具** | 不用 |
-| `list_folders` | 文件夹，各有几篇（回收站里的不算） | `read` |
-| `list_documents` | 标题、文件夹、时间。按文件夹、置顶、回收站、更新时间筛选，按时间或标题排序，每次 50，最多 200 | `read` |
+| `list_folders`（有文件夹时） | 文件夹，各有几篇（回收站里的不算） | `read` |
+| `list_documents` | 标题、文件夹、时间。按文件夹、置顶、回收站、更新时间筛选，按时间或标题排序，每次 50，最多 200。`preview` 是标题后面的前 60 个字，默认带，`false` 不带 | `read` |
 | `search_documents` | 几个词都要出现，不分大小写；`exact` 是整句。标题里有的在前，其次按更新时间。给到块：编号、前后文字、旁边的块；每篇最多 3 处，指定一篇时最多 50 处。`has` 只看有某种块的 | `read` |
+| `count_documents` | 统计，见[下面](#统计) | `read` |
 | `read_document` | 一块一块的 Markdown，带编号。`section` 只读一个标题下面的；`view: "proposed"` 是假设自己提的、还在等的都接受以后的样子 | `read` |
+| `read_documents` | 一次读 1～30 篇，不带块的编号，用来概括、比较。总共最多 40,000 字，每篇平分，短的省下的给后面的；没放下的写 `cut`（全文多长）。有一篇读不到，只在那一项里写 `error` | `read` |
 | `get_outline` | 标题和它们的编号，块数、词数、字数 | `read` |
 | `export_document` | 整篇的 Markdown、HTML 或纯文字，不带编号 | `read` |
 | `list_versions`、`compare_versions` | 历史版本；两个版本之间，或者和现在比，哪些块加了、删了、改了、移动了 | `history.read` |
-| `list_files`、`get_file` | 图片和附件。图片（PNG、JPEG、GIF、WebP，5 MB 以内）直接给模型看，文字文件给文字，别的只说是什么 | `files.read` |
+| `list_files`、`get_file` | 图片和附件。图片（PNG、JPEG、GIF、WebP，5 MB 以内）直接给模型看，文字文件给文字，别的只说是什么。**PDF 还读不了**，回答里说明正在做，并要它告诉人、不要猜 | `files.read` |
 
 读、大纲、导出、文件都可以带 `version`，看那个版本的，还要有 `history.read`。
 
@@ -119,6 +124,29 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 - **导出 HTML 会略过编辑器不认识的块**，例如应用自己的画板。略过了哪些写在 `omitted` 里。Markdown 里它们是一段 JSON，不会丢。
 - **搜索只按字面**，没有索引：第一次把看得到的都打开，之后只重新打开变过的。记在内存里的文字每把密钥最多 32 MB，超出的下次再打开。有一篇损坏时跳过它，别的照样搜。
 
+### 文件夹
+
+编辑器只有文档和块，文件夹是应用的事，所以和待办一样要自己打开：`folder: Some(("notebook", "notebooks"))`，一个和几个各叫什么。
+
+- **没有打开**：没有列出、新建、改名、删除文件夹和移动文档这五个工具；列出、搜索、统计、待办、新建里没有按文件夹选的参数；统计不能按文件夹分；所有说明、参数、回答都不出现这个词。
+- 新建的文档、为待办新建的那篇，不在任何文件夹里，申请里也没有 `folder`。应用的 `Host::item` 会收到 `folder: None`。
+- 应用没打开，却在 `Info::folder` 里写了东西的，不会告诉 agent。权限照样按它算，不会因此放宽。
+- 权限里的 `items.move`、`folders.manage` 仍然认得，只是没有工具用。
+- 打开了的，新建时有几个就要说放哪个，只有一个时可以不写。
+- **为什么改成这样**：第一版一定要有文件夹，默认就叫 `folder`。没有文件夹的应用会给 agent 看五个没用的工具，而且一篇也建不了，因为新建必须先找到一个文件夹。
+
+### 统计
+
+`count_documents`：由服务器数，不让模型自己数。模型读着数会数错，而且要先把全部内容读一遍。
+
+- **数什么**：几篇、词数和字数、每种块各几个（`kinds`：标题、待办、图片、表格……）、待办做完和没做完的。给了 `phrases`（最多 20 个）还数每个词出现几次、在几篇里。
+- **字数和编辑器底部显示的一样**：`words` 里一个汉字、假名、谚文算一个，`characters` 不算空格。空的段落不算一块。程序是 `@yumg/yueditor/edit` 的 `amountOf`，网页里的 AI 助手用的是同一份。
+- **词**不分大小写，前后空格去掉，重叠的不重复算（“aaaa”里有两个“aa”）。默认 `category` 里也算有 `cat`，`whole_words` 才只算整个词；中文没有空格，不受影响。
+- **`by` 分组**：每篇、每个文件夹，或按创建、修改的日、月、年。每篇时，给了词的按次数从多到少，否则按长短。一次最多 500 组，更多的用 `offset`。
+- **日期从哪里换天由 agent 说**（`utc_offset`，例如 `+08:00`），服务器不知道用户在哪个时区，不说就按 UTC。
+- 范围：可以指定几篇、一个文件夹、创建或修改的时间。默认不算回收站；用编号指定的，在回收站里也算。
+- 有损坏、打不开的，别的照样数，编号写在 `unreadable` 里。
+
 ### 待办
 
 `Names::todos` 写了才有。待办的分法、日期的写法和 `@yumg/yuetodo` 是同一份代码。
@@ -126,7 +154,7 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 | 工具 | 做什么 | 权限 |
 | --- | --- | --- |
 | `list_todos` | 所有文档的待办。`view`：全部、今天（含过期）、重要、计划（按日期）；`done` 看做完的；可以只看一个文件夹或一篇 | `read` |
-| `add_todos` | 加到放待办的那篇，加在最后一条待办后面；没有就新建一篇。写了 `id` 就加到那一篇 | `todos.add`；写了 `id` 是 `blocks.append` |
+| `add_todos` | 加到放待办的那篇，加在最后一条待办后面；没有就新建一篇。写了 `id` 就加到那一篇。回答里的 `todos` 是收到了什么：有的客户端会悄悄去掉不认识的参数，agent 看得出日期没记上 | `todos.add`；写了 `id` 是 `blocks.append` |
 | `update_todos` | 勾选，改日期、时间、星、文字。没写的不变，`none` 是去掉 | `blocks.edit` |
 | `delete_todos` | 删除，连同它下面的步骤 | `blocks.edit` |
 
@@ -148,11 +176,11 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 | `append_to_document` | 加在末尾，或某个标题下面的末尾 | `blocks.append` |
 | `replace_document` | 整篇重写，要带 `rev`。内容一样的块还是原来的 | `blocks.replaceAll` |
 | `create_document` | 新建。只看得到一个文件夹时可以不写放在哪 | `items.create` |
-| `add_file` | 加一张图片或一个附件，自成一块 | `files.add` |
+| `add_file` | 加一张小图片或小附件，自成一块，最大约 700 KB（base64 以后加上别的不超过一次请求的 1 MB）。**更大的还不支持**：回答 413，说明正在做、什么也没改、人可以在应用里自己加 | `files.add` |
 | `update_documents` | 置顶、只读 | `items.flags` |
-| `move_documents` | 换文件夹，两头的规则都要看，按严的算 | `items.move` |
+| `move_documents`（有文件夹时） | 换文件夹，两头的规则都要看，按严的算。`new_folder` 是移到一个新建的文件夹：两件事合成一份申请，人同意一次。分成两次的话，新文件夹还在等人同意，没有编号可以移进去 | `items.move` |
 | `trash_documents`、`restore_documents` | 放进、拿出回收站 | `items.trash` |
-| `create_folder`、`rename_folder`、`delete_folder` | 文件夹。删除总是要问人；里面有它看不到的就拒绝 | `folders.manage` |
+| `create_folder`、`rename_folder`、`delete_folder`（有文件夹时） | 文件夹。删除总是要问人；里面有它看不到的就拒绝 | `folders.manage` |
 | `save_version` | 现在的样子留一个版本 | `history.save` |
 | `restore_version` | 变回某个版本，可以只变几块 | `history.restore` |
 | `get_requests` | 提的那些怎么样了，一处一处写，带标题。`wait` 等到有变化，最多约 50 秒；`done` 连没有问、直接做的也列 | `blocks.append` |
@@ -160,6 +188,9 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 | `ask_user` | 问人一句，可以给选项 | `blocks.append` |
 | `request_access` | 想看或想改更多，用文字说 | `blocks.append` |
 
+- **一项一项的参数（`edits`、`versions`、`todos`）长什么样，写在工具说明的第一句。** 有的 agent（omp）在脚本里调用工具，只看得到说明的开头，看不到里面一层的字段，会写成 `op`、`label`、`date`。加新工具时也这样写：第一句说清做什么、关键的参数叫什么。
+- **等人同意才有编号的，回答里写明下一步**：先建了文件夹再想移东西进去的，告诉它收回，改用 `new_folder`。
+- **没有给的**：永久删除、删除历史版本。权限里有这两种（`items.erase`、`history.delete`），但没有工具，丢了就找不回来的事只由人在应用里做。
 - **给回去的和读到的一样，就什么也没改。** 块的编号留着，人只看得到真的不同的地方。Markdown 说不出来的属性（例如图片的宽度）也留着，不算是它删的。
 - **在自己提的上面接着改**：又动到同一块时，新的代替旧的那一处，别的照旧等着；改回和原文一样，那一处就收回。
 - **几处要一起决定的**，写上同样的 `together`。没写的各算各的，人可以只要一部分。
@@ -236,7 +267,7 @@ oauth.refuse("me", "ABCD-EFGH");
 | `about` | 服务器 | `change` 改正文，`act` 做别的事，`question` 问一句，`done` 已经直接做了、只是告诉人 |
 | `agent`、`by`、`why`、`createdAt` | 服务器 | 哪把密钥、它的名字、理由、时间 |
 | `item`、`changes` | 服务器 | 哪篇，以及 `@yumg/yueditor/review` 的改动，可以直接交给 `editor.review.show` |
-| `do` 和 `items`、`folder`、`title`、`set`、`what`、`change` | 服务器 | `create`、`flags`、`move`、`trash`、`restore`、`create_folder`、`rename_folder`、`delete_folder`、`access`；`create` 的内容也在 `changes` 里 |
+| `do` 和 `items`、`folder`、`title`、`set`、`what`、`change` | 服务器 | `create`、`flags`、`move`、`move_to_new`（`title` 是新文件夹的名字）、`trash`、`restore`、`create_folder`、`rename_folder`、`delete_folder`、`access`；`create` 的内容也在 `changes` 里 |
 | `question`、`choices`、`many` | 服务器 | 问什么 |
 | `withdrawnAt` | 服务器 | 收回了 |
 | `decisions` | 设备 | `{ 改动的编号: { accepted, edited? } }` |

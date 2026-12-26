@@ -3,7 +3,7 @@ use serde_json::json;
 use super::write::{deed, restore};
 use super::{flag, id_schema, text, texts, the, token_schema, tool, why_schema, writing, Args, Names};
 use crate::http::{Answer, Tool};
-use crate::manage::Act;
+use crate::manage::{Act, Deed};
 use crate::policy::Action;
 use crate::view::{Reader, Told, View};
 use crate::Json;
@@ -36,11 +36,13 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
                 Action::ItemsMove,
                 "move_{documents}",
                 "Move {documents}",
-                "Put {documents} into another {folder}.",
-                json!({ "required": ["ids", "folder", "why"], "properties": {
-                    "ids": ids, "folder": folder, "why": why_schema(), "request_id": token_schema(),
+                "Put {documents} into another `folder` (its id), or into a `new_folder` (its title) that is made for them in the same step. The user then decides about both at once.",
+                json!({ "required": ["ids", "why"], "properties": {
+                    "ids": ids, "folder": folder,
+                    "new_folder": { "type": "string", "minLength": 1, "maxLength": 100, "description": "Instead of `folder`: the title of a new {folder} to put them into." },
+                    "why": why_schema(), "request_id": token_schema(),
                 } }),
-                |view, args| act(view, args, &Act::Move { folder: text(args, "folder").unwrap_or_default() }),
+                move_documents,
             ),
         ),
         writing(
@@ -78,7 +80,7 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
                 Action::FoldersManage,
                 "create_{folder}",
                 "New {folder}",
-                "Make a new, empty {folder}.",
+                "Make a new, empty {folder}; to make one and put {documents} into it, use `move_{documents}` with `new_folder` instead.",
                 json!({ "required": ["title", "why"], "properties": {
                     "title": title, "why": why_schema(), "request_id": token_schema(),
                 } }),
@@ -162,6 +164,23 @@ fn act(view: &View<'_>, args: &Args, what: &Act<'_>) -> Told<Answer> {
     Ok(deed(view.act(&texts(args, "ids"), what, why, text(args, "request_id"))?, Json::Null))
 }
 
+fn move_documents(view: &View<'_>, args: &Args) -> Told<Answer> {
+    match (text(args, "folder"), text(args, "new_folder").map(str::trim).filter(|title| !title.is_empty())) {
+        // Often it is the title of one that was asked for and is not there yet.
+        (Some(folder), None) if view.folders()?.iter().all(|it| it.id != folder) => Err(
+            "There is no `folder` with this id, or this key may not see it. To make a new one for these, give its title as `new_folder`."
+                .into(),
+        ),
+        (Some(folder), None) => act(view, args, &Act::Move { folder }),
+        (None, Some(title)) => {
+            let why = text(args, "why").unwrap_or_default();
+            let (done, id) = view.move_to_new(&texts(args, "ids"), title, why, text(args, "request_id"))?;
+            Ok(deed(done, json!({ "folder": id })))
+        }
+        _ => Err("Give `folder` or `new_folder`, one of them.".into()),
+    }
+}
+
 fn flags(view: &View<'_>, args: &Args) -> Told<Answer> {
     let (pinned, read_only) = (flag(args, "pinned"), flag(args, "read_only"));
     if pinned.or(read_only).is_none() {
@@ -174,5 +193,14 @@ fn name_folder(view: &View<'_>, args: &Args) -> Told<Answer> {
     let said = |name| text(args, name).unwrap_or_default();
     let (done, id) =
         view.name_folder(text(args, "folder"), said("title").trim(), said("why"), text(args, "request_id"))?;
-    Ok(deed(done, json!({ "folder": id })))
+    // A new one has no id until the user agrees, so nothing can be put into it.
+    let waits = matches!(done, Deed::Asked(_)) && text(args, "folder").is_none();
+    let note = waits.then_some(
+        "The user decides in the application; it has no id until then. If something is to go into it, take this back with `withdraw_request` and use `move_{documents}` with `new_folder`.",
+    );
+    let mut more = json!({ "folder": id });
+    if let Some(note) = note {
+        more["note"] = note.into();
+    }
+    Ok(deed(done, more))
 }

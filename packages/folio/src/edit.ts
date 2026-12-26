@@ -4,6 +4,12 @@
  * plugins; runs anywhere. What comes of it goes to `editor.review`.
  */
 export {
+	type Amount,
+	amountOf,
+	type Passage,
+	passagesOf,
+} from "./edit/amount";
+export {
 	asPicture,
 	FILE,
 	FILES,

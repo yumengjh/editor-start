@@ -791,6 +791,7 @@ enum No {
     BadKey,
     TooMany(u32),
     TooSlow,
+    TooLarge,
     Internal,
 }
 
@@ -804,6 +805,8 @@ impl No {
             Self::BadKey => (StatusCode::UNAUTHORIZED, "The key is not valid"),
             Self::TooMany(_) => (StatusCode::TOO_MANY_REQUESTS, "Too many requests, try again later"),
             Self::TooSlow => (StatusCode::REQUEST_TIMEOUT, "The request took too long"),
+            // It is a file, as nothing else gets this long. Agents see this text.
+            Self::TooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "This is too large, and nothing was changed. Large files are not supported yet, this is being worked on: the user can add them in the application"),
             Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "Internal error"),
         };
         // An error of JSON-RPC without an id, as the specification suggests. The
@@ -871,6 +874,9 @@ async fn answer<T: Send + Sync + 'static>(
     // Tools have their own limit, so what is too slow here is the client.
     let longest = BODY_TIME.saturating_add(options.tool_time);
     let response = timeout(longest, service.handle(without_key(request))).await.map_err(|_| No::TooSlow)?;
+    if response.status() == StatusCode::PAYLOAD_TOO_LARGE {
+        return Err(No::TooLarge);
+    }
     Ok(response.map(Body::new))
 }
 

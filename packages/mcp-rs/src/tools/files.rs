@@ -29,7 +29,7 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
             Action::FilesRead,
             "get_file",
             "Get a file",
-            "A picture to look at, or the words of a text file, that is in a {document}. Of other files only what they are. In Markdown, `yueditor:file/<block>` says the block.",
+            "A picture to look at, or the words of a text file, that is in a {document}. Of other files only what they are: PDFs cannot be read yet. In Markdown, `yueditor:file/<block>` says the block.",
             json!({ "required": ["id", "block"], "properties": {
                 "id": id_schema(),
                 "block": { "type": "string", "minLength": 1, "maxLength": 128, "description": "The id of the block it is in." },
@@ -82,7 +82,9 @@ fn get(view: &View<'_>, args: &Args) -> Told<Answer> {
     let mime = if mime.is_empty() { "text/plain".into() } else { mime };
     if is_base64 && PICTURES.contains(&mime.as_str()) {
         if data.len() > MAX_PICTURE {
-            return Err("This picture is too large to be sent.".into());
+            return Err(
+                "This picture is too large to be shown. That is not supported yet, but being worked on.".into()
+            );
         }
         let about = json!({ "block": block, "type": mime, "size": data.len() / 4 * 3 });
         let pictures = vec![Picture { mime, base64: data.to_owned() }];
@@ -101,6 +103,9 @@ fn get(view: &View<'_>, args: &Args) -> Told<Answer> {
             let (words, all) = cut(words, MOST);
             answer["content"] = words.into();
             answer["whole"] = all.into();
+        }
+        _ if mime == "application/pdf" => {
+            answer["note"] = "PDFs cannot be read yet, this is being worked on. Say so to the user; do not guess what is in it.".into();
         }
         _ => answer["note"] = "The content of this kind of file cannot be shown.".into(),
     }

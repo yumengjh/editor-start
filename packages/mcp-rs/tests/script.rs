@@ -633,7 +633,7 @@ fn edits_change_only_what_they_are_about() {
     assert_eq!(new(done.blocks.last().unwrap())["content"][0]["text"], "完");
 
     let wrong = |edits: Json| script.edit(&list, blocks(&edits)).unwrap().unwrap_err();
-    assert!(wrong(json!([{ "do": "replace", "old": "没有", "new": "x" }])).contains("not in the document"));
+    assert!(wrong(json!([{ "do": "replace", "old": "没有", "new": "x" }])).contains("not there as it is now"));
     assert!(wrong(json!([{ "do": "replace", "old": "一", "new": "x" }])).contains("times"));
     assert!(wrong(json!([{ "do": "set", "block": "l1", "markdown": " " }])).contains("delete"));
     let second = wrong(json!([{ "do": "delete", "delete": ["a"] }, { "do": "delete", "delete": ["a"] }]));

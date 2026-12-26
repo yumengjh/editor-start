@@ -112,6 +112,65 @@ test.describe("beside the text", () => {
 		await expect(page.locator(".fo-review-row")).toContainText("（改过）（改过）");
 	});
 
+	test("other ways to say it stand in the text, and can be taken back", async ({
+		page,
+	}) => {
+		await start(page);
+		const before = await words(page);
+		await mark(page, 1);
+		await page.keyboard.type("其他的方案");
+		await page.keyboard.press("ControlOrMeta+Enter");
+		await expect(open(page)).toContainText("写了三个版本", DONE);
+		// Not a second mark over the first, of which one sees nothing.
+		await expect(page.locator(".fo-annotations > button")).toHaveCount(1);
+		await expect(page.locator(".fo-review-row")).not.toHaveCount(0);
+		await expect(page.getByText("客气一点").first()).toBeVisible();
+
+		await field(page).click();
+		await page.keyboard.type("都收回吧");
+		await page.keyboard.press("Enter");
+		await expect(open(page)).toContainText("和原来一样", DONE);
+		await expect(open(page)).toContainText("它自己收回了");
+		await expect(page.locator(".fo-review-row")).toHaveCount(0);
+		await expect(number(page, 1)).toHaveCount(1);
+		expect(await words(page)).toBe(before);
+	});
+
+	test("an answer to a mark is on its card, and is news there", async ({
+		page,
+	}) => {
+		await start(page);
+		await mark(page, 1);
+		await page.keyboard.type("这句留着吗？");
+		await page.keyboard.press("Enter");
+		await page.keyboard.press("ControlOrMeta+J");
+		await page.locator(".ya-chat textarea, .fo-side textarea").first().click();
+		await page.keyboard.press("Enter");
+		const small = cards(page).first();
+		await expect(small).toContainText("？回答了", DONE);
+		await number(page, 1).click();
+		await expect(open(page)).toContainText("前后的关系");
+		await expect(field(page)).toBeVisible();
+	});
+
+	test("marks that are taken away come back all at once", async ({ page }) => {
+		await start(page);
+		for (const at of [1, 2]) {
+			await mark(page, at);
+			await page.keyboard.type("看看");
+			await page.keyboard.press("Enter");
+		}
+		await page.keyboard.press("ControlOrMeta+J");
+		await page.locator(".ya-chat textarea, .fo-side textarea").first().click();
+		await page.keyboard.type("把标记都去掉");
+		await page.keyboard.press("Enter");
+		const notice = page.locator(".ya-notice");
+		await expect(notice).toContainText("AI 去掉了标记 1，2", DONE);
+		await expect(page.locator(".fo-annotations > button")).toHaveCount(0);
+		await notice.getByRole("button", { name: "撤回" }).click();
+		await expect(page.locator(".fo-annotations > button")).toHaveCount(2);
+	});
+
 	test("several at once, and one goes on writing elsewhere", async ({
 		page,
 	}) => {

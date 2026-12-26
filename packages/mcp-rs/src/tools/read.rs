@@ -1,6 +1,8 @@
 use serde_json::json;
 
-use super::{cut, described, folders, id_schema, number, text, the, tool, version_schema, Args, Names, MOST};
+use super::{
+    cut, described, folders, id_schema, number, text, texts, the, tool, version_schema, Args, Names, MOST,
+};
 use crate::http::{Answer, Tool};
 use crate::policy::Action;
 use crate::script::{Heading, Piece};
@@ -24,6 +26,18 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
                 "view": { "type": "string", "enum": ["current", "proposed"], "default": "current", "description": "`proposed`: as it would be if all you asked for and that still waits were accepted." },
             } }),
             read,
+        ),
+        tool(
+            names,
+            Action::Read,
+            "read_{documents}",
+            "Read several {documents}",
+            "Read several {documents} in one call, as Markdown without the ids of blocks: to sum them up, compare them or find something out. To change one, or to go on with one that was `cut`, read it by itself with `read_{document}`.",
+            json!({ "required": ["ids"], "properties": {
+                "ids": { "type": "array", "minItems": 1, "maxItems": 30, "items": { "type": "string", "minLength": 1, "maxLength": 128 }, "description": "The ids of the {documents}." },
+                "limit": { "type": "integer", "minimum": 500, "maximum": MOST, "default": MOST, "description": "Characters, about, for all of them together." },
+            } }),
+            read_several,
         ),
         tool(
             names,
@@ -121,6 +135,40 @@ fn read(view: &View<'_>, args: &Args) -> Told<Answer> {
         answer["next"] = next.into();
     }
     Ok(Answer::data(answer))
+}
+
+/// Every one gets an equal part of what is left, so what short ones do not
+/// need is there for those after them.
+fn read_several(view: &View<'_>, args: &Args) -> Told<Answer> {
+    let folders = folders(view)?;
+    let ids = texts(args, "ids");
+    let mut left = number(args, "limit", MOST);
+    let mut said = Vec::with_capacity(ids.len());
+    for (at, id) in ids.iter().enumerate() {
+        view.go_on()?;
+        let one = || {
+            let doc = view.document(id)?;
+            let pieces =
+                view.script().markdown(&view.content(&doc, None)?.blocks).map_err(|error| told(&error))?;
+            let whole: String = pieces.into_iter().map(|piece| piece.markdown).collect();
+            Ok::<_, String>((described(view, &doc, &folders)?, whole))
+        };
+        // One that is not there must not take the others with it.
+        said.push(match one() {
+            Ok((mut one, whole)) => {
+                let whole = whole.trim_end();
+                let (words, all) = cut(whole, left / (ids.len() - at));
+                left -= words.chars().count();
+                one["markdown"] = words.into();
+                if !all {
+                    one["cut"] = whole.chars().count().into();
+                }
+                one
+            }
+            Err(error) => json!({ "id": id, "error": error }),
+        });
+    }
+    Ok(Answer::data(json!({ "documents": said })))
 }
 
 fn outline(view: &View<'_>, args: &Args) -> Told<Answer> {

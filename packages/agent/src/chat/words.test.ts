@@ -33,7 +33,7 @@ const run = (id: string, more: Partial<Run> = {}): Run => ({
 });
 const t = (key: string, vars?: Record<string, string | number>) =>
 	[key.replace("agent.chat.", ""), ...Object.values(vars ?? {})].join(" ");
-const none = { left: 0, accepted: 0, rejected: 0 };
+const none = { left: 0, accepted: 0, rejected: 0, withdrawn: 0 };
 
 test("a command is only at the beginning, and until there is a space", () => {
 	expect(slashOf("/", 1)).toBe("");

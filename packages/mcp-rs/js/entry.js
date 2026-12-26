@@ -5,7 +5,7 @@
 import "./globals.js";
 import { EditorStore, plainTextOf } from "@yumg/yueditor/core";
 import { renderToHtml } from "@yumg/yueditor/render-server";
-import { edit as doEdits, forgiving, isLimit, partsOf } from "@yumg/yueditor/edit";
+import { amountOf, edit as doEdits, forgiving, isLimit, partsOf } from "@yumg/yueditor/edit";
 import { applyChanges, makeChanges } from "@yumg/yueditor/review";
 
 /** For plugins: `yueditor.installPlugin({ name, blocks, extend })`. */
@@ -31,6 +31,9 @@ const whole = (write) => (blocks) => forgiving(blocks, write);
 
 export const outline = whole((blocks) => new EditorStore(blocks).getOutline());
 export const count = whole((blocks) => new EditorStore(blocks).getStats());
+/** Of passages: the words of the blocks are known already. */
+export const amount = ([passages, phrases, whole]) =>
+	amountOf(passages, phrases, whole);
 export const html = whole((blocks) => renderToHtml({ blocks }).html);
 
 /** Blocks go back as their place among those that came in. */

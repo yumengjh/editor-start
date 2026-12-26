@@ -34,9 +34,19 @@ describe("a conversation", () => {
 		expect(run.changes[0]).toMatchObject({ block: "a", about: "shorter" });
 		expect(editor.text("a")).toBe("The first one.");
 		expect(shown()).toEqual(["a"]);
-		expect(talk.tally(run)).toEqual({ left: 1, accepted: 0, rejected: 0 });
+		expect(talk.tally(run)).toEqual({
+			left: 1,
+			accepted: 0,
+			rejected: 0,
+			withdrawn: 0,
+		});
 		decide(run.id, true);
-		expect(talk.tally(run)).toEqual({ left: 0, accepted: 1, rejected: 0 });
+		expect(talk.tally(run)).toEqual({
+			left: 0,
+			accepted: 1,
+			rejected: 0,
+			withdrawn: 0,
+		});
 		decide(run.id, null);
 		expect(talk.tally(run).left).toBe(1);
 	});

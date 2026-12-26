@@ -31,9 +31,10 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
         requests,
     );
     // It may run several times for one call.
+    let look = listed.run.clone();
     let listed = Tool {
-        run: Arc::new(|context, args| {
-            let mut answer = View::of(context, |view| requests(view, args))?;
+        run: Arc::new(move |context, args| {
+            let mut answer = look(context, args)?;
             let all = answer.data.as_ref().map_or(Json::Null, |data| data["requests"].clone());
             let waits = |it: &Json| matches!(it["status"].as_str(), Some("pending" | "partly_decided"));
             let some = all.as_array().is_some_and(|all| all.iter().any(waits));
@@ -127,7 +128,7 @@ fn requests(view: &View<'_>, args: &Args) -> Told<Answer> {
         if let Some(title) = title(&one["id"]) {
             one["title"] = title.into();
         }
-        let titles = one["items"].as_array().map(|ids| ids.iter().map(title).collect::<Vec<_>>());
+        let titles = one["ids"].as_array().map(|ids| ids.iter().map(title).collect::<Vec<_>>());
         if let Some(titles) = titles {
             one["titles"] = titles.into();
         }

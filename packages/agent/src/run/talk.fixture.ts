@@ -90,6 +90,16 @@ export function createEditorCore(
 		marks: {
 			all: () => marks,
 			add: () => null,
+			change(id, { note }) {
+				marks = marks.map((mark) =>
+					mark.id === id ? { ...mark, note } : mark,
+				);
+			},
+			remove(ids) {
+				marks = marks.filter((mark) => !ids.includes(mark.id));
+				host.changed();
+			},
+			isWriting: () => false,
 			settle(id) {
 				const kept = marks;
 				marks = marks.filter((mark) => mark.id !== id);
@@ -122,6 +132,7 @@ export function createEditorCore(
 			text: (id: string) => textOf(blocks.find((block) => block.id === id)),
 		},
 		marks: () => marks.map(({ id }) => id),
+		notes: () => marks.map(({ note }) => note),
 		/** Said beside the text: the place is not to be decided on yet. */
 		busy: () => [...busy],
 		remove(id: string) {

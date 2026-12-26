@@ -69,6 +69,8 @@ pub struct Text {
 pub struct Passage {
     pub id: String,
     pub kind: String,
+    /// Of a to-do.
+    pub done: bool,
     pub text: Zeroizing<String>,
 }
 
@@ -83,13 +85,36 @@ impl Text {
         let first = lines.map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
         first.chars().take(MAX_TITLE).collect()
     }
+
+    /// What comes after a title, in one line, for telling documents apart.
+    pub fn preview(&self, title: &str, most: usize) -> String {
+        let lines = self.passages.iter().flat_map(|it| it.text.lines()).map(str::trim);
+        let mut said = String::new();
+        let mut left = most;
+        for (at, line) in lines.filter(|line| !line.is_empty()).enumerate() {
+            if at == 0 && line.starts_with(title.trim()) && line.chars().count() <= MAX_TITLE {
+                continue;
+            }
+            if !said.is_empty() {
+                said.push_str(" / ");
+            }
+            let length = line.chars().count();
+            said.extend(line.chars().take(left));
+            if length >= left {
+                said.push('…');
+                break;
+            }
+            left -= length;
+        }
+        said
+    }
 }
 
 impl Reader {
     /// Fails when the key of the agent does not open what was wrapped for it.
     pub fn open(source: Source, agent: &Agent, key: &str) -> Told<Self> {
         let keys = ContentKeys::unwrap(&agent.wrapped, key)
-            .ok_or("This key does not open the documents any more. The user has to make a new one.")?;
+            .ok_or("This key does not open anything any more. The user has to make a new one.")?;
         Ok(Self { source, place: agent.place.clone(), keys, seen: Mutex::default() })
     }
 
@@ -152,16 +177,20 @@ impl Reader {
 
     fn passages(&self, blocks: &[Json]) -> Told<Vec<Passage>> {
         let texts = self.source.script.text(blocks).map_err(|error| said(&error))?;
-        let kinds = blocks.iter().map(|block| block["type"].as_str().unwrap_or_default().to_owned());
-        let passages = texts.into_iter().zip(kinds);
-        Ok(passages.map(|((id, text), kind)| Passage { id, kind, text: text.into() }).collect())
+        let passage = |((id, text), block): ((String, String), &Json)| Passage {
+            id,
+            kind: block["type"].as_str().unwrap_or_default().to_owned(),
+            done: block["props"]["checked"] == true,
+            text: text.into(),
+        };
+        Ok(texts.into_iter().zip(blocks).map(passage).collect())
     }
 }
 
 /// Without what the storage says about itself.
 pub(crate) fn said(error: &Error) -> String {
     match error.code {
-        ErrorCode::Conflict => "The document is being written at the moment. Try again.",
+        ErrorCode::Conflict => "This is being written at the moment. Try again.",
         ErrorCode::TooLarge => "This is too large to be opened here.",
         ErrorCode::NotFound | ErrorCode::Unsupported => "This is damaged, or was not synced completely.",
         _ => "The server could not read this. Try again later.",
@@ -194,6 +223,8 @@ pub struct View<'a> {
     pub(crate) host: &'a dyn Host,
     stopped: &'a (dyn Fn() -> bool + 'a),
     pub(crate) now: i64,
+    /// The application has folders.
+    pub(crate) in_folders: bool,
 }
 
 impl<'a> View<'a> {
@@ -203,7 +234,12 @@ impl<'a> View<'a> {
         host: &'a dyn Host,
         stopped: &'a (dyn Fn() -> bool + 'a),
     ) -> Self {
-        Self { reader, agent, host, stopped, now: host.now() }
+        Self { reader, agent, host, stopped, now: host.now(), in_folders: true }
+    }
+
+    /// The same, for an application that has none.
+    pub(crate) fn without_folders(&self) -> Self {
+        Self { reader: self.reader.clone(), in_folders: false, ..*self }
     }
 
     /// Runs `work` with the view of whoever called.
@@ -265,6 +301,9 @@ impl<'a> View<'a> {
     }
 
     pub fn folders(&self) -> Told<Vec<Folder>> {
+        if !self.in_folders {
+            return Ok(Vec::new());
+        }
         let index = self.reader.index()?;
         let folder = |item: &Item| {
             let Kind::Folder(info) = self.host.kind(item) else { return None };
@@ -279,7 +318,7 @@ impl<'a> View<'a> {
         let index = self.reader.index()?;
         let item = index.items.iter().find(|item| item.id == id);
         item.and_then(|item| self.shown(item))
-            .ok_or_else(|| "There is no such document, or this key may not see it.".into())
+            .ok_or_else(|| "There is nothing with this id, or this key may not see it.".into())
     }
 
     /// The name of the application, or the first line.
@@ -309,7 +348,7 @@ impl<'a> View<'a> {
         };
         self.need(Action::HistoryRead, doc)?;
         let found = self.reader.library(|library| library.version_light(&doc.item, id))?;
-        let (blocks, marks) = found.ok_or("This document has no such version.")?;
+        let (blocks, marks) = found.ok_or("There is no such version of it.")?;
         Ok(Document { rev: String::new(), blocks, marks, stand: Stand::default() })
     }
 
@@ -346,7 +385,7 @@ impl<'a> View<'a> {
     pub fn file(&self, doc: &Doc, version: Option<&str>, block: &str, index: usize) -> Told<Zeroizing<String>> {
         let (_, files) = self.files(doc, version)?;
         let found = files.into_iter().filter(|file| file.block == block).nth(index);
-        let name = match found.ok_or("There is no such file in this document.")?.file {
+        let name = match found.ok_or("There is no such file here.")?.file {
             File::Here(file) => return Ok(file),
             File::Sealed(name) => name,
         };

@@ -1,11 +1,13 @@
 import { plainTextOf } from "@yumg/yueditor/core";
 import {
+	amountOf,
 	type Edit,
 	type Edited,
 	edit,
 	FILE,
 	isLimit,
 	partsOf,
+	passagesOf,
 } from "@yumg/yueditor/edit";
 import {
 	blockIdOf,
@@ -13,11 +15,12 @@ import {
 	makeChanges,
 	type ReviewChange,
 } from "@yumg/yueditor/review";
-import { blockQuote, gridOf } from "../places";
+import { blockQuote, gridOf, quoteOf, samePlaces } from "../places";
+import { foundPlaces } from "../state";
 import { hasText, splitsPair, textOf } from "../text";
-import type { DocBlock, Place } from "../types";
+import type { DocBlock, Mark, Place } from "../types";
 import { clip, NOTE_LIMIT, noteBlocks, noteOutline } from "./context";
-import type { Desk, Proposal, Said, Tool } from "./host";
+import type { Asked, Desk, Proposal, Said, Tool } from "./host";
 import { allowed, check, type Scope } from "./scope";
 
 type Args = Record<string, unknown>;
@@ -288,21 +291,53 @@ function part(blocks: DocBlock[], from: number, to: number, limit: number) {
 	return { blocks: result };
 }
 
+/** Where a heading and what is under it begins and ends. */
+function sectionOf(
+	blocks: DocBlock[],
+	section: string,
+): [from: number, to: number] | null {
+	const headings = noteOutline(blocks);
+	const at = headings.findIndex(({ id }) => id === section);
+	if (at < 0) return null;
+	const following = headings
+		.slice(at + 1)
+		.find(({ level }) => level <= headings[at].level);
+	const placeOf = (heading: string) =>
+		blocks.findIndex(({ id }) => id === heading);
+	return [placeOf(section), following ? placeOf(following.id) : blocks.length];
+}
+
+function countNote(
+	blocks: DocBlock[],
+	args: { section?: string; phrases?: string[]; whole_words?: boolean },
+): Result {
+	const { section, phrases = [], whole_words: whole } = args;
+	const place = section === undefined ? [] : sectionOf(blocks, section);
+	if (!place) return notFound("There is no heading with this id.");
+	const amount = amountOf(passagesOf(blocks.slice(...place)), phrases, whole);
+	const { found, todos, ...counted } = amount;
+	const times = phrases.map((phrase, i) => ({ phrase, times: found[i] }));
+	return done(
+		{
+			...counted,
+			...(todos.done + todos.open && { todos }),
+			...(phrases.length && { found: times }),
+		},
+		"counted",
+		{ count: amount.words },
+		times.map(({ phrase, times }) => `${phrase}: ${times}`).join("\n"),
+	);
+}
+
 function readNote(
 	blocks: DocBlock[],
 	{ section, from, limit = NOTE_LIMIT }: ReadArgs,
 ): Result {
-	let start = 0;
-	let end = blocks.length;
+	let [start, end] = [0, blocks.length];
 	if (section !== undefined) {
-		const headings = noteOutline(blocks);
-		const at = headings.findIndex(({ id }) => id === section);
-		if (at < 0) return notFound("There is no heading with this id.");
-		start = blocks.findIndex(({ id }) => id === section);
-		const following = headings
-			.slice(at + 1)
-			.find(({ level }) => level <= headings[at].level);
-		if (following) end = blocks.findIndex(({ id }) => id === following.id);
+		const found = sectionOf(blocks, section);
+		if (!found) return notFound("There is no heading with this id.");
+		[start, end] = found;
 	}
 	if (from !== undefined) {
 		const at = blocks.findIndex(({ id }) => id === from);
@@ -500,12 +535,11 @@ function draftOf(blocks: DocBlock[], edits: Edit[]) {
 	if ("wrong" in edited && edited.wrong !== undefined) {
 		const text = edited.wrong;
 		return {
-			error:
-				/^(?:Edit \d+: )?(?:There is no block |This is not in the document )/.test(
-					text,
-				)
-					? notFound(text)
-					: wrong(text),
+			error: /^(?:Edit \d+: )?(?:There is no block |This is not there )/.test(
+				text,
+			)
+				? notFound(text)
+				: wrong(text),
 		};
 	}
 	const known = new Map<string, string>();
@@ -604,7 +638,7 @@ function* placesOf(block: DocBlock, quote: string): Generator<Place> {
 
 function markPlaces(
 	blocks: DocBlock[],
-	{ quote, block }: MarkArgs,
+	{ quote, block }: Omit<MarkArgs, "note">,
 ): Place | Result {
 	const candidates =
 		block === undefined ? blocks : blocks.filter(({ id }) => id === block);
@@ -647,6 +681,33 @@ function shown(changes: ReviewChange[]): string {
 		.join("\n");
 }
 
+/** "3 the words: what was said about them", for people. */
+const named = ({ no, parts, note }: Mark) =>
+	[`${no} ${line(quoteOf(parts))}`, note && line(note)]
+		.filter(Boolean)
+		.join(": ");
+
+/** A change in a list, for the model. */
+function told({ change, state }: Asked) {
+	const { before, after, option, why } = change;
+	const said = (block?: ReviewChange["before"]) =>
+		inShort(
+			block
+				? (partsOf(noteBlocks([block as DocBlock]))[0] ?? "").trimEnd()
+				: "",
+			2000,
+		);
+	return {
+		block: blockIdOf(change),
+		kind: kindOf(change),
+		state,
+		...(option !== undefined && { option }),
+		...(before && { before: said(before) }),
+		...(after && { after: said(after) }),
+		...(why && { why }),
+	};
+}
+
 function plainOf(block: DocBlock): string {
 	try {
 		return String(plainTextOf(block) ?? "");
@@ -664,7 +725,38 @@ function brief(changes: ReviewChange[]) {
 }
 
 function markFailure(no: number) {
-	return wrong(`There is no mark ${no}. Use the number of an existing mark.`);
+	return wrong(
+		`There is no mark ${no}. \`list_marks\` has those that are there.`,
+	);
+}
+
+/** One sentence is one place, whether its full stop was marked as well or not. */
+function core(blocks: DocBlock[], place: Place): Place {
+	if (place.kind === "cells") return place;
+	const block = blocks.find(({ id }) => id === place.block);
+	if (!block || !hasText(block)) return place;
+	const text = textOf(block);
+	let [from, to] =
+		place.kind === "text" ? [place.from, place.to] : [0, text.length];
+	const isWord = (at: number) =>
+		/[\p{L}\p{N}\p{S}\ud800-\udfff]/u.test(text[at]);
+	while (from < to && !isWord(from)) from++;
+	while (to > from && !isWord(to - 1)) to--;
+	return to > from ? { kind: "text", block: place.block, from, to } : place;
+}
+
+/** What is told of a mark or a change in a list, cut short. */
+const inShort = (text: string, most: number) =>
+	text.length > most ? `${clip(text, most)}…` : text;
+
+/** As many as fit in one answer, and the first that does not. */
+function fitting<T>(items: T[]): { items: T[]; next?: T } {
+	let size = 0;
+	for (const [i, item] of items.entries()) {
+		size += JSON.stringify(item).length + 1;
+		if (i && size > NOTE_LIMIT) return { items: items.slice(0, i), next: item };
+	}
+	return { items };
 }
 
 export function makeTools(desk: Desk): Tool[] {
@@ -816,6 +908,51 @@ export function makeTools(desk: Desk): Tool[] {
 		);
 	}
 
+	/** The marks with these numbers, if nobody else has to do with them now. */
+	function marksToChange(numbers: number[]): Mark[] | Result {
+		const found: Mark[] = [];
+		for (const no of new Set(numbers)) {
+			const mark = desk.marks().find((each) => each.no === no);
+			if (!mark) return markFailure(no);
+			const taken = desk.taken(mark);
+			if (taken)
+				return wrong(
+					taken === "work"
+						? `Mark ${no} is being worked on at the moment. Leave it.`
+						: `The user is writing at mark ${no}. Leave it.`,
+				);
+			found.push(mark);
+		}
+		return found;
+	}
+
+	/** Marks are in the note as it is, without what is only proposed. */
+	function placeFor(input: Omit<MarkArgs, "note">): Place | Result {
+		const place = markPlaces(desk.document(), input);
+		if ("text" in place && !("text" in markPlaces(desk.blocks(), input)))
+			return wrong(
+				"This is only proposed so far. It can be marked once the user has accepted it.",
+			);
+		return place;
+	}
+
+	function markThere(place: Place, except?: Mark): Mark | undefined {
+		const blocks = desk.document();
+		const at = [core(blocks, place)];
+		return desk.marks().find(
+			(mark) =>
+				mark !== except &&
+				samePlaces(
+					foundPlaces(mark).map((each) => core(blocks, each)),
+					at,
+				),
+		);
+	}
+	const isThere = ({ no }: Mark) =>
+		wrong(
+			`Mark ${no} is at this place already, and a second one would not be seen. Change what it says with \`update_mark\`, answer it with \`answer_mark\`, or offer other words for this place with \`offer_versions\`.`,
+		);
+
 	return [
 		tool(
 			"read_note",
@@ -854,6 +991,28 @@ export function makeTools(desk: Desk): Tool[] {
 			}),
 			"finding",
 			(args) => findNote(desk.blocks(), args),
+		),
+		tool(
+			"count_in_note",
+			"Count what is in the note, or in one part of it, exactly: words, characters, blocks of every kind (todo, image, table, heading …), to-dos that are done and open, and how often some words are there. Use this for every question about how many, how long or how often: do not count by reading.",
+			object({
+				section: string(
+					128,
+					"The id of a heading: only that heading and what is under it.",
+				),
+				phrases: {
+					...array(string(200, undefined, 1), 1, 20),
+					description: "Words or phrases to count, in any case.",
+				},
+				whole_words: {
+					type: "boolean",
+					default: false,
+					description:
+						"`cat` is then not found in `category`. It makes no difference for Chinese.",
+				},
+			}),
+			"counting",
+			(args) => countNote(desk.blocks(), args),
 		),
 		tool(
 			"edit_note",
@@ -999,8 +1158,125 @@ export function makeTools(desk: Desk): Tool[] {
 			},
 		),
 		tool(
+			"list_changes",
+			"What was proposed for the note and still waits for the user, block by block; with `all`, also what they accepted or rejected. Several versions of a block each have their name as `option`.",
+			object({
+				all: {
+					type: "boolean",
+					default: false,
+					description: "Also what was decided.",
+				},
+				offset: integer(0, undefined, 0),
+			}),
+			"looking",
+			(args) => {
+				const offset = (args.offset as number | undefined) ?? 0;
+				const found = desk
+					.changes()
+					.filter(({ state }) => args.all || state === "waiting");
+				const { items, next } = fitting(found.slice(offset).map(told));
+				return done(
+					{ changes: items, ...(next && { next: offset + items.length }) },
+					"changes",
+					{ count: found.length },
+					shown(found.map(({ change }) => change)),
+				);
+			},
+		),
+		tool(
+			"withdraw_changes",
+			"Take back what was proposed at these blocks and still waits for the user: it is not shown any more, and the note is as it was. For another proposal in its place no withdrawing is needed: propose that. What was accepted is in the note, and is changed like anything else.",
+			object(
+				{
+					blocks: {
+						...array(id, 1, 200),
+						description: "The ids of the blocks, as in `list_changes`.",
+					},
+				},
+				"blocks",
+			),
+			"withdrawing",
+			(args) => {
+				const blocks = [...new Set(args.blocks as string[])];
+				const waiting = desk
+					.changes()
+					.filter(({ state }) => state === "waiting");
+				const held = desk.held();
+				const { places } = desk;
+				for (const block of blocks) {
+					const here = waiting.filter(
+						({ change }) => blockIdOf(change) === block,
+					);
+					if (!here.length)
+						return wrong(
+							`Nothing waits for the user at [${block}]. \`list_changes\` has what does.`,
+						);
+					if (held.has(block))
+						return wrong(
+							`[${block}] is being worked on at the moment. Leave it.`,
+						);
+					if (
+						places !== "all" &&
+						!here.some(({ own }) => own) &&
+						!places.some((place) => place.block === block)
+					)
+						return wrong(
+							`[${block}] is outside of your places. Say in your answer what you would take back there.`,
+							"outside",
+						);
+				}
+				const gone = desk.withdraw(blocks);
+				return done(
+					{ withdrawn: gone },
+					"withdrawn",
+					{ count: gone.length },
+					shown(
+						waiting
+							.filter(({ change }) => gone.includes(blockIdOf(change)))
+							.map(({ change }) => change),
+					),
+				);
+			},
+		),
+		tool(
+			"list_marks",
+			"The marks in the note: their numbers, whose they are, what is marked, the note, and what was last answered there. `gone`: the words are not in the note any more.",
+			object({
+				from: {
+					...number,
+					description: "The number to go on with, from `next`.",
+				},
+			}),
+			"looking",
+			(args) => {
+				const from = (args.from as number | undefined) ?? 1;
+				const all = desk.marks().filter(({ no }) => no >= from);
+				const { items, next } = fitting(
+					all.map((mark) => {
+						const { no, by, parts, note } = mark;
+						const answer = desk.answerAt(mark.id);
+						return {
+							mark: no,
+							by: by === "me" ? "user" : "you",
+							blocks: [...new Set(parts.map(({ block }) => block))],
+							quote: inShort(quoteOf(parts), 300),
+							...(note && { note: inShort(note, 1000) }),
+							...(answer && { answer: inShort(answer, 1000) }),
+							...(parts.every(({ lost }) => lost) && { gone: true }),
+						};
+					}),
+				);
+				return done(
+					{ marks: items, ...(next && { next: next.mark }) },
+					"marks",
+					{ count: all.length },
+					all.map(named).join("\n"),
+				);
+			},
+		),
+		tool(
 			"mark",
-			"Mark places in the note and say why. Use a quote that is there only once, or give its block id. An empty quote with a block id marks the whole block.",
+			"Mark places in the note that have no mark yet, and say why. Use a quote that is there only once, or give its block id. An empty quote with a block id marks the whole block. The user sees a number there, and the note beside it. It changes no words, and is no place for other versions of them.",
 			object(
 				{
 					marks: array(
@@ -1017,11 +1293,18 @@ export function makeTools(desk: Desk): Tool[] {
 			),
 			"marking",
 			(args, signal) => {
-				const blocks = desk.blocks();
 				const picks: { place: Place; note: string }[] = [];
+				const blocks = desk.document();
 				for (const input of args.marks as MarkArgs[]) {
-					const place = markPlaces(blocks, input);
+					const place = placeFor(input);
 					if ("text" in place) return place;
+					const there = markThere(place);
+					if (there) return isThere(there);
+					const at = [core(blocks, place)];
+					if (picks.some((pick) => samePlaces([core(blocks, pick.place)], at)))
+						return wrong(
+							"The same place is there twice. Say all of it in one note.",
+						);
 					picks.push({ place, note: input.note });
 				}
 				const marks: number[] = [];
@@ -1044,8 +1327,72 @@ export function makeTools(desk: Desk): Tool[] {
 			},
 		),
 		tool(
+			"update_mark",
+			"Give a mark another note, or another place: a quote that is there only once, or with its block id. What is left out stays as it is; an empty `note` takes the note away. One of the user only when they ask for it.",
+			object(
+				{ mark: number, note: string(), quote: string(), block: id },
+				"mark",
+			),
+			"marking",
+			(args) => {
+				const input = args as unknown as Partial<MarkArgs> & { mark: number };
+				const { note, quote, block } = input;
+				const found = marksToChange([input.mark]);
+				if (!Array.isArray(found)) return found;
+				const [mark] = found;
+				const moves = quote !== undefined || block !== undefined;
+				if (note === undefined && !moves)
+					return wrong("Give a `note`, or a `quote` or `block` to move it to.");
+				let place: Place | undefined;
+				if (moves) {
+					if (desk.isBound(mark.id))
+						return wrong(
+							"This mark says where you may change something: it stays where it is. For other blocks use ask_user.",
+						);
+					const to = placeFor({ quote: quote ?? "", block });
+					if ("text" in to) return to;
+					const there = markThere(to, mark);
+					if (there) return isThere(there);
+					place = to;
+				}
+				desk.remark(mark.id, {
+					...(note !== undefined && { note }),
+					...(place && { places: [place] }),
+				});
+				return done(
+					{ mark: mark.no },
+					"remarked",
+					{ no: mark.no },
+					[named(mark), note, quote].filter(Boolean).join("\n→ "),
+				);
+			},
+		),
+		tool(
+			"remove_marks",
+			"Remove marks by their numbers, with their notes. The words stay as they are. One of the user only when they ask for it; they can take it back.",
+			object({ marks: array(number, 1, 200) }, "marks"),
+			"marking",
+			(args) => {
+				const found = marksToChange(args.marks as number[]);
+				if (!Array.isArray(found)) return found;
+				const later = desk.unmark(found.map(({ id }) => id));
+				const numbers = (all: Mark[]) => all.map(({ no }) => no);
+				const stays = found.filter(({ id }) => later.includes(id));
+				return done(
+					{
+						removed: numbers(found.filter((mark) => !stays.includes(mark))),
+						// The run would end with it.
+						...(stays.length && { when_you_are_done: numbers(stays) }),
+					},
+					"unmarked",
+					{ count: found.length },
+					found.map(named).join("\n"),
+				);
+			},
+		),
+		tool(
 			"answer_mark",
-			"Answer a mark by its number, in the language of the user.",
+			"Answer a mark by its number, in the language of the user, in Markdown. It is shown on the card of that mark: do not say it all again. It changes no words and shows no versions of them.",
 			object(
 				{ mark: number, text: string(undefined, undefined, 1) },
 				"mark",
@@ -1054,10 +1401,11 @@ export function makeTools(desk: Desk): Tool[] {
 			"answering",
 			(args) => {
 				const no = args.mark as number;
-				if (!desk.marks().some((mark) => mark.no === no))
-					return markFailure(no);
+				const mark = desk.marks().find((each) => each.no === no);
+				if (!mark) return markFailure(no);
+				desk.answer(mark.id, args.text as string);
 				return done(
-					"Answered the mark.",
+					"The answer is on the card of the mark.",
 					"answered",
 					{ no },
 					args.text as string,

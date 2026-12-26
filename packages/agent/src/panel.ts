@@ -312,6 +312,9 @@ export class Conversation {
 			marks: {
 				all: () => session.list.marks,
 				add: (places, note) => session.addAs("ai", places, note),
+				change: (id, to) => session.changeAs(id, to),
+				remove: (ids) => session.removeAs(ids),
+				isWriting: (id) => session.isWriting(id),
 				settle: (id) => session.settle(id),
 				open: (id) => session.openMark(id),
 			},

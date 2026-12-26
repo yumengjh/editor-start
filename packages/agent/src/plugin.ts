@@ -558,6 +558,72 @@ export class Session {
 		return mark;
 	}
 
+	/** What an assistant did to marks, as long as it can be taken back. */
+	private offered?: { list: MarkList; kept: Kept[]; text: string };
+
+	/** Somebody writes at it. */
+	isWriting = (id: string) => this.open?.id === id && this.open.touched;
+
+	/** Of an assistant: never quietly, as with `removeOpen`. */
+	changeAs(id: string, to: { note?: string; places?: Place[] }) {
+		const mark = this.list.get(id);
+		if (!mark) return;
+		const parts = to.places && partsOf(this.list.blocks, to.places);
+		const { list } = this;
+		const kept = list.keep(mark);
+		if (parts?.length) list.setParts(id, parts);
+		if (to.note !== undefined) list.setNote(id, to.note);
+		list.save();
+		this.changed();
+		this.offerBack("agent.aiChanged", [kept]);
+	}
+
+	removeAs(ids: readonly string[]) {
+		const { list } = this;
+		const all = ids.flatMap((id) => list.get(id) ?? []);
+		if (!all.length) return;
+		const kept = all.map((mark) => list.keep(mark));
+		for (const { id } of all) {
+			if (this.open?.id === id) this.leave();
+			list.remove(id);
+		}
+		this.changed();
+		this.offerBack("agent.aiRemoved", kept);
+	}
+
+	/** It may do several things in a row: one press takes back all of them. */
+	private offerBack(text: string, more: Kept[]) {
+		const { list, offered } = this;
+		const { t } = this.editor;
+		const goesOn = offered?.list === list;
+		const kept = goesOn ? [...offered.kept, ...more] : more;
+		const now = {
+			list,
+			kept,
+			text: goesOn && offered.text !== text ? "agent.aiTouched" : text,
+		};
+		// Before the notice there leaves: what it kept is of this one now.
+		if (goesOn) this.offered = now;
+		const numbers = new Set(kept.map(({ mark }) => mark.no));
+		this.bottom.notice({
+			text: t(now.text, { no: [...numbers].join(t("agent.chat.comma")) }),
+			action: t("agent.undo"),
+			run: () => {
+				if (this.list !== list) return;
+				// As they were before the first of it.
+				for (const each of [...kept].reverse()) list.putBack(each);
+				this.changed();
+			},
+			end: () => {
+				// Taken over by a later one of the same marks.
+				if (this.offered !== now && this.offered?.list === list) return;
+				if (this.offered === now) this.offered = undefined;
+				for (const each of kept) list.forget(each);
+			},
+		});
+		this.offered = now;
+	}
+
 	/** What it asked for is done and accepted. Undone, it is there again. */
 	settle(id: string): (() => void) | null {
 		const mark = this.list.get(id);

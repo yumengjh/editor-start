@@ -14,7 +14,7 @@
 //! is only ever data to them.
 
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -71,6 +71,44 @@ pub struct Count {
     /// Without spaces.
     #[serde(rename = "chars")]
     pub characters: u64,
+}
+
+/// How much there is, for statistics.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct Amount {
+    /// As in [`Count`].
+    pub words: u64,
+    pub characters: u64,
+    /// Without empty paragraphs.
+    pub blocks: u64,
+    /// Of every kind of block, how many.
+    pub kinds: BTreeMap<String, u64>,
+    pub todos: Ticked,
+    /// How often each of the phrases is there, in their order.
+    pub found: Vec<u64>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
+pub struct Ticked {
+    pub done: u64,
+    pub open: u64,
+}
+
+impl Amount {
+    pub fn add(&mut self, other: &Self) {
+        self.words += other.words;
+        self.characters += other.characters;
+        self.blocks += other.blocks;
+        for (kind, count) in &other.kinds {
+            *self.kinds.entry(kind.clone()).or_default() += count;
+        }
+        self.todos.done += other.todos.done;
+        self.todos.open += other.todos.open;
+        self.found.resize(self.found.len().max(other.found.len()), 0);
+        for (sum, count) in self.found.iter_mut().zip(&other.found) {
+            *sum += count;
+        }
+    }
 }
 
 /// What came of edits.
@@ -181,6 +219,12 @@ impl Script {
 
     pub fn count(&self, blocks: &[Json]) -> Result<Count> {
         self.call("count", without_files(blocks)?)
+    }
+
+    /// `passages`: `kind`, `text` and for a to-do `done`. How often the phrases
+    /// are in them; `whole`: only whole words, where there are spaces between.
+    pub fn amount(&self, passages: &[Json], phrases: &[&str], whole: bool) -> Result<Amount> {
+        self.call("amount", json!([passages, phrases, whole]))
     }
 
     /// The document as the editor's `renderToHtml` writes it. Files are

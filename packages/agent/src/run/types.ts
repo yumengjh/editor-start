@@ -103,6 +103,8 @@ export interface Tally {
 	left: number;
 	accepted: number;
 	rejected: number;
+	/** Taken back by the assistant before the user had decided. */
+	withdrawn: number;
 }
 
 export interface Command {

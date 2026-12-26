@@ -7,7 +7,7 @@ import {
 } from "@yumg/yueditor/review";
 import type { AgentEditor, Decision } from "../editor";
 import type { DocBlock } from "../types";
-import type { Proposal } from "./host";
+import type { Asked, Proposal } from "./host";
 import { changesOf } from "./propose";
 import type { Proposed, Tally } from "./types";
 
@@ -19,6 +19,8 @@ interface Set_ {
 	decided: Map<string, boolean>;
 	/** By a mark: the blocks that were changed for it. */
 	marks: Map<string, Set<string>>;
+	/** Blocks of which it was taken back. */
+	withdrawn: Set<string>;
 }
 
 interface Draft {
@@ -198,6 +200,9 @@ export class Proposals {
 			],
 			decided: old?.decided ?? new Map(),
 			marks: draft.marks,
+			withdrawn: new Set(
+				[...(old?.withdrawn ?? [])].filter((id) => !ready.has(id)),
+			),
 		};
 		for (const { id } of draft.changes.filter(mine)) set.decided.delete(id);
 		// What stood there was for these marks, and what comes in its stead is, too.
@@ -313,6 +318,73 @@ export class Proposals {
 		];
 	}
 
+	/** All that was proposed, as it stands now: also what is not shown yet. */
+	all(): { run: string; change: ReviewChange; state: Asked["state"] }[] {
+		const anew = this.replaced();
+		const shown = this.sets.flatMap((set) =>
+			set.changes.flatMap((change) => {
+				const is = set.decided.get(change.id);
+				if (is === undefined && anew.has(blockIdOf(change))) return [];
+				const state =
+					is === undefined ? "waiting" : is ? "accepted" : "rejected";
+				return [{ run: set.id, change, state } as const];
+			}),
+		);
+		const coming = [...this.drafts].flatMap(([run, { changes, open }]) => {
+			const decided = this.sets.find(({ id }) => id === run)?.decided;
+			return changes
+				.filter(
+					(change) => open.has(blockIdOf(change)) || !decided?.has(change.id),
+				)
+				.map((change) => ({ run, change, state: "waiting" }) as const);
+		});
+		return [...shown, ...coming];
+	}
+
+	/**
+	 * Takes back what nobody has decided on at these blocks, and what is to be
+	 * decided on as one with it. Says of which blocks that is.
+	 */
+	withdraw(blocks: readonly string[]): string[] {
+		const waiting = this.all().filter(({ state }) => state === "waiting");
+		const groupOf = ({ run, change }: (typeof waiting)[number]) =>
+			`${run} ${change.group}`;
+		const groups = new Set(
+			waiting
+				.filter(({ change }) => blocks.includes(blockIdOf(change)))
+				.map(groupOf),
+		);
+		const gone = new Set(
+			waiting
+				.filter((each) => groups.has(groupOf(each)))
+				.map(({ change }) => blockIdOf(change)),
+		);
+		if (!gone.size) return [];
+		const goes = (change: ReviewChange) => gone.has(blockIdOf(change));
+		for (const draft of this.drafts.values()) {
+			draft.changes = draft.changes.filter((change) => !goes(change));
+			for (const id of gone) {
+				draft.touched.delete(id);
+				draft.open.delete(id);
+				for (const each of draft.marks.values()) each.delete(id);
+			}
+		}
+		this.sets = this.sets.map((set) => {
+			const taken = this.left(set).filter(goes).map(blockIdOf);
+			if (!taken.length) return set;
+			const changes = set.changes.filter(
+				(change) => set.decided.has(change.id) || !goes(change),
+			);
+			const still = new Set(changes.map(blockIdOf));
+			for (const each of set.marks.values())
+				for (const id of taken) if (!still.has(id)) each.delete(id);
+			const withdrawn = new Set([...set.withdrawn, ...taken]);
+			return { ...set, changes, withdrawn };
+		});
+		void this.show(true);
+		return [...gone];
+	}
+
 	/** What nobody has decided on, for the model to know. */
 	waiting(): { set: string; blocks: string[] }[] {
 		return this.sets.flatMap((set) => {
@@ -324,8 +396,9 @@ export class Proposals {
 	/** By block: several versions of one are one thing to decide on. */
 	tally(run: string): Tally {
 		const set = this.sets.find(({ id }) => id === run);
-		const tally = { left: 0, accepted: 0, rejected: 0 };
+		const tally = { left: 0, accepted: 0, rejected: 0, withdrawn: 0 };
 		if (!set) return tally;
+		tally.withdrawn = set.withdrawn.size;
 		const blocks = new Map<string, "left" | "accepted" | "rejected">();
 		for (const change of set.changes) {
 			const id = blockIdOf(change);

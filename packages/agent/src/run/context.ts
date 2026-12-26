@@ -40,6 +40,13 @@ export function systemPrompt({
 			? "The note is read-only. You may read it, mark it, and answer questions."
 			: "Use the tools to propose changes for the user to review and accept. Keep edits as small as possible. Give each change a short, one-sentence reason (`why`) in the user's language.",
 		"For changes outside your allowed places, mention them in your answer or use ask_user. If the user asks a question, answer it without editing.",
+		...(readOnly
+			? []
+			: [
+					"When the user wants other ways to say something, use offer_versions: the versions then stand in the note, in that place, to choose from. A mark or an answer does not show them there.",
+				]),
+		"A mark is a numbered place with a note about it. Add one only for a place that has none; one that is there you can change, answer or remove. Change or remove marks of the user only when they ask for it.",
+		"Say only what a tool really did, and where the user sees it. If it did not work, say that.",
 		`Keep answers brief and in the user's language (${language}). Do not output images or external links.`,
 	].join("\n");
 }

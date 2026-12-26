@@ -151,7 +151,18 @@ function atMark(
 				),
 			},
 		];
-	if (/版本|version/i.test(words)) {
+	if (/收回|take .*back/i.test(words))
+		return calls
+			? [
+					{
+						say: l(
+							"收回了，这一处和原来一样。",
+							"Taken back: this place is as it was.",
+						),
+					},
+				]
+			: [{ call: "withdraw_changes", args: { blocks: [block] } }];
+	if (/版本|方案|别的说法|version|other way/i.test(words)) {
 		if (calls)
 			return [
 				{
@@ -262,11 +273,14 @@ function next(messages: Message[]): Part[] {
 		? (asked.split(/\n\n(?=[^\n[])/).pop() ?? asked)
 		: asked;
 	const marks = [
-		...said.matchAll(/标记 (\d+)：\[([^\]]+)\] ("(?:[^"\\]|\\.)*")/g),
-	].map(([, no, block, quote]) => ({
+		...said.matchAll(
+			/标记 (\d+)：\[([^\]]+)\] ("(?:[^"\\]|\\.)*")(?:，留言 ("(?:[^"\\]|\\.)*"))?/g,
+		),
+	].map(([, no, block, quote, note]) => ({
 		no: Number(no),
 		block,
 		quote: JSON.parse(quote) as string,
+		note: note ? (JSON.parse(note) as string) : "",
 	}));
 	if (/connection_check/.test(asked))
 		return calls ? [{ say: "OK" }] : [{ call: "connection_check", args: {} }];
@@ -274,6 +288,22 @@ function next(messages: Message[]): Part[] {
 	if (/This is said at mark/.test(said))
 		return atMark(said, marks[0], since, blocks);
 	if (/^Work through the marks/.test(said) || /处理带上的标记/.test(said)) {
+		const question = marks.find(({ note }) => /[?？吗]\s*$/.test(note));
+		if (question && !calls)
+			return [
+				{
+					call: "answer_mark",
+					args: {
+						mark: question.no,
+						text: l(
+							"可以留着：它交代了**前后的关系**。",
+							"It can stay: it ties **before and after** together.",
+						),
+					},
+				},
+			];
+		if (question && marks.length === 1)
+			return [{ say: l("回答写在标记那里了。", "The answer is at the mark.") }];
 		const edits = marks.flatMap(({ no, block, quote }) => {
 			const next = shorten(quote);
 			return next && next !== quote ? [{ no, block, quote, next }] : [];
@@ -311,6 +341,16 @@ function next(messages: Message[]): Part[] {
 						),
 			},
 		];
+	}
+	if (/标记.*去掉|去掉.*标记|remove .*marks/i.test(said)) {
+		if (!calls) return [{ call: "list_marks", args: {} }];
+		const list = textOf(since.filter(({ role }) => role === "tool")[0]);
+		const numbers = [...list.matchAll(/"mark":(\d+)/g)].map(([, no]) =>
+			Number(no),
+		);
+		if (calls === 1 && numbers.length)
+			return [{ call: "remove_marks", args: { marks: numbers } }];
+		return [{ say: l("标记都去掉了。", "The marks are gone.") }];
 	}
 	if (/检查|标出|\bcheck\b/i.test(said)) {
 		if (calls)

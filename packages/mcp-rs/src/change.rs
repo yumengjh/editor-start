@@ -41,7 +41,7 @@ const MOST_REMOVED_PART: f64 = 0.3;
 /// Of something that was done: there was more in it than what the agent wrote.
 const SHARED: &str = "shared";
 
-pub(crate) const BUSY: &str = "The document is being written at the moment. Try again.";
+pub(crate) const BUSY: &str = "This is being written at the moment. Try again.";
 const READ_ONLY: &str = "Nothing can be written on this server.";
 
 /* --------------------------------- ledger -------------------------------- */
@@ -161,7 +161,7 @@ impl Body {
             })
             .map_err(|error| said(&error))?;
             if let Some(missing) = missing {
-                return Err(format!("There is no `{missing}` in this document."));
+                return Err(format!("There is no `{missing}` here."));
             }
             next.push(block, places.into_iter());
         }
@@ -553,7 +553,7 @@ impl View<'_> {
             return Ok(Some("someone wrote in it just now"));
         }
         if !burst.contains(doc.id()) && burst.len() >= MOST_IN_BURST {
-            return Ok(Some("you changed many documents in a short time"));
+            return Ok(Some("you changed many others in a short time"));
         }
         let files = |body: &Body| -> yueditor_server::Result<HashSet<String>> {
             let all = body.blocks.iter().map(|block| body.files_of(block)).collect::<Result<Vec<_>, _>>()?;
@@ -718,6 +718,6 @@ fn lost(before: &str, after: &str) -> usize {
 pub(crate) fn too_much(error: &Error) -> String {
     match error.code {
         yueditor_server::ErrorCode::TooLarge => "This is too large to be changed here.".into(),
-        _ => "The server could not do this with the document.".into(),
+        _ => "The server could not do this.".into(),
     }
 }

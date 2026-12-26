@@ -48,7 +48,7 @@ pub fn tools(names: Names, inbox: &'static str, writes: bool) -> Vec<(Action, To
         ADD,
         "add_todos",
         "Add to-dos",
-        "Add to-dos to the {document} where the user keeps them, which is begun if there is none, or to another one. They come after the last one there.",
+        "Add to-dos, each `{\"text\":…,\"due\":\"2026-12-30\",\"time\":\"09:30\",\"important\":true}` with only `text` needed. They go into the {document} where the user keeps them, after the last one there; it is begun if there is none. With `id` they go into another one. The answer says what was understood.",
         json!({ "required": ["todos", "why"], "properties": {
             "todos": { "type": "array", "minItems": 1, "maxItems": 50, "items": {
                 "type": "object", "required": ["text"], "additionalProperties": false, "properties": {
@@ -69,7 +69,7 @@ pub fn tools(names: Names, inbox: &'static str, writes: bool) -> Vec<(Action, To
         Action::BlocksEdit,
         "update_todos",
         "Change to-dos",
-        "Tick to-dos of a {document}, or give them another date, star or text. What is not said stays as it is.",
+        "Tick to-dos of a {document}, or give them another date, star or text: each of `todos` is `{\"todo\":…}` with what is to be different of `checked`, `text`, `due`, `time`, `important`. What is not said stays as it is.",
         json!({ "required": ["id", "todos", "why"], "properties": {
             "id": id_schema(),
             "todos": { "type": "array", "minItems": 1, "maxItems": 100, "items": {
@@ -119,7 +119,7 @@ fn list_todos(view: &View<'_>, args: &Args) -> Told<Answer> {
     let (only, inside) = (text(args, "id"), text(args, "folder"));
     let folders = super::folders(view)?;
     if inside.is_some_and(|folder| !folders.contains_key(folder)) {
-        return Err("There is no such folder, or this key may not see it.".into());
+        return Err("There is no `folder` with this id, or this key may not see it.".into());
     }
     let left_out = |folder: Option<&str>| folder.and_then(|id| folders.get(id)).is_some_and(|it| it.info.no_todos);
     let mut documents = match only {
@@ -202,6 +202,13 @@ fn each(args: &Args) -> impl Iterator<Item = &Args> {
 fn add_todos(view: &View<'_>, args: &Args, inbox: &str) -> Told<Answer> {
     let one = |todo: &Args| Ok(json!({ "text": text(todo, "text").unwrap_or_default(), "props": props(todo)? }));
     let todos = each(args).map(one).collect::<Told<Vec<_>>>()?;
+    // For an agent whose client leaves out what it does not know.
+    let understood = todos.iter().map(|todo| {
+        let mut said = todo["props"].clone();
+        said["text"] = todo["text"].clone();
+        said
+    });
+    let understood: Vec<Json> = understood.collect();
     let edit = json!({ "do": "todos", "todos": todos });
     let (doc, action) = match text(args, "id") {
         Some(id) => (Some(view.document(id)?), Action::BlocksAppend),
@@ -211,6 +218,7 @@ fn add_todos(view: &View<'_>, args: &Args, inbox: &str) -> Told<Answer> {
         let mut said = answer(view.change(&doc, &wish(args, action, vec![Edit::new(edit)]))?);
         if let Some(data) = &mut said.data {
             data["id"] = doc.id().into();
+            data["todos"] = understood.into();
         }
         return Ok(said);
     }
@@ -222,7 +230,7 @@ fn add_todos(view: &View<'_>, args: &Args, inbox: &str) -> Told<Answer> {
         text(args, "request_id"),
     )?;
     let id = if matches!(done, Deed::Done) { id.into() } else { Json::Null };
-    Ok(deed(done, json!({ "id": id })))
+    Ok(deed(done, json!({ "id": id, "todos": understood })))
 }
 
 fn update_todos(view: &View<'_>, args: &Args) -> Told<Answer> {

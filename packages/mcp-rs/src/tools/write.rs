@@ -25,7 +25,7 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
                 Action::BlocksEdit,
                 "edit_{document}",
                 "Edit a {document}",
-                "Put other words in the place of some in a {document}. `old` is Markdown exactly as reading it gives, and has to be there only once; give more of the text around it if it is not. Everything else stays as it is.",
+                "Put other words in the place of some in a {document}: each of `edits` is `{\"old\":…,\"new\":…}`. `old` is Markdown exactly as reading it gives, and has to be there only once; give more of the text around it if it is not. Everything else stays as it is.",
                 json!({ "required": ["id", "edits", "why"], "properties": {
                     "id": id_schema(),
                     "edits": { "type": "array", "minItems": 1, "maxItems": 100, "items": {
@@ -48,7 +48,7 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
                 Action::BlocksEdit,
                 "update_blocks",
                 "Change blocks",
-                "Change blocks of a {document} by their ids: `set` one to other Markdown, `insert` Markdown as new blocks after one, `move` some, or `delete` some. They are done in order, all or none.",
+                "Change blocks by their ids, with the `rev` from reading; `edits` are `{\"do\":\"set\",\"block\":…,\"markdown\":…}`, `{\"do\":\"insert\",\"after\":…,\"markdown\":…}`, `{\"do\":\"move\",\"blocks\":[…],\"after\":…}` or `{\"do\":\"delete\",\"blocks\":[…]}`. They are done in order, all or none. What is inserted comes as new blocks after the one that is named.",
                 json!({ "required": ["id", "rev", "edits", "why"], "properties": {
                     "id": id_schema(),
                     "rev": rev_schema(),
@@ -74,7 +74,7 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
                 Action::BlocksEdit,
                 "offer_versions",
                 "Offer several versions",
-                "Offer two or more versions of one block of a {document}, for the user to choose from: when they ask for some, or when it is a matter of taste. They are shown in the {document}, in the place of the block; the user looks at each there and takes one, or none. It is always the user who decides about this. `get_requests` says which one was `accepted`.",
+                "Offer the user two or more `versions` of one block to choose from, each `{\"name\":…,\"markdown\":…}`, with the `rev` from reading. Use it when they ask for some, or when it is a matter of taste. They are shown in the {document}, in the place of the block; the user looks at each there and takes one, or none. It is always the user who decides about this. `get_requests` says which one was `accepted`.",
                 json!({ "required": ["id", "rev", "block", "versions", "why"], "properties": {
                     "id": id_schema(),
                     "rev": rev_schema(),
@@ -147,7 +147,7 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
                 Action::FilesAdd,
                 "add_file",
                 "Add a file",
-                "Put a picture or an attachment into a {document}, as a block of its own.",
+                "Put a small picture or attachment, up to about 700 KB, into a {document} as a block of its own. Larger ones are not supported yet: the user can add them in the application.",
                 json!({ "required": ["id", "name", "type", "base64", "why"], "properties": {
                     "id": id_schema(),
                     "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The name of the file, or what is to be seen on a picture." },
@@ -170,7 +170,7 @@ pub(super) fn answer(outcome: Outcome) -> Answer {
                 "status": "pending",
                 "request": request,
                 "changes": changes,
-                "note": "The user decides in the application. This is not in the document yet.",
+                "note": "The user decides in the application. Until then nothing is different there.",
             });
             if let Some(because) = because {
                 said["note"] = format!("The user decides about this one, because {because}.").into();

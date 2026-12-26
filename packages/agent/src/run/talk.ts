@@ -1,3 +1,4 @@
+import { blockIdOf } from "@yumg/yueditor/review";
 import type { AgentEditor } from "../editor";
 import { partsOf } from "../places";
 import { foundPlaces } from "../state";
@@ -40,6 +41,11 @@ export interface RunStore {
 export interface Marks {
 	all(): readonly Mark[];
 	add(places: Place[], note: string): Mark | null;
+	/** By the assistant: the user sees it, and can take it back. */
+	change(id: string, to: { note?: string; places?: Place[] }): void;
+	remove(ids: readonly string[]): void;
+	/** The user has begun to write at it. */
+	isWriting(id: string): boolean;
 	/** Its changes were accepted; returns what puts it back. */
 	settle(id: string): (() => void) | null;
 	open(id: string): void;
@@ -83,6 +89,10 @@ interface Active {
 	news: string[];
 	/** Where it may change something. */
 	places: Place[] | "all";
+	/** Of these, what the user let it change as well. */
+	widened: Place[];
+	/** Marks that go when it is done, as it is at work there. */
+	leaves: Set<string>;
 	answers: Map<
 		string,
 		{ resolve(text: string): void; reject(reason: unknown): void }
@@ -96,10 +106,10 @@ interface Active {
 const MOST_THOUGHT = 20_000;
 const CHOICE = "yueditor.agent.use";
 const HANDLE =
-	"Work through the marks below, as one piece of work. Do what the note of each asks for; where the note is a question, use answer_mark; where there is none, improve the words. Say with `mark` which mark a change is for.";
+	"Work through the marks below, as one piece of work. Do what the note of each asks for; where the note is a question, use answer_mark; where it asks for other ways to say it, use offer_versions; where there is none, improve the words. Say with `mark` which mark a change is for.";
 
 const beside = (no: number, empty: boolean) =>
-	`${empty ? "Improve these words.\n" : ""}This is said at mark ${no}. Change only what is marked, by whole sentences. To change other blocks as well, first use ask_user with their ids in \`blocks\`. If it is a question, only answer it.`;
+	`${empty ? "Improve these words.\n" : ""}This is said at mark ${no}. Change only what is marked, by whole sentences. To change other blocks as well, first use ask_user with their ids in \`blocks\`. If other ways to say it are asked for, offer them with offer_versions: they are shown right there. If it is a question, only answer it: what you say is shown at this mark. Do not add another mark here.`;
 
 const newId = (): string =>
 	globalThis.crypto?.randomUUID?.() ??
@@ -355,8 +365,47 @@ export function createTalk(options: TalkOptions) {
 					);
 		}
 		hold();
+		keep(run);
+		tell(run.id);
+		tell();
+		if (!result && !ended && work.leaves.size) marks.remove([...work.leaves]);
+	}
+
+	const keep = (run: Run) => {
 		logs.set(run.chat, append(logs.get(run.chat) ?? [], entryOf(run)));
 		if (!ended) void options.runs?.put(doc, run);
+	};
+
+	/**
+	 * An answer at a mark is something said there, on its card; it is not only
+	 * told of in the conversation it was asked for in.
+	 */
+	function answerAt(work: Active, id: string, text: string) {
+		if (work.over) return;
+		if (work.at === id) {
+			work.run.steps.push({ kind: "said", text, done: true });
+			return tell(work.run.id);
+		}
+		const mark = marks.all().find((each) => each.id === id);
+		if (!mark) return;
+		const run: Run = {
+			id: newId(),
+			chat: work.run.chat,
+			at: Date.now(),
+			where: "card",
+			marks: [refOf(mark)],
+			ask: "",
+			steps: [],
+			state: "running",
+			changes: [],
+			model: work.run.model,
+		};
+		runs.push(run);
+		// First as one that is at work: when that is over, there is news.
+		tell();
+		run.steps.push({ kind: "said", text, done: true });
+		run.state = "done";
+		keep(run);
 		tell(run.id);
 		tell();
 	}
@@ -479,7 +528,59 @@ export function createTalk(options: TalkOptions) {
 			},
 			held: () => schedule.held(run.id),
 			marks: marks.all,
+			document: () => editor.getBlocks(),
 			mark: (places, note) => (work.over ? null : marks.add(places, note)),
+			taken: ({ id }) =>
+				marks.isWriting(id)
+					? "writing"
+					: [...active.values()].some(
+								(other) =>
+									other !== work &&
+									other.handles &&
+									other.run.marks.some((mark) => mark.id === id),
+							)
+						? "work"
+						: null,
+			remark: (id, to) => {
+				if (!work.over) marks.change(id, to);
+			},
+			unmark(ids) {
+				if (work.over) return [];
+				const later = ids.filter((id) => id === work.at);
+				for (const id of later) work.leaves.add(id);
+				const now = ids.filter((id) => id !== work.at);
+				if (now.length) marks.remove(now);
+				return later;
+			},
+			answer: (id, text) => answerAt(work, id, text),
+			answerAt(id) {
+				const said = talk.at(id).filter(isOver).map(answerOf).filter(Boolean);
+				return said[said.length - 1] ?? "";
+			},
+			isBound: (id) => handles && run.marks.some((mark) => mark.id === id),
+			changes() {
+				const here = new Set(at === undefined ? [] : proposals.blocksOf(at));
+				return proposals.all().map(({ run: by, change, state }) => ({
+					change,
+					state,
+					own: by === run.id || here.has(blockIdOf(change)),
+				}));
+			},
+			withdraw(blocks) {
+				if (work.over) return [];
+				const gone = proposals.withdraw(blocks);
+				// Its places were in the text with what is gone now.
+				if (work.places !== "all")
+					work.places = [
+						...marksOf(run.marks.map(({ id }) => id)).flatMap(
+							({ places }) => places,
+						),
+						...work.widened,
+					];
+				hold();
+				tell();
+				return gone;
+			},
 			propose: (next: DocBlock[], about: Proposal) => {
 				if (work.over) return;
 				const all =
@@ -507,10 +608,9 @@ export function createTalk(options: TalkOptions) {
 				});
 				const allowed = answer === yes;
 				if (allowed && work.places !== "all") {
-					work.places = [
-						...work.places,
-						...blocks.map((block): Place => ({ kind: "block", block })),
-					];
+					const more = blocks.map((block): Place => ({ kind: "block", block }));
+					work.widened.push(...more);
+					work.places = [...work.places, ...more];
 					schedule.widen(run.id, blocks);
 					hold();
 				}
@@ -589,6 +689,8 @@ export function createTalk(options: TalkOptions) {
 			handles: at !== undefined || (!ask.text.trim() && along.length > 0),
 			news: [],
 			places: at === undefined ? "all" : along.flatMap(({ places }) => places),
+			widened: [],
+			leaves: new Set(),
 			answers: new Map(),
 			over: false,
 			began: 0,
@@ -928,7 +1030,13 @@ export function createTalk(options: TalkOptions) {
 
 const stopped = { failure: "stopped" } as const;
 /** What a document that is only read has no use for. */
-const WRITES = new Set(["edit_note", "update_blocks", "offer_versions"]);
+const WRITES = new Set([
+	"edit_note",
+	"update_blocks",
+	"offer_versions",
+	"list_changes",
+	"withdraw_changes",
+]);
 
 const isHeading = (block: DocBlock) => block.type === "heading";
 const isThere = (mark: Mark) => mark.parts.some((part) => !part.lost);

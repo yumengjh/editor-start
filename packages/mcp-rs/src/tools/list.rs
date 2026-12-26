@@ -8,27 +8,22 @@ use crate::policy::{format_date, Action};
 use crate::view::{Reader, Told, View};
 use crate::Json;
 
+/// Characters of what is in a document, in a list.
+const PREVIEW: usize = 60;
+
 pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
-    vec![
-        tool(
-            names,
-            Action::Read,
-            "list_{folders}",
-            "List {folders}",
-            "All {folders}, with how many {documents} are in each. Those in the trash do not count.",
-            json!({}),
-            list_folders,
-        ),
+    let mut tools = vec![
         tool(
             names,
             Action::Read,
             "list_{documents}",
             "List {documents}",
-            "The {documents}, without what is in them, the last changed first. When there are more, `next` is the `offset` for the following ones. To find something by its words, search instead.",
+            &format!("List {{documents}}{}, with their titles and how each begins, the last changed first. When there are more, `next` is the `offset` for the following ones. To find something by its words, search instead.", names.if_folders(", all or those of one `folder` (its id)")),
             json!({ "properties": {
                 "folder": { "type": "string", "maxLength": 128, "description": "Only in the {folder} with this id." },
                 "pinned": { "type": "boolean", "description": "Only those that are pinned, or only those that are not." },
                 "trashed": { "type": "boolean", "description": "Those in the trash instead of the others." },
+                "preview": { "type": "boolean", "default": true, "description": "How each begins, after its title. `false` for a shorter answer." },
                 "updated_after": { "type": "string", "description": "A date or time in UTC, 2026-12-25 or 2026-12-25T08:00:00Z." },
                 "updated_before": { "type": "string", "description": "The same." },
                 "sort": { "type": "string", "enum": ["updated", "created", "title"], "default": "updated" },
@@ -37,7 +32,22 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
             } }),
             list_documents,
         ),
-    ]
+    ];
+    if names.folder.is_some() {
+        tools.insert(
+            0,
+            tool(
+                names,
+                Action::Read,
+                "list_{folders}",
+                "List {folders}",
+                "All {folders}, with how many {documents} are in each. Those in the trash do not count.",
+                json!({}),
+                list_folders,
+            ),
+        );
+    }
+    tools
 }
 
 fn list_folders(view: &View<'_>, _: &Args) -> Told<Answer> {
@@ -69,7 +79,7 @@ fn list_documents(view: &View<'_>, args: &Args) -> Told<Answer> {
     let folders = folders(view)?;
     if let Some(folder) = text(args, "folder") {
         if !folders.contains_key(folder) {
-            return Err("There is no such folder, or this key may not see it.".into());
+            return Err("There is no `folder` with this id, or this key may not see it.".into());
         }
     }
     let mut documents = view.documents()?;
@@ -100,7 +110,16 @@ fn list_documents(view: &View<'_>, args: &Args) -> Told<Answer> {
     let mut said = Vec::new();
     for doc in documents.iter().skip(offset).take(limit) {
         view.go_on()?;
-        said.push(described(view, doc, &folders)?);
+        let mut one = described(view, doc, &folders)?;
+        if flag(args, "preview").unwrap_or(true) {
+            // One that is damaged must not hide the others.
+            let begins =
+                view.text(doc).map(|text| text.preview(one["title"].as_str().unwrap_or_default(), PREVIEW));
+            if let Some(begins) = begins.ok().filter(|begins| !begins.is_empty()) {
+                one["preview"] = begins.into();
+            }
+        }
+        said.push(one);
     }
     let mut answer = json!({ "documents": said, "total": total, "now": format_date(view.now()) });
     if offset.saturating_add(limit) < total {

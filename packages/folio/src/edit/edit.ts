@@ -89,7 +89,7 @@ class Editing {
 
 	at(id: string): number {
 		const at = this.blocks.findIndex((block) => block.id === id);
-		return at < 0 ? wrong(`There is no block ${id} in this document.`) : at;
+		return at < 0 ? wrong(`There is no block ${id} here.`) : at;
 	}
 
 	parse(markdown: string): Block[] {
@@ -334,7 +334,7 @@ class Editing {
 			found.push(at);
 		if (!found.length)
 			wrong(
-				`This is not in the document as it is now: ${quoted(old)}. It has to be the Markdown that reading it gives, character by character.`,
+				`This is not there as it is now: ${quoted(old)}. It has to be the Markdown that reading it gives, character by character.`,
 			);
 		if (found.length > 1 && !all)
 			wrong(

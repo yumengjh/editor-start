@@ -522,7 +522,9 @@ async fn a_huge_body_is_refused() {
         body
     };
     assert_eq!(server.send("POST", "/mcp", &[], &body(1 << 20)).await.status, 200);
-    assert_eq!(server.send("POST", "/mcp", &[], &body((1 << 20) + 1)).await.status, 413);
+    let refused = server.send("POST", "/mcp", &[], &body((1 << 20) + 1)).await;
+    assert_eq!(refused.code(), (413, 413));
+    assert!(refused.json()["error"]["message"].as_str().unwrap().contains("not supported yet"));
     // Without a length it is counted while it comes.
     let small = serve(Options { max_body: 100, ..Options::default() }).await;
     let chunk = "a".repeat(60);

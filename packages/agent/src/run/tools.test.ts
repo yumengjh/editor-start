@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { partsOf as markParts } from "../places";
 import { textOf } from "../text";
 import type { DocBlock, Mark, Place } from "../types";
-import type { Desk, Proposal } from "./host";
+import type { Asked, Desk, Proposal } from "./host";
 import { makeTools } from "./tools";
 
 const paragraph = (id: string, text: string): DocBlock => ({
@@ -38,9 +38,12 @@ function fixture(
 ) {
 	let blocks = original;
 	const marks: Mark[] = [];
+	const answers = new Map<string, string>();
+	const waits: Asked[] = [];
 	const proposals: { next: DocBlock[]; about: Proposal }[] = [];
 	const desk: Desk = {
 		blocks: () => blocks,
+		document: () => original,
 		places,
 		held: () => held,
 		marks: () => marks,
@@ -57,6 +60,28 @@ function fixture(
 			marks.push(mark);
 			return mark;
 		},
+		taken: () => null,
+		remark(id, { note, places }) {
+			const at = marks.findIndex((mark) => mark.id === id);
+			marks[at] = {
+				...marks[at],
+				...(note !== undefined && { note }),
+				...(places && { parts: markParts(original, places) }),
+			};
+		},
+		unmark(ids) {
+			for (const id of ids)
+				marks.splice(
+					marks.findIndex((mark) => mark.id === id),
+					1,
+				);
+			return [];
+		},
+		answer: (id, text) => void answers.set(id, text),
+		answerAt: (id) => answers.get(id) ?? "",
+		isBound: () => false,
+		changes: () => waits,
+		withdraw: (ids) => ids,
 		propose(next, about) {
 			proposals.push({ next, about });
 			blocks = next;
@@ -78,7 +103,7 @@ function fixture(
 		if (!tool) throw new Error(`Missing tool ${name}`);
 		return tool.run(args, signal);
 	};
-	return { desk, tools, call, marks, proposals };
+	return { desk, tools, call, marks, proposals, answers, waits };
 }
 
 function parsed(markdown: string, ids: string[]): DocBlock[] {
@@ -428,7 +453,7 @@ describe("note tools", () => {
 	});
 
 	it("requires a unique quote, accepts whole blocks, and records a mark answer without editing", async () => {
-		const { call, marks, proposals } = fixture(
+		const { call, marks, proposals, answers } = fixture(
 			[paragraph("a", "开头。相同。"), paragraph("b", "相同。相同。")],
 			[],
 		);
@@ -466,7 +491,148 @@ describe("note tools", () => {
 		expect(await call("answer_mark", { mark: 2, text: "解释" })).toMatchObject({
 			said: { key: "answered", vars: { no: 2 }, detail: "解释" },
 		});
+		expect(answers.get("m2")).toBe("解释");
 		expect(proposals).toEqual([]);
+	});
+
+	it("lists, changes and removes marks, and puts no second one where one is", async () => {
+		const { call, marks, desk } = fixture([
+			paragraph("a", "第一句。第二句。"),
+			paragraph("b", "别处"),
+		]);
+		const first = { quote: "第一句。", note: "绕" };
+		await call("mark", { marks: [first] });
+		// With or without its full stop it is the same sentence.
+		for (const quote of ["第一句。", "第一句"])
+			expect(
+				await call("mark", { marks: [{ quote, note: "另一种说法" }] }),
+			).toMatchObject({
+				wrong: true,
+				text: expect.stringMatching(/Mark 1 .*offer_versions/),
+			});
+		const twice = { quote: "别处", note: "x" };
+		expect(await call("mark", { marks: [twice, twice] })).toMatchObject({
+			wrong: true,
+		});
+		expect(marks).toHaveLength(1);
+		await call("mark", { marks: [{ quote: "第二句", note: "" }] });
+		marks[1].by = "me";
+		await call("answer_mark", { mark: 1, text: "拆成两句" });
+		expect(JSON.parse((await call("list_marks")).text)).toEqual({
+			marks: [
+				{
+					mark: 1,
+					by: "you",
+					blocks: ["a"],
+					quote: "第一句。",
+					note: "绕",
+					answer: "拆成两句",
+				},
+				{ mark: 2, by: "user", blocks: ["a"], quote: "第二句" },
+			],
+		});
+
+		expect(
+			await call("update_mark", { mark: 1, note: "太绕", block: "b" }),
+		).toMatchObject({ said: { key: "remarked", vars: { no: 1 } } });
+		expect(marks[0]).toMatchObject({
+			note: "太绕",
+			parts: [{ kind: "block", block: "b" }],
+		});
+		for (const args of [
+			{ mark: 1 },
+			{ mark: 9, note: "x" },
+			{ mark: 1, quote: "没有" },
+			{ mark: 1, quote: "第二句" },
+		])
+			expect(await call("update_mark", args)).toMatchObject({ wrong: true });
+
+		desk.taken = ({ no }) => (no === 2 ? "writing" : null);
+		expect(await call("remove_marks", { marks: [1, 2] })).toMatchObject({
+			wrong: true,
+			text: expect.stringContaining("writing"),
+		});
+		expect(marks).toHaveLength(2);
+		desk.taken = () => null;
+		expect((await call("remove_marks", { marks: [2, 1, 2] })).text).toBe(
+			'{"removed":[2,1]}',
+		);
+		expect(marks).toHaveLength(0);
+	});
+
+	it("lists what waits, and takes back only that and only in its places", async () => {
+		const { call, waits } = fixture(
+			[paragraph("a", "甲"), paragraph("b", "乙")],
+			[whole("a")],
+		);
+		const one = (id: string, more: Partial<Asked>): Asked => ({
+			change: {
+				id: `block ${id}`,
+				group: id,
+				before: paragraph(id, "旧"),
+				after: paragraph(id, "新"),
+				place: [null],
+			} as Asked["change"],
+			state: "waiting",
+			own: false,
+			...more,
+		});
+		waits.push(one("a", {}), one("b", {}), one("c", { state: "accepted" }));
+		const listed = JSON.parse((await call("list_changes")).text).changes;
+		expect(listed).toMatchObject([
+			{ block: "a", state: "waiting", before: "旧", after: "新" },
+			{ block: "b" },
+		]);
+		expect(
+			JSON.parse((await call("list_changes", { all: true })).text).changes,
+		).toHaveLength(3);
+		for (const blocks of [["b"], ["c"], ["a", "nowhere"]])
+			expect(await call("withdraw_changes", { blocks })).toMatchObject({
+				wrong: true,
+			});
+		expect(await call("withdraw_changes", { blocks: ["a"] })).toMatchObject({
+			text: '{"withdrawn":["a"]}',
+			said: { key: "withdrawn", vars: { count: 1 } },
+		});
+	});
+
+	it("counts a note, a part of it, and words in it", async () => {
+		const blocks = parsed(
+			"# 一\n\n定价 100，定价\n\n- [x] 问定价\n\n# 二\n\n完",
+			["a", "b", "c", "d", "e"],
+		);
+		const { call } = fixture(blocks);
+		const count = async (args: Record<string, unknown>) =>
+			JSON.parse((await call("count_in_note", args)).text);
+		expect(await count({ phrases: ["定价", "没有"] })).toMatchObject({
+			words: 11,
+			blocks: 5,
+			kinds: { heading: 2, paragraph: 2, todo: 1 },
+			todos: { done: 1, open: 0 },
+			found: [
+				{ phrase: "定价", times: 3 },
+				{ phrase: "没有", times: 0 },
+			],
+		});
+		const second = await count({ section: "d" });
+		expect(second).toMatchObject({ words: 2, blocks: 2 });
+		expect(second).not.toHaveProperty("todos");
+		expect(second).not.toHaveProperty("found");
+		expect(await call("count_in_note", { section: "b" })).toMatchObject({
+			wrong: true,
+		});
+	});
+
+	it("does not mark words that are only proposed", async () => {
+		const { call, marks } = fixture([paragraph("a", "旧文")]);
+		await call("edit_note", change([{ old: "旧文", new: "新文" }]));
+		expect(
+			await call("mark", { marks: [{ quote: "新文", note: "x" }] }),
+		).toMatchObject({
+			wrong: true,
+			text: expect.stringContaining("only proposed"),
+		});
+		expect(marks).toHaveLength(0);
 	});
 
 	it("awaits the user's answer and propagates the same rejection on stop", async () => {

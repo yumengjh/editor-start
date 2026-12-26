@@ -24,9 +24,9 @@ use yueditor_server::storage::{DocStore, MemoryStore};
 use yueditor_server::{Error, ErrorCode};
 
 const NAMES: Names =
-    Names { document: "note", documents: "notes", folder: "notebook", folders: "notebooks", todos: None };
+    Names { document: "note", documents: "notes", folder: Some(("notebook", "notebooks")), todos: None };
 /// The same for what is hidden and for what never was.
-const NONE: &str = "There is no such document, or this key may not see it.";
+const NONE: &str = "There is nothing with this id, or this key may not see it.";
 
 struct App {
     fixture: Mutex<Fixture>,
@@ -156,7 +156,9 @@ async fn lists_what_there_is() {
             "list_notebooks",
             "list_notes",
             "search_notes",
+            "count_notes",
             "read_note",
+            "read_notes",
             "get_outline",
             "export_note",
             "list_versions",
@@ -170,25 +172,33 @@ async fn lists_what_there_is() {
     assert_eq!(server.ok("get_status", json!({})).await["may"], "read");
 
     let notebooks = server.ok("list_notebooks", json!({})).await;
-    assert_eq!(notebooks, json!({ "folders": [{ "id": "b1", "title": "旅行 ✈️", "documents": 2 }] }));
+    assert_eq!(notebooks, json!({ "notebooks": [{ "id": "b1", "title": "旅行 ✈️", "notes": 2 }] }));
 
     let notes = server.ok("list_notes", json!({})).await;
-    assert_eq!(ids(&notes, "documents"), ["n1", "n4", "n3", "n2"]);
-    let first = &notes["documents"][0];
-    assert_eq!((&first["title"], &first["folder"]["id"]), (&json!("旅行计划 🧳"), &json!("b1")));
+    assert_eq!(ids(&notes, "notes"), ["n1", "n4", "n3", "n2"]);
+    let first = &notes["notes"][0];
+    assert_eq!((&first["title"], &first["notebook"]["id"]), (&json!("旅行计划 🧳"), &json!("b1")));
     assert_eq!(first["updated"], "2025-12-25T00:01:40Z");
-    assert_eq!((notes["documents"][3]["title"].clone(), notes["total"].clone()), (json!("长"), json!(4)));
+    assert_eq!((notes["notes"][3]["title"].clone(), notes["total"].clone()), (json!("长"), json!(4)));
+
+    // How it begins, without its title once more.
+    assert!(text(&first["preview"]).starts_with("很长的一段"), "{first}");
+    assert!(!text(&first["preview"]).contains("旅行计划"), "{first}");
+    let short = server.ok("list_notes", json!({ "preview": false })).await;
+    assert_eq!(short["notes"][0]["preview"], Value::Null);
+    // Names of fields are this application's everywhere, and only those.
+    assert!(!all.contains("\"folder"), "{all}");
 
     let some = server.ok("list_notes", json!({ "limit": 1, "offset": 1 })).await;
-    assert_eq!((ids(&some, "documents"), &some["next"]), (vec!["n4".into()], &json!(2)));
-    let inside = server.ok("list_notes", json!({ "folder": "b1", "updated_after": "2025-01-01" })).await;
-    assert_eq!(ids(&inside, "documents"), ["n1"]);
+    assert_eq!((ids(&some, "notes"), &some["next"]), (vec!["n4".into()], &json!(2)));
+    let inside = server.ok("list_notes", json!({ "notebook": "b1", "updated_after": "2025-01-01" })).await;
+    assert_eq!(ids(&inside, "notes"), ["n1"]);
     assert!(server.error("list_notes", json!({ "updated_after": "yesterday" })).await.contains("2026-12-25"));
 
     server.app.trashed.lock().unwrap().push("n1".into());
-    assert_eq!(ids(&server.ok("list_notes", json!({})).await, "documents"), ["n4", "n3", "n2"]);
-    assert_eq!(ids(&server.ok("list_notes", json!({ "trashed": true })).await, "documents"), ["n1"]);
-    assert_eq!(server.ok("list_notebooks", json!({})).await["folders"][0]["documents"], 1);
+    assert_eq!(ids(&server.ok("list_notes", json!({})).await, "notes"), ["n4", "n3", "n2"]);
+    assert_eq!(ids(&server.ok("list_notes", json!({ "trashed": true })).await, "notes"), ["n1"]);
+    assert_eq!(server.ok("list_notebooks", json!({})).await["notebooks"][0]["notes"], 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -242,12 +252,69 @@ async fn reads_block_by_block() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn reads_several_at_once() {
+    let server = Server::new(read()).await;
+    let several = server.ok("read_notes", json!({ "ids": ["n1", "nobody", "n3", "n2"], "limit": 2000 })).await;
+    let notes = list(&several["notes"]);
+    assert!(text(&notes[0]["markdown"]).starts_with("# 旅行计划 🧳"), "{notes:?}");
+    // One that is not there does not take the others with it.
+    assert!(text(&notes[1]["error"]).contains("nothing with this id"));
+    assert_eq!(notes[2]["markdown"], "");
+    assert!(notes[3]["cut"].as_u64().unwrap() > 2000);
+    let length = notes.iter().map(|note| note["markdown"].as_str().unwrap_or_default().chars().count());
+    assert!(length.sum::<usize>() <= 2000);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn counts_what_there_is() {
+    let server = Server::new(read()).await;
+    let count = |args: Value| async { server.ok("count_notes", args).await };
+    let all = count(json!({ "phrases": ["京都", "没有这个"] })).await;
+    assert_eq!(all["notes"], 4);
+    let mut words = 0;
+    for id in ["n1", "n2", "n3", "n4"] {
+        let one = count(json!({ "ids": [id] })).await;
+        // The same as the editor says.
+        let outline = server.ok("get_outline", json!({ "id": id })).await;
+        assert_eq!((&one["words"], &one["characters"]), (&outline["words"], &outline["characters"]), "{id}");
+        words += one["words"].as_u64().unwrap();
+    }
+    assert_eq!(all["words"], words);
+    assert!(all["found"][0]["times"].as_u64().unwrap() >= 1);
+    assert_eq!(all["found"][1], json!({ "phrase": "没有这个", "times": 0, "notes": 0 }));
+    assert_eq!(all["groups"], Value::Null);
+
+    let each = count(json!({ "by": "note", "limit": 1 })).await;
+    assert_eq!((ids(&each, "groups"), &each["total"], &each["next"]), (vec!["n1".into()], &json!(4), &json!(1)));
+    let most = count(json!({ "by": "note", "phrases": ["京都"] })).await;
+    assert_eq!(most["groups"][0]["id"], "n1");
+    let notebooks = count(json!({ "by": "notebook" })).await;
+    let sum = list(&notebooks["groups"]).iter().map(|it| it["notes"].as_u64().unwrap()).sum::<u64>();
+    assert_eq!(sum, 4);
+    let there = list(&notebooks["groups"]).iter().find(|it| it["notebook"]["id"] == "b1").unwrap();
+    assert_eq!(there["notes"], count(json!({ "notebook": "b1" })).await["notes"]);
+
+    // n1 was changed at 2025-12-25T00:01:40Z: the day before, west of there.
+    let day = |offset: &'static str| {
+        let args = json!({ "ids": ["n1"], "by": "updated_day", "utc_offset": offset });
+        async { count(args).await["groups"][0]["date"].clone() }
+    };
+    assert_eq!((day("+08:00").await, day("-01:00").await), (json!("2025-12-25"), json!("2025-12-24")));
+    assert!(server.error("count_notes", json!({ "utc_offset": "Berlin" })).await.contains("+08:00"));
+
+    server.app.trashed.lock().unwrap().push("n1".into());
+    assert_eq!(count(json!({})).await["notes"], 3);
+    assert_eq!(count(json!({ "trashed": true })).await["notes"], 1);
+    assert_eq!(count(json!({ "ids": ["n1"] })).await["notes"], 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn searches_block_by_block() {
     let server = Server::new(read()).await;
     let search = |args: Value| async { server.ok("search_notes", args).await };
     let found = search(json!({ "query": "NAÏVE 京都" })).await;
-    assert_eq!(ids(&found, "documents"), ["n1"]);
-    let place = &found["documents"][0]["blocks"][0];
+    assert_eq!(ids(&found, "notes"), ["n1"]);
+    let place = &found["notes"][0]["blocks"][0];
     assert_eq!((&place["id"], &place["kind"]), (&json!("p1"), &json!("paragraph")));
     assert!(text(&place["text"]).starts_with("先到京都，再到 naïve café"));
     assert!(text(&place["before"]).starts_with("切开的"));
@@ -255,14 +322,14 @@ async fn searches_block_by_block() {
     assert_eq!(search(json!({ "query": "旅行计划 京都" })).await["total"], 1);
     assert_eq!(search(json!({ "query": "旅行计划 京都", "exact": true })).await["total"], 0);
     assert_eq!(search(json!({ "query": "先到京都", "exact": true })).await["total"], 1);
-    assert_eq!(ids(&search(json!({ "has": ["board"] })).await, "documents"), ["n2"]);
-    assert_eq!(search(json!({ "query": "长" })).await["documents"][0]["id"], "n2");
-    assert_eq!(search(json!({ "query": "京都", "folder": "b1", "id": "n2" })).await["total"], 0);
+    assert_eq!(ids(&search(json!({ "has": ["board"] })).await, "notes"), ["n2"]);
+    assert_eq!(search(json!({ "query": "长" })).await["notes"][0]["id"], "n2");
+    assert_eq!(search(json!({ "query": "京都", "notebook": "b1", "id": "n2" })).await["total"], 0);
     assert_eq!(search(json!({ "query": "base64" })).await["total"], 0);
     assert!(server.error("search_notes", json!({ "query": " " })).await.contains("query"));
     // Found far inside of a long block: shown around the place.
     let far = search(json!({ "query": "切开" })).await;
-    assert_eq!(far["documents"][0]["blocks"][0]["id"], "half");
+    assert_eq!(far["notes"][0]["blocks"][0]["id"], "half");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -317,19 +384,19 @@ async fn gives_files_that_are_in_a_document() {
         [("n1", "p1", 0), ("n1", "sham", 0), ("n1", "pic", 1), ("n2", "pic", 0), ("n1", "../x", 0)]
     {
         let said = server.error("get_file", json!({ "id": id, "block": block, "index": index })).await;
-        assert_eq!(said, "There is no such file in this document.");
+        assert_eq!(said, "There is no such file here.");
     }
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn hides_what_is_not_for_this_key() {
     let server = Server::new(json!({ "preset": "free", "where": { "items": ["n4", "n1"] } })).await;
-    assert_eq!(ids(&server.ok("list_notes", json!({})).await, "documents"), ["n1", "n4"]);
+    assert_eq!(ids(&server.ok("list_notes", json!({})).await, "notes"), ["n1", "n4"]);
     // The notebook is not shown, so its name is not told either.
-    assert_eq!(server.ok("list_notebooks", json!({})).await["folders"], json!([]));
-    let note = server.ok("list_notes", json!({})).await["documents"][0].clone();
-    assert_eq!(note["folder"], Value::Null);
-    assert!(server.error("list_notes", json!({ "folder": "b1" })).await.contains("no such folder"));
+    assert_eq!(server.ok("list_notebooks", json!({})).await["notebooks"], json!([]));
+    let note = server.ok("list_notes", json!({})).await["notes"][0].clone();
+    assert_eq!(note["notebook"], Value::Null);
+    assert!(server.error("list_notes", json!({ "notebook": "b1" })).await.contains("no `notebook` with this id"));
     assert_eq!(server.ok("search_notes", json!({ "query": "画" })).await["total"], 0);
     assert_eq!(server.ok("search_notes", json!({ "has": ["board"] })).await["total"], 0);
 
@@ -359,7 +426,7 @@ async fn hides_what_is_not_for_this_key() {
     // Whoever is in no folder gets the strictest that any folder has.
     assert_eq!(server.ok("list_notes", json!({})).await["total"], 0);
     server.grant(json!({ "preset": "read", "rules": [{ "in": { "items": ["n1"] }, "set": { "read": "no" } }] }));
-    assert_eq!(ids(&server.ok("list_notes", json!({})).await, "documents"), ["n4", "n3", "n2"]);
+    assert_eq!(ids(&server.ok("list_notes", json!({})).await, "notes"), ["n4", "n3", "n2"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

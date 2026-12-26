@@ -14,7 +14,7 @@ use crate::write::{new_id, NewItem};
 use crate::Json;
 
 const TRIES: usize = 3;
-const NO_FOLDER: &str = "There is no such folder, or this key may not see it.";
+const NO_FOLDER: &str = "There is no `folder` with this id, or this key may not see it.";
 
 /// Why a version is saved.
 pub enum Kept<'a> {
@@ -104,13 +104,16 @@ impl View<'_> {
 
     /* -------------------------------- documents --------------------------- */
 
-    /// Without a `folder`, the only one there is.
-    fn folder_for(&self, folder: Option<&str>) -> Told<String> {
+    /// Without a `folder`, the only one there is. `None`: the application has none.
+    fn folder_for(&self, folder: Option<&str>) -> Told<Option<String>> {
+        if !self.in_folders {
+            return Ok(None);
+        }
         let folders = self.folders()?;
         match (folder, folders.as_slice()) {
-            (Some(id), _) if folders.iter().any(|it| it.id == id) => Ok(id.into()),
+            (Some(id), _) if folders.iter().any(|it| it.id == id) => Ok(Some(id.into())),
             (Some(_), _) => Err(NO_FOLDER.into()),
-            (None, [one]) => Ok(one.id.clone()),
+            (None, [one]) => Ok(Some(one.id.clone())),
             (None, _) => Err("Say in `folder` where it goes, with the id of one: there are several.".into()),
         }
     }
@@ -153,8 +156,8 @@ impl View<'_> {
         why: &str,
         token: Option<&str>,
     ) -> Told<(Deed, String)> {
-        let folder = &self.folder_for(folder)?;
-        let place = Place { item: None, folder: Some(folder) };
+        let folder = self.folder_for(folder)?;
+        let place = Place { item: None, folder: folder.as_deref() };
         if self.agent.grant.decide(TODOS_ADD, &place, self.now) == Decision::No {
             return Err(Self::refused(TODOS_ADD));
         }
@@ -163,7 +166,7 @@ impl View<'_> {
             |item: &Item| matches!(self.host.kind(item), Kind::Document(info) if info.inbox && !info.trashed);
         let first = !self.reader.index()?.items.iter().any(is_one);
         let heading = json!({ "do": "insert", "after": null, "markdown": format!("# {name}") });
-        self.create_of(Some(folder), &[heading, todos], why, token, first)
+        self.create_of(folder.as_deref(), &[heading, todos], why, token, first)
     }
 
     fn create_of(
@@ -175,7 +178,7 @@ impl View<'_> {
         inbox: bool,
     ) -> Told<(Deed, String)> {
         let folder = self.folder_for(folder)?;
-        let place = Place { item: None, folder: Some(&folder) };
+        let place = Place { item: None, folder: folder.as_deref() };
         let edited = self.script().edit(&[], edits).map_err(|error| too_much(&error))??;
         let body = Body::default().after(edited)?;
         let id = self.id_for(token)?;
@@ -185,18 +188,19 @@ impl View<'_> {
             Decision::Review | Decision::Ask => {
                 let changes = self.script().compare(&[], &body.blocks).map_err(|error| too_much(&error))?;
                 let marks = files_in(&changes, &Body::default(), &body);
-                let request = Request::new(id, About::Act, self.agent_as(), why, self.now)
-                    .with("do", "create")
-                    .with("folder", folder)
-                    .with_changes(changes, marks);
-                return Ok((self.ask(request)?, String::new()));
+                let request = Request::new(id, About::Act, self.agent_as(), why, self.now).with("do", "create");
+                let request = match folder {
+                    Some(folder) => request.with("folder", folder),
+                    None => request,
+                };
+                return Ok((self.ask(request.with_changes(changes, marks))?, String::new()));
             }
         }
         if self.reader.index()?.items.iter().any(|item| item.id == id) {
             return Ok((Deed::Done, id));
         }
         self.count_write(&id, true)?;
-        let info = Info { folder: Some(folder), created: self.now, updated: self.now, inbox, ..Info::default() };
+        let info = Info { folder, created: self.now, updated: self.now, inbox, ..Info::default() };
         let (kind, props) = self.host.item(&Kind::Document(info), None).ok_or("Nothing can be created here.")?;
         let name = format!("{id}.{}", new_id().map_err(|error| said(&error))?);
         let empty =
@@ -275,13 +279,7 @@ impl View<'_> {
         if let Some(id) = folder {
             self.folder_for(Some(id))?;
         }
-        let place = Place { item: None, folder };
-        let decision = self.agent.grant.decide(Action::FoldersManage, &place, self.now);
-        // A key for some folders says nothing about others: a person does.
-        let outside = folder.is_none()
-            && self.agent.grant.might(Action::FoldersManage, self.now)
-            && self.agent.grant.outside(self.now) != Decision::No;
-        let decision = if outside { decision.min(Decision::Ask) } else { decision };
+        let decision = self.manages(folder);
         let what = if folder.is_some() { "rename_folder" } else { "create_folder" };
         if decision == Decision::No {
             return Err(Self::refused(Action::FoldersManage));
@@ -310,6 +308,59 @@ impl View<'_> {
         let done = self.request(None, About::Done, why)?.with("do", what).with("title", title);
         self.note_done(done.with("folder", id.as_str()))?;
         Ok((Deed::Done, Some(id)))
+    }
+
+    /// Whether it may name this folder, or make a new one.
+    fn manages(&self, folder: Option<&str>) -> Decision {
+        let grant = &self.agent.grant;
+        let decision = grant.decide(Action::FoldersManage, &Place { item: None, folder }, self.now);
+        // A key for some folders says nothing about others: a person does.
+        let outside = folder.is_none()
+            && grant.might(Action::FoldersManage, self.now)
+            && grant.outside(self.now) != Decision::No;
+        if outside {
+            decision.min(Decision::Ask)
+        } else {
+            decision
+        }
+    }
+
+    /// Into a folder that is made for them: asked for as one, as nothing can be
+    /// put into a folder that waits for its user.
+    pub fn move_to_new(
+        &self,
+        ids: &[&str],
+        title: &str,
+        why: &str,
+        token: Option<&str>,
+    ) -> Told<(Deed, Option<String>)> {
+        let docs = ids.iter().map(|id| self.document(id)).collect::<Told<Vec<_>>>()?;
+        let mut strictest = self.manages(None);
+        if strictest == Decision::No {
+            return Err(Self::refused(Action::FoldersManage));
+        }
+        let new = Place { item: None, folder: Some("") };
+        for doc in &docs {
+            if self.decide(Action::ItemsMove, doc) == Decision::No {
+                return Err(format!("{} `{}`", Self::refused(Action::ItemsMove), doc.id()));
+            }
+            let place = Place { item: Some(doc.id()), folder: doc.info.folder.as_deref() };
+            // Where this key would not see it any more, a person says so.
+            strictest = strictest.max(match self.agent.grant.decide_move(&place, &new, self.now) {
+                Decision::No => Decision::Ask,
+                decision => decision,
+            });
+        }
+        if strictest != Decision::Auto {
+            let items: Vec<_> = docs.iter().map(|doc| doc.id().to_owned()).collect();
+            let request = self.request(token, About::Act, why)?;
+            let request = request.with("do", "move_to_new").with("items", items).with("title", title);
+            return Ok((self.ask(request)?, None));
+        }
+        let (_, folder) = self.name_folder(None, title, why, token)?;
+        let folder = folder.ok_or(BUSY)?;
+        self.act(ids, &Act::Move { folder: &folder }, why, None)?;
+        Ok((Deed::Done, Some(folder)))
     }
 
     /// Always a question: it takes everything in it along.
@@ -496,7 +547,10 @@ pub fn told(request: &Request, now: i64) -> Json {
     if !request.why().is_empty() {
         said["why"] = request.why().into();
     }
-    for name in ["do", "items", "folder", "title", "set", "what", "question", "choices", "answer", "said"] {
+    if !request.field("items").is_null() {
+        said["ids"] = request.field("items").clone();
+    }
+    for name in ["do", "folder", "title", "set", "what", "question", "choices", "answer", "said"] {
         let value = request.field(name);
         if !value.is_null() {
             said[name] = value.clone();

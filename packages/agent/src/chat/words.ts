@@ -116,14 +116,15 @@ const proposedIn = (run: Run) =>
 
 /** "3 changes", and how it stands with them. */
 export function decided(run: Run, tally: Tally, t: T): string[] {
-	const { left, accepted, rejected } = tally;
-	const count = left + accepted + rejected || proposedIn(run);
+	const { left, accepted, rejected, withdrawn } = tally;
+	const count = left + accepted + rejected || withdrawn || proposedIn(run);
 	const all = t("agent.chat.changed", { count });
 	if (left) return [all, t("agent.chat.left", { count: left })];
 	if (accepted && rejected)
 		return [all, t("agent.chat.both", { yes: accepted, no: rejected })];
 	if (accepted) return [all, t("agent.chat.accepted")];
-	return rejected ? [all, t("agent.chat.rejected")] : [all];
+	if (rejected) return [all, t("agent.chat.rejected")];
+	return withdrawn ? [all, t("agent.chat.withdrawn")] : [all];
 }
 
 /** Of one that was done beside the text: in one line, how far it is. */

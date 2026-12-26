@@ -9,6 +9,8 @@ import type { Connection, Thinking } from "./types";
 export interface Desk {
 	/** With what this run proposed so far: a second edit goes on from the first. */
 	blocks(): DocBlock[];
+	/** Without what is only proposed: the marks are in this one. */
+	document(): DocBlock[];
 	/** Where it may change something. */
 	places: readonly Place[] | "all";
 	/** Blocks that another run is at work on. */
@@ -16,6 +18,25 @@ export interface Desk {
 	marks(): readonly Mark[];
 	/** Adds a mark of the assistant; null: there is nothing to mark. */
 	mark(places: Place[], note: string): Mark | null;
+	/** Why nobody is to touch this one now, or null. */
+	taken(mark: Mark): "work" | "writing" | null;
+	/** Another note, or another place. The user sees it, and can take it back. */
+	remark(id: string, to: { note?: string; places?: Place[] }): void;
+	/**
+	 * The user sees it, and can take them back. Says which stay until the run is
+	 * over, as it is at work there.
+	 */
+	unmark(ids: string[]): string[];
+	/** Puts an answer on the card of a mark. */
+	answer(id: string, text: string): void;
+	/** What was last said at a mark. */
+	answerAt(id: string): string;
+	/** Whether it is one of those this run is about, and may change nothing else. */
+	isBound(id: string): boolean;
+	/** What was proposed in this document, and how the user decided. */
+	changes(): Asked[];
+	/** Takes back what waits at these blocks, with what belongs to it. Says where. */
+	withdraw(blocks: string[]): string[];
 	/**
 	 * Takes over the document as it would be. Nothing is shown before the run is
 	 * done with the place. `marks`: ids of those it was done for.
@@ -28,6 +49,14 @@ export interface Desk {
 		text: string,
 		blocks: string[],
 	): Promise<{ answer: string; allowed: boolean }>;
+}
+
+/** A change on its way to the user, or past them. */
+export interface Asked {
+	change: ReviewChange;
+	state: "waiting" | "accepted" | "rejected";
+	/** Of this run, or made for the mark it is at. */
+	own: boolean;
 }
 
 export interface Proposal {
