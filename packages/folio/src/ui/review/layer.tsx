@@ -22,6 +22,7 @@ import { Below, endOf, Mark, RowTools, whatOf } from "./card";
 import { Coming, Frame } from "./Frame";
 import {
 	canTake,
+	isOption,
 	moves,
 	type ReviewGap,
 	type ReviewItem,
@@ -355,7 +356,9 @@ export function ApartRow({ item, at }: { item: ReviewItem; at: string }) {
 			<span>
 				<b>
 					{choices
-						? t("review.choose", { count: choices.length })
+						? t(choices.every(isOption) ? "review.versions" : "review.choose", {
+								count: choices.length,
+							})
 						: t(fit.state === "gone" ? "review.leftGone" : "review.leftNow")}
 				</b>
 				{choices ? (

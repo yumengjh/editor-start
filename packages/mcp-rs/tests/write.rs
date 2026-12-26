@@ -676,6 +676,67 @@ async fn whole_documents_and_folders() {
 }
 
 #[tokio::test]
+async fn versions_to_choose_from() {
+    // A person chooses, also where the key may do it by itself.
+    let server = Server::new(free()).await;
+    let before = server.document("n1").blocks;
+    let rev = server.ok("read_note", json!({ "id": "n1" })).await["rev"].clone();
+    let offer = |versions: Value| json!({ "id": "n1", "rev": rev, "block": "h", "why": "你要几个标题", "versions": versions });
+    let three = json!([
+        { "name": "短", "markdown": "# 旅行 🧳" },
+        { "name": "具体", "markdown": "# 五月的旅行计划 🧳", "why": "写明时间" },
+        { "name": "轻松", "markdown": "# 出去玩 🧳" },
+    ]);
+    let said = server.ok("offer_versions", offer(three.clone())).await;
+    assert_eq!(said["status"], "pending");
+    let names =
+        |changes: &Value| list(changes).iter().map(|it| text(&it["version"]).to_owned()).collect::<Vec<_>>();
+    assert_eq!(names(&said["changes"]), ["短", "具体", "轻松"]);
+    assert_eq!(server.document("n1").blocks, before);
+    // As the editor knows them: all of the block as it is, each a group of its own.
+    let request = server.requests().items.into_iter().find(|it| it.id == text(&said["request"])).unwrap();
+    let changes = list(&request.props["changes"]).to_vec();
+    assert_eq!(changes.len(), 3);
+    for change in &changes {
+        assert_eq!((&change["before"]["id"], &change["after"]["id"]), (&json!("h"), &json!("h")));
+        assert_eq!(change["loose"], Value::Null);
+    }
+    assert_eq!((&changes[1]["option"], &changes[1]["why"]), (&json!("具体"), &json!("写明时间")));
+    assert_ne!(changes[0]["group"], changes[1]["group"]);
+    // Nobody chose yet: it is not what the note would be.
+    let read = server.ok("read_note", json!({ "id": "n1", "view": "proposed" })).await;
+    assert!(read.to_string().contains("旅行计划 🧳") && !read.to_string().contains("出去玩"));
+
+    // Others for the same block come in their place.
+    let two = json!([{ "name": "一", "markdown": "# 旅行一" }, { "name": "二", "markdown": "# 旅行二" }]);
+    let again = server.ok("offer_versions", offer(two)).await;
+    let waiting = server.ok("get_requests", json!({ "waiting": true })).await;
+    assert_eq!(list(&waiting["requests"]).len(), 1);
+    let id = text(&again["request"]);
+    server.decide(id, "decisions", json!({ "v1": { "accepted": false }, "v2": { "accepted": true } }));
+    let told = &server.ok("get_requests", json!({ "request": id })).await["requests"][0];
+    assert_eq!(told["status"], "decided");
+    let which: Vec<_> =
+        list(&told["changes"]).iter().map(|it| (text(&it["version"]), text(&it["status"]))).collect();
+    assert_eq!(which, [("一", "rejected"), ("二", "accepted")]);
+
+    for (wrong, what) in [
+        (json!([{ "name": "a", "markdown": "# 甲" }, { "name": "a", "markdown": "# 乙" }]), "name of its own"),
+        (
+            json!([{ "name": "a", "markdown": "# 甲" }, { "name": "b", "markdown": "# 乙\n\n丙" }]),
+            "more than one block",
+        ),
+        (
+            json!([{ "name": "a", "markdown": "# 甲" }, { "name": "b", "markdown": "# 旅行计划 🧳" }]),
+            "says the same",
+        ),
+    ] {
+        let error = server.error("offer_versions", offer(wrong)).await;
+        assert!(error.contains(what), "{error}");
+    }
+}
+
+#[tokio::test]
 async fn versions_and_people() {
     let server = Server::new(ask()).await;
     let saved = server.ok("save_version", json!({ "id": "n1", "name": "改之前" })).await;
@@ -730,7 +791,7 @@ async fn who_may_not() {
     assert_eq!(names(server.client.list_all_tools().await.unwrap()).len(), 12);
     server.grant(ask());
     let all = names(server.client.list_all_tools().await.unwrap());
-    assert!(all.len() == 34 && all.contains(&"edit_note".into()), "{all:?}");
+    assert!(all.len() == 35 && all.contains(&"edit_note".into()), "{all:?}");
 
     server.grant(json!({ "preset": "ask", "limits": { "pending": 1, "writesPerDay": 2 } }));
     let edit = |id: &str, old: &str| json!({ "id": id, "why": "x", "edits": [{ "old": old, "new": "x" }] });
@@ -750,6 +811,10 @@ async fn who_may_not() {
             ("save_version", json!({ "name": "x" })),
             ("restore_version", json!({ "version": "v1", "why": "x" })),
             ("ask_user", json!({ "question": "x" })),
+            (
+                "offer_versions",
+                json!({ "rev": "x", "block": "h", "versions": [{ "name": "a", "markdown": "a" }, { "name": "b", "markdown": "b" }], "why": "x" }),
+            ),
         ] {
             let mut args = more;
             args["id"] = id.into();

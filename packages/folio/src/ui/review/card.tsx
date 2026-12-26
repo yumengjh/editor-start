@@ -13,6 +13,7 @@ import { VersionIcons } from "../versions/icons";
 import type { RowPlace } from "./layer";
 import {
 	begins,
+	isOption,
 	moves,
 	partsOf,
 	type ReviewGroup,
@@ -56,7 +57,9 @@ export function Mark({
 	return (
 		<span className="fo-versions-mark" aria-hidden="true">
 			{clash ? (
-				<b className="fo-review-clash">!</b>
+				<b className="fo-review-clash">
+					{item.choices?.every(isOption) ? "?" : "!"}
+				</b>
 			) : number ? (
 				<span className="fo-review-number">{number}</span>
 			) : (
@@ -109,7 +112,7 @@ type Say = (key: string, values?: Record<string, string | number>) => string;
 
 /** In a few words, what it does: to choose by. */
 export function whatOf(item: ReviewItem, t: Say): string {
-	const what = whatHere(item, t);
+	const what = (item.choices && item.change.option) || whatHere(item, t);
 	return item.along
 		? t("review.what.along", { what, count: item.along })
 		: what;
@@ -528,6 +531,7 @@ function Card({
 	const row = view.rows.get(blockIdOf(change));
 	const here = !leaves && row?.own?.key === item.key ? row : undefined;
 	const { choices } = item;
+	const versions = choices?.every(isOption);
 	const others = [
 		...new Set(
 			here?.others.flatMap((other) =>
@@ -684,7 +688,9 @@ function Card({
 			{choices ? (
 				<div className="fo-review-choices">
 					<p className="fo-review-clashes">
-						{t("review.choose", { count: choices.length })}
+						{t(versions ? "review.versions" : "review.choose", {
+							count: choices.length,
+						})}
 					</p>
 					{choices.map((each) => {
 						const why =
@@ -716,7 +722,22 @@ function Card({
 							</button>
 						);
 					})}
-					<p>{t("review.chooseHow")}</p>
+					<p>{t(versions ? "review.versionsHow" : "review.chooseHow")}</p>
+					{versions && !options.readOnly ? (
+						<button
+							type="button"
+							className="fo-review-none"
+							onClick={(e) => {
+								e.stopPropagation();
+								review.decide(
+									false,
+									choices.map((each) => each.group),
+								);
+							}}
+						>
+							{t("review.none")}
+						</button>
+					) : null}
 				</div>
 			) : null}
 			{others.length ? (

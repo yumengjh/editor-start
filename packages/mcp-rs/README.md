@@ -144,6 +144,7 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 | --- | --- | --- |
 | `edit_document` | 把一段原文换成别的，可以几处。原文必须只出现一次，否则告诉它有几处；`all` 是全部换掉 | `blocks.edit` |
 | `update_blocks` | 按编号改（`set`）、插入、移动、删除。要带读到的 `rev` | `blocks.edit` |
+| `offer_versions` | 给一块提 2～6 个版本，各有名字，人在正文里看着选一个或都不要。**总是由人选**，权限是直接的也一样 | `blocks.edit` |
 | `append_to_document` | 加在末尾，或某个标题下面的末尾 | `blocks.append` |
 | `replace_document` | 整篇重写，要带 `rev`。内容一样的块还是原来的 | `blocks.replaceAll` |
 | `create_document` | 新建。只看得到一个文件夹时可以不写放在哪 | `items.create` |
@@ -162,6 +163,7 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 - **给回去的和读到的一样，就什么也没改。** 块的编号留着，人只看得到真的不同的地方。Markdown 说不出来的属性（例如图片的宽度）也留着，不算是它删的。
 - **在自己提的上面接着改**：又动到同一块时，新的代替旧的那一处，别的照旧等着；改回和原文一样，那一处就收回。
 - **几处要一起决定的**，写上同样的 `together`。没写的各算各的，人可以只要一部分。
+- **几个版本**存成同一份请求里、同一块的几处改动，各带 `option`（名字）、各是一组。一个版本只能是一块；重名、和原文一样的不收。`read_note` 的 `view: "proposed"` 里没有它们，因为还没有人选。结果里每一处写着 `version` 和 `accepted` / `rejected`。再给同一块提一次，新的几个代替旧的。
 - **图片写 `yueditor:file/<块>` 就是那一张**，一块里有几张时后面加 `/1`、`/2`。只认这篇里有的。**不收网址**：打开笔记就会去请求那个地址，等于让 agent 把内容带出去；要加就用 `add_file` 给文件本身。
 - **写之前文档变了**：重新读、重新算，最多 3 次；还不行就变成申请。设备写的绝不会被盖掉。
 

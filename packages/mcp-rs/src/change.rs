@@ -206,6 +206,9 @@ pub struct Wish<'a> {
     pub edits: Vec<Edit>,
     /// Instead of edits: all of it as it should be.
     pub whole: Option<Body>,
+    /// The edits are versions of one block, with these names: a person takes
+    /// one of them, or none.
+    pub versions: Vec<&'a str>,
     pub why: &'a str,
     /// What the agent read; if the document is not that any more, nothing is done.
     pub rev: Option<&'a str>,
@@ -250,6 +253,12 @@ enum Stop {
     /// It is more than should go without a person.
     Ask(&'static str),
 }
+
+/// The name of a change that is one of several versions: `ReviewChange.option`.
+pub(crate) const OPTION: &str = "option";
+
+/// The files that are left out: of which change, on which side, and where.
+type Files = Vec<(usize, &'static str, Place)>;
 
 /// What the edits come to.
 struct Drawn {
@@ -343,13 +352,14 @@ impl View<'_> {
             return self.again(doc, done);
         }
         let mut because = None;
+        let chosen = !wish.versions.is_empty();
         match self.decide(wish.action, doc) {
             Decision::No => {
                 return Err(format!("This key may not do that here (`{}`).", wish.action.as_str()));
             }
             decision => {
                 let is_own = self.is_own(doc, &own);
-                if decision == Decision::Auto || is_own {
+                if !chosen && (decision == Decision::Auto || is_own) {
                     for _ in 0..TRIES {
                         self.go_on()?;
                         match self.at_once(doc, wish, &id, is_own)? {
@@ -421,6 +431,36 @@ impl View<'_> {
             }
         }
         Ok(Drawn { after, changes, touched })
+    }
+
+    /// Every edit by itself, all about the same block: one change for each.
+    fn draw_versions(&self, current: &Body, base: &Body, wish: &Wish<'_>) -> Told<(Drawn, Files)> {
+        let mut all = Drawn { after: base.clone(), changes: Vec::new(), touched: HashMap::new() };
+        let mut marks = Vec::new();
+        for (at, (name, version)) in wish.versions.iter().zip(&wish.edits).enumerate() {
+            self.go_on()?;
+            let edits = vec![Edit { edit: version.edit.clone(), why: version.why.clone(), together: None }];
+            let one = Wish { edits, whole: None, versions: Vec::new(), ..*wish };
+            let Drawn { after, changes, touched } = self.draw(current, base, &one)?;
+            let [change] = changes.as_slice() else {
+                return Err(match changes.len() {
+                    0 => format!("The version “{name}” says the same as is there already."),
+                    _ => format!(
+                        "The version “{name}” is more than one block. Offer versions of one block at a time."
+                    ),
+                });
+            };
+            let mut change = change.clone();
+            change["id"] = format!("v{}", at + 1).into();
+            change["group"] = format!("version {}", at + 1).into();
+            change[OPTION] = (*name).into();
+            change.as_object_mut().map(|change| change.remove("loose"));
+            let files = files_in(std::slice::from_ref(&change), current, &after);
+            marks.extend(files.into_iter().map(|(_, side, place)| (at, side, place)));
+            all.changes.push(change);
+            all.touched.extend(touched);
+        }
+        Ok((all, marks))
     }
 
     fn at_once(&self, doc: &Doc, wish: &Wish<'_>, id: &str, is_own: bool) -> Told<Result<Outcome, Stop>> {
@@ -554,14 +594,16 @@ impl View<'_> {
         .collect()
     }
 
-    /// The document as it would be if all that this agent asked for were done.
+    /// The document as it would be if all that this agent asked for were done,
+    /// but for what somebody has to choose from.
     pub fn proposed(&self, doc: &Doc) -> Told<Body> {
         let current = Body::of(&self.content(doc, None)?);
         self.with_waiting(&current, &self.requests()?, doc)
     }
 
     fn with_waiting(&self, current: &Body, own: &[Request], doc: &Doc) -> Told<Body> {
-        let waiting = self.waiting(own, doc);
+        let mut waiting = self.waiting(own, doc);
+        waiting.retain(|(_, _, change)| change[OPTION].is_null());
         if waiting.is_empty() {
             return Ok(current.clone());
         }
@@ -601,7 +643,13 @@ impl View<'_> {
         let own = self.requests()?;
         let current = Body::of(&self.current(doc, wish.rev)?);
         let base = self.with_waiting(&current, &own, doc)?;
-        let Drawn { after, changes, touched } = self.draw(&current, &base, wish)?;
+        let (Drawn { changes, touched, .. }, marks) = if wish.versions.is_empty() {
+            let drawn = self.draw(&current, &base, wish)?;
+            let marks = files_in(&drawn.changes, &current, &drawn.after);
+            (drawn, marks)
+        } else {
+            self.draw_versions(&current, &base, wish)?
+        };
         // What it asked for before and takes back with this is a change as well.
         let replaced = |change: &Json| touched.contains_key(block_of(change));
         let mut requests: Vec<Request> = Vec::new();
@@ -620,7 +668,6 @@ impl View<'_> {
             if gone == 0 {
                 self.room_for_request(&own)?;
             }
-            let marks = files_in(&changes, &current, &after);
             requests.push(
                 Request::new(id.into(), About::Change, self.agent_as(), wish.why, self.now)
                     .with("item", doc.id())
@@ -639,11 +686,15 @@ pub(crate) fn brief(change: &Json) -> Json {
         _ if change["moved"] == true && change["before"]["content"] == change["after"]["content"] => "moved",
         _ => "modified",
     };
-    json!({ "id": change["id"], "block": block_of(change), "kind": kind })
+    let mut said = json!({ "id": change["id"], "block": block_of(change), "kind": kind });
+    if let Some(name) = change[OPTION].as_str() {
+        said["version"] = name.into();
+    }
+    said
 }
 
 /// The files that are left out in the blocks of the changes.
-pub(crate) fn files_in(changes: &[Json], before: &Body, after: &Body) -> Vec<(usize, &'static str, Place)> {
+pub(crate) fn files_in(changes: &[Json], before: &Body, after: &Body) -> Files {
     let mut found = Vec::new();
     for (at, change) in changes.iter().enumerate() {
         for (side, body) in [("before", before), ("after", after)] {

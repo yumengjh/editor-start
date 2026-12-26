@@ -22,6 +22,12 @@ export interface ReviewChange {
 	loose?: string;
 	/** What it is for, in a few words. Shown as plain text. */
 	why?: string;
+	/**
+	 * One of several versions of its block, and what to tell it from the others
+	 * by. Those of one set about the same block are to choose from: the user
+	 * takes one of them, or none. Each is a group of its own.
+	 */
+	option?: string;
 	/** The block as it was for whoever proposes the change. */
 	before?: Block;
 	/** The block as it should be. It keeps the id; a new one brings its own. */

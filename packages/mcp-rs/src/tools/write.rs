@@ -68,6 +68,30 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
             ),
         ),
         writing(
+            false,
+            tool(
+                names,
+                Action::BlocksEdit,
+                "offer_versions",
+                "Offer several versions",
+                "Offer two or more versions of one block of a {document}, for the user to choose from: when they ask for some, or when it is a matter of taste. They are shown in the {document}, in the place of the block; the user looks at each there and takes one, or none. It is always the user who decides about this. `get_requests` says which one was `accepted`.",
+                json!({ "required": ["id", "rev", "block", "versions", "why"], "properties": {
+                    "id": id_schema(),
+                    "rev": rev_schema(),
+                    "block": { "type": "string", "minLength": 1, "maxLength": 128, "description": "The id of the block." },
+                    "versions": { "type": "array", "minItems": 2, "maxItems": 6, "items": {
+                        "type": "object", "required": ["name", "markdown"], "additionalProperties": false, "properties": {
+                            "name": { "type": "string", "minLength": 1, "maxLength": 24, "description": "What to tell it from the others by, in a word or two, in the language of the user: `shorter`." },
+                            "markdown": markdown("The whole block, in this version."),
+                            "why": own_why,
+                        },
+                    } },
+                    "why": why_schema(), "request_id": token_schema(),
+                } }),
+                offer,
+            ),
+        ),
+        writing(
             true,
             tool(
                 names,
@@ -174,6 +198,7 @@ pub(super) fn wish<'a>(args: &'a Args, action: Action, edits: Vec<Edit>) -> Wish
         action,
         edits,
         whole: None,
+        versions: Vec::new(),
         why: text(args, "why").unwrap_or_default(),
         rev: text(args, "rev"),
         token: text(args, "request_id"),
@@ -225,6 +250,25 @@ fn update(view: &View<'_>, args: &Args) -> Told<Answer> {
     })?;
     // Only new blocks at the end change nothing that is there.
     Ok(answer(view.change(&doc, &wish(args, Action::BlocksEdit, edits))?))
+}
+
+fn offer(view: &View<'_>, args: &Args) -> Told<Answer> {
+    let doc = the(view, args)?;
+    let block = text(args, "block").unwrap_or_default();
+    let all = args.get("versions").and_then(Json::as_array).into_iter().flatten().filter_map(Json::as_object);
+    let (mut versions, mut edits) = (Vec::new(), Vec::new());
+    for version in all {
+        let name = text(version, "name").unwrap_or_default().trim();
+        if name.is_empty() || versions.contains(&name) {
+            return Err("Every version needs a name of its own.".into());
+        }
+        let edit =
+            json!({ "do": "set", "block": block, "markdown": text(version, "markdown").unwrap_or_default() });
+        edits.push(Edit { edit, why: text(version, "why").map(String::from), together: None });
+        versions.push(name);
+    }
+    let wish = Wish { versions, ..wish(args, Action::BlocksEdit, edits) };
+    Ok(answer(view.change(&doc, &wish)?))
 }
 
 fn append(view: &View<'_>, args: &Args) -> Told<Answer> {

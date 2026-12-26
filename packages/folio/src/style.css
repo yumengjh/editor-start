@@ -6504,6 +6504,12 @@ button.fo-review-rest::after,
 	border-color: var(--fo-primary);
 	color: var(--fo-primary);
 }
+.fo-review-choices > button.fo-review-none {
+	width: auto;
+	margin: 0.125rem 0 0 -0.625rem;
+	border-color: transparent;
+	color: var(--fo-primary);
+}
 .fo-review-choices > button > b {
 	font-weight: 500;
 }

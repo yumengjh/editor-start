@@ -68,7 +68,7 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
                 Action::BlocksAppend,
                 "ask_user",
                 "Ask the user",
-                "Ask the user something you need to know to go on. They see it in the application, maybe much later: `get_requests` has the answer. If the user is talking with you right now, ask there instead.",
+                "Ask the user something you need to know to go on. They see it in the application, maybe much later: `get_requests` has the answer. If the user is talking with you right now, ask there instead. For several versions of a passage there is `offer_versions`: those are shown where the passage is.",
                 json!({ "required": ["question"], "properties": {
                     "question": { "type": "string", "minLength": 1, "maxLength": 1000 },
                     "choices": { "type": "array", "minItems": 2, "maxItems": 8, "items": { "type": "string", "minLength": 1, "maxLength": 100 }, "description": "Answers to choose from. They can always write one of their own." },

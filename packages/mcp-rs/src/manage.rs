@@ -408,6 +408,7 @@ impl View<'_> {
             action: Action::HistoryRestore,
             edits: Vec::new(),
             whole: Some(whole),
+            versions: Vec::new(),
             why,
             rev: Some(&current.rev),
             token,

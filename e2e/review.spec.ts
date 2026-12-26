@@ -2136,6 +2136,103 @@ test.describe("writing in what is proposed", () => {
 			await expect(page.locator(".fo-review-clash")).toHaveCount(0);
 		});
 
+		/** Several versions of one block, from one that proposes them. */
+		const versions = (page: Page, more = "") =>
+			page.evaluate(`(async () => {
+				const before = window.a.getBlocks()[1];
+				const say = (option, text, why) => ({ id: option, group: option, option, why, before, after: { ...before, content: [{ text }] }, place: [window.a.getBlocks()[0].id] });
+				window.sets = [{ id: "v", by: "Ann", why: "You asked for some", changes: [
+					say("Short", "We meet next week."),
+					say("Friendly", "The meeting is next week, see you there!", "Warmer"),
+					say("Exact", "The meeting is next week, on Monday."),
+				] }];
+				${more}
+				await window.a.review.show(window.sets, { onDecide: (d) => window.decisions.push([d.set, d.changes, d.accepted]) });
+			})()`);
+		const decisions = (page: Page) => run(page, (w) => w.decisions);
+
+		test("versions of a block: looked at in place, one is taken", async ({ page }) => {
+			await open(page, TEXT, KEEPS);
+			const before = await markdown(page);
+			await versions(page);
+			// Also those that would go together are not put together.
+			await expect(page.locator(".fo-review-row")).toHaveCount(1);
+			await expect(page.locator(".fo-review-clash")).toHaveText("?");
+			await expect(card(page)).toContainText("3 versions of this; choose one");
+			const names = card(page).locator(".fo-review-choice b");
+			await expect(names).toHaveText(["Short", "Friendly", "Exact"]);
+			await card(page).getByRole("button", { name: "Friendly" }).click();
+			await expect(page.locator(".fo-review-row")).toContainText("see you there!");
+			expect(await markdown(page)).toBe(before);
+			// Nobody chooses for the user.
+			await run(page, (w) => w.a.review.accept(true));
+			expect(await markdown(page)).toBe(before);
+			await view(page, "After").click();
+			await expect(page.locator(".fo-review-apart")).toContainText("Short / Friendly / Exact".replaceAll(" / ", ""));
+			await page.locator(".fo-review-rest").click();
+			await card(page).getByRole("button", { name: "Friendly" }).click();
+			await bar(page).getByRole("button", { name: "Accept" }).click();
+			expect(await markdown(page)).toContain("next week, see you there!");
+			await expect(rows(page)).toHaveCount(0);
+			expect((await decisions(page)).sort()).toEqual([
+				["v", ["Friendly"], true],
+				["v", ["Short", "Exact"], false],
+			]);
+			await page.evaluate("window.a.review.takeBack(1)");
+			await expect(names).toHaveText(["Short", "Friendly", "Exact"]);
+			expect(await markdown(page)).toBe(before);
+		});
+
+		test("none of the versions, at once and taken back at once", async ({ page }) => {
+			await open(page, TEXT, KEEPS);
+			await versions(page, `window.sets.push({ id: "z", by: "Ben", changes: [{ id: "z", group: "z", before: window.a.getBlocks()[4], after: { ...window.a.getBlocks()[4], content: [{ text: "The end." }] }, place: [window.a.getBlocks()[3].id] }] });`);
+			expect(await state(page)).toMatchObject({ count: 4 });
+			await card(page).getByRole("button", { name: "None of them" }).click();
+			await expect(rows(page)).toHaveCount(1);
+			await expect(page.locator(".fo-review-row.is-current")).toContainText("The last");
+			expect(await decisions(page)).toEqual([["v", ["Short", "Friendly", "Exact"], false]]);
+			await page.evaluate("window.a.review.takeBack(1)");
+			expect(await state(page)).toMatchObject({ count: 4 });
+		});
+
+		test("one turns down a version, and writes in another", async ({ page }) => {
+			await open(page, TEXT, KEEPS);
+			const before = await markdown(page);
+			await versions(page);
+			await bar(page).getByRole("button", { name: "Reject" }).click();
+			const choices = card(page).locator(".fo-review-choice");
+			await expect(choices).toHaveCount(2);
+			await card(page).getByRole("button", { name: "Exact" }).click();
+			const into = () => page.locator(".fo-review-row .fo-versions-row-body").first().click();
+			// To look into it is not to take it.
+			await into();
+			await expect(choices).toHaveCount(0);
+			await blur(page);
+			await expect(choices).toHaveCount(2);
+			expect(await markdown(page)).toBe(before);
+			await into();
+			await page.keyboard.press("End");
+			await page.keyboard.type(" At ten.");
+			// The other one is out of the way, and no conflict.
+			expect(await state(page)).toMatchObject({ count: 1 });
+			await blur(page);
+			await expect(rows(page)).toHaveCount(1);
+			await bar(page).getByRole("button", { name: "Accept" }).click();
+			expect(await markdown(page)).toContain("on Monday. At ten.");
+			await expect(rows(page)).toHaveCount(0);
+			expect((await decisions(page)).slice(1).sort()).toEqual([
+				["v", ["Exact"], true],
+				["v", ["Friendly"], false],
+			]);
+			// Taken back it is written in still; turned down, there is the other one.
+			await page.evaluate("window.a.review.takeBack(1)");
+			expect(await state(page)).toMatchObject({ count: 1 });
+			await bar(page).getByRole("button", { name: "Reject" }).click();
+			expect(await markdown(page)).toBe(before);
+			await expect(rows(page)).toHaveCount(1);
+			await expect(rows(page)).toContainText("see you there");
+		});
+
 		test("to choose for one block leaves what is only next to it", async ({ page }) => {
 			await open(page, "Top.\n\nWe need to decide.\n\nEnd.\n", KEEPS);
 			const add = `b.splice(1, 1, { id: "new", type: "paragraph", props: {}, content: [{ text: "Tell everyone." }] })`;

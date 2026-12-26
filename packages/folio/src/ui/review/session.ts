@@ -286,6 +286,9 @@ export const canTake = ({ set, change, fit, kind }: ReviewItem) =>
 	fits(fit) &&
 	Boolean(change.after && isText(change.after));
 
+/** One of several versions to choose from. */
+export const isOption = ({ change }: ReviewItem) => change.option !== undefined;
+
 /** What was proposed in one item. */
 export const partsOf = (item: ReviewItem): readonly ReviewItem[] =>
 	item.with ?? [item];
@@ -310,7 +313,9 @@ function joinGroups(
 	groups: readonly ReviewGroup[],
 	merges: ReadonlySet<ReviewItem>,
 ): ReviewGroup[] {
-	const can = ({ set, conflict }: ReviewGroup) => set.id !== OWN && !conflict;
+	// A version is looked at by itself.
+	const can = ({ set, conflict, items }: ReviewGroup) =>
+		set.id !== OWN && !conflict && !items.some(isOption);
 	const times = new Map<string, number>();
 	for (const group of groups.filter(can))
 		for (const { change } of group.items) {
@@ -390,6 +395,7 @@ const withAll = (
 const together = (a: ReviewItem, b: ReviewItem) => {
 	// It cannot be at two places.
 	if (a.move && b.move) return false;
+	if (isOption(a) && isOption(b) && a.set.id === b.set.id) return false;
 	const after = (one: ReviewItem, next: ReviewItem) =>
 		partsOf(next).every(({ change }) => {
 			const fit = fitChange(change, one.fit.after);
@@ -726,7 +732,13 @@ export class ReviewSession {
 		const { blocks } = this.store.state;
 		let touched = 0;
 		let added = 0;
+		const chosen = new Set<string>();
 		for (const { items } of this.view.groups) {
+			// The versions of a block are one change of it.
+			if (items.some(isOption)) {
+				if (chosen.has(items[0].at)) continue;
+				chosen.add(items[0].at);
+			}
 			touched += items.length;
 			added += items.filter(({ kind }) => kind === "added").length;
 		}
@@ -1200,6 +1212,39 @@ export class ReviewSession {
 		this.taken = taken;
 	}
 
+	/** The user writes in another version of the block. */
+	private isPassedOver(set: ReviewSet, change: ReviewChange) {
+		if (change.option === undefined) return false;
+		const taken = this.taken.get(blockIdOf(change));
+		return Boolean(
+			taken?.from.some(
+				(from) =>
+					from.set.id === set.id &&
+					from.change.option !== undefined &&
+					from.change.id !== change.id,
+			),
+		);
+	}
+
+	/** The versions left when the one the user wrote in is accepted. */
+	private passedOver(
+		taken: Iterable<Taken | undefined>,
+	): Array<{ set: ReviewSet; change: ReviewChange }> {
+		const out: Array<{ set: ReviewSet; change: ReviewChange }> = [];
+		for (const each of taken)
+			for (const { set, change: of } of each?.from ?? [])
+				if (of.option !== undefined)
+					for (const change of set.changes)
+						if (
+							change.id !== of.id &&
+							change.option !== undefined &&
+							blockIdOf(change) === blockIdOf(of) &&
+							!this.decided.has(this.keyOf(set, change))
+						)
+							out.push({ set, change });
+		return out;
+	}
+
 	private proposedIn() {
 		return [...this.taken.values()].flatMap(({ from }) => from);
 	}
@@ -1353,6 +1398,13 @@ export class ReviewSession {
 		if (mine.length) this.tell(this.own, mine, accepted);
 		for (const [set, { made, edited }] of theirs)
 			this.tell(set, made, accepted, edited);
+		if (!accepted) return;
+		for (const { set, change } of this.passedOver(
+			changes.map(({ id }) => taken.get(id)),
+		)) {
+			this.decided.set(this.keyOf(set, change), false);
+			this.tell(set, [change], false);
+		}
 	}
 
 	private compute(): ReviewView {
@@ -1382,6 +1434,8 @@ export class ReviewSession {
 			const fit = this.fit(set, change);
 			if (fit.state === "done") continue;
 			const id = blockIdOf(change);
+			// While the user writes in one version, the others are out of the way.
+			if (this.isPassedOver(set, change)) continue;
 			const groupKey = `${set.id}\u0000${change.group}`;
 			// It comes back, whatever was changed in it.
 			const kind = fit.state === "gone" ? "added" : kindOf(change);
@@ -1907,18 +1961,28 @@ export class ReviewSession {
 		return { count: taken.length, left: leftOf(groups, taken).length };
 	}
 
-	/** Decide on one group, by default the current one, or on all. */
-	decide(accepted: boolean, which: string | "all" | null = null) {
+	/** Decide on one group, by default the current one, on some at once, or on all. */
+	decide(
+		accepted: boolean,
+		which: string | "all" | readonly string[] | null = null,
+	) {
 		const { groups, index } = this.view;
+		const some = Array.isArray(which) ? (which as readonly string[]) : null;
 		const chosen =
 			which === "all"
 				? groups
-				: groups.filter((group) => group.key === (which ?? this.current));
+				: groups.filter(({ key }) =>
+						some ? some.includes(key) : key === (which ?? this.current),
+					);
 		if (!chosen.length) return;
 		this.drop(
 			chosen.flatMap(({ items }) => items.flatMap(partsOf).map((i) => i.key)),
 		);
-		let from = which && which !== "all" ? -1 : index;
+		let from = some
+			? groups.indexOf(chosen[0])
+			: which && which !== "all"
+				? -1
+				: index;
 		const was = { doc: this.store.state.blocks, base: this.base };
 		const before = {
 			blocks: was.doc,
@@ -1956,7 +2020,7 @@ export class ReviewSession {
 						: { ...change, before: fit.before, after: fit.after },
 				);
 				this.decided.set(key, accepted);
-				about.push({ set, change, group: group.key });
+				about.push({ set, change, group: some ? chosen[0].key : group.key });
 				if (accepted && change.after) touched.push(change.after.id);
 			}
 		}
@@ -1992,6 +2056,18 @@ export class ReviewSession {
 							group: key,
 							taken: held.get(change.id),
 						});
+			if (accepted)
+				for (const { set, change } of this.passedOver(
+					[...own].map((id) => held.get(id)),
+				)) {
+					turned.set(set, [...(turned.get(set) ?? []), change]);
+					this.decided.set(this.keyOf(set, change), false);
+					const group =
+						chosen.find(({ items }) =>
+							items.some((item) => item.change.id === blockIdOf(change)),
+						)?.key ?? chosen[0].key;
+					about.push({ set, change, group, turned: true });
+				}
 			this.decideOwn(accepted, own);
 		}
 		const now = this.store.state.blocks;

@@ -229,7 +229,7 @@ export class ReviewHost implements ReviewAPI {
 	}
 
 	/** By the key of a group; null for the current one. */
-	decide(accepted: boolean, which: string | "all" | null) {
+	decide(accepted: boolean, which: string | "all" | readonly string[] | null) {
 		if (!this.isReadOnly())
 			this.glide(
 				() => this.shown?.session.decide(accepted, which),
