@@ -42,8 +42,8 @@
     "registry": "https://registry.npmjs.org/"
   },
   "dependencies": {
-    "@earendil-works/pi-agent-core": "1.12.0",
-    "@earendil-works/pi-ai": "1.12.0"
+    "@earendil-works/pi-agent-core": "1.11.0",
+    "@earendil-works/pi-ai": "1.11.0"
   },
   "peerDependencies": {
     "@yumg/yueditor": "*"

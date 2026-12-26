@@ -2,7 +2,7 @@
 
 基于块的 Markdown 富文本编辑器，面向超大文档：10 万块（约 500 万字）的文档 0.6 秒打开，输入和滚动都不卡。带版本历史与双栏对比，支持跨块选区。数据默认保存在浏览器里，也可以接入可嵌入任意后端的文档服务核心，在多台设备间增量同步、共享版本历史。
 
-在线演示：<https://yueditor.yumg.cn/>（英文版在 `/en`；`?bench=100000` 载入一篇 10 万块的生成文档）；画板在 `/board`，给 AI 的标记和审阅它的改动在 `/trial`（一篇试标记，十篇编的笔记可以让它模拟 AI 接着改；只有中文，什么也不保存、不发送）
+在线演示：<https://yueditor.yumg.cn/>（英文版在 `/en`；`?bench=100000` 载入一篇 10 万块的生成文档）。首页的编辑器装了 [`@yumg/yueagent`](packages/agent/README.md)：标记、对话、让 AI 改这篇文档，默认是在网页里自己回答的假模型，不花钱、不外发，可以换成自己的密钥。画板在 `/board`，给 AI 的标记和审阅它的改动在 `/trial`（一篇试标记，十篇编的笔记可以让它模拟 AI 接着改；只有中文，什么也不保存、不发送）
 
 仓库分为七部分：
 
@@ -58,6 +58,13 @@ pnpm dev                 # http://localhost:3000
 ```
 
 `pnpm-workspace.yaml` 中设置了 `nodeLinker: hoisted` 与 `packageImportMethod: copy`，因为在虚拟机共享目录上 pnpm 默认的符号链接 / 硬链接安装会报 `EIO`。如果项目放在普通磁盘上，可以删除这两行。
+
+两样会让演示站部署失败、而本机看不出来的事，都是 pnpm 11 的安装检查：
+
+- **不装发布不到一天的包。** 锁文件里有这样的包，安装就报 `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION`。本机刚装过的会记着检查结果，不再报。不要关掉这个检查，用早一点的版本，或等满一天。
+- **没有表过态的安装脚本会报错退出**（`ERR_PNPM_IGNORED_BUILDS`）。在 `pnpm-workspace.yaml` 的 `allowBuilds` 里写明 `true` 或 `false`；`protobufjs` 的脚本只看版本号，写的是 `false`。
+
+加了依赖，推送之前在一份干净的克隆里用新的缓存试一次：`CI=1 pnpm install --frozen-lockfile --cache-dir <空目录>`，再 `CI=1 VERCEL=1 pnpm build`。
 
 ## 功能
 

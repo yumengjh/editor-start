@@ -3655,6 +3655,40 @@ button.fo-code-lang[aria-expanded="true"] {
 	.fo-seg-label {
 		display: none;
 	}
+	/* More buttons than there is room for slide. What opens the panel beside
+	   the document stays at the end, and the others fade before it. */
+	.fo-topbar-group.end {
+		justify-self: end;
+		justify-content: flex-start;
+		max-width: 100%;
+		padding-block: 0.25rem;
+		overflow-x: auto;
+		overscroll-behavior: contain;
+		scrollbar-width: none;
+	}
+	.fo-topbar-group.end::-webkit-scrollbar {
+		display: none;
+	}
+	.fo-topbar-group.end > * {
+		flex: none;
+	}
+	.fo-topbar-group[data-stay] > :last-child {
+		position: sticky;
+		right: 0;
+		z-index: 2;
+	}
+	.fo-topbar-group[data-stay]::after {
+		position: sticky;
+		right: 0;
+		z-index: 1;
+		flex: none;
+		width: 2.75rem;
+		height: 2rem;
+		margin-left: -3rem;
+		background: linear-gradient(90deg, transparent, var(--fo-bg) 0.5rem);
+		content: "";
+		pointer-events: none;
+	}
 	.fo-split .fo-page {
 		padding: 1.5rem 1.25rem 0 2.5rem;
 	}
@@ -3668,7 +3702,7 @@ button.fo-code-lang[aria-expanded="true"] {
 		font-size: 15px;
 	}
 	.fo-topbar[data-groups="3"] {
-		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-columns: auto minmax(0, 1fr);
 	}
 	.fo-topbar[data-groups="3"] > .fo-topbar-group.start {
 		display: none;

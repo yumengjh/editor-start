@@ -15,6 +15,8 @@ import "@yumg/float-glass/style.css";
 import { type MouseEvent, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { parseBenchParams } from "../../packages/folio/bench/params";
+import "../../packages/agent/src/style.css";
+import "../../packages/agent/src/chat.css";
 import "../../packages/board/src/style.css";
 import "../../packages/emoji/style.css";
 import "../../packages/todo/src/style.css";
@@ -27,6 +29,7 @@ import { todoPlugin } from "../../packages/todo/src/index";
 import { localizePath } from "../i18n/routing";
 import { changeSkin, otherSkin, SKIN_ICON, useSkin } from "../lib/skin";
 import { getResolvedTheme } from "../lib/theme";
+import { demoAgent } from "./demoAgent";
 import { demoStickers } from "./demoStickers";
 import { useLocale } from "./LocaleProvider";
 import { sampleMarkdown } from "./sample";
@@ -35,7 +38,7 @@ import { sampleMarkdown } from "./sample";
 defineBlock<BoardBlockProps>(boardBlock({ label: "blocks.board" }));
 
 // Dates, stars and steps for to-dos: a plugin, for this editor only.
-const PLUGINS = [todoPlugin()];
+const TODO = todoPlugin();
 
 const GLOBE = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>`;
 
@@ -179,6 +182,10 @@ export function EditorPage() {
 	const [bench] = useState(readBenchParams);
 	const [emojiFont] = useState(readEmojiFont);
 	const [stickers] = useState(() => demoStickers(t));
+	// Marks and a conversation: a plugin as well. A benchmark is about the editor.
+	const [plugins] = useState(() =>
+		bench ? [TODO] : [TODO, demoAgent(locale)],
+	);
 	const [{ virtualize, virtualSource, virtualPreview, readOnly }] =
 		useState(readEditorParams);
 
@@ -228,7 +235,7 @@ export function EditorPage() {
 				readOnly={readOnly}
 				emojiFont={bench ? undefined : emojiFont}
 				stickers={stickers}
-				plugins={PLUGINS}
+				plugins={plugins}
 				storageKey={bench ? undefined : "folio"}
 				header={header}
 				toolbarPlacement="top"

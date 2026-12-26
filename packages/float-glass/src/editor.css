@@ -903,6 +903,24 @@
 		width: 40px;
 	}
 }
+/* What opens the panel beside the document stays at the end of its island;
+   the others slide and fade before it. */
+@container folio (max-width: 980px) {
+	.folio[data-skin="float-glass"]:not([data-layout="compact"])
+		.fo-topbar
+		> .end[data-stay]::after {
+		position: sticky;
+		right: -3px;
+		z-index: 1;
+		flex: none;
+		width: 55px;
+		height: 38px;
+		margin: 0 -3px 0 -52px;
+		background: linear-gradient(90deg, transparent, var(--ui-solid) 14px);
+		content: "";
+		pointer-events: none;
+	}
+}
 /* Undo and redo are in the keyboard toolbar. */
 @media (pointer: coarse) {
 	@container folio (max-width: 720px) {

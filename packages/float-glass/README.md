@@ -27,7 +27,7 @@ createEditor(el, { skin: floatGlass });
 ```
 
 - 样式只作用于 `skin` 选了它的编辑器，同一页上别的编辑器不受影响。运行中可以切换。
-- 顶栏和工具栏的按钮顺序由外观决定，自己传了 `header`、`toolbar` 就以自己的为准。顶栏里每个 `"spacer"` 开始一座新的岛。要在默认的后面加按钮：`header: [...floatGlass.defaults.header, 我的按钮]`。
+- 顶栏和工具栏的按钮顺序由外观决定，自己传了 `header`、`toolbar` 就以自己的为准。顶栏里每个 `"spacer"` 开始一座新的岛。要在默认的后面加按钮：`header: [...floatGlass.defaults.header, 我的按钮]`。 编辑器不宽于 980px、右边那座岛放不下时，里面的按钮可以滑；插件放在右上角的按钮（`corner`）留在最右边。
 - 文字从小岛后面滚过。页面自己也有浮在编辑器上面的按钮时，在编辑器外层写 `--ui-room-top`、`--ui-room-bottom`，说明上下被盖住多高，正文和光标会让开。
 - 画板块（`@yumg/yueboard`）全屏打开时用同一套颜色和毛玻璃设置。
 

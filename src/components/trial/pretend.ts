@@ -1,6 +1,7 @@
 /**
  * A model that is not one: it answers on this page, in the way a service does,
- * so that one can try the conversation without a key. Nothing is sent.
+ * so that one can try the conversation without a key. Nothing is sent. It says
+ * the same few things in the language of the document, Chinese or English.
  */
 export const PRETEND = {
 	id: "pretend",
@@ -11,6 +12,22 @@ export const PRETEND = {
 	key: "none",
 	model: "假的模型",
 };
+export const PRETEND_EN = {
+	...PRETEND,
+	name: "Try it (a pretend model)",
+	model: "Pretend model",
+};
+
+/** What the document is written in; the asks have Chinese in them always. */
+let english = false;
+const l = (zh: string, en: string) => (english ? en : zh);
+const isEnglish = (blocks: Block[]) =>
+	(
+		blocks
+			.map(({ text }) => text)
+			.join("")
+			.match(/[\u4e00-\u9fff]/g) ?? []
+	).length < 20;
 
 interface Message {
 	role: string;
@@ -48,6 +65,7 @@ const SHORTER: [RegExp, string][] = [
 	[/，(?:然后|并且|而且)/g, "，"],
 	[/(?:请大家|请各位|大家)(?:务必|一定)?/g, "请"],
 	[/进行(?:了)?/g, ""],
+	[/ (?:really|very|just|basically|actually|quite|simply)(?= )/g, ""],
 ];
 function shorten(text: string): string {
 	let next = text;
@@ -58,10 +76,49 @@ function shorten(text: string): string {
 		/，[^，。！？\n]{4,}([。！？])(?=[^。！？]*$)/,
 		"$1",
 	);
-	return cut;
+	if (cut !== text) return cut;
+	return text.replace(/,[^,.!?\n]{8,}([.!?])(?=[^.!?]*$)/, "$1");
 }
 const isProse = ({ text }: Block) =>
 	text.length > 24 && !/^(?:#|\||```|!\[|[-*>\d])/.test(text);
+
+/** Marked words as the note has them: there "**" and the like may be between. */
+function writtenOf(quote: string, block: string, blocks: Block[]): string {
+	const all = blocks.find(({ id }) => id === block)?.text ?? quote;
+	if (all.includes(quote)) return quote;
+	const letters = [...quote].map((each) =>
+		each.replace(/[.*+?^${}()|[\]\\]/, "\\$&"),
+	);
+	return new RegExp(letters.join("[*_~`]*")).exec(all)?.[0] ?? quote;
+}
+
+const sentenceOf = (text: string) =>
+	(/^[^。！？]*?(?:[。！？]|[.!?](?= |$))/.exec(text)?.[0] ?? text).slice(
+		0,
+		english ? 90 : 40,
+	);
+
+/** Three ways to say it; `whole` puts each where it belongs. */
+const versionsOf = (
+	text: string,
+	short: string,
+	whole: (next: string) => string,
+) => ({
+	why: l("换几种说法", "Other ways to say it"),
+	versions: [
+		{ name: l("短一点", "Shorter"), markdown: whole(short) },
+		{
+			name: l("客气一点", "Politer"),
+			markdown: whole(`${l("麻烦大家留意：", "Please note: ")}${text}`),
+		},
+		{
+			name: l("活泼一点", "Livelier"),
+			markdown: whole(
+				`${text.replace(/[。.]$/, "")}${l("，出发！", ", off we go!")}`,
+			),
+		},
+	],
+});
 
 /** What was said beside the text, about one place. */
 function atMark(
@@ -72,39 +129,59 @@ function atMark(
 ): Part[] {
 	const calls = since.filter(({ role }) => role === "tool").length;
 	const words = said.split("This is said at mark")[0];
-	if (!mark) return [{ say: "原来的字找不到了，请重新选一处。" }];
-	const { block, quote } = mark;
-	if (/解释|为什么|什么意思|[?？吗]\s*$/.test(words))
+	if (!mark)
 		return [
-			{ think: "这是一个问题，只回答，不改。" },
 			{
-				say: `这一句说的是“${quote.slice(0, 16)}…”。它在这里交代前后的关系，**不改也读得通**。`,
+				say: l(
+					"原来的字找不到了，请重新选一处。",
+					"Those words are gone. Please choose a place again.",
+				),
 			},
 		];
-	if (/版本/.test(words)) {
-		if (calls) return [{ say: "写了三个版本，选一个，都不要也行。" }];
+	const { block, quote } = mark;
+	if (/解释|为什么|什么意思|explain|[?？吗]\s*$/i.test(words))
+		return [
+			{
+				think: l("这是一个问题，只回答，不改。", "A question: only answer it."),
+			},
+			{
+				say: l(
+					`这一句说的是“${quote.slice(0, 16)}…”。它在这里交代前后的关系，**不改也读得通**。`,
+					`This is about “${quote.slice(0, 32)}…”. It ties what is before to what comes after, and **reads well as it is**.`,
+				),
+			},
+		];
+	if (/版本|version/i.test(words)) {
+		if (calls)
+			return [
+				{
+					say: l(
+						"写了三个版本，选一个，都不要也行。",
+						"There are three versions. Choose one, or none.",
+					),
+				},
+			];
 		// A version is the whole block, of which only the place is another.
 		const all = blocks.find(({ id }) => id === block)?.text ?? quote;
-		const version = (next: string) => all.replace(quote, () => next);
+		const version = (next: string) =>
+			all.replace(writtenOf(quote, block, blocks), () => next);
 		const short = shorten(quote);
 		return [
-			{ think: "一个短的，一个客气的，一个活泼的。" },
+			{
+				think: l(
+					"一个短的，一个客气的，一个活泼的。",
+					"A short one, a polite one, a lively one.",
+				),
+			},
 			{
 				call: "offer_versions",
 				args: {
 					block,
-					why: "换几种说法",
-					versions: [
-						{
-							name: "短一点",
-							markdown: version(short === quote ? `${quote}（短）` : short),
-						},
-						{ name: "客气一点", markdown: version(`麻烦留意：${quote}`) },
-						{
-							name: "活泼一点",
-							markdown: version(`${quote.replace(/。$/, "")}，出发！`),
-						},
-					],
+					...versionsOf(
+						quote,
+						short === quote ? `${quote}${l("（短）", " (short)")}` : short,
+						version,
+					),
 				},
 			},
 		];
@@ -113,39 +190,70 @@ function atMark(
 	const edit: Part = {
 		call: "edit_note",
 		args: {
-			edits: [{ old: quote, new: next === quote ? `${quote}（改过）` : next }],
-			why: next === quote ? "按说的改了一下" : "去掉多余的话，意思不变",
+			edits: [
+				{
+					old: writtenOf(quote, block, blocks),
+					new: next === quote ? `${quote}${l("（改过）", " (changed)")}` : next,
+				},
+			],
+			why:
+				next === quote
+					? l("按说的改了一下", "Changed as you said")
+					: l("去掉多余的话，意思不变", "Shorter, with the same meaning"),
 		},
 	};
 	if (!calls)
 		return [
 			{
-				think: `说的是“${quote.slice(0, 18)}…”。先看前后怎么接，再动手。\n日期、地点、数字不能动。\n只改这一句，别的地方不碰。`,
+				think: l(
+					`说的是“${quote.slice(0, 18)}…”。先看前后怎么接，再动手。\n日期、地点、数字不能动。\n只改这一句，别的地方不碰。`,
+					`It is about “${quote.slice(0, 36)}…”. First see what is around it.\nDates, places and numbers stay.\nOnly this place, nothing else.`,
+				),
 			},
 			{ call: "read_note", args: {} },
 		];
-	if (/别处|也要|一起/.test(words)) {
+	if (/别处|也要|一起|elsewhere|as well/i.test(words)) {
 		const other = blocks.find((each) => each.id !== block && isProse(each));
 		if (calls === 1 && other)
 			return [
 				{
 					call: "ask_user",
 					args: {
-						question: "下面有一段也是这样写的，一起改吗？",
+						question: l(
+							"下面有一段也是这样写的，一起改吗？",
+							"There is another paragraph like it. Change that as well?",
+						),
 						blocks: [other.id],
 					},
 				},
 			];
 		if (calls === 2) return [edit];
-		return [{ say: "按你说的改了。" }];
+		return [{ say: l("按你说的改了。", "Done as you said.") }];
 	}
-	if (calls === 1) return [{ think: "可以更短，意思还在。" }, edit];
-	return [{ say: "去掉了重复的和客套的话，**日期和地点**没有动。" }];
+	if (calls === 1)
+		return [
+			{
+				think: l(
+					"可以更短，意思还在。",
+					"It can be shorter and still say the same.",
+				),
+			},
+			edit,
+		];
+	return [
+		{
+			say: l(
+				"去掉了重复的和客套的话，**日期和地点**没有动。",
+				"Took out what was not needed. **Dates and places** are as they were.",
+			),
+		},
+	];
 }
 
 /** What it does next, by what was said and what it did since. */
 function next(messages: Message[]): Part[] {
 	const blocks = blocksOf(messages);
+	english = isEnglish(blocks);
 	const at = messages.map(({ role }) => role).lastIndexOf("user");
 	const since = messages.slice(at + 1);
 	const calls = since.filter(({ role }) => role === "tool").length;
@@ -174,13 +282,18 @@ function next(messages: Message[]): Part[] {
 		if (now)
 			return [
 				{
-					think: `标记 ${now.no} 在 ${now.block}，说的是“${now.quote.slice(0, 18)}…”。先看它和前后怎么接，再动手。`,
+					think: l(
+						`标记 ${now.no} 在 ${now.block}，说的是“${now.quote.slice(0, 18)}…”。先看它和前后怎么接，再动手。`,
+						`Mark ${now.no} is about “${now.quote.slice(0, 36)}…”. First see what is around it.`,
+					),
 				},
 				{
 					call: "edit_note",
 					args: {
-						edits: [{ old: now.quote, new: now.next }],
-						why: "去掉多余的话",
+						edits: [
+							{ old: writtenOf(now.quote, now.block, blocks), new: now.next },
+						],
+						why: l("去掉多余的话", "Shorter"),
 						mark: now.no,
 					},
 				},
@@ -188,73 +301,119 @@ function next(messages: Message[]): Part[] {
 		return [
 			{
 				say: edits.length
-					? `处理了 ${edits.length} 处，都只去掉了多余的话，意思没有动。`
-					: "这几处已经够短了，没有改。",
+					? l(
+							`处理了 ${edits.length} 处，都只去掉了多余的话，意思没有动。`,
+							`Worked on ${edits.length}: each is shorter and says the same.`,
+						)
+					: l(
+							"这几处已经够短了，没有改。",
+							"These are short enough already. Nothing was changed.",
+						),
 			},
 		];
 	}
-	if (/检查|标出/.test(said)) {
+	if (/检查|标出|\bcheck\b/i.test(said)) {
 		if (calls)
 			return [
-				{ say: "标了几处读起来绕的，留着你同意的，去掉不同意的，再让我处理。" },
+				{
+					say: l(
+						"标了几处读起来绕的，留着你同意的，去掉不同意的，再让我处理。",
+						"Marked a few places that are hard to read. Keep those you agree with, remove the others, and let me work on them.",
+					),
+				},
 			];
 		const found = blocks.filter(isProse).slice(0, 3);
 		return [
-			{ think: "从头读一遍，找绕的、前后对不上的。只标，不改。" },
+			{
+				think: l(
+					"从头读一遍，找绕的、前后对不上的。只标，不改。",
+					"Read it from the top and look for what is hard to follow. Only mark, change nothing.",
+				),
+			},
 			{
 				call: "mark",
 				args: {
 					marks: found.map(({ id, text }) => ({
-						quote: (/^[^。！？]*[。！？]?/.exec(text)?.[0] ?? text).slice(
-							0,
-							40,
-						),
+						quote: sentenceOf(text),
 						block: id,
-						note: "这句有点绕，可以拆成两句",
+						note: l(
+							"这句有点绕，可以拆成两句",
+							"A bit hard to follow: make it two sentences",
+						),
 					})),
 				},
 			},
 		];
 	}
-	if (/版本/.test(said)) {
+	if (/版本|version/i.test(said)) {
 		if (calls)
-			return [{ say: "写了三个版本，在正文里那一段上选一个，都不要也行。" }];
+			return [
+				{
+					say: l(
+						"写了三个版本，在正文里那一段上选一个，都不要也行。",
+						"There are three versions of one paragraph. Choose one in the text, or none.",
+					),
+				},
+			];
 		const one = blocks.find(isProse);
-		if (!one) return [{ say: "这篇里没有合适的段落。" }];
+		if (!one)
+			return [
+				{ say: l("这篇里没有合适的段落。", "There is no paragraph for that.") },
+			];
 		return [
-			{ think: "一个短的，一个客气的，一个活泼的，差别要看得出来。" },
+			{
+				think: l(
+					"一个短的，一个客气的，一个活泼的，差别要看得出来。",
+					"A short one, a polite one, a lively one: one should see the difference.",
+				),
+			},
 			{
 				call: "offer_versions",
 				args: {
 					block: one.id,
-					why: "换几种说法",
-					versions: [
-						{ name: "短一点", markdown: shorten(one.text) },
-						{ name: "客气一点", markdown: `麻烦大家留意：${one.text}` },
-						{
-							name: "活泼一点",
-							markdown: `${one.text.replace(/。$/, "")}，出发！`,
-						},
-					],
+					...versionsOf(one.text, shorten(one.text), (next) => next),
 				},
 			},
 		];
 	}
-	if (/问我|不确定/.test(said)) {
+	if (/问我|不确定|ask me/i.test(said)) {
 		if (!calls)
 			return [
-				{ think: "有两种改法，差别不小，先问清楚。" },
+				{
+					think: l(
+						"有两种改法，差别不小，先问清楚。",
+						"There are two ways, and they differ a lot. Ask first.",
+					),
+				},
 				{
 					call: "ask_user",
 					args: {
-						question: "语气要正式一点，还是随意一点？",
-						options: ["正式一点", "随意一点"],
+						question: l(
+							"语气要正式一点，还是随意一点？",
+							"Should it sound more formal, or more relaxed?",
+						),
+						options: [
+							l("正式一点", "More formal"),
+							l("随意一点", "More relaxed"),
+						],
 					},
 				},
 			];
-		return [{ say: "好，按这个来。你说一声“改短”，我就动手。" }];
+		return [
+			{
+				say: l(
+					"好，按这个来。你说一声“改短”，我就动手。",
+					"Good, like that. Say “shorter”, and I begin.",
+				),
+			},
+		];
 	}
-	if (/短|精简|润色|改|纠错|语气|多余/.test(said)) {
+	if (
+		!/不要改|change nothing/i.test(said) &&
+		/短|精简|润色|改|纠错|语气|多余|short|polish|correct|tone|improve|rewrite|trim/i.test(
+			said,
+		)
+	) {
 		const edits = blocks.filter(isProse).flatMap(({ text }) => {
 			const made = shorten(text);
 			return made !== text ? [{ old: text, new: made }] : [];
@@ -262,8 +421,10 @@ function next(messages: Message[]): Part[] {
 		if (!calls)
 			return [
 				{
-					think:
+					think: l(
 						"先把全文再读一遍，看哪几段有多余的话。\n标题、清单和表格不动。\n日期、地点、数字一个都不能改。\n语气保持原来的，只去掉重复的和客套的。\n先读一遍，再一起改。",
+						"Read all of it once more, and see which paragraphs say too much.\nHeadings, lists and tables stay.\nNo date, place or number may change.\nKeep the tone, and take out only what is not needed.",
+					),
 				},
 				{ call: "read_note", args: {} },
 			];
@@ -271,24 +432,51 @@ function next(messages: Message[]): Part[] {
 		if (now && calls <= 3)
 			return [
 				{
-					think: `${calls === 1 ? "这一段" : "下一段"}可以更短：“${now.old.slice(0, 16)}…”。`,
+					think: l(
+						`${calls === 1 ? "这一段" : "下一段"}可以更短：“${now.old.slice(0, 16)}…”。`,
+						`${calls === 1 ? "This one" : "The next one"} can be shorter: “${now.old.slice(0, 32)}…”.`,
+					),
 				},
 				{
 					call: "edit_note",
-					args: { edits: [now], why: "去掉多余的话，意思不变" },
+					args: {
+						edits: [now],
+						why: l("去掉多余的话，意思不变", "Shorter, with the same meaning"),
+					},
+				},
+			];
+		const count = Math.min(3, edits.length);
+		if (!count)
+			return [
+				{
+					say: l(
+						"没有找到多余的话，这篇已经够短了。",
+						"I found nothing to leave out: it is short enough already.",
+					),
 				},
 			];
 		return [
 			{
-				say: `改了 ${Math.min(3, edits.length)} 段，都标在正文里了：\n\n- 去掉了重复的和客套的话\n- **日期、地点和数字**都没有动\n\n一处一处看，不合适的可以拒绝。`,
+				say: l(
+					`改了 ${count} 段，都标在正文里了：\n\n- 去掉了重复的和客套的话\n- **日期、地点和数字**都没有动\n\n一处一处看，不合适的可以拒绝。`,
+					`Changed ${count}, all shown in the text:\n\n- took out what was not needed\n- **dates, places and numbers** are as they were\n\nGo through them one by one, and reject what you do not like.`,
+				),
 			},
 		];
 	}
 	const words = blocks.reduce((sum, { text }) => sum + text.length, 0);
 	return [
-		{ think: "这是一个问题，只回答，不用改文档。" },
 		{
-			say: `这是假的模型，只会几句固定的话。\n\n这篇有 **${blocks.length}** 块、约 ${words} 字。可以试试：\n\n1. “改短一点”：会改几段，进审阅\n2. “检查一下”：只标出来，不改\n3. “给几个版本”：在一段上选一个\n4. “先问我”：它会停下来问你`,
+			think: l(
+				"这是一个问题，只回答，不用改文档。",
+				"A question: only answer it, change nothing.",
+			),
+		},
+		{
+			say: l(
+				`这是假的模型，只会几句固定的话。\n\n这篇有 **${blocks.length}** 块、约 ${words} 字。可以试试：\n\n1. “改短一点”：会改几段，进审阅\n2. “检查一下”：只标出来，不改\n3. “给几个版本”：在一段上选一个\n4. “先问我”：它会停下来问你\n\n点上面模型的名字，可以换成自己的密钥。`,
+				`This is not a real model: it knows only a few answers.\n\nThe document has **${blocks.length}** blocks. You can try:\n\n1. “Make it shorter”: changes a few paragraphs, for you to review\n2. “Check it”: only marks places\n3. “A few versions”: choose one for a paragraph\n4. “Ask me first”: it stops and asks\n\nPress the name of the model above to use a key of your own.`,
+			),
 		},
 	];
 }

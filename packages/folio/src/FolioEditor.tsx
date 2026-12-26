@@ -1236,14 +1236,15 @@ function Header(props: {
 		);
 	};
 
+	/** Stays at the end when the others slide, where there is little room. */
+	const stays = (item?: HeaderItem) =>
+		typeof item === "object" &&
+		Boolean((item as Partial<PluginButton>).in?.corner);
+
 	const render = (item: HeaderItem, i: number): ReactNode => {
 		if (typeof item === "object")
 			return (
-				<CustomButton
-					key={item.key}
-					item={item}
-					keepFocus={Boolean((item as Partial<PluginButton>).in?.corner)}
-				/>
+				<CustomButton key={item.key} item={item} keepFocus={stays(item)} />
 			);
 		switch (item) {
 			case "|":
@@ -1365,6 +1366,7 @@ function Header(props: {
 					// biome-ignore lint/suspicious/noArrayIndexKey: groups are positional
 					key={g}
 					className={`fo-topbar-group${g === 0 ? " start" : g === groups.length - 1 ? " end" : " middle"}`}
+					data-stay={stays(group[group.length - 1]) || undefined}
 				>
 					{group.map(render)}
 				</div>

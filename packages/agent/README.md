@@ -13,7 +13,7 @@
 
 不需要 React，只用编辑器公开的[插件接口](../folio/README.md#插件)。标记没有依赖；对话的循环用 [Pi](https://www.npmjs.com/package/@earendil-works/pi-agent-core)，第一次发出去时才下载，界面第一次打开时才下载。
 
-> 还没有发布到 npm。目前可以在本仓库里从 `packages/agent/src` 引入（样式是 `style.css` 和 `chat.css` 两份），或先构建出 `dist`（`pnpm --dir packages/agent build`，样式合成一份）。试用页是 `/trial#mark`，对话默认接一个假的模型，不花钱、什么都不发出去。为什么这样设计见[设计文档](../../docs/design/2026-12-26-agent.md)。
+> 还没有发布到 npm。目前可以在本仓库里从 `packages/agent/src` 引入（样式是 `style.css` 和 `chat.css` 两份），或先构建出 `dist`（`pnpm --dir packages/agent build`，样式合成一份）。演示站[首页](https://yueditor.yumg.cn/)的编辑器装了它（照着接：`src/components/demoAgent.ts`，标记、对话和密钥存在哪里都有），`/trial#mark` 是另一篇专门试标记的；对话默认接一个假的模型，不花钱、什么都不发出去。为什么这样设计见[设计文档](../../docs/design/2026-12-26-agent.md)。
 
 ## 使用
 
@@ -146,7 +146,7 @@ agent.toggleChat(editor); // 给自己的按钮用
 agent.isChatOpen(editor);
 ```
 
-打开：右上角的按钮，或 `⌘J`（`Ctrl+J`，光标在编辑器或对话里时）。手机上也在同一个地方，不用自己放；页面右上角有自己的按钮时，给它留出位置（`--ui-tools-right`）。想放在别处才用 `buttons: false` 和 `toggleChat`。停靠、浮起、手机上从底部升起和调大小见[侧面板](../folio/README.md#一直开着的侧面板)。
+打开：右上角的按钮，或 `⌘J`（`Ctrl+J`，光标在编辑器或对话里时）。手机上也在同一个地方，不用自己放；顶栏的按钮多得放不下时，它留在最右边，别的在它左边滑；页面右上角有自己的按钮时，给它留出位置（`--ui-tools-right`）。想放在别处才用 `buttons: false` 和 `toggleChat`。停靠、浮起、手机上从底部升起和调大小见[侧面板](../folio/README.md#一直开着的侧面板)。
 
 ### 连接模型
 

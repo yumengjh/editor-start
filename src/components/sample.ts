@@ -14,6 +14,7 @@ Folio 是一个基于**块**的 Markdown 编辑器。每一段、每个列表项
 - 点工具栏的笑脸，或在 \`/\` 菜单里选“表情”，用中文或英文搜索表情 🎉；右上角的“显示设置”里可以换成系统自带的样式
 - 表情面板的“贴纸”里有几张示例，点加号可以把图片或 GIF 裁剪、抠图后做成自己的；放进文档后能缩放、旋转，也能压在文字上
 - 在 \`/\` 菜单里选“画板”，点开后可以手写、贴便笺、画流程图；单独的画板在 [/board](/board)
+- 右上角的星光打开对话，让 AI 改这篇文档；选中几个字点工具栏的“标记”，可以就在那里说怎么改。改动先给你看，接受了才算。这里默认是假的模型，不花钱也不外发，可以换成自己的密钥
 - 拖动左侧的 ⋮⋮ 手柄调整顺序；点击它选中这一块并打开菜单，可以转换类型、移动或删除
 - 从一段文字拖到另一段，可以精确选到字；这时点其中任一块的手柄，会选中占到的所有块
 - 按 \`Esc\` 选中当前块，\`Shift + ↑/↓\`、\`Shift + 点击\` 或从正文两侧的空白处拖动可以选多块，\`Ctrl/⌘ + C\` 复制为 Markdown
@@ -69,6 +70,7 @@ Folio is a **block-based** Markdown editor. Every paragraph, list item and table
 - Click the smiley in the toolbar, or pick “Emoji” in the \`/\` menu, and search in English or Chinese 🎉; “Display” in the header switches to your device’s own style
 - “Stickers” in the same panel has a few samples; the plus button crops and cuts out your own pictures and GIFs. In the document they scale, turn and can lie over the text
 - Pick “Board” in the \`/\` menu to sketch, stick notes and draw diagrams; the board also works [on its own](/board?lang=en)
+- The sparkle in the top right opens a conversation about this document; select a few words and press “Mark” in the toolbar to say right there what to change. Changes are only proposed until you accept them. Here a pretend model answers, free and offline; you can use a key of your own
 - Drag the ⋮⋮ handle to reorder blocks, click it for the block menu
 - Press \`Esc\` to select a block, \`Shift + ↑/↓\` to extend, \`Ctrl/⌘ + C\` to copy as Markdown
 
