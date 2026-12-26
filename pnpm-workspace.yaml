@@ -1,5 +1,9 @@
 onlyBuiltDependencies:
   - esbuild
   - lightningcss
+# Its script only looks at version numbers. Unless something is said about it,
+# pnpm 11 ends the install with an error, and the site is not deployed.
+allowBuilds:
+  protobufjs: false
 nodeLinker: hoisted
 packageImportMethod: copy
