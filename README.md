@@ -1,16 +1,98 @@
 # Folio
 
-**面向复杂文档的人机协同编辑系统**（Human-AI Collaborative Editing）
+**通用的富文本编辑器组件**，原生 JavaScript、React、Vue 都能用。小到评论框，大到几百万字的长文档，都是同一个编辑器。
 
-人和 AI 在同一篇文档里一起改：人在正文里指出哪里要改，AI 提出改动，改动按红删绿加显示在原来的位置，由人一处一处决定。没有接受之前，文档一个字都不变。
+**在线体验：<https://yueditor.yumg.cn/>**，不用注册，手机上也能打开。
 
-<p align="center"><a href="docs/images/review.webp"><img src="docs/images/review.webp" width="640" alt="一篇技术方案同时有两个人的提议：文字标到字，表格标到格，删掉一行，代码按行标出增删，旁边的卡片写着谁改的和为什么"></a></p>
+<p align="center"><a href="docs/images/editor.webp"><img src="docs/images/editor.webp" width="640" alt="编辑器：上面一排工具，左边是大纲，正文里有图片、待办和表格，选中的字上方浮着格式按钮"></a></p>
 
-底子是一个基于块的 Markdown 富文本编辑器：标题、表格、代码、待办、图片、画板都是块，10 万块（约 500 万字）的文档 0.6 秒打开，输入和滚动都不卡。带版本历史与双栏对比，支持跨块选区。数据默认保存在浏览器里，也可以接入可嵌入任意后端的文档服务核心，在多台设备间增量同步、共享版本历史。AI 是可选的插件，不装就是一个普通的编辑器。
+- **一行代码就能用**：工具栏、`/` 菜单、大纲、查找、自动保存、版本历史都已经装好，不要的逐个关掉。
+- **十万块也不卡**：约 500 万字的文档 0.6 秒打开，按键到显示约 5 毫秒，滚动 60 帧。见[性能](#性能)。
+- **和 AI 一起改文档**：在正文里指出哪里要改，AI 的改动用红绿标在原处，接受了才算数。用自己的模型和密钥。见[人机协同编辑](#人机协同编辑)。
+- **再复杂的改动也看得清**：文字比到字，表格比到格，代码按行，图片并排；换位置、互相矛盾、要一起决定的，都有各自的显示方式。
+- **功能用插件加**：AI、长文档和 Word、待办、画板、粘贴增强各是一个包，整套外观也能换。见[插件](#插件)。
+- **下载得少**：首次约 195 KB（gzip，不含 React），其余用到才下载；只显示文档时约 31 KB。
+- **数据在自己手里**：默认只存在浏览器里；要多设备同步，就接进自己的后端，还可以端到端加密。
+- **手机上也好写**：键盘上方的工具栏跟着光标变，跨段选字、拖动选格、双指调图片都能用。
 
-[在线演示](https://yueditor.yumg.cn/) · [人机协同编辑](#人机协同编辑) · [编辑和版本](#编辑和版本) · [快速开始](#快速开始) · [功能](#功能) · [架构](#架构) · [设计文档](#设计文档) · [已知限制](#已知限制)
+[在线体验](#在线体验) · [用起来](#用起来) · [插件](#插件) · [编辑和版本](#编辑和版本) · [人机协同编辑](#人机协同编辑) · [功能](#功能) · [接入的细节](#接入的细节) · [参与开发](#仓库里有什么) · [已知限制](#已知限制)
+
+## 在线体验
+
+打开以后可以试试：
+
+- **看 AI 怎么改**：右上角“⋯” → “审阅和试用 AI” → “模拟 AI 连着改几处”，改动一处处出现在正文里，逐处点 ✓ 或 ✕。
+- **和 AI 对话**：点右上角的星光。默认是一个假的模型，不花钱，也不外发，只用来看过程。
+- **在原处叫它改**：选中几个字，点工具栏的“标记”，写一句要怎么改。
+- **换成真的模型**：点对话顶上的“假的模型” → “加一个连接…”，粘贴自己的 API key。密钥只存在这个浏览器里，由网页直接连模型的服务，不经过演示站；费用由那家服务收。在公用的电脑上，打开“关掉页面就忘掉密钥”。
+- **换样子**：“⋯”里可以换主题（浅色、深色、跟随系统）、外观（浮岛、默认）和语言（中文、英文）。
+
+写的内容保存在自己的浏览器里；想重来，点“审阅和试用 AI”里的“换回示例文档”。别的演示页见[演示站的其他页面](#演示站的其他页面)。
+
+## 用起来
+
+```bash
+pnpm add @yumg/yueditor react react-dom   # 原生和 Vue 页面也需要 react、react-dom 作为运行时
+```
+
+```ts
+import { createEditor } from "@yumg/yueditor";
+import "@yumg/yueditor/style.css";
+
+createEditor("#editor", { storageKey: "my-doc" }); // 自动保存在浏览器里，带版本历史
+```
+
+内容由块组成，标题、列表、待办、表格、代码、图片都是块；读写都是 Markdown。不同的场景这样用：
+
+| 场景 | 用什么 |
+| --- | --- |
+| 评论框、公告、短表单 | 编辑器本身，`layout: "compact"`，关掉用不到的按钮 |
+| 笔记、知识库 | 默认配置，设了 `storageKey` 就自动保存，自带版本历史；多设备同步接 [`packages/server`](packages/server/README.md) 或 [Rust 版](packages/server-rs/README.md)。笔记应用[鱼忘](https://github.com/yumengjh/yuwang)就是这样做的 |
+| 论文、报告这类长文档 | 加文档插件：标题编号、题注、引用、分页、导出 Word 和 PDF |
+| 让 AI 参与修改 | 加 AI 插件：标记、对话、逐处审阅，见[人机协同编辑](#人机协同编辑) |
+| 审阅别人的修改 | 编辑器自带，`editor.review.show()` |
+| 只显示、不编辑 | 只读渲染器 `@yumg/yueditor/render`，首次下载约 31 KB，可以在服务端生成 |
+
+## 插件
+
+编辑器自带写作要用的基本功能，其余的是一个个插件，用哪个装哪个，不装的不下载：
+
+```ts
+const todo = todoPlugin(); // 每个插件只创建一次
+const agent = createAgent();
+
+createEditor("#editor", { plugins: [todo, agent], skin: floatGlass });
+```
+
+| 包 | 加上什么 |
+| --- | --- |
+| [`agent`](packages/agent/README.md) | **AI**：在正文里标记、在右边对话，改动逐处审阅；在网页里直接连自己的模型。能加技能（SKILL.md）和说明（AGENTS.md），会记住你说过的事，能上网搜、生图、连外部的 MCP 工具 |
+| [`document`](packages/document/README.md) | **长文档**：标题自动编号、题注、跟着编号变的引用、目录、改一处全文都变的样式、分页预览和 PDF、打开和存成 Word。演示站还没有装，当前情况见[设计](docs/design/2026-12-26-document.md) |
+| [`todo`](packages/todo/README.md) | **待办**：日期、重要、步骤进度、收起已完成，还能取出文档里的所有待办；Markdown 用 Obsidian Tasks 的写法 |
+| [`clipboard`](packages/clipboard/README.md) | **粘贴和复制**：认得网页、AI 对话、Word、Excel、VS Code 和手机 app 各自的写法，写成文字的 HTML 也变成内容；复制出去的表格、代码带样式 |
+| [`board`](packages/board/README.md) | **无限画布**：手写、便笺、形状、连线、文本和图片，风格类似 iOS 的无边记。作为一个块放进文档，也能单独使用（原生、React、Vue、CDN） |
+| [`loading`](packages/loading/README.md) | **加载动画**：等编辑器时光标写出两行，来了以后停到标题后面；0.3 秒内加载完就不出现。约 4 KB |
+| [`float-glass`](packages/float-glass/README.md) | **整套外观“浮岛”**：毛玻璃、细线条图标、从按钮里长出来的面板，开头那张图用的就是它。从笔记应用[鱼忘](https://github.com/yumengjh/yuwang)抽出来，也能单独用来做应用界面 |
+| [`emoji`](packages/emoji/README.md)、[`fonts`](packages/fonts/README.md) | **字体**：让各种设备上的 emoji 看起来一样；给手机用的宋体、仿宋、楷体。用到哪些字才下载哪些 |
+
+画板是一种块，浮岛是一套外观，字体只有样式；其余的都只用公开的[插件接口](packages/folio/README.md#插件)，你也可以照着写：新的块、对已有块的改动、按钮、面板、`/` 菜单项、快捷键、输入规则和文案，写在一个对象里就行。这些包都还没有发布到 npm，要从仓库的 `packages/` 里取。
+
+## 编辑和版本
+
+<table>
+<tr>
+<td width="50%" valign="top"><a href="docs/images/versions.webp"><img src="docs/images/versions.webp" alt="版本历史的双栏对比：左边是评审前，右边是当前文档，表格、文字和代码的差异逐行对齐"></a><br><b>版本对比，双栏</b>：先找出增删改移的块，再标出字词的差异，左右对齐着滚动</td>
+<td width="50%" valign="top"><a href="docs/images/versions-single.webp"><img src="docs/images/versions-single.webp" alt="版本历史的单栏对比，只留下改过的五处"></a><br><b>单栏，仅看改动</b>：没变的收起来；可以整篇、单块或逐处恢复</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/images/split-dark.webp"><img src="docs/images/split-dark.webp" alt="深色主题下的双栏对照：左边是 Markdown 源码，右边是渲染的结果"></a><br><b>源码和结果并排</b>：滚动和光标互相跟着；深色、浅色和两种外观随时换</td>
+<td width="50%" valign="top"><a href="docs/images/board.webp"><img src="docs/images/board.webp" alt="画板：便笺、流程图和手写"></a><br><b>画板</b>：在文档里插入一块无限画布，手写、便笺、形状和连线；也能单独使用</td>
+</tr>
+</table>
 
 ## 人机协同编辑
+
+编辑器的一种用法是**面向复杂文档的人机协同编辑系统**（Human-AI Collaborative Editing）：人在正文里指出哪里要改，AI 提出改动，改动按红删绿加显示在原来的位置，由人一处一处决定。没有接受之前，文档一个字都不变。装上 [`packages/agent`](packages/agent/README.md) 就有。
 
 让 AI 改一篇有表格、代码和几十个小节的文档，难的不是生成文字，而是**看清它改了什么、只留下想要的、不弄坏别的**。这里的做法是把 AI 当成提议的人，不是动手的人。
 
@@ -24,6 +106,8 @@
 ### 审查复杂的改动
 
 一次改动常常同时动了文字、表格、代码和先后次序，还可能来自几个人。每一种都用合适的方式对比，直接显示在正文里（点图看大图）：
+
+<p align="center"><a href="docs/images/review.webp"><img src="docs/images/review.webp" width="640" alt="一篇技术方案同时有两个人的提议：文字标到字，表格标到格，删掉一行，代码按行标出增删，旁边的卡片写着谁改的和为什么"></a></p>
 
 <table>
 <tr>
@@ -71,104 +155,9 @@
 
 > 图里的“假的模型”是演示站自带的，在网页里自己回答，不花钱，也不外发，点模型的名字可以换成自己的密钥。文档内容都是编的。这里的协同是**人和 AI**：几个人同时编辑同一篇的实时协作还没有，见[已知限制](#已知限制)。
 
-## 编辑和版本
-
-<table>
-<tr>
-<td width="50%" valign="top"><a href="docs/images/versions.webp"><img src="docs/images/versions.webp" alt="版本历史的双栏对比：左边是评审前，右边是当前文档，表格、文字和代码的差异逐行对齐"></a><br><b>版本对比，双栏</b>：先找出增删改移的块，再标出字词的差异，左右对齐着滚动</td>
-<td width="50%" valign="top"><a href="docs/images/versions-single.webp"><img src="docs/images/versions-single.webp" alt="版本历史的单栏对比，只留下改过的五处"></a><br><b>单栏，仅看改动</b>：没变的收起来；可以整篇、单块或逐处恢复</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><a href="docs/images/split-dark.webp"><img src="docs/images/split-dark.webp" alt="深色主题下的双栏对照：左边是 Markdown 源码，右边是渲染的结果"></a><br><b>源码和结果并排</b>：滚动和光标互相跟着；深色、浅色和两种外观随时换</td>
-<td width="50%" valign="top"><a href="docs/images/board.webp"><img src="docs/images/board.webp" alt="画板：便笺、流程图和手写"></a><br><b>画板</b>：在文档里插入一块无限画布，手写、便笺、形状和连线；也能单独使用</td>
-</tr>
-</table>
-
-## 在线演示
-
-<https://yueditor.yumg.cn/>，从 `main` 自动部署。
-
-| 路径 | 是什么 |
-| --- | --- |
-| [`/`](https://yueditor.yumg.cn/)、[`/en`](https://yueditor.yumg.cn/en) | 编辑器，中文和英文。装了 [`@yumg/yueagent`](packages/agent/README.md)：只有一排工具，左上角是大纲，右上角的星光打开对话、“⋯”里是其他所有的（视图、文件、版本历史、审阅和试用 AI、显示设置、主题、外观、语言）；选中文字点工具栏的“标记”在原处叫 AI 改。默认是在网页里自己回答的假模型，不花钱、不外发，可以换成自己的密钥。文档保存在浏览器里 |
-| [`/trial`](https://yueditor.yumg.cn/trial) | 给 AI 的标记和审阅它的改动，十一篇编的笔记，“⋯”里可以模拟 AI 接着改。只有中文，手机上也能试；笔记不保存，刷新就回到最初。首页没有链接过去 |
-| [`/trial#mark`](https://yueditor.yumg.cn/trial#mark) | 其中专门试标记和对话的一篇，同样默认是假模型。别的直接打开也是 `#` 加名字：`meeting`、`since`、`polish`、`trip`、`moves`、`house`、`rewrite`、`code`、`two`、`long` |
-| [`/board`](https://yueditor.yumg.cn/board) | 单独使用的画板；`?lang=en` 是英文 |
-| [`/render`](https://yueditor.yumg.cn/render) | 只读渲染器，没有编辑器的代码；参数写在 `src/routes/render.tsx` 开头 |
-| `/health` | 服务是否活着，返回 `{"status":"ok"}`，给测试和监控用 |
-
-首页的参数：`?bench=100000` 载入一篇 10 万块的生成文档，不读写自己的文档，也不装 AI；`?readOnly=1` 只读；`?header=1` 显示编辑器自带的顶栏，不用首页的“⋯”（测试用）。`?skin=float-glass` 或 `?skin=default` 临时换外观，`/board`、`/render` 也认；`/trial` 固定用浮岛。
-
-## 仓库里有什么
-
-仓库分为这几部分：
-
-- **`packages/folio/`**：编辑器本身，以 [`@yumg/yueditor`](https://www.npmjs.com/package/@yumg/yueditor) 发布到 npm，不依赖 TanStack、i18next 或 Tailwind。它提供原生挂载 API `createEditor()`、React 组件 `<FolioEditor />`、不含 UI 的核心 `@yumg/yueditor/core`，不依赖 React 的模块化入口 `@yumg/yueditor/modular`，以及只读渲染器 `@yumg/yueditor/render`（另有 `render-react`、`render-vue`、`render-server`）。用法、配置项和自定义方式见 [packages/folio/README.md](packages/folio/README.md)。
-- **`packages/server/`**：文档服务核心 `@yumg/yueditor-server`，给编辑器提供增量同步、冲突检测、服务端版本与恢复。它不是一个后端应用，而是一组嵌进宿主后端的函数：Web 标准的 `Request → Response` 处理器，可挂到 Hono、Express 等框架上，存储可用内存、SQLite（`node:sqlite`）或 PostgreSQL，鉴权由宿主决定。接入方式见 [packages/server/README.md](packages/server/README.md)。
-- **`packages/server-rs/`**：同一个文档服务核心的 Rust 实现 `yueditor-server`（尚未发布到 crates.io），协议和 SQLite 的表与上面相同，给 Rust 后端和内存小的服务器用。路由接在 axum 上，也可以不用 axum；还能存大文件（服务器的目录或 S3），端到端加密的同步要用它；还没有服务端版本和 PostgreSQL。见 [packages/server-rs/README.md](packages/server-rs/README.md)。
-- **`packages/mcp-rs/`**：让 AI agent 通过 MCP 读文档的 Rust 包 `yueditor-mcp`（尚未发布到 crates.io），和上面的服务核心一起嵌进后端，每把密钥有自己的权限，文档加密时也能用。能读、能提出改动等人接受，也能用你的说明、记忆和技能。见 [packages/mcp-rs/README.md](packages/mcp-rs/README.md) 和[设计](docs/design/2026-12-25-mcp.md)。
-- **`packages/board/`**：无限画布画板 `@yumg/yueboard`（尚未发布到 npm），风格类似 iOS 的无边记：手写、便笺、形状、连线、文本和图片。零依赖，可以单独使用（原生、React、Vue、CDN），也可以作为一个块放进编辑器。用法见 [packages/board/README.md](packages/board/README.md)。
-- **`packages/todo/`**：待办插件 `@yumg/yuetodo`（尚未发布到 npm），给编辑器的待办加上日期、重要、步骤进度和收起已完成，还能从文档里取出所有待办。零依赖，只用公开的插件接口。见 [packages/todo/README.md](packages/todo/README.md)。
-- **`packages/clipboard/`**：剪贴板插件 `@yumg/yueclipboard`（尚未发布到 npm），粘贴时认得网页、AI 对话、办公软件和手机各自的写法，把写成文字的 HTML 变成内容；复制出去的表格、代码带样式。零依赖，只用公开的插件接口，演示站已经装上。见 [packages/clipboard/README.md](packages/clipboard/README.md) 和[设计](docs/design/2026-12-27-clipboard.md)。
-- **`packages/loading/`**：加载动画插件 `@yumg/yueloading`（尚未发布到 npm），编辑器还没来时一个光标写出两行，来了以后停到标题后面闪几下。颜色和落点能换，约 4 KB，能在编辑器的代码到之前开始；不装就和原来一样。演示站首页已经装上。见 [packages/loading/README.md](packages/loading/README.md) 和[设计](docs/design/2026-12-27-loading.md)。
-- **`packages/document/`**：文档插件 `@yumg/yuedoc`（尚未发布到 npm），用来写长文档：标题自动编号、题注、跟着编号变的交叉引用、目录，改一处全文都变的样式，分页预览和 PDF，打开和存成 Word。零依赖，只用公开的插件接口；演示站还没有装，当前情况见[设计](docs/design/2026-12-26-document.md)。见 [packages/document/README.md](packages/document/README.md)。
-- **`packages/fonts/`**：`@yumg/yuedoc-fonts`（尚未发布到 npm），宋体、仿宋、楷体的开源网页字体，给没有这些字体的手机用，按用到的字下载。见 [packages/fonts/README.md](packages/fonts/README.md)。
-- **`packages/agent/`**：编辑器里的 AI `@yumg/yueagent`（尚未发布到 npm）。**标记**：在正文里指出哪里要改、附一句话，跟着正文走，不写进文档。**对话**：在正文右边问这一篇，或让它改，也可以在标记的卡片里直接叫它改、几处同时做；改动进审阅，由人接受；在网页里直接连自己的模型，不经过服务器。能加技能（SKILL.md）和说明（AGENTS.md），会记住你说过的事、自己整理，能上网搜、生图、连外部的 MCP 工具。只用公开的插件接口。见 [packages/agent/README.md](packages/agent/README.md)。
-- **`packages/float-glass/`**：主题包“浮岛” `@yumg/float-glass`（尚未发布到 npm），从笔记应用[鱼忘](https://github.com/yumengjh/yuwang)抽出来的整套界面：毛玻璃浮岛、细线条图标、从按钮里长出来的面板。给编辑器换外观，也能单独用来做应用界面（CSS、图标、React 组件）。见 [packages/float-glass/README.md](packages/float-glass/README.md)。
-- **`packages/emoji/`**：可选的安卓 emoji 字体 `@yumg/yueditor-emoji`（尚未发布到 npm），让各种设备上的 emoji 看起来一样，用到哪些才下载哪些。见 [packages/emoji/README.md](packages/emoji/README.md)。
-- **`src/`**：基于 TanStack Start 模板的演示站。它像普通项目一样通过 `@folio/editor/react` 引入编辑器（`src/components/EditorPage.tsx`；`@folio/editor` 是指向 `packages/folio/src` 的别名），并负责路由、SEO、页面主题和语言切换。中文站点在 `/`，英文站点在 `/en`；文档自动保存在浏览器的 IndexedDB。`/board` 是单独使用的画板（`src/routes/board.tsx`），编辑器的 `/` 菜单里也有画板。整站有两种外观：浮岛和编辑器自带的，首页在右上角“⋯”里的“外观”切换，别的页面是调色板按钮，选择记在浏览器里（`src/lib/skin.ts`，第一次打开用哪种是里面的 `FIRST_SKIN`）；网址加 `?skin=float-glass` 或 `?skin=default` 可以临时指定。
-
-编辑器不使用组件库，图标全部为内联 SVG，样式完全隔离（类名带 `fo-` 前缀）。
-
-## 亮点
-
-- **开箱即用**：一行 `createEditor(el)` 或一个 `<FolioEditor />` 就是完整的编辑器。工具栏、斜杠菜单、四种视图模式、大纲、查找、撤销、IndexedDB 自动保存和版本历史默认都已就绪，不需要先拼装插件。原生 JS、React、Vue 三种接入方式用同一套配置。
-- **支持 CDN 引入**：普通 `<script>` 可以直接加载完整编辑器、只读渲染器或模块化底座，通过 `window.Folio` 使用。CDN 版不分包，适合没有构建步骤的页面；有构建工具时推荐用 ESM，按需下载并共用宿主的 React。见 [CDN 引入](packages/folio/README.md#cdn-引入)。
-- **接口不绑定框架，但完整编辑器带着 React 运行时**：`createEditor()` 是普通函数，原生页面、Vue 都能直接用，宿主不用写 React。完整界面需要 React（约 60 KB gzip），ESM 版通过 `react`、`react-dom` peer 依赖接入，可复用宿主的 React。页面里完全不能有 React 时，用模块化入口或只读渲染器。见[关于 React 运行时](packages/folio/README.md#关于-react-运行时)。
-- **按需配置**：顶栏、工具栏的每个按钮、拖动手柄、浮动工具栏、斜杠菜单、Markdown 快捷输入、状态栏、版本历史都能单独开关。工具栏按钮可以重排和自定义，`layout: "compact"` 直接变成评论框大小的输入框，主题和语言可以运行中切换。
-- **复杂能力不强迫使用**：版本历史、多设备同步、超大文档的虚拟滚动都是可选的，不打开就不加载、不占空间。同步的客户端在单独的子路径 `@yumg/yueditor/sync`，服务端是可以嵌进任意后端的一组函数，而不是必须部署的服务。不想要 React 时有约 2 KB 的模块化入口，只需要显示文档时有不带编辑功能的只读渲染器。
-- **功能模块按需懒加载**：ESM 版的版本历史、虚拟滚动、源码与双栏视图、CodeMirror、分段预览、查找面板、表情面板、键盘工具栏都拆成单独的文件，第一次用到时才下载，完整编辑器首次下载约 195 KB（gzip，不含 React）。鼠标移到模式按钮上或浏览器空闲时提前下载，下载完的部分同步渲染，切换时不闪加载提示。网络慢时显示提示，下载失败可以重试，其余部分照常可用。触发阈值、提前下载时机和视口外渲染范围都能配置。
-- **为超大文档设计**：10 万块（约 500 万字）的文档 0.6 秒打开，按键到下一帧 p95 约 5 ms，滚动 60 fps。所见即所得、源码、双栏、预览四种模式在这个规模下都能流畅编辑和滚动，全文查找覆盖没有渲染出来的块。
-- **只读渲染器**：`@yumg/yueditor/render`、`render-react`、`render-vue` 只负责显示文档，点图片可以全屏缩放和翻看，原生入口首次下载约 31 KB。长文档只把视口附近的段放进页面，10 万块首屏约 90 ms。`render-server` 在服务端同步生成 HTML，浏览器端直接接管，不重新渲染。正文样式可以单独引入 `render.css`（约 7 KB）。
-- **块级版本历史**：版本按块内容去重，只多存变化的块。对比先找出增删改移的块，再在块内标出字词差异，可以整篇或单块恢复。
-- **人机协同编辑**：在正文里指出哪里要改，AI 的改动显示在原处，由人决定，几处可以同时做。见[上面](#人机协同编辑)。
-- **在正文里审阅改动**：AI 或别人提议的改动按块显示在正文里，红删绿加，一处一处接受或拒绝；没接受之前不进文档，等的时候可以照常写。历史版本也能这样逐处恢复。
-- **安全默认值**：生成 HTML 时转义文字，内置块的属性先校验再输出，链接和图片地址过滤 `javascript:` 等协议，包括夹带空白和控制字符的写法。
-- **边界有测试守着**：`e2e/chunks.spec.ts` 检查每个懒加载部分都不在首次下载里，`e2e/lazy-loading.spec.ts` 模拟慢网和下载失败，`pnpm bench` 跟踪 1 千到 10 万块的打开、输入、滚动和内存。
-
-## 按需接入
-
-嵌入评论区、公告编辑这类场景时，一般用完整编辑器按场景配置：顶栏、工具栏按钮、左侧拖动手柄、选中文字浮动工具栏、斜杠菜单、Markdown 快捷输入、状态栏、版本历史都能单独开关，`layout: "compact"` 给出输入框样式，见[按场景开关功能](packages/folio/README.md#按场景开关功能)。主题和语言都能运行中切换，见[主题与语言](packages/folio/README.md#主题与语言)。
-
-较重的部分（版本历史、虚拟滚动、源码与双栏视图、查找面板）拆成单独的文件，按需下载。网络慢时显示加载提示，下载失败可以重试，编辑器其余部分照常可用。虚拟化的启用阈值、提前下载时机和视口外渲染范围可配置，见[分包与按需加载](packages/folio/README.md#分包与按需加载)。维护者看[分包、按需加载与加载失败的处理](docs/design/2026-12-10-code-splitting.md)。
-
-页面里完全不能有 React、只需要基础格式时，用另一套[模块化入口](packages/folio/README.md#模块化入口)：基于 contentEditable 的最小编辑器，功能按子路径单独导入。
-
-接入前建议看一遍包文档的[注意事项](packages/folio/README.md#注意事项)：样式导入、整目录部署、服务端渲染、受控主题、`storageKey` 唯一、图片上传和服务端清洗。
-
-需要多设备同步时，编辑器的 `sync` 选项接上服务核心（客户端在 `@yumg/yueditor/sync` 子路径，不同步的页面不下载）：只推送改过的块，只拉取别人改过的块，断网照常编辑、恢复后补推，两边改了同一块时默认两个版本都保留；传 `versions: true` 后版本历史也存在服务端。见包文档的[同步到服务端](packages/folio/README.md#同步到服务端)和[服务核心设计](docs/design/2026-12-10-server-core.md)。笔记这类应用要把所有文档都同步到每台设备时，用同一个子路径里的 `createLibrarySync`，不需要打开编辑器，见[同步整个应用](packages/folio/README.md#同步整个应用)。内容可以先在设备上加密，服务端看不到，版本历史也能加密同步，见[端到端加密](packages/folio/README.md#端到端加密)；这时服务端要用 Rust 版。
-
-原生 JavaScript、Vue、React 三种接入方式的完整示例（评论区、公告编辑、文档编辑与按需加载记录、主题和语言切换）在相邻的演示项目 `yueditor-examples` 里；同一项目的 `server/` 是 Hono + SQLite 参考服务，`sync.html` 用两个编辑器模拟两台设备演示同步、冲突和服务端版本。
-
-## 快速开始
-
-```bash
-corepack enable          # 或 npx pnpm@11.10.0
-pnpm install --frozen-lockfile
-cp .env.example .env
-pnpm dev                 # http://localhost:3000
-```
-
-`pnpm-workspace.yaml` 中设置了 `nodeLinker: hoisted` 与 `packageImportMethod: copy`，因为在虚拟机共享目录上 pnpm 默认的符号链接 / 硬链接安装会报 `EIO`。如果项目放在普通磁盘上，可以删除这两行。
-
-两样会让演示站部署失败、而本机看不出来的事，都是 pnpm 11 的安装检查：
-
-- **不装发布不到一天的包。** 锁文件里有这样的包，安装就报 `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION`。本机刚装过的会记着检查结果，不再报。不要关掉这个检查，用早一点的版本，或等满一天。
-- **没有表过态的安装脚本会报错退出**（`ERR_PNPM_IGNORED_BUILDS`）。在 `pnpm-workspace.yaml` 的 `allowBuilds` 里写明 `true` 或 `false`；`protobufjs` 的脚本只看版本号，写的是 `false`。
-
-加了依赖，推送之前在一份干净的克隆里用新的缓存试一次：`CI=1 pnpm install --frozen-lockfile --cache-dir <空目录>`，再 `CI=1 VERCEL=1 pnpm build`。
-
 ## 功能
+
+编辑器自带的功能。插件加上的见[插件](#插件)。
 
 | 类别 | 内容 |
 | --- | --- |
@@ -187,17 +176,51 @@ pnpm dev                 # http://localhost:3000
 | 图片与附件 | 粘贴、拖入、选择文件或填自己的地址，可一次多个；存放方式由宿主的 `uploadImage` / `uploadFile` 决定，显示上传状态，失败可重试；图片可拖四角或双指调大小，可对齐、写替代文字、更换、裁剪、旋转和翻转；看大图时可以缩放、左右翻看，工具栏可配置；存进文档的大图先压缩 |
 | 表情 | 工具栏或 `/` 菜单打开，中英文搜索、最近使用，可换成自己的列表，也可以统一用安卓的样式（`emojiFont`），读者在“显示设置”里能换回系统的 |
 | 贴纸（可选） | 接上自己的贴纸包（`stickers`）后，表情面板里多出“贴纸”：独占一行，或自由摆放在文字上面、下面，可缩放、旋转、翻转；添加时可以裁剪、抠图、压缩，GIF 保留动画；自动抠图可以接系统能力或自己的服务（`cutout`） |
-| 待办（可选） | 装上待办插件后，待办可以设日期、标重要、看步骤进度，收起已完成的；Markdown 用 Obsidian Tasks 的写法 |
-| 插件 | 一个对象里写好新的块、对已有块的改动、按钮、面板、`/` 菜单项、快捷键、输入规则和文案，交给 `plugins` 选项 |
 | 剪贴板 | 选中块复制为 Markdown + HTML，全文可以带格式复制或复制成 Markdown，`http` 页面也能用；粘贴 HTML、Markdown 和多行文字时变成对应的块；粘贴图片和其他文件；粘贴链接到选区即生成链接；表格粘进单元格会往右往下填 |
-| 剪贴板插件（可选） | 装上后，从网页、AI 对话（ChatGPT、Claude 等）、Word、Excel、VS Code 和手机 app 粘贴，各家的写法都认，代码块带语言，识别 `•` 列表和制表符表格；写成文字的 HTML（`<p>…</p>`）变成内容，网页源码变成代码块；复制到 Word、邮件里的表格有框线。见 [packages/clipboard/README.md](packages/clipboard/README.md) |
-| 加载动画（可选） | 装上后，等编辑器时光标写出两行，加载完停到标题后面；0.3 秒内加载完就不出现。AI 助手的窗口第一次打开时有另一个，在助手自己的包里，可以关。见 [packages/loading/README.md](packages/loading/README.md) |
 | 审阅改动 | `editor.review.show()` 把提议的改动显示在正文里：文字和单元格红删绿加，代码按行，图片新旧并排；接受是一个撤销步骤，撤销后重新询问；原文后来改过时自动合并，合不了的单独处理 |
-| AI 助手（可选） | 装上后可以在正文里做标记、在卡片里直接叫它改，或在右边对话；用自己的模型和密钥，网页直接连；改动全部进审阅。见 [packages/agent/README.md](packages/agent/README.md) |
-| 按需加载 | 版本历史、审阅改动、虚拟滚动、源码与双栏视图、查找面板、表情面板、制作贴纸的页面第一次用到时才下载，键盘工具栏只在触屏设备上下载，首次下载约 195 KB（gzip，不含 React）；下载慢时显示提示，失败可以重试；服务端渲染时只输出占位 |
 | 其他 | 自动保存（IndexedDB，每个块一条记录，只写改动的块）、撤销 / 重做（连续输入合并为一步）、大纲、字数 / 字符 / 阅读时间统计、专注模式、打字机滚动、宽屏、衬线字体、导入 `.md`（支持拖入）、导出 Markdown / HTML |
 
 完整快捷键：编辑器内按 `Ctrl/⌘ + /`。
+
+## 接入的细节
+
+- **框架和 React**：`createEditor()` 是普通函数，React 用 `<FolioEditor />`，三种接入方式用同一套配置，宿主不用写 React。但完整界面运行时需要 React（约 60 KB gzip），ESM 版通过 `react`、`react-dom` peer 依赖接入，可复用宿主的。见[关于 React 运行时](packages/folio/README.md#关于-react-运行时)。
+- **完全不能有 React 时**：只需要基础格式，用[模块化入口](packages/folio/README.md#模块化入口)，一个约 2 KB、基于 contentEditable 的最小编辑器，功能按子路径单独导入；只需要显示，用只读渲染器。
+- **支持 CDN 引入**：普通 `<script>` 可以直接加载完整编辑器、只读渲染器或模块化底座，通过 `window.Folio` 使用。CDN 版不分包，适合没有构建步骤的页面；有构建工具时推荐用 ESM，按需下载并共用宿主的 React。见 [CDN 引入](packages/folio/README.md#cdn-引入)。
+- **开关功能**：顶栏、工具栏的每个按钮、拖动手柄、浮动工具栏、斜杠菜单、Markdown 快捷输入、状态栏、版本历史都能单独开关，工具栏按钮可以重排和自定义，`layout: "compact"` 变成评论框大小的输入框，见[按场景开关功能](packages/folio/README.md#按场景开关功能)。主题和语言可以运行中切换，见[主题与语言](packages/folio/README.md#主题与语言)。
+- **按需下载**：ESM 版的版本历史、审阅改动、虚拟滚动、源码与双栏视图、CodeMirror、分段预览、查找面板、表情面板、制作贴纸的页面都是单独的文件，第一次用到才下载，键盘工具栏只在触屏设备上下载。鼠标移到模式按钮上或浏览器空闲时提前下载，切换时不闪加载提示；网络慢时显示提示，下载失败可以重试，其余部分照常可用；服务端渲染时只输出占位。启用阈值、提前下载的时机和视口外的渲染范围都能配置，见[分包与按需加载](packages/folio/README.md#分包与按需加载)。
+- **只读渲染器**：`@yumg/yueditor/render`、`render-react`、`render-vue` 只负责显示文档，点图片可以全屏缩放和翻看，原生入口首次下载约 31 KB。长文档只把视口附近的段放进页面，10 万块首屏约 90 ms。`render-server` 在服务端同步生成 HTML，浏览器端直接接管，不重新渲染。正文样式可以单独引入 `render.css`（约 7 KB）。
+- **同步**：编辑器的 `sync` 选项接上服务核心（客户端在 `@yumg/yueditor/sync` 子路径，不同步的页面不下载）：只推送改过的块，只拉取别人改过的块，断网照常编辑、恢复后补推，两边改了同一块时默认两个版本都保留；传 `versions: true` 后版本历史也存在服务端。见包文档的[同步到服务端](packages/folio/README.md#同步到服务端)和[服务核心设计](docs/design/2026-12-10-server-core.md)。笔记这类应用要把所有文档都同步到每台设备时，用同一个子路径里的 `createLibrarySync`，不需要打开编辑器，见[同步整个应用](packages/folio/README.md#同步整个应用)。内容可以先在设备上加密，服务端看不到，版本历史也能加密同步，见[端到端加密](packages/folio/README.md#端到端加密)；这时服务端要用 Rust 版。
+- **安全默认值**：生成 HTML 时转义文字，内置块的属性先校验再输出，链接和图片地址过滤 `javascript:` 等协议，包括夹带空白和控制字符的写法。
+
+接入前建议看一遍包文档的[注意事项](packages/folio/README.md#注意事项)：样式导入、整目录部署、服务端渲染、受控主题、`storageKey` 唯一、图片上传和服务端清洗。
+
+原生 JavaScript、Vue、React 三种接入方式的完整示例（评论区、公告编辑、文档编辑与按需加载记录、主题和语言切换）在相邻的演示项目 `yueditor-examples` 里；同一项目的 `server/` 是 Hono + SQLite 参考服务，`sync.html` 用两个编辑器模拟两台设备演示同步、冲突和服务端版本。
+
+## 演示站的其他页面
+
+| 路径 | 是什么 |
+| --- | --- |
+| [`/`](https://yueditor.yumg.cn/)、[`/en`](https://yueditor.yumg.cn/en) | 首页，中文和英文，见[在线体验](#在线体验)。装了 AI、待办、剪贴板、加载动画、画板和浮岛 |
+| [`/trial`](https://yueditor.yumg.cn/trial) | 给 AI 的标记和审阅它的改动，十一篇编的笔记，“⋯”里可以模拟 AI 接着改。只有中文，手机上也能试；笔记不保存，刷新就回到最初。首页没有链接过去 |
+| [`/trial#mark`](https://yueditor.yumg.cn/trial#mark) | 其中专门试标记和对话的一篇，同样默认是假模型。别的直接打开也是 `#` 加名字：`meeting`、`since`、`polish`、`trip`、`moves`、`house`、`rewrite`、`code`、`two`、`long` |
+| [`/board`](https://yueditor.yumg.cn/board) | 单独使用的画板；`?lang=en` 是英文 |
+| [`/render`](https://yueditor.yumg.cn/render) | 只读渲染器，没有编辑器的代码；参数写在 `src/routes/render.tsx` 开头 |
+| `/health` | 服务是否活着，返回 `{"status":"ok"}`，给测试和监控用 |
+
+首页的参数：`?bench=100000` 载入一篇 10 万块的生成文档，不读写自己的文档，也不装 AI；`?readOnly=1` 只读；`?header=1` 显示编辑器自带的顶栏，不用首页的“⋯”（测试用）。`?skin=float-glass` 或 `?skin=default` 临时换外观，`/board`、`/render` 也认；`/trial` 固定用浮岛。
+
+## 仓库里有什么
+
+插件、外观和字体的包见[插件](#插件)，其余是：
+
+- **`packages/folio/`**：编辑器本身，以 [`@yumg/yueditor`](https://www.npmjs.com/package/@yumg/yueditor) 发布到 npm，不依赖 TanStack、i18next 或 Tailwind。它提供原生挂载 API `createEditor()`、React 组件 `<FolioEditor />`、不含 UI 的核心 `@yumg/yueditor/core`，不依赖 React 的模块化入口 `@yumg/yueditor/modular`，以及只读渲染器 `@yumg/yueditor/render`（另有 `render-react`、`render-vue`、`render-server`）。用法、配置项和自定义方式见 [packages/folio/README.md](packages/folio/README.md)。
+- **`packages/server/`**：文档服务核心 `@yumg/yueditor-server`，给编辑器提供增量同步、冲突检测、服务端版本与恢复。它不是一个后端应用，而是一组嵌进宿主后端的函数：Web 标准的 `Request → Response` 处理器，可挂到 Hono、Express 等框架上，存储可用内存、SQLite（`node:sqlite`）或 PostgreSQL，鉴权由宿主决定。接入方式见 [packages/server/README.md](packages/server/README.md)。
+- **`packages/server-rs/`**：同一个文档服务核心的 Rust 实现 `yueditor-server`（尚未发布到 crates.io），协议和 SQLite 的表与上面相同，给 Rust 后端和内存小的服务器用。路由接在 axum 上，也可以不用 axum；还能存大文件（服务器的目录或 S3），端到端加密的同步要用它；还没有服务端版本和 PostgreSQL。见 [packages/server-rs/README.md](packages/server-rs/README.md)。
+- **`packages/mcp-rs/`**：让 AI agent 通过 MCP 读文档的 Rust 包 `yueditor-mcp`（尚未发布到 crates.io），和上面的服务核心一起嵌进后端，每把密钥有自己的权限，文档加密时也能用。能读、能提出改动等人接受，也能用你的说明、记忆和技能。见 [packages/mcp-rs/README.md](packages/mcp-rs/README.md) 和[设计](docs/design/2026-12-25-mcp.md)。
+- **`src/`**：基于 TanStack Start 模板的演示站。它像普通项目一样通过 `@folio/editor/react` 引入编辑器（`src/components/EditorPage.tsx`；`@folio/editor` 是指向 `packages/folio/src` 的别名），并负责路由、SEO、页面主题和语言切换。中文站点在 `/`，英文站点在 `/en`；文档自动保存在浏览器的 IndexedDB。`/board` 是单独使用的画板（`src/routes/board.tsx`），编辑器的 `/` 菜单里也有画板。整站有两种外观：浮岛和编辑器自带的，首页在右上角“⋯”里的“外观”切换，别的页面是调色板按钮，选择记在浏览器里（`src/lib/skin.ts`，第一次打开用哪种是里面的 `FIRST_SKIN`）；网址加 `?skin=float-glass` 或 `?skin=default` 可以临时指定。
+
+编辑器不使用组件库，图标全部为内联 SVG，样式完全隔离（类名带 `fo-` 前缀）。
 
 ## 架构
 
@@ -353,6 +376,17 @@ createEditor(el, { plugins: [todoPlugin()] });
 
 视图也可以是 React 组件；不提供 `toMarkdown` 时，块以 ```` ```block:<type> ```` 加 JSON 的形式无损保存在 Markdown 中。接口的完整说明见[包文档的“插件”](packages/folio/README.md#插件)。
 
+## 在本地运行
+
+```bash
+corepack enable          # 或 npx pnpm@11.10.0
+pnpm install --frozen-lockfile
+cp .env.example .env
+pnpm dev                 # http://localhost:3000
+```
+
+`pnpm-workspace.yaml` 中设置了 `nodeLinker: hoisted` 与 `packageImportMethod: copy`，因为在虚拟机共享目录上 pnpm 默认的符号链接 / 硬链接安装会报 `EIO`。如果项目放在普通磁盘上，可以删除这两行。
+
 ## 命令
 
 | 命令 | 作用 |
@@ -388,9 +422,20 @@ createEditor(el, { plugins: [todoPlugin()] });
 
 测量方法和完整数据见 [docs/design/perf-baseline.md](docs/design/perf-baseline.md)。
 
+所见即所得、源码、双栏、预览四种模式在这个规模下都能流畅编辑和滚动，全文查找也覆盖没有渲染出来的块。
+
+**边界有测试守着**：`e2e/chunks.spec.ts` 检查每个懒加载部分都不在首次下载里，`e2e/lazy-loading.spec.ts` 模拟慢网和下载失败，`pnpm bench` 跟踪 1 千到 10 万块的打开、输入、滚动和内存。
+
 ## 部署
 
 网站由 Vercel 从 `main` 部署，不再通过 GitHub Pages 自动发布。推送到 `main` 不再自动跑 CI，检查在本地跑；需要时在 GitHub 的 Actions 页面手动运行 CI，提 Pull Request 时仍会自动运行。从 `main` 打与包版本一致的 `v*` tag 会通过 npm Trusted Publishing 发包。
+
+两样会让演示站部署失败、而本机看不出来的事，都是 pnpm 11 的安装检查：
+
+- **不装发布不到一天的包。** 锁文件里有这样的包，安装就报 `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION`。本机刚装过的会记着检查结果，不再报。不要关掉这个检查，用早一点的版本，或等满一天。
+- **没有表过态的安装脚本会报错退出**（`ERR_PNPM_IGNORED_BUILDS`）。在 `pnpm-workspace.yaml` 的 `allowBuilds` 里写明 `true` 或 `false`；`protobufjs` 的脚本只看版本号，写的是 `false`。
+
+加了依赖，推送之前在一份干净的克隆里用新的缓存试一次：`CI=1 pnpm install --frozen-lockfile --cache-dir <空目录>`，再 `CI=1 VERCEL=1 pnpm build`。
 
 ## 设计文档
 
