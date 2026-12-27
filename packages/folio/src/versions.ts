@@ -2,8 +2,8 @@
  * React-free version and hashing helpers shared by the editor and the
  * document server (`@yumg/yueditor-server`): block canonicalization and
  * hashing, content-addressed manifests, the version store and its retention
- * rules. Runs anywhere `crypto.subtle` exists (browsers, Node 20+, Bun, Deno,
- * Workers).
+ * rules. Runs in browsers, Node 20+, Bun, Deno and Workers; without
+ * `crypto.subtle` it hashes by itself.
  */
 export type { Block, BlockProps, Marks, Run } from "./model/types";
 export type { AutoVersionTrigger } from "./versions/autoPolicy";

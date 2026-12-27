@@ -1,5 +1,6 @@
 import { normalize } from "../model/inline";
 import type { Block, Run } from "../model/types";
+import { sha256 } from "./sha256";
 
 export type CanonicalBlock = Omit<Block, "id">;
 
@@ -70,10 +71,13 @@ const HEX = "0123456789abcdef";
 
 /** Return the first 128 bits of the UTF-8 SHA-256 digest as lowercase hex. */
 export async function hash128(text: string): Promise<string> {
-	const digest = await crypto.subtle.digest("SHA-256", encoder.encode(text));
-	const bytes = new Uint8Array(digest, 0, 16);
+	const data = encoder.encode(text);
+	const digest = globalThis.crypto?.subtle
+		? new Uint8Array(await crypto.subtle.digest("SHA-256", data))
+		: sha256(data);
 	let hex = "";
-	for (const byte of bytes) hex += HEX[byte >>> 4] + HEX[byte & 15];
+	for (const byte of digest.subarray(0, 16))
+		hex += HEX[byte >>> 4] + HEX[byte & 15];
 	return hex;
 }
 

@@ -20,7 +20,7 @@ async function open(
 	page: Page,
 	value: string,
 	options = "{}",
-	// Versions are hashed, which browsers only do on a secure page.
+	// Some of what browsers have is only there on a secure page.
 	origin = "http://folio.test",
 ) {
 	await page.addInitScript(() => {
@@ -1685,12 +1685,17 @@ test("a host's own button opens find, without shortcuts", async ({ page }) => {
 });
 
 /** The history of a short document, with versions of these names. */
-async function openVersions(page: Page, names: string[], more = "") {
+async function openVersions(
+	page: Page,
+	names: string[],
+	more = "",
+	origin = "https://folio.test",
+) {
 	await open(
 		page,
 		"第一段",
 		`{ versions: { onOpen: (back) => { window.back = back; }, onClose: () => { window.back = null; } }, ${more} }`,
-		"https://folio.test",
+		origin,
 	);
 	for (const [i, name] of names.entries())
 		await page.evaluate(
@@ -1706,6 +1711,13 @@ async function openVersions(page: Page, names: string[], more = "") {
 	await expect(page.locator(".fo-versions-page.is-list")).toBeVisible();
 }
 const back = (page: Page) => run(page, (w) => w.back()) as Promise<boolean>;
+
+test("versions are kept on a page without https", async ({ page }) => {
+	await openVersions(page, ["甲", "乙"], "", "http://folio.test");
+	expect(await page.evaluate(() => typeof crypto.subtle)).toBe("undefined");
+	await expect(page.locator(".fo-versions-pick", { hasText: "甲" })).toBeVisible();
+	await expect(page.locator(".fo-versions-pick", { hasText: "乙" })).toBeVisible();
+});
 
 test("version history: every step back closes one thing, and the history last", async ({
 	page,
