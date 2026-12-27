@@ -4,7 +4,7 @@ import { devtools } from "@tanstack/devtools-vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import { nitro } from "nitro/vite";
-import { defineConfig } from "vite";
+import { build, defineConfig, type Plugin } from "vite";
 import { getSecurityHeaders } from "./src/lib/security.ts";
 
 const folio = (file: string) =>
@@ -16,6 +16,38 @@ const floatGlass = (file: string) =>
 // pages into .output/public under that base path.
 const pagesBase = process.env.FOLIO_PAGES_BASE;
 const basepath = pagesBase?.replace(/\/+$/, "") || undefined;
+
+/**
+ * `virtual:early`: src/components/early.ts and what it uses as one script, for
+ * the server to write into the page. The browser gets it that way only.
+ */
+function earlyScript(): Plugin {
+	const id = "\0virtual:early";
+	const entry = fileURLToPath(
+		new URL("./src/components/early.ts", import.meta.url),
+	);
+	return {
+		name: "early-script",
+		resolveId: (source) => (source === "virtual:early" ? id : undefined),
+		async load(asked) {
+			if (asked !== id) return;
+			if (this.environment.name === "client") return 'export default "";';
+			const made = await build({
+				configFile: false,
+				logLevel: "warn",
+				build: {
+					write: false,
+					lib: { entry, formats: ["iife"], name: "early" },
+				},
+			});
+			const [result] = Array.isArray(made) ? made : [made];
+			if (!("output" in result)) throw new Error("Nothing was built");
+			// It must not end the element that it is in.
+			const code = result.output[0].code.replace(/<\/(script)/gi, "<\\/$1");
+			return `export default ${JSON.stringify(code)};`;
+		},
+	};
+}
 
 const config = defineConfig(({ mode }) => ({
 	base: pagesBase ?? "/",
@@ -42,6 +74,7 @@ const config = defineConfig(({ mode }) => ({
 		],
 	},
 	plugins: [
+		earlyScript(),
 		devtools(),
 		nitro({
 			serverDir: "server",

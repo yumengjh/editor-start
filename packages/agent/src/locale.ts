@@ -531,6 +531,7 @@ export const messages = {
 			},
 			chat: {
 				title: "Conversation",
+				loading: "Loading the assistant…",
 				you: "You",
 				say: "Say something",
 				place: "Ask, or say what to change",
@@ -1306,6 +1307,7 @@ export const messages = {
 			},
 			chat: {
 				title: "对话",
+				loading: "正在加载助手…",
 				you: "你",
 				say: "说点什么",
 				place: "问一句，或说怎么改",

@@ -316,6 +316,17 @@ export interface CopiedData {
 	html: string;
 }
 
+/** What a plugin shows while the editor is not there yet: `FolioPlugin.loading`. */
+export interface LoadingView {
+	/**
+	 * The editor is there, and the element is gone. What is to go on over the
+	 * editor for a moment has a place of its own in the page.
+	 */
+	ready?(editor: FolioAPI): void;
+	/** It is over, at the latest: the editor was taken away. May come twice. */
+	destroy?(): void;
+}
+
 /** Return false to let the key do what it does otherwise. */
 export type KeyCommand = (
 	editor: FolioAPI,
@@ -405,6 +416,17 @@ export interface FolioPlugin {
 		blocks: readonly Block[],
 		editor: FolioAPI,
 	): CopiedData;
+	/**
+	 * Fills the place of the editor until that is there, instead of the words
+	 * "Loading the editor…" or the host's `fallback`: in the browser, when it
+	 * takes longer than 0.3 s. `label` says the same in words, and is there for
+	 * screen readers already. Null leaves it to the next plugin, and at last to
+	 * the words. While the editor's own code is fetched there are no plugins.
+	 */
+	loading?(
+		element: HTMLElement,
+		context: { label: string },
+	): LoadingView | null | undefined;
 	/** After every change of the document. */
 	onChange?(change: EditorChange, editor: FolioAPI): void;
 	/** Once for each editor, before it is first seen. Return how to clean up. */

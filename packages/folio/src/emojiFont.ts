@@ -26,6 +26,11 @@ export function emojiFontStyle(font: string | undefined): string {
 export function applyEmojiFont(element: HTMLElement, font?: string) {
 	const list = fontList(font);
 	if (list) {
+		// The device's own, for titles until a file is there (render.css). Firefox
+		// does not begin with a font while it waits for one before it in the list.
+		void document.fonts
+			?.load(`1em "${ANDROID_EMOJI} Large"`, "😀")
+			.catch(() => {});
 		element.setAttribute("data-emoji-font", "");
 		element.style.setProperty("--fo-emoji-font", list);
 	} else {

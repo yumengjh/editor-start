@@ -1,8 +1,92 @@
 # Folio
 
-基于块的 Markdown 富文本编辑器，面向超大文档：10 万块（约 500 万字）的文档 0.6 秒打开，输入和滚动都不卡。带版本历史与双栏对比，支持跨块选区。数据默认保存在浏览器里，也可以接入可嵌入任意后端的文档服务核心，在多台设备间增量同步、共享版本历史。
+**面向复杂文档的人机协同编辑系统**（Human-AI Collaborative Editing）
 
-在线演示：<https://yueditor.yumg.cn/>，从 `main` 自动部署。
+人和 AI 在同一篇文档里一起改：人在正文里指出哪里要改，AI 提出改动，改动按红删绿加显示在原来的位置，由人一处一处决定。没有接受之前，文档一个字都不变。
+
+<p align="center"><a href="docs/images/review.webp"><img src="docs/images/review.webp" width="640" alt="一篇技术方案同时有两个人的提议：文字标到字，表格标到格，删掉一行，代码按行标出增删，旁边的卡片写着谁改的和为什么"></a></p>
+
+底子是一个基于块的 Markdown 富文本编辑器：标题、表格、代码、待办、图片、画板都是块，10 万块（约 500 万字）的文档 0.6 秒打开，输入和滚动都不卡。带版本历史与双栏对比，支持跨块选区。数据默认保存在浏览器里，也可以接入可嵌入任意后端的文档服务核心，在多台设备间增量同步、共享版本历史。AI 是可选的插件，不装就是一个普通的编辑器。
+
+[在线演示](https://yueditor.yumg.cn/) · [人机协同编辑](#人机协同编辑) · [编辑和版本](#编辑和版本) · [快速开始](#快速开始) · [功能](#功能) · [架构](#架构) · [设计文档](#设计文档) · [已知限制](#已知限制)
+
+## 人机协同编辑
+
+让 AI 改一篇有表格、代码和几十个小节的文档，难的不是生成文字，而是**看清它改了什么、只留下想要的、不弄坏别的**。这里的做法是把 AI 当成提议的人，不是动手的人。
+
+| 步骤 | 人 | AI |
+| --- | --- | --- |
+| 1. 指出 | 选中几个字、一格或一整块，附一句话；也可以直接在右边说 | 按标记的范围工作，不碰别处 |
+| 2. 提议 | 照常写自己的，不用等 | 读全文、列计划、分步改，过程看得见，随时能停下或补一句 |
+| 3. 审阅 | 逐处接受或拒绝，也能直接改它提议的字 | 改动显示在正文里，附上理由 |
+| 4. 接着来 | 说“再短一点”，或撤回刚才的决定 | 在自己提的那一版上再改，新的换掉旧的 |
+
+### 审查复杂的改动
+
+一次改动常常同时动了文字、表格、代码和先后次序，还可能来自几个人。每一种都用合适的方式对比，直接显示在正文里（点图看大图）：
+
+<table>
+<tr>
+<td width="50%" valign="top"><a href="docs/images/review-code.webp"><img src="docs/images/review-code.webp" alt="代码里加了两行，改了一行，改过的部分颜色更深"></a><br><b>代码</b>：按行对比，行内再标出改了哪几个字</td>
+<td width="50%" valign="top"><a href="docs/images/review-table.webp"><img src="docs/images/review-table.webp" alt="表格里加了一列，删了一行，改了两格"></a><br><b>表格</b>：加的列、删的行整条标出，其余标到格</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/images/review-conflict.webp"><img src="docs/images/review-conflict.webp" alt="同一段有两种改法，卡片里列出来让人选；下面一段的原文后来又改过，现在的和提议的并排"></a><br><b>互相矛盾</b>：两个人改了同样的字，或原文后来又变了，列出来选一种</td>
+<td width="50%" valign="top"><a href="docs/images/review-group.webp"><img src="docs/images/review-group.webp" alt="接口改名涉及的三段都亮着，卡片上写着一起决定"></a><br><b>一起决定</b>：漏一处就会出错的，绑在一起接受或拒绝</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/images/review-move.webp"><img src="docs/images/review-move.webp" alt="两段换了位置，新旧位置写着同样的编号，用虚线连着"></a><br><b>换位置</b>：两头都标出来，写同样的编号，用线连着；又移又改的两样都标</td>
+<td width="50%" valign="top"><a href="docs/images/review-picture.webp"><img src="docs/images/review-picture.webp" alt="旧的结构图是红底，新的结构图是绿底，左右并排"></a><br><b>图片</b>：新旧并排</td>
+</tr>
+</table>
+
+- **一处一处决定**：每处有 ✕ ✓ 和理由，按住可以处理全部；要单独选的冲突不会被“全部接受”带过去。
+- **三种看法**：“编辑”照常写字，“对照”看红绿，“改后”看全部接受以后的样子。
+- **后来又改了原文也不怕**：改的是不同的字就自动合并，改到同样的字才停下来让人选。
+- **能反悔**：接受是一个撤销步骤，撤回只退那一次决定，后来写的字都在。
+- **有记录**：谁改的、为什么、怎么决定的，可以在修改记录里查。
+
+这部分是编辑器自带的，和 AI 无关：同事的建议、旧版本也用它显示。接口是 `editor.review.show()`，见[审阅改动](packages/folio/README.md#审阅改动)。
+
+### 叫 AI 改
+
+<table>
+<tr>
+<td width="50%" valign="top"><a href="docs/images/marks.webp"><img src="docs/images/marks.webp" alt="正文里标了几处，编号贴着字；右边的卡片里一处正在改，显示着步骤，另一处已经改好等着决定"></a><br><b>在原处</b>：选中几个字按 <code>⌘⇧M</code>，在卡片里写一句“改短”。过程、回答和决定都在这张卡片上，最多 3 处同时做</td>
+<td width="50%" valign="top"><a href="docs/images/collab.webp"><img src="docs/images/collab.webp" alt="左边是正文，AI 的三处改动用红色标出；右边是对话，列着计划、检查和用量"></a><br><b>在对话里</b>：对整篇说要求，看它列计划、分步改、对照要求再检查一遍</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/images/agent-start.webp"><img src="docs/images/agent-start.webp" alt="助手第一次打开的三个瞬间：光沿着窗口流动，中间一颗星；光往下收，内容显出来；星星落进发送按钮，荡开一圈光"></a><br><b>启动动画</b>：第一次打开时才下载对话的代码，等待时是一颗星；到了以后，光收成输入框，星星落进发送按钮。0.3 秒内就到的不显示，也可以关掉</td>
+<td width="50%" valign="top"><a href="docs/images/phone.webp"><img src="docs/images/phone.webp" alt="手机上的两个画面：正文里的红绿对照，底部是上一处、下一处、拒绝和接受；对话从底部升起，上面仍看得到正文"></a><br><b>手机上</b>：对照和决定都在底部，拇指够得到；对话从下面升起，正文仍看得见</td>
+</tr>
+</table>
+
+- **标记不写进文档**：不改 Markdown，正文前后改动时跟着原来的字走；同一段有几处要改时自动排队。
+- **自己的模型和密钥**：在网页里直接连，不经过服务器；密钥只留在自己的设备上。
+- **要求严格的，用“做到底”**：先列计划，一处一处改，改完再对照要求检查一遍，漏了的接着改。
+- **能扩展**：技能（SKILL.md）、说明（AGENTS.md）、记忆、联网、生图、外部 MCP 工具。
+- **长文档不整篇塞给模型**：超过四万字时先给大纲和附近的几节，别的由它自己去读。
+
+用法见 [packages/agent/README.md](packages/agent/README.md)，为什么这样设计见[设计文档](docs/design/2026-12-26-agent.md)。网页之外的 agent 也能参与：[`packages/mcp-rs`](packages/mcp-rs/README.md) 让它们通过 MCP 读文档、提改动，每把密钥可以设成只能提议或能直接改。
+
+> 图里的“假的模型”是演示站自带的，在网页里自己回答，不花钱，也不外发，点模型的名字可以换成自己的密钥。文档内容都是编的。这里的协同是**人和 AI**：几个人同时编辑同一篇的实时协作还没有，见[已知限制](#已知限制)。
+
+## 编辑和版本
+
+<table>
+<tr>
+<td width="50%" valign="top"><a href="docs/images/versions.webp"><img src="docs/images/versions.webp" alt="版本历史的双栏对比：左边是评审前，右边是当前文档，表格、文字和代码的差异逐行对齐"></a><br><b>版本对比，双栏</b>：先找出增删改移的块，再标出字词的差异，左右对齐着滚动</td>
+<td width="50%" valign="top"><a href="docs/images/versions-single.webp"><img src="docs/images/versions-single.webp" alt="版本历史的单栏对比，只留下改过的五处"></a><br><b>单栏，仅看改动</b>：没变的收起来；可以整篇、单块或逐处恢复</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/images/split-dark.webp"><img src="docs/images/split-dark.webp" alt="深色主题下的双栏对照：左边是 Markdown 源码，右边是渲染的结果"></a><br><b>源码和结果并排</b>：滚动和光标互相跟着；深色、浅色和两种外观随时换</td>
+<td width="50%" valign="top"><a href="docs/images/board.webp"><img src="docs/images/board.webp" alt="画板：便笺、流程图和手写"></a><br><b>画板</b>：在文档里插入一块无限画布，手写、便笺、形状和连线；也能单独使用</td>
+</tr>
+</table>
+
+## 在线演示
+
+<https://yueditor.yumg.cn/>，从 `main` 自动部署。
 
 | 路径 | 是什么 |
 | --- | --- |
@@ -15,6 +99,8 @@
 
 首页的参数：`?bench=100000` 载入一篇 10 万块的生成文档，不读写自己的文档，也不装 AI；`?readOnly=1` 只读；`?header=1` 显示编辑器自带的顶栏，不用首页的“⋯”（测试用）。`?skin=float-glass` 或 `?skin=default` 临时换外观，`/board`、`/render` 也认；`/trial` 固定用浮岛。
 
+## 仓库里有什么
+
 仓库分为这几部分：
 
 - **`packages/folio/`**：编辑器本身，以 [`@yumg/yueditor`](https://www.npmjs.com/package/@yumg/yueditor) 发布到 npm，不依赖 TanStack、i18next 或 Tailwind。它提供原生挂载 API `createEditor()`、React 组件 `<FolioEditor />`、不含 UI 的核心 `@yumg/yueditor/core`，不依赖 React 的模块化入口 `@yumg/yueditor/modular`，以及只读渲染器 `@yumg/yueditor/render`（另有 `render-react`、`render-vue`、`render-server`）。用法、配置项和自定义方式见 [packages/folio/README.md](packages/folio/README.md)。
@@ -24,6 +110,7 @@
 - **`packages/board/`**：无限画布画板 `@yumg/yueboard`（尚未发布到 npm），风格类似 iOS 的无边记：手写、便笺、形状、连线、文本和图片。零依赖，可以单独使用（原生、React、Vue、CDN），也可以作为一个块放进编辑器。用法见 [packages/board/README.md](packages/board/README.md)。
 - **`packages/todo/`**：待办插件 `@yumg/yuetodo`（尚未发布到 npm），给编辑器的待办加上日期、重要、步骤进度和收起已完成，还能从文档里取出所有待办。零依赖，只用公开的插件接口。见 [packages/todo/README.md](packages/todo/README.md)。
 - **`packages/clipboard/`**：剪贴板插件 `@yumg/yueclipboard`（尚未发布到 npm），粘贴时认得网页、AI 对话、办公软件和手机各自的写法，把写成文字的 HTML 变成内容；复制出去的表格、代码带样式。零依赖，只用公开的插件接口，演示站已经装上。见 [packages/clipboard/README.md](packages/clipboard/README.md) 和[设计](docs/design/2026-12-27-clipboard.md)。
+- **`packages/loading/`**：加载动画插件 `@yumg/yueloading`（尚未发布到 npm），编辑器还没来时一个光标写出两行，来了以后停到标题后面闪几下。颜色和落点能换，约 4 KB，能在编辑器的代码到之前开始；不装就和原来一样。演示站首页已经装上。见 [packages/loading/README.md](packages/loading/README.md) 和[设计](docs/design/2026-12-27-loading.md)。
 - **`packages/document/`**：文档插件 `@yumg/yuedoc`（尚未发布到 npm），用来写长文档：标题自动编号、题注、跟着编号变的交叉引用、目录，改一处全文都变的样式，分页预览和 PDF，打开和存成 Word。零依赖，只用公开的插件接口；演示站还没有装，当前情况见[设计](docs/design/2026-12-26-document.md)。见 [packages/document/README.md](packages/document/README.md)。
 - **`packages/fonts/`**：`@yumg/yuedoc-fonts`（尚未发布到 npm），宋体、仿宋、楷体的开源网页字体，给没有这些字体的手机用，按用到的字下载。见 [packages/fonts/README.md](packages/fonts/README.md)。
 - **`packages/agent/`**：编辑器里的 AI `@yumg/yueagent`（尚未发布到 npm）。**标记**：在正文里指出哪里要改、附一句话，跟着正文走，不写进文档。**对话**：在正文右边问这一篇，或让它改，也可以在标记的卡片里直接叫它改、几处同时做；改动进审阅，由人接受；在网页里直接连自己的模型，不经过服务器。能加技能（SKILL.md）和说明（AGENTS.md），会记住你说过的事、自己整理，能上网搜、生图、连外部的 MCP 工具。只用公开的插件接口。见 [packages/agent/README.md](packages/agent/README.md)。
@@ -44,6 +131,7 @@
 - **为超大文档设计**：10 万块（约 500 万字）的文档 0.6 秒打开，按键到下一帧 p95 约 5 ms，滚动 60 fps。所见即所得、源码、双栏、预览四种模式在这个规模下都能流畅编辑和滚动，全文查找覆盖没有渲染出来的块。
 - **只读渲染器**：`@yumg/yueditor/render`、`render-react`、`render-vue` 只负责显示文档，点图片可以全屏缩放和翻看，原生入口首次下载约 31 KB。长文档只把视口附近的段放进页面，10 万块首屏约 90 ms。`render-server` 在服务端同步生成 HTML，浏览器端直接接管，不重新渲染。正文样式可以单独引入 `render.css`（约 7 KB）。
 - **块级版本历史**：版本按块内容去重，只多存变化的块。对比先找出增删改移的块，再在块内标出字词差异，可以整篇或单块恢复。
+- **人机协同编辑**：在正文里指出哪里要改，AI 的改动显示在原处，由人决定，几处可以同时做。见[上面](#人机协同编辑)。
 - **在正文里审阅改动**：AI 或别人提议的改动按块显示在正文里，红删绿加，一处一处接受或拒绝；没接受之前不进文档，等的时候可以照常写。历史版本也能这样逐处恢复。
 - **安全默认值**：生成 HTML 时转义文字，内置块的属性先校验再输出，链接和图片地址过滤 `javascript:` 等协议，包括夹带空白和控制字符的写法。
 - **边界有测试守着**：`e2e/chunks.spec.ts` 检查每个懒加载部分都不在首次下载里，`e2e/lazy-loading.spec.ts` 模拟慢网和下载失败，`pnpm bench` 跟踪 1 千到 10 万块的打开、输入、滚动和内存。
@@ -103,7 +191,9 @@ pnpm dev                 # http://localhost:3000
 | 插件 | 一个对象里写好新的块、对已有块的改动、按钮、面板、`/` 菜单项、快捷键、输入规则和文案，交给 `plugins` 选项 |
 | 剪贴板 | 选中块复制为 Markdown + HTML，全文可以带格式复制或复制成 Markdown，`http` 页面也能用；粘贴 HTML、Markdown 和多行文字时变成对应的块；粘贴图片和其他文件；粘贴链接到选区即生成链接；表格粘进单元格会往右往下填 |
 | 剪贴板插件（可选） | 装上后，从网页、AI 对话（ChatGPT、Claude 等）、Word、Excel、VS Code 和手机 app 粘贴，各家的写法都认，代码块带语言，识别 `•` 列表和制表符表格；写成文字的 HTML（`<p>…</p>`）变成内容，网页源码变成代码块；复制到 Word、邮件里的表格有框线。见 [packages/clipboard/README.md](packages/clipboard/README.md) |
+| 加载动画（可选） | 装上后，等编辑器时光标写出两行，加载完停到标题后面；0.3 秒内加载完就不出现。AI 助手的窗口第一次打开时有另一个，在助手自己的包里，可以关。见 [packages/loading/README.md](packages/loading/README.md) |
 | 审阅改动 | `editor.review.show()` 把提议的改动显示在正文里：文字和单元格红删绿加，代码按行，图片新旧并排；接受是一个撤销步骤，撤销后重新询问；原文后来改过时自动合并，合不了的单独处理 |
+| AI 助手（可选） | 装上后可以在正文里做标记、在卡片里直接叫它改，或在右边对话；用自己的模型和密钥，网页直接连；改动全部进审阅。见 [packages/agent/README.md](packages/agent/README.md) |
 | 按需加载 | 版本历史、审阅改动、虚拟滚动、源码与双栏视图、查找面板、表情面板、制作贴纸的页面第一次用到时才下载，键盘工具栏只在触屏设备上下载，首次下载约 195 KB（gzip，不含 React）；下载慢时显示提示，失败可以重试；服务端渲染时只输出占位 |
 | 其他 | 自动保存（IndexedDB，每个块一条记录，只写改动的块）、撤销 / 重做（连续输入合并为一步）、大纲、字数 / 字符 / 阅读时间统计、专注模式、打字机滚动、宽屏、衬线字体、导入 `.md`（支持拖入）、导出 Markdown / HTML |
 
@@ -176,6 +266,11 @@ packages/clipboard/src/
 ├── source.ts       写成文字的 HTML
 └── copy.ts         复制出去的样式
 
+packages/loading/src/
+├── index.ts        loadingPlugin() 和 beginLoading()
+├── wait.ts         什么时候出现、盖在哪里、什么时候接上、怎么收掉
+└── writing.ts      光标和两行：等待时的一轮，和移到标题后面
+
 packages/document/src/
 ├── plugin.ts       documentPlugin()：插件对象，块、按钮、面板都从这里接上
 ├── state.ts        一个编辑器的编号和样式表，文档变了就重算
@@ -191,6 +286,7 @@ packages/agent/src/
 ├── card.ts         卡片
 ├── picking.ts      连着标，底部那一条
 ├── panel.ts        对话放进编辑器的侧面板，第一次打开才下载
+├── loading.ts      下载对话时的星光，单独下载
 ├── chat/           对话的界面：输入框、过程、回答、连接、历史、设置；只认 run/types.ts 里的 Talk
 ├── run/            不带界面的部分：talk.ts 总装，proposals.ts 进审阅，tools.ts context.ts 工具和给模型的话，
 │                   schedule.ts log.ts 先后和记录，connect.ts services.ts 连接，pi.ts 循环（发出去时才下载），
@@ -271,6 +367,7 @@ createEditor(el, { plugins: [todoPlugin()] });
 | `cd packages/board && pnpm build` | 构建画板包（ESM、CDN IIFE、样式和类型声明） |
 | `cd packages/todo && pnpm build` | 构建待办插件（ESM、样式和类型声明） |
 | `cd packages/clipboard && pnpm build` | 构建剪贴板插件（ESM 和类型声明） |
+| `cd packages/loading && pnpm build` | 构建加载动画插件（ESM 和类型声明） |
 | `cd packages/document && pnpm build` | 构建文档插件（ESM、样式和类型声明） |
 | `cd packages/agent && pnpm build` | 构建标记和对话的插件（ESM、样式和类型声明） |
 | `cd packages/float-glass && pnpm build` | 构建主题包（ESM、样式和类型声明） |
@@ -306,8 +403,9 @@ createEditor(el, { plugins: [todoPlugin()] });
 - [插件接口与待办插件](docs/design/2026-12-24-plugins.md)：为什么给已有的块加内容而不是另做一种、哪些整页生效、插槽和面板怎么摆放、隐藏块的规则、没有采用的做法
 - [在正文里审阅改动](docs/design/2026-12-25-review.md)：改动的格式、为什么不放进文档、原文后来变了怎么办、和虚拟滚动及光标怎么相处
 - [复盘：在正文里审阅改动](docs/design/2026-12-25-review-retro.md)：出过哪些问题、为什么、以后怎么避免
-- [编辑器里的 AI：标记和对话](docs/design/2026-12-26-agent.md)（标记和右侧的对话能用了，正文旁边的卡片里还不能直接叫它改）：标记和执行为什么分开、正文旁边的卡片和右侧的对话怎么共用一份上下文、几处同时怎么办、流式和思考、保存和同步、怎么接到审阅、哪些模型服务能从网页直接连、逐条验收的清单；能点的原型在 `prototypes/agent/index.html`
-- [文档系统：审计与方案](docs/design/2026-12-26-document.md)（设计，还没有实现）：标题编号、样式、题注、引用、分页、模板、DOCX 怎么用插件做；现在有什么、缺什么，数据模型、Markdown 写法、分阶段和验收
+- [编辑器里的 AI：标记和对话](docs/design/2026-12-26-agent.md)：标记和执行为什么分开、正文旁边的卡片和右侧的对话怎么共用一份上下文、几处同时怎么办、流式和思考、保存和同步、怎么接到审阅、哪些模型服务能从网页直接连、逐条验收的清单；能点的原型在 `prototypes/agent/index.html`
+- [文档系统：审计与方案](docs/design/2026-12-26-document.md)（第一版能用了，没有装到演示站）：标题编号、样式、题注、引用、分页、模板、DOCX 怎么用插件做；现在有什么、缺什么，数据模型、Markdown 写法、分阶段和验收
+- [加载动画](docs/design/2026-12-27-loading.md)：编辑器的和 AI 助手的各放在哪个包、怎么赶在编辑器之前开始、怎么接到标题和输入框、量过的帧数、试过没用的版本
 - [浮岛主题包与外观接口](docs/design/2026-12-24-float-glass-theme.md)：为什么加 `skin` 选项、哪些没有采用、样式怎么组织
 - [浮岛毛玻璃（Float Glass）UI 设计规范](docs/design/float-glass-ui.md)：画板的界面风格，给其他项目和 agent 复用：令牌、组件、弹层、动效、图标、检查清单，以及画板全部功能与细节
 - [超大文档编辑设计](docs/design/2026-12-08-large-doc-collab-design.md)：块模型、虚拟滚动、版本与块级 diff、跨块选区与输入法；协作部分只是预留

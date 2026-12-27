@@ -313,7 +313,7 @@ export const FolioEditor = defineComponent({
 | `layout` | `page`：撑满容器高度的文档工作台；`compact`：评论、回复等短内容用的输入框样式，自带边框、留白小，高度随内容在 `--fo-min-height`（默认 `6rem`）和 `--fo-max-height`（默认不限）之间变化，默认不虚拟滚动，也不显示大纲侧栏（需要时传 `settings: { outline: true }`） | `page` |
 | `toolbarDivider` | 顶栏、格式工具栏与编辑区之间的分隔线；`false` 隐藏，紧凑评论框看上去就是一个整框 | `true` |
 | `className` / `style` | 根元素的类名 / 样式（`style` 仅 React） | — |
-| `fallback` / `immediate` | 仅 React：挂载前的占位内容（`null` 不显示）/ 第一次渲染就挂载 | 0.3 秒后显示“正在加载编辑器…” / `false` |
+| `fallback` / `immediate` | 仅 React：挂载前的占位内容（`null` 不显示）/ 第一次渲染就挂载 | 0.3 秒后显示转圈和“正在加载编辑器…”，装了[带加载画面的插件](#加载时的画面)就由它显示 / `false` |
 
 ### 按场景开关功能
 
@@ -1039,8 +1039,8 @@ await versionSync.erase(removed.id); // 这篇文档彻底删除了
 
 编辑器的加载分两段，分别由宿主和编辑器负责：
 
-- **下载编辑器本身的 JS 和 CSS**：这时编辑器的代码还不在页面上，只能由宿主显示骨架或提示，例如给容器放一段占位内容，或者用 `React.lazy(() => import("./PostEditor"))` 配合 `Suspense` 的 `fallback`。
-- **代码到了以后**：`<FolioEditor />` 第一次渲染只输出一个占位容器，挂载到浏览器后才创建编辑器；设置了 `storageKey` 时，从 IndexedDB 读草稿期间也显示这个占位。占位默认在 0.3 秒后显示“正在加载编辑器…”，用 `fallback` 换成自己的内容，`fallback={null}` 什么也不显示。占位按 `layout` 预留高度，`compact` 评论框挂载前后高度基本一致，页面不会跳动。之后按需下载的部分由上一节的提示负责。
+- **下载编辑器本身的 JS 和 CSS**：这时编辑器的代码还不在页面上，只能由宿主显示骨架或提示，例如给容器放一段占位内容，或者用 `React.lazy(() => import("./PostEditor"))` 配合 `Suspense` 的 `fallback`。想要动画，用 [`@yumg/yueloading`](../loading/README.md) 的 `beginLoading`，它只有约 4 KB，可以先到。
+- **代码到了以后**：`<FolioEditor />` 第一次渲染只输出一个占位容器，挂载到浏览器后才创建编辑器；设置了 `storageKey` 时，从 IndexedDB 读草稿期间也显示这个占位。占位默认在 0.3 秒后显示一个转圈和“正在加载编辑器…”，用 `fallback` 换成自己的内容（演示站换成了纯文字，所以那里看不到转圈），`fallback={null}` 什么也不显示；插件可以换掉这两种，见[加载时的画面](#加载时的画面)。占位按 `layout` 预留高度，`compact` 评论框挂载前后高度基本一致，页面不会跳动。之后按需下载的部分由上一节的提示负责。
 
 服务端渲染（Next.js、TanStack Start 等）时，组件在服务端只输出这个占位，不渲染正文，也不访问 `window`，所以不需要包一层 `lazy` 或 `ClientOnly`。需要把正文输出给搜索引擎时，在服务端用核心生成 HTML：
 
@@ -1505,6 +1505,7 @@ createEditor(el, { emojiFont: "Folio Emoji" });
 - 用到哪些才下载哪些：没有 emoji 就一份不下，常用的下载一份（约 0.3–1 MB），带性别的人物、职业和家庭要多几份。表情面板里没滚到的分组不下载。
 - 设了 `emojiFont`，“显示设置”里就多一行“表情样式”，读者可以换回系统自带的，选择和其他显示设置一起保存。用别的字体时，按钮上显示字体名，可以用 `messages.settings.emoji_font` 改。顶栏不显示时，用 `editor.setSettings({ emoji: "system" })`。
 - `emojiFont` 接受任何 CSS 字体名，也可以换成自己的 emoji 字体。
+- 字体下载好之前先显示系统的表情。Mac 上的标题里，系统的表情先放大到一样宽，换的时候字不会跳；iPhone 和 Windows 上，标题里的表情换上时会变宽或变窄一点。
 - 安卓设备本来就是这套，可以不加载。旧的安卓 WebView（实测 95 版）还会把它画得偏高。
 - 为什么这样做、试过什么不行，见 [设计记录](../../docs/design/2026-12-23-emoji-and-stickers.md)。
 - 设了它以后，正文字体由编辑器排好：emoji 字体在最前面，后面是原来的字体。自己覆盖 `--fo-font-sans` 时，把 `var(--fo-emoji-font)` 写在最前面；iOS 上还要用 `"Folio System"` 代替 `-apple-system`，否则 ❤️、☀️ 这类仍是苹果的样式。
@@ -1713,6 +1714,7 @@ createEditor("#editor", { plugins: [review] });
 | `transformPasted(blocks, editor)` | 改将要粘贴的块 | 见[输入规则与粘贴](#输入规则与粘贴) |
 | `transformCopied(copied, blocks, editor)` | 改复制给别的程序的内容 | 见[输入规则与粘贴](#输入规则与粘贴) |
 | `forHtml(blocks, editor)` | 把块变成 HTML 之前 | 用在预览、导出的 HTML、`getHTML()` 和复制到别处的内容上，复制时只有文档的一部分。把编辑器里画出来而没有存的东西（如编号）写成真的字；文档本身不变。返回同样多的块，`id` 不变；没有变化的返回原来的对象，长文档的预览只重做变了的部分。第一次调用可能早于 `setup`。只读渲染器 `render` 不经过它 |
+| `loading(element, { label })` | 编辑器还没来时显示什么 | 见[加载时的画面](#加载时的画面) |
 | `onChange(change, editor)` | 每次修改文档后 | 参数和 `onChange` 选项相同 |
 | `setup(editor)` | 每个编辑器一次 | 在第一次显示之前执行，这时 `editor.root` 已经有了；返回的函数在卸载、插件被移除时执行。计时器、事件监听写在这里 |
 
@@ -1721,6 +1723,32 @@ createEditor("#editor", { plugins: [review] });
 页面上没有编辑器、只是转换或渲染文档时（服务端、只读页面），用 `installPlugin(plugin)` 登记它的块类型，从 `@yumg/yueditor/core` 引入，不依赖 DOM。
 
 一个插件对象可以给几个编辑器用。要给每个编辑器各存一份状态时，用 `WeakMap`，键用 `editor.store`：`createEditor` 返回给宿主的对象和插件收到的 `editor` 不是同一个，`store` 是同一个。
+
+### 加载时的画面
+
+React 组件在读草稿时显示一个占位。插件可以用 `loading` 接管它：
+
+```ts
+definePlugin({
+	name: "hello",
+	loading(element, { label }) {
+		element.textContent = label; // “正在加载编辑器…”，按界面语言
+		return {
+			ready(editor) {}, // 编辑器来了，element 已经不在了
+			destroy() {}, // 到这里必须收拾干净
+		};
+	},
+});
+```
+
+- 只在浏览器里，超过 0.3 秒才调用；更快就什么也不显示。服务端输出的仍是 `fallback`。
+- `element` 盖满占位，不接收点击。返回 `null` 表示不管，轮到下一个插件；都不管时显示 `fallback` 或自带的转圈。报错也当作不管，编辑器照常出现。
+- `ready` 在所有插件的 `setup` 之后、第一次显示之前执行。想在编辑器上面再演一会儿，把自己的元素放到别处。
+- `destroy` 在编辑器卸载时执行，可能不止一次。
+- 读屏软件用的文字由编辑器放好，插件不用管。
+- 编辑器自己的代码还没下载时，插件也不在，这一段只能由宿主处理。`createEditor` 同步挂载，没有占位，不会调用 `loading`。
+
+现成的例子是加载动画 [`@yumg/yueloading`](../loading/README.md)。
 
 ### 扩展已有的块
 

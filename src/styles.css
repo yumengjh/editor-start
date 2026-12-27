@@ -90,6 +90,10 @@ textarea {
   color: var(--c-text-3);
   font-size: 0.875rem;
 }
+/* At first: the animation is to cover it. See components/early.ts. */
+[data-early] .app-loading {
+  visibility: hidden;
+}
 
 /* 404 page */
 .template-page {

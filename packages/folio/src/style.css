@@ -79,6 +79,12 @@
 	justify-content: center;
 	min-height: inherit;
 }
+/* What a plugin shows until the editor is there. */
+.fo-loading-view {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+}
 
 /* ==================================================================== */
 /* Layout                                                                */

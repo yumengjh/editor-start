@@ -60,6 +60,41 @@
 	white-space: nowrap;
 }
 
+/* Over all of the panel while the conversation is fetched: see loading.ts. */
+.ya-loading {
+	position: absolute;
+	inset: 0;
+	z-index: 2;
+	overflow: hidden;
+	border-radius: inherit;
+	pointer-events: none;
+}
+.ya-loading > canvas {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+.ya-loading-words {
+	position: absolute;
+	top: calc(50% + 104px);
+	right: 16px;
+	left: 16px;
+	margin: 0;
+	color: var(--fo-text-2);
+	font-size: 0.8125rem;
+	text-align: center;
+	animation: ya-loading-in 0.4s both;
+}
+/* Without a star it is alone there. */
+.ya-loading-words:only-child {
+	top: 50%;
+}
+@keyframes ya-loading-in {
+	from {
+		opacity: 0;
+	}
+}
+
 /* -------------------------------- buttons ------------------------------- */
 
 .ya-send,

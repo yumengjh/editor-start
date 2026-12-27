@@ -210,6 +210,18 @@ def ranges(codes):
     return ",".join(f"U+{r[0]:X}" + (f"-{r[-1]:X}" if len(r) > 1 else "") for r in out)
 
 
+def large(every):
+    """Apple's own as wide as these, for large text while a file is on its way.
+
+    Above 20 px or so they are 1 em wide and these 1.245: a title would jump
+    when the file comes. Below that they are as wide already.
+    """
+    return (
+        f'@font-face {{\n\tfont-family: "{FAMILY} Large";\n\tsrc: local("Apple Color Emoji");\n'
+        f"\tsize-adjust: 124.5%;\n\tunicode-range: {ranges(every)};\n}}\n"
+    )
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     for old in os.listdir(OUT):
@@ -219,13 +231,15 @@ def main():
     names = [f"emoji-{n:02}" for n in range(1, len(made) + 1)]
     with ProcessPoolExecutor(4) as pool:
         sizes = list(pool.map(write, *zip(*made), names))
-    rules = []
+    rules, every = [], set()
     for (source, bases), name, size in zip(made, names, sizes):
         print(f"{name} {len(bases):4} emoji {size / 1000:6.0f} kB  {''.join(map(chr, sorted(bases)[:12]))}")
+        every |= bases | parts_of(source, bases)
         rules.append(
             f'@font-face {{\n\tfont-family: "{FAMILY}";\n\tsrc: url("./files/{name}.woff2") format("woff2");\n'
             f"\tfont-display: swap;\n\tunicode-range: {ranges(bases | parts_of(source, bases))};\n}}\n"
         )
+    rules.append(large(every))
     with open(CSS, "w", encoding="utf-8") as f:
         f.write("/* Made by scripts/build.py. The order matters, see chunks() there. */\n" + "".join(rules))
     print(f"{len(made)} files, {sum(sizes) / 1e6:.1f} MB")

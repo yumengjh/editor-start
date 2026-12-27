@@ -1,5 +1,6 @@
 import type { ViewContext } from "./chat";
 import { type AgentEditor, make, type SidePanel } from "./editor";
+import type { Loading } from "./loading";
 import type { Session } from "./plugin";
 import type { Tool } from "./run/host";
 import type { SettingStore } from "./run/settings";
@@ -20,6 +21,11 @@ export interface ChatOptions {
 	commands?: Command[];
 	/** More that the model can do. */
 	tools?(editor: AgentEditor): Tool[];
+	/**
+	 * A star and light along the edges while the conversation is fetched, when
+	 * that takes longer than 0.3 s. Default true; false: only words.
+	 */
+	loading?: boolean;
 }
 
 export const NAME = "agent";
@@ -37,6 +43,49 @@ const load = () => {
 	});
 	return loading;
 };
+
+/** Quicker than that, nothing is shown. */
+const QUIET_MS = 300;
+/** With the star it is said in words when it takes long. */
+const WORDS_MS = 3000;
+
+/** What is seen in the panel until the conversation is there. */
+function wait(element: HTMLElement, words: string, star: boolean) {
+	const box = element.closest<HTMLElement>(".fo-side-box") ?? element;
+	const place = make("div", "ya-loading");
+	place.setAttribute("role", "status");
+	const drawn = star ? import("./loading").catch(() => null) : null;
+	let view: Loading | null = null;
+	let over = false;
+	let later: ReturnType<typeof setTimeout> | undefined;
+	const say = () => place.append(make("p", "ya-loading-words", words));
+	const timer = setTimeout(async () => {
+		box.append(place);
+		const loaded = await drawn;
+		if (over) return;
+		view = loaded?.drawLoading(place, box) ?? null;
+		if (view) later = setTimeout(say, WORDS_MS);
+		else say();
+	}, QUIET_MS);
+	const stop = () => {
+		over = true;
+		clearTimeout(timer);
+		clearTimeout(later);
+		place.querySelector("p")?.remove();
+	};
+	return {
+		ready() {
+			stop();
+			if (view) view.ready();
+			else place.remove();
+		},
+		end() {
+			stop();
+			view?.end();
+			place.remove();
+		},
+	};
+}
 
 type Draw = (loaded: Loaded, context: ViewContext) => { destroy(): void };
 
@@ -60,8 +109,6 @@ const QUIET: MarkState = {
 	news: false,
 	joins: [],
 };
-/** So long for keys that are kept elsewhere, before one is asked for. */
-const KEYS_MS = 250;
 const PRELOAD_MS = 1200;
 
 /** The conversation about the document of one editor, and the panel it is in. */
@@ -99,15 +146,28 @@ export class Conversation {
 				};
 			},
 			render: (element) => {
-				const stop = this.draw(element, ({ drawChat }, context) => {
-					const chat = drawChat(element, context);
-					if (this.wanted) chat.focus();
-					this.wanted = false;
-					return chat;
-				});
+				const waiting = this.host?.isRead()
+					? null
+					: wait(
+							element,
+							editor.t("agent.chat.loading"),
+							options.loading ?? true,
+						);
+				const stop = this.draw(
+					element,
+					({ drawChat }, context) => {
+						const chat = drawChat(element, context);
+						if (this.wanted) chat.focus();
+						this.wanted = false;
+						waiting?.ready();
+						return chat;
+					},
+					() => waiting?.end(),
+				);
 				element.addEventListener("keydown", this.onKey);
 				return () => {
 					element.removeEventListener("keydown", this.onKey);
+					waiting?.end();
 					stop();
 				};
 			},
@@ -189,6 +249,9 @@ export class Conversation {
 	preload() {
 		clearTimeout(this.preloading);
 		this.preloading = setTimeout(() => {
+			// Small, and too late when it is fetched along with the conversation.
+			if (!this.loaded && (this.options.loading ?? true))
+				void import("./loading").catch(() => null);
 			if (this.session.list.marks.length) void this.ready();
 		}, PRELOAD_MS);
 	}
@@ -214,10 +277,10 @@ export class Conversation {
 			// On a phone it would cover them: there each says how far it is.
 			if (!matchMedia("(pointer: coarse)").matches) this.openPanel(false);
 		}
-		if (!talk.connection())
-			setTimeout(() => {
-				if (!this.ended && !talk.connection()) this.openPanel(true);
-			}, KEYS_MS);
+		const { host } = this;
+		void host?.whenRead.then(() => {
+			if (this.host === host && !talk.connection()) this.openPanel(true);
+		});
 	}
 
 	/** Its card was opened. */
@@ -270,8 +333,16 @@ export class Conversation {
 		session.redraw();
 	};
 
-	/** Draws now, or as soon as it is there; and anew for another document. */
-	private draw(element: HTMLElement, make_: Draw): () => void {
+	/**
+	 * Draws now, or as soon as it is there and the connections are read; and anew
+	 * for another document. With `onFail` it is said there when it could not be
+	 * fetched.
+	 */
+	private draw(
+		element: HTMLElement,
+		make_: Draw,
+		onFail?: () => void,
+	): () => void {
 		let view: { destroy(): void } | null = null;
 		let over = false;
 		const again = () => {
@@ -280,7 +351,16 @@ export class Conversation {
 			element.replaceChildren();
 			if (over || !this.loaded) return;
 			const { t, locale } = this.session.editor;
-			view = make_(this.loaded, { t, locale, talk: this.talkOf(this.loaded) });
+			const talk = this.talkOf(this.loaded);
+			const { host } = this;
+			// Else one is asked for a key that is there already, for a moment.
+			if (host && !host.isRead()) {
+				void host.whenRead.then(() => {
+					if (!over && !view && this.host === host) again();
+				});
+				return;
+			}
+			view = make_(this.loaded, { t, locale, talk });
 		};
 		this.drawn.add(again);
 		if (this.loaded) again();
@@ -291,7 +371,8 @@ export class Conversation {
 					if (!over && !view) again();
 				},
 				() => {
-					if (over) return;
+					if (over || !onFail) return;
+					onFail();
 					const words = this.session.editor.t("agent.chat.fail.offline");
 					element.replaceChildren(make("p", "ya-chat-away", words));
 				},

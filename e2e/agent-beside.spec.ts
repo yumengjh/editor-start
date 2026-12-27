@@ -95,12 +95,15 @@ test.describe("beside the text", () => {
 			page.evaluate(
 				() => document.querySelector("[data-scroller]")?.scrollTop ?? -1,
 			);
+		// This page has its tools at the top; where they are at the bottom, the card
+		// is above them. Before it is asked: the card takes its place as it grows.
+		await page
+			.locator(".folio")
+			.evaluate((element) => element.setAttribute("data-toolbar", "bottom"));
 		await mark(page, at);
 		await page.keyboard.type("给几个版本");
 		await page.keyboard.press("ControlOrMeta+Enter");
 		await expect(open(page).locator(".fo-review-choice")).toHaveCount(3, DONE);
-		// This page has its tools at the top; where they are at the bottom, the card is above them.
-		await page.locator(".folio").evaluate((el) => el.setAttribute("data-toolbar", "bottom"));
 		const tools = page.locator(".fo-format-toolbar");
 		await expect
 			.poll(async () => {

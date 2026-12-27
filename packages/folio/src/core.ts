@@ -80,6 +80,7 @@ export {
 	type InputRule,
 	installPlugin,
 	type KeyCommand,
+	type LoadingView,
 	type PanelContext,
 	type Pasted,
 	type PastedData,

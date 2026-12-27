@@ -75,9 +75,9 @@ ESM 构建（`dist/index.js`、`dist/react.js`）首次下载 29 个文件，约
 
 ### 编辑器本身的加载
 
-编辑器自己的 JS 和 CSS 还没下载时，编辑器的代码不在页面上，什么也显示不了，这一段只能由宿主处理：给容器放一个骨架或提示，或者用 `React.lazy` 的 `fallback`。
+编辑器自己的 JS 和 CSS 还没下载时，编辑器的代码不在页面上，什么也显示不了，这一段只能由宿主处理：给容器放一个骨架或提示，或者用 `React.lazy` 的 `fallback`。演示站首页在页面里写一小段脚本，先放加载动画，见[加载动画](2026-12-27-loading.md)。
 
-代码到了以后，React 组件 `<FolioEditor />` 第一次渲染只输出占位容器 `.folio-loading`，挂载到浏览器后才创建编辑器；设置了 `storageKey` 时，从 IndexedDB 读草稿期间也显示这个占位。占位默认在 0.3 秒后显示"正在加载编辑器…"，`fallback` 可以换成别的内容，`fallback={null}` 不显示任何东西。占位按 `layout` 预留高度：`page` 至少 18rem，`compact` 是文字区最小高度加上工具栏（有工具栏时），和挂载后的高度基本一致，页面不会跳动。
+代码到了以后，React 组件 `<FolioEditor />` 第一次渲染只输出占位容器 `.folio-loading`，挂载到浏览器后才创建编辑器；设置了 `storageKey` 时，从 IndexedDB 读草稿期间也显示这个占位。占位默认在 0.3 秒后显示转圈和"正在加载编辑器…"，`fallback` 可以换成别的内容，`fallback={null}` 不显示任何东西，插件的 `loading` 可以把它们都换掉。占位按 `layout` 预留高度：`page` 至少 18rem，`compact` 是文字区最小高度加上工具栏（有工具栏时），和挂载后的高度基本一致，页面不会跳动。
 
 服务端渲染时也是这样：服务端只输出这个占位，不渲染正文，也不访问 `window`，所以不需要包 `ClientOnly`。需要把正文输出给搜索引擎时，在服务端用 `@yumg/yueditor/core` 的 `serializeHtml(parseMarkdown(markdown))` 生成 HTML。`createEditor()` 是浏览器 API，同步挂载，没有占位阶段。
 

@@ -14,6 +14,7 @@ import {
 import "@folio/editor/style.css";
 import { floatGlass } from "@yumg/float-glass";
 import "@yumg/float-glass/style.css";
+import earlyScript from "virtual:early";
 import { type MouseEvent, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { parseBenchParams } from "../../packages/folio/bench/params";
@@ -30,6 +31,7 @@ import {
 } from "../../packages/board/src/block";
 import { clipboardPlugin } from "../../packages/clipboard/src/index";
 import type { BenchParams } from "../../packages/folio/bench/types";
+import { loadingPlugin } from "../../packages/loading/src/index";
 import { todoPlugin } from "../../packages/todo/src/index";
 import { localizePath } from "../i18n/routing";
 import { changeSkin, otherSkin, SKIN_ICON, useSkin } from "../lib/skin";
@@ -54,6 +56,8 @@ defineBlock<BoardBlockProps>(boardBlock({ label: "blocks.board" }));
 // Dates, stars and steps for to-dos: a plugin, for this editor only.
 const TODO = todoPlugin();
 const CLIPBOARD = clipboardPlugin();
+// A caret that writes, until the editor is there; begun by the script below.
+const LOADING = loadingPlugin();
 
 const GLOBE = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>`;
 
@@ -224,6 +228,7 @@ export function EditorPage() {
 	const [plugins] = useState(() => [
 		TODO,
 		CLIPBOARD,
+		LOADING,
 		...(agent ? [agent] : []),
 		...(full ? [] : [homeMenu(agent)]),
 	]);
@@ -361,6 +366,11 @@ export function EditorPage() {
 						if (bench) void startBench(editor, bench);
 					}}
 					fallback={<output className="app-loading">{t("app.loading")}</output>}
+				/>
+				<script
+					suppressHydrationWarning
+					// biome-ignore lint/security/noDangerouslySetInnerHtml: our own, see vite.config.ts
+					dangerouslySetInnerHTML={{ __html: earlyScript }}
 				/>
 			</HomeContext.Provider>
 			<div className="ui-toast-place" aria-live="polite">

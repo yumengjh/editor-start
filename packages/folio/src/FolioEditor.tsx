@@ -90,6 +90,7 @@ import { cropImage } from "./ui/images";
 import { useKeyboardToolbar } from "./ui/keyboard/useKeyboardToolbar";
 import { LazyBoundary } from "./ui/LazyPart";
 import { gather, readPasted } from "./ui/plugins/extras";
+import { LoadingHost } from "./ui/plugins/loading";
 import { PluginHost } from "./ui/plugins/PluginHost";
 import { PanelController } from "./ui/plugins/panels";
 import { placeItems } from "./ui/plugins/place";
@@ -128,7 +129,7 @@ export interface FolioEditorProps extends FolioOptions {
 	/**
 	 * Rendered until the editor mounts on the client (SSR, first paint) and
 	 * while a `storageKey` draft is read. Default: "Loading the editor…"
-	 * after 0.3 s; `null` shows nothing.
+	 * after 0.3 s; `null` shows nothing. A plugin's `loading` goes before it.
 	 */
 	fallback?: ReactNode;
 	/** Mount on the first render (client-only hosts; no SSR placeholder). */
@@ -220,6 +221,8 @@ export const FolioEditor = forwardRef<FolioAPI, FolioEditorProps>(
 		const props = withSkin(given);
 		const [mounted, setMounted] = useState(Boolean(props.immediate));
 		useEffect(() => setMounted(true), []);
+		const [host] = useState(() => new LoadingHost());
+		useEffect(() => () => host.end(), [host]);
 		const theme = props.theme ?? props.defaultTheme ?? "auto";
 		const fallback = (
 			<div
@@ -230,15 +233,14 @@ export const FolioEditor = forwardRef<FolioAPI, FolioEditorProps>(
 				data-toolbar={props.toolbar === false ? undefined : ""}
 				style={props.style}
 			>
-				{props.fallback === undefined ? (
-					<EditorLoading
-						locale={props.locale}
-						messages={props.messages}
-						translate={props.translate}
-					/>
-				) : (
-					props.fallback
-				)}
+				<EditorLoading
+					locale={props.locale}
+					messages={props.messages}
+					translate={props.translate}
+					plugins={props.plugins}
+					fallback={props.fallback}
+					host={host}
+				/>
 			</div>
 		);
 		if (!mounted) return fallback;
@@ -250,37 +252,66 @@ export const FolioEditor = forwardRef<FolioAPI, FolioEditorProps>(
 					apiRef={ref}
 					storageKey={props.storageKey}
 					loading={fallback}
+					host={host}
 				/>
 			);
 		}
-		return <EditorRoot {...props} apiRef={ref} />;
+		return <EditorRoot {...props} apiRef={ref} host={host} />;
 	},
 );
 
 /** Shown while the editor mounts; quiet for a quick mount. */
-function EditorLoading(
-	props: Pick<FolioOptions, "locale" | "messages" | "translate">,
-) {
-	const [visible, setVisible] = useState(false);
+function EditorLoading({
+	plugins,
+	fallback,
+	host,
+	...props
+}: Pick<FolioOptions, "locale" | "messages" | "translate" | "plugins"> & {
+	fallback?: ReactNode;
+	host: LoadingHost;
+}) {
+	const [shown, setShown] = useState<"" | "words" | "plugin">("");
+	const place = useRef<HTMLDivElement>(null);
+	const label = createTranslator(props)("lazy.loading", {
+		part: createTranslator(props)("lazy.parts.editor"),
+	});
+	const able = plugins?.some((plugin) => plugin.loading) ?? false;
+	const latest = useRef({ plugins, label });
+	latest.current = { plugins, label };
 	useEffect(() => {
-		const timer = setTimeout(() => setVisible(true), 300);
+		const timer = setTimeout(() => {
+			const { plugins = [], label } = latest.current;
+			const drawn =
+				place.current !== null && host.begin(plugins, place.current, label);
+			setShown(drawn ? "plugin" : "words");
+		}, 300);
 		return () => clearTimeout(timer);
-	}, []);
-	const t = createTranslator(props);
+	}, [host]);
 	return (
-		<output className="fo-editor-loading" aria-busy="true">
-			{visible ? (
-				<span className="fo-load-card">
-					<span className="fo-load-spinner" aria-hidden="true" />
-					{t("lazy.loading", { part: t("lazy.parts.editor") })}
-				</span>
-			) : null}
-		</output>
+		<>
+			{shown === "plugin" ? (
+				<output className="fo-sr-only" aria-busy="true">
+					{label}
+				</output>
+			) : fallback !== undefined ? (
+				fallback
+			) : (
+				<output className="fo-editor-loading" aria-busy="true">
+					{shown ? (
+						<span className="fo-load-card">
+							<span className="fo-load-spinner" aria-hidden="true" />
+							{label}
+						</span>
+					) : null}
+				</output>
+			)}
+			{able ? <div ref={place} className="fo-loading-view" /> : null}
+		</>
 	);
 }
 
 type ApiRef = React.ForwardedRef<FolioAPI>;
-type EditorRootProps = FolioEditorProps & { apiRef: ApiRef };
+type EditorRootProps = FolioEditorProps & { apiRef: ApiRef; host: LoadingHost };
 
 interface Draft {
 	blocks: Block[] | null;
@@ -754,6 +785,9 @@ function EditorRoot({
 		return handle;
 	});
 	useImperativeHandle(props.apiRef, () => api, [api]);
+	// After the plugins' `setup`: theirs is an effect of a part of this.
+	const { host } = props;
+	useLayoutEffect(() => host.ready(api), [host, api]);
 	// Before the views are drawn: a preview may be the first of them.
 	store.forHtml = (blocks) =>
 		extrasRef.current.plugins.reduce<Block[]>(

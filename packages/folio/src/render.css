@@ -189,6 +189,22 @@
 		"JetBrains Mono", Menlo, Consolas, monospace;
 }
 
+/* Until a file of the font is there the device's emoji are seen, and in large  */
+/* text Apple's are narrower: a title would jump. `<name> Large` of the emoji   */
+/* package is Apple's own as wide as the font's. Not on iOS, where any font of  */
+/* Apple's in the list may take the hearts and suns back, see above.            */
+@supports not (-webkit-touch-callout: none) {
+	[data-emoji-font] .fo-blk-heading :is(.h1, .h2, .h3),
+	[data-emoji-font] .fo-preview :is(h1, h2, h3) {
+		font-family: var(--fo-emoji-font), "Folio Emoji Large", var(--fo-font-sans);
+	}
+	[data-emoji-font][data-font="serif"] .fo-blk-heading :is(.h1, .h2, .h3),
+	[data-emoji-font][data-font="serif"] .fo-preview :is(h1, h2, h3) {
+		font-family:
+			var(--fo-emoji-font), "Folio Emoji Large", var(--fo-font-serif);
+	}
+}
+
 /* ---------------------------- base / reset ---------------------------- */
 /* A scoped subset of a CSS reset, so host page styles neither leak in   */
 /* The root class keeps the reset at low specificity. */

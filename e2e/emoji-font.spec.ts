@@ -6,12 +6,21 @@ import { expect, type Page, test } from "@playwright/test";
 const dist = new URL("../packages/folio/dist/", import.meta.url);
 const fonts = new URL("../packages/emoji/", import.meta.url);
 
-async function open(page: Page, options: string, reader = false) {
+async function open(
+	page: Page,
+	options: string,
+	reader = false,
+	/** The font comes when this is over. */
+	held?: Promise<void>,
+) {
 	const files: string[] = [];
-	await page.route("http://folio.test/**", (route) => {
+	await page.route("http://folio.test/**", async (route) => {
 		const name = new URL(route.request().url()).pathname.slice(1);
 		if (name.startsWith("emoji/")) {
-			if (name.endsWith(".woff2")) files.push(name);
+			if (name.endsWith(".woff2")) {
+				files.push(name);
+				await held;
+			}
 			return route.fulfill({
 				contentType: name.endsWith(".css") ? "text/css" : "font/woff2",
 				body: readFileSync(new URL(name.slice(6), fonts)),
@@ -35,9 +44,11 @@ window.a = createEditor("#a", { locale: "zh", versions: false, ...(${options}) }
 </script></body></html>`,
 		});
 	});
-	await page.goto("http://folio.test/");
+	await page.goto("http://folio.test/", {
+		waitUntil: held ? "commit" : "load",
+	});
 	await page.getByText("买菜").first().waitFor();
-	await page.evaluate(() => document.fonts.ready);
+	if (!held) await page.evaluate(() => document.fonts.ready);
 	return files;
 }
 
@@ -164,4 +175,42 @@ test("the demo site uses them, and has stickers", async ({ page }) => {
 	await expect(picture).toBeVisible();
 	expect(await picture.evaluate((e: HTMLImageElement) => e.naturalWidth)).toBe(240);
 	expect(errors).toEqual([]);
+});
+
+test("a title does not jump when the font comes", async ({ page, browserName }) => {
+	// Other devices draw other emoji of their own.
+	test.skip(process.platform !== "darwin", "Apple's emoji are only there");
+	let release = () => {};
+	const held = new Promise<void>((done) => {
+		release = done;
+	});
+	const width = (index: number) =>
+		page
+			.locator(".fo-blocks [data-rich]")
+			.nth(index)
+			.evaluate((element) => {
+				const range = document.createRange();
+				range.selectNodeContents(element);
+				const { width, height } = range.getBoundingClientRect();
+				return { width, height };
+			});
+	await open(
+		page,
+		'{ defaultValue: "# 买菜🎉 2026\\n\\n## 😀小标题 1\\n\\n### 小标题🐟 3\\n", emojiFont: "Folio Emoji" }',
+		false,
+		held,
+	);
+	const before = await Promise.all([0, 1, 2].map(width));
+	const asked = await page.evaluate(() => document.fonts.status);
+	expect(asked).toBe("loading");
+	release();
+	await page.evaluate(() => document.fonts.ready);
+	await page.waitForTimeout(300);
+	const after = await Promise.all([0, 1, 2].map(width));
+	for (const [i, { width: was, height }] of before.entries()) {
+		expect(Math.abs(after[i].width - was), `${browserName} ${i}`).toBeLessThan(1.2);
+		expect(after[i].height).toBe(height);
+	}
+	// Figures are of the text's font, not of the emoji's.
+	expect(after[0].width).toBeLessThan(260);
 });

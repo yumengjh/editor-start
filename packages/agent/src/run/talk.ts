@@ -1380,13 +1380,17 @@ export function createTalk(options: TalkOptions) {
 			begin(ask);
 		} else tell();
 	}
+	/** What is still read: the connections, and what was said before. */
+	const reading: Promise<void>[] = [];
 	const read = () => {
 		const found = keys.read();
 		if (Array.isArray(found)) take(found);
 		else
-			void found.then(take, () => {
-				// As if there were none: a key can be given.
-			});
+			reading.push(
+				found.then(take, () => {
+					// As if there were none: a key can be given.
+				}),
+			);
 	};
 
 	/* ---------------------------------- it --------------------------------- */
@@ -1749,11 +1753,20 @@ export function createTalk(options: TalkOptions) {
 	read();
 	const stored = options.runs?.load(doc);
 	if (Array.isArray(stored)) takeRuns(stored);
-	else
-		void stored?.then(takeRuns, (error) => console.error("[yueagent]", error));
+	else if (stored)
+		reading.push(
+			stored.then(takeRuns, (error) => console.error("[yueagent]", error)),
+		);
+	let isRead = !reading.length;
+	const whenRead = Promise.all(reading).then(() => {
+		isRead = true;
+	});
 
 	return {
 		talk,
+		/** Before that nobody can say whether there is a model to talk to. */
+		isRead: () => isRead,
+		whenRead,
 		/** Marks came, went or say something else. */
 		changed() {
 			// Nobody wants to know any more.
