@@ -1,4 +1,10 @@
-import { type CSSProperties, useMemo } from "react";
+import {
+	type CSSProperties,
+	type TdHTMLAttributes,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+} from "react";
 import { getBlockView, getDecoration } from "../../blocks/registry";
 import { openBorders } from "../../blocks/schemas";
 import { cleanMarks, writeMarks } from "../../code/marks";
@@ -27,6 +33,7 @@ import { tableGrid } from "../../versions/tableGrid";
 import { BlockView } from "../BlockView";
 import { useT } from "../context";
 import { useLooks } from "../domView";
+import { bringAside } from "./aside";
 
 const TRAILING_BREAK = /<br data-trailing="">$/;
 
@@ -100,6 +107,13 @@ export function textDiffHtml(
 	}
 	return html;
 }
+
+/**
+ * The same object for the same text. For another one React writes it into the
+ * page anew, and Safari may lay out in between: for that moment a long block has
+ * no height, the text is shorter, and the page moves up to where that ends.
+ */
+const useHtml = (html: string) => useMemo(() => ({ __html: html }), [html]);
 
 export const codeOf = (block: Block) =>
 	typeof block.props.code === "string" ? block.props.code : "";
@@ -311,6 +325,7 @@ function TextDiff({
 	const slotProps = { block: after, index, ordinal, readOnly: true };
 	const extra = looks.map((look) => look.className?.(after) ?? "").join(" ");
 	const html = useMemo(() => inlineDiffHtml(diff.content, side), [diff, side]);
+	const content = useHtml(html);
 	return (
 		<div
 			className={`fo-blk fo-blk-${after.type} ${extra}`}
@@ -330,7 +345,7 @@ function TextDiff({
 						className="fo-rich"
 						contentEditable={false}
 						// biome-ignore lint/security/noDangerouslySetInnerHtml: built from escaped runs (runsToHtml)
-						dangerouslySetInnerHTML={{ __html: html }}
+						dangerouslySetInnerHTML={content}
 					/>
 					{slot("end", slotProps)}
 					{slot("below", slotProps)}
@@ -353,21 +368,40 @@ function CodeDiff({
 		() => linesDiffHtml(diffLines(codeOf(before), codeOf(after)), side),
 		[before, after, side],
 	);
+	const content = useHtml(html);
+	const ref = useRef<HTMLPreElement>(null);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: for what is drawn then
+	useLayoutEffect(() => {
+		const first = ref.current?.querySelector<HTMLElement>(
+			".fo-versions-line:is(.is-added, .is-removed)",
+		);
+		if (first) bringAside(first);
+	}, [html]);
 	return (
 		<div className="fo-blk fo-blk-code">
 			<div className="fo-blk-body">
 				<div className="fo-code-block">
 					<pre
+						ref={ref}
 						className="fo-versions-code"
 						data-language={String(after.props.language ?? "")}
 					>
 						{/* biome-ignore lint/security/noDangerouslySetInnerHtml: escaped text */}
-						<code dangerouslySetInnerHTML={{ __html: html }} />
+						<code dangerouslySetInnerHTML={content} />
 					</pre>
 				</div>
 			</div>
 		</div>
 	);
+}
+
+function Cell({
+	as: Tag,
+	html,
+	...rest
+}: { as: "td" | "th"; html: string } & TdHTMLAttributes<HTMLTableCellElement>) {
+	// biome-ignore lint/security/noDangerouslySetInnerHtml: built from escaped runs
+	return <Tag {...rest} dangerouslySetInnerHTML={useHtml(html)} />;
 }
 
 function TableDiffView({
@@ -381,12 +415,12 @@ function TableDiffView({
 }) {
 	const base = side === "base";
 	const props = (base ? before : after).props as TableProps;
-	const layout = tableLayout(props);
 	const grid = useMemo(() => tableGrid(before, after), [before, after]);
+	const layout = tableLayout(props);
 	const rows = grid.rows.map((row, r) => {
 		// Where it is in the table whose colors and merged cells are shown.
 		const y = base ? row.before : row.after;
-		const Cell = (row.after ?? row.before) === 0 ? "th" : "td";
+		const as = (row.after ?? row.before) === 0 ? "th" : "td";
 		const cells = grid.columns.map((column, c) => {
 			const x = base ? column.before : column.after;
 			const placed = y !== null && x !== null;
@@ -407,6 +441,7 @@ function TableDiffView({
 			const { rows, cols } = placed ? layout.span(y, x) : { rows: 1, cols: 1 };
 			return (
 				<Cell
+					as={as}
 					// biome-ignore lint/suspicious/noArrayIndexKey: cells are positional
 					key={c}
 					className={className}
@@ -418,8 +453,7 @@ function TableDiffView({
 						backgroundColor:
 							className || !placed ? undefined : layout.fill(y, x),
 					}}
-					// biome-ignore lint/security/noDangerouslySetInnerHtml: built from escaped runs
-					dangerouslySetInnerHTML={{ __html: html }}
+					html={html}
 				/>
 			);
 		});

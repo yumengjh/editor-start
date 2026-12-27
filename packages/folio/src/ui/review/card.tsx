@@ -30,7 +30,7 @@ import {
 	type ReviewItem,
 	type ReviewView,
 } from "./session";
-import { portOf, seenOf } from "./sight";
+import { lineEnd, seenOf } from "./sight";
 import {
 	cellName,
 	lineKey,
@@ -1005,7 +1005,7 @@ export function reviewCards(
 					// A sticker may reach out of the text, to under the buttons.
 					top: Math.max(box.top, list.getBoundingClientRect().top),
 					from: {
-						...portOf(row, lineAt(box)),
+						...lineEnd(row, lineAt(box)),
 						via: row.getBoundingClientRect().right,
 					},
 				};

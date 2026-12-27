@@ -38,6 +38,8 @@ export interface FollowPage {
 	still(run: () => void): () => void;
 	/** Scroll there, the faster the smaller `pace` is; `done` is never called before this returns. */
 	go(key: string, pace: number, done: () => void): () => void;
+	/** What of it can be seen now has been read. Whether there is more, in one that is long. */
+	rest(key: string): boolean;
 	/** It is the one that is looked at: what is said about it is shown. */
 	turnTo(key: string): void;
 	/** These appear, the first after `wait`, each of the others `turn` later. */
@@ -121,6 +123,25 @@ export function lettersIn({ before, after }: ReviewChange): number {
 	return Math.max(a.length, b.length) - start - end;
 }
 
+const share = (at: number, all: number) => (all ? Math.min(1, at / all) : 0);
+
+/** How far down in a block the first thing is that will be another, from 0 to 1. */
+export function startOf(before: Block, after: Block): number {
+	const first = (a: readonly string[], b: readonly string[]) => {
+		const at = a.findIndex((each, i) => each !== b[i]);
+		// Only something new at the end.
+		return share(at < 0 ? a.length : at, a.length);
+	};
+	const rows = [before, after].map((block) =>
+		tableRows(block)?.map((row) => row.map(textOf).join("\t")),
+	);
+	if (rows[0] && rows[1]) return first(rows[0], rows[1]);
+	const [a, b] = [wordsIn(before), wordsIn(after)];
+	return before.type === "code"
+		? first(a.split("\n"), b.split("\n"))
+		: first([...a], [...b]);
+}
+
 /** The same change, and it says the same. */
 const isSame = (a: Block | undefined, b: Block | undefined) =>
 	a && b ? sameBlock(a, b) : a === b;
@@ -142,6 +163,8 @@ export class Follower {
 	private going: (() => void) | null = null;
 	private resting: (() => void) | null = null;
 	private looking: (() => void) | null = null;
+	/** The one that is looked at. */
+	private at: string | null = null;
 	/** One stays that long where one is. */
 	private until = 0;
 	private told = 0;
@@ -309,6 +332,7 @@ export class Follower {
 
 	/** One is at it, and at all others one can read there. */
 	private show(key: string) {
+		this.at = key;
 		this.page.turnTo(key);
 		// What is said about it may cover some of them.
 		const sight = this.page.sight();
@@ -324,12 +348,27 @@ export class Follower {
 		if (!this.over) this.stay(Math.max(stay, this.until - this.page.now()));
 	}
 
+	/** What is longer than the screen is gone through, before one goes on to the next. */
+	private further(): boolean {
+		const { at } = this;
+		if (at === null || this.over || this.held || this.going) return false;
+		if (!this.places.some(({ key }) => key === at) || !this.page.ready())
+			return false;
+		if (!this.page.rest(at)) return false;
+		const left = this.count();
+		this.going = this.page.go(at, paceFor(left), () => {
+			this.going = null;
+			this.stay(timingFor(1, 0, left).stay);
+		});
+		return true;
+	}
+
 	private stay(ms: number) {
 		this.resting?.();
 		this.until = this.page.now() + ms;
 		this.resting = this.page.after(() => {
 			this.resting = null;
-			this.look();
+			if (!this.further()) this.look();
 		}, ms);
 	}
 }

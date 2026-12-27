@@ -277,6 +277,14 @@ export function drawAsk(element: HTMLElement, options: AskOptions) {
 		go.title = label;
 		setOff(go, look === "off");
 	};
+	/** On a phone the sheet with the keyboard covers the text, where it now goes on. */
+	const putAway = () => {
+		if (
+			root.closest('.fo-side[data-look="sheet"]') &&
+			window.matchMedia("(pointer: coarse)").matches
+		)
+			field.blur();
+	};
 	const press = () => {
 		const text = field.value.trim();
 		const marks = goingAlong();
@@ -292,6 +300,7 @@ export function drawAsk(element: HTMLElement, options: AskOptions) {
 					...(lasts && { persists: true }),
 				});
 				update();
+				putAway();
 			}
 			return;
 		}
@@ -315,6 +324,7 @@ export function drawAsk(element: HTMLElement, options: AskOptions) {
 			...(lasts && { persists: true }),
 		});
 		update();
+		putAway();
 	};
 
 	/* ---------------------------------- keys --------------------------------- */

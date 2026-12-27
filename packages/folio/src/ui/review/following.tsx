@@ -1,11 +1,16 @@
 import { useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import { NO_ROOM, scrollRoom } from "../../dom/scrollRoom";
 import type { EditorStore } from "../../store/store";
 import { useRuntime } from "../context";
 import { keepCaret } from "../domView";
+import { bringAside } from "../versions/aside";
 import { VersionIcons } from "../versions/icons";
-import { Follower, type FollowPlace, type FollowSight } from "./follow";
+import {
+	Follower,
+	type FollowPlace,
+	type FollowSight,
+	startOf,
+} from "./follow";
 import {
 	moves,
 	type ReviewGuide,
@@ -14,12 +19,17 @@ import {
 	type ReviewView,
 } from "./session";
 import {
+	areaOf,
 	arrives,
 	boxAt,
 	EDITABLE,
 	inSight,
+	portOf,
 	SLOT,
+	type Spot,
+	scrolls,
 	seenOf,
+	spotsIn,
 	whenScrolled,
 	whenStill,
 } from "./sight";
@@ -29,11 +39,6 @@ import {
  * and what the user does. The order and the time are in `follow.ts`.
  */
 
-/** What lies over the text at its bottom, if it is there. */
-const BARS =
-	":scope > :is(.fo-format-toolbar, .fo-statusbar, .fo-review-controls), .fo-dock";
-/** However much is covered, this is left. */
-const LEAST = 80;
 /** A place begins this far down in what one can see: there one reads, and sees what comes below. */
 const READ_AT = 0.22;
 /** What is too long for that begins right below the top. */
@@ -75,58 +80,17 @@ const EDIT_KEYS = "vxyz";
 
 const eased = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2);
 
-const scrolls = (element: Element) =>
-	element.scrollHeight > element.clientHeight + 1 &&
-	/auto|scroll/.test(getComputedStyle(element).overflowY);
-
-const pageOf = () => document.scrollingElement ?? document.documentElement;
-
-/** What scrolls the text: the editor, something around it, or the page. */
-function portOf(list: HTMLElement): Element {
-	const page = pageOf();
-	let element = list.closest<HTMLElement>("[data-scroller]");
-	for (; element && element !== page; element = element.parentElement)
-		if (element !== document.body && scrolls(element)) return element;
-	return page;
-}
-
-/** What one can see of the text, clear of all that lies over it. */
-function areaOf(root: HTMLElement, list: HTMLElement) {
-	const port = portOf(list);
-	const box =
-		port === pageOf()
-			? { top: 0, bottom: window.innerHeight }
-			: port.getBoundingClientRect();
-	const own = list.closest("[data-scroller]");
-	const room = own ? scrollRoom(own) : NO_ROOM;
-	const top = Math.max(box.top, 0) + room.top;
-	let bottom = Math.min(box.bottom, window.innerHeight);
-	// Behind the keyboard; not when it is zoomed in with two fingers.
-	const seen = window.visualViewport;
-	if (seen && seen.scale < 1.01)
-		bottom = Math.min(bottom, seen.offsetTop + seen.height);
-	// At the end nothing more can come out from behind them.
-	if (port.scrollHeight - port.scrollTop - port.clientHeight > 2) {
-		bottom -= room.bottom;
-		const all = root.getBoundingClientRect();
-		const { left, right } = list.getBoundingClientRect();
-		for (const bar of root.querySelectorAll(BARS)) {
-			const at = bar.getBoundingClientRect();
-			if (
-				at.height &&
-				at.top > all.top + all.height / 2 &&
-				at.left < right &&
-				at.right > left &&
-				getComputedStyle(bar).visibility !== "hidden"
-			)
-				bottom = Math.min(bottom, at.top);
-		}
-	}
-	return { top, bottom: Math.max(bottom, top + LEAST) };
-}
-
 const listOf = (root: HTMLElement | null) =>
 	root?.querySelector<HTMLElement>(".fo-blocks") ?? null;
+
+/** All of it is in view, or it is long, and begins where one reads. */
+const readable = (
+	box: { top: number; bottom: number },
+	top: number,
+	bottom: number,
+) =>
+	box.top >= top - 8 &&
+	(box.bottom <= bottom || box.top <= top + (bottom - top) * 0.4);
 
 /** One for as long as changes are shown, whichever session shows them. */
 export class Following implements ReviewGuide {
@@ -134,6 +98,10 @@ export class Following implements ReviewGuide {
 	private stops = new Map<string, ReviewStop>();
 	private readonly listeners = new Set<() => void>();
 	private readonly offs: Array<() => void> = [];
+	/** Of changes longer than the screen: what of them was in view, by their words. */
+	private readonly read = new Map<string, Set<string>>();
+	/** Where in one it was gone to last. */
+	private aim: { key: string; words: string } | null = null;
 
 	constructor(
 		private readonly store: EditorStore,
@@ -148,6 +116,7 @@ export class Following implements ReviewGuide {
 			sight: () => this.sight(),
 			still: (run) => whenStill(root, run),
 			go: (key, pace, done) => this.scrollTo(key, pace, done),
+			rest: (key) => this.rest(key),
 			turnTo: (key) => flushSync(() => this.session()?.turnTo(key)),
 			arrive: (keys, wait, turn) => this.arrive(keys, wait, turn),
 			after: (run, ms) => {
@@ -213,26 +182,73 @@ export class Following implements ReviewGuide {
 	private isShown() {
 		const { mode } = this.store.state;
 		const view = this.session()?.view;
+		const root = this.root();
+		const list = listOf(root);
 		return Boolean(
 			!document.hidden &&
 				(mode === "wysiwyg" || mode === "split") &&
 				view?.open &&
 				view.look === "diff" &&
-				listOf(this.root())?.offsetWidth,
+				list?.offsetWidth &&
+				// On a phone what is open at the bottom may cover all of the text, with
+				// the keyboard below it: it waits until there is something to see.
+				root &&
+				areaOf(root, list).clear,
 		);
 	}
 
-	/** Where a change is, or is about to be; null: nowhere now. */
-	private boxOf(list: HTMLElement, key: string) {
-		const [end] = this.stops.get(key)?.ends ?? [];
-		if (!end) return null;
-		const [id, how] = end;
-		// Not where it leaves.
-		const row = [...list.querySelectorAll<HTMLElement>(".fo-review-row")].find(
+	/** Not where it leaves. */
+	private rowOf(list: HTMLElement, key: string) {
+		return [...list.querySelectorAll<HTMLElement>(".fo-review-row")].find(
 			({ dataset }) =>
 				dataset.reviewKey === key && dataset.reviewPlace !== "leaves",
 		);
-		if (row) return seenOf(row).getBoundingClientRect();
+	}
+
+	/** The places in a row that is too long to be seen at once; none in another. */
+	private spotsOf(row: HTMLElement, room: number): Spot[] {
+		return row.offsetHeight > room ? spotsIn(row) : [];
+	}
+
+	private isRead(key: string, { words }: Spot) {
+		return Boolean(this.read.get(key)?.has(words));
+	}
+
+	/** What was in view of it by now is read; tells whether there is more of it. */
+	private rest(key: string) {
+		const root = this.root();
+		const list = listOf(root);
+		const row = list && this.rowOf(list, key);
+		if (!root || !row) return false;
+		const { top, bottom } = areaOf(root, list);
+		const spots = this.spotsOf(row, bottom - top);
+		if (!spots.length) return false;
+		const read = this.read.get(key) ?? new Set();
+		this.read.set(key, read);
+		// Nearer than this one does not get.
+		if (this.aim?.key === key) read.add(this.aim.words);
+		for (const spot of spots)
+			if (readable(spot, top, bottom)) read.add(spot.words);
+		return spots.some((spot) => !read.has(spot.words));
+	}
+
+	/** Where a change is, or is about to be; null: nowhere now. In a long one, where one is to look next. */
+	private boxOf(
+		list: HTMLElement,
+		key: string,
+		room: number,
+	): { top: number; bottom: number; spot?: Spot } | null {
+		const stop = this.stops.get(key);
+		const [end] = stop?.ends ?? [];
+		if (!stop || !end) return null;
+		const [id, how] = end;
+		const row = this.rowOf(list, key);
+		if (row) {
+			const spots = this.spotsOf(row, room);
+			const spot = spots.find((each) => !this.isRead(key, each)) ?? spots[0];
+			if (spot) return { top: spot.top, bottom: spot.bottom, spot };
+			return seenOf(row).getBoundingClientRect();
+		}
 		let box: { top: number; bottom: number } | undefined = boxAt(list, id, how);
 		if (!box) {
 			// A long text is drawn only around where one is.
@@ -247,7 +263,12 @@ export class Following implements ReviewGuide {
 			return { top: box.bottom - LEAD, bottom: box.bottom + SLOT };
 		if (how === "before")
 			return { top: box.top - SLOT, bottom: box.top + LEAD };
-		return box;
+		const high = box.bottom - box.top;
+		const { before, after } = stop.item.change;
+		if (high <= room || !before || !after) return box;
+		// It is still as it was: about there it is going to change.
+		const at = box.top + high * startOf(before, after);
+		return { top: at, bottom: Math.min(at + LEAD, box.bottom) };
 	}
 
 	private sight(): FollowSight {
@@ -259,21 +280,20 @@ export class Following implements ReviewGuide {
 		const noticed = inSight(root);
 		return {
 			reads: (key) => {
-				const box = this.boxOf(list, key);
+				const box = this.boxOf(list, key, bottom - top);
+				return Boolean(box && readable(box, top, bottom));
+			},
+			sees: (key) => {
+				const row = this.rowOf(list, key);
+				const spots = row ? this.spotsOf(row, bottom - top) : [];
+				if (spots.length)
+					return spots.some((spot) => readable(spot, top, bottom));
 				return Boolean(
-					box &&
-						box.top >= top - 8 &&
-						(box.bottom <= bottom ||
-							// It is long, and begins where one reads.
-							box.top <= top + (bottom - top) * 0.4),
+					this.stops.get(key)?.ends.some(([id, how]) => noticed(id, how)),
 				);
 			},
-			sees: (key) =>
-				Boolean(
-					this.stops.get(key)?.ends.some(([id, how]) => noticed(id, how)),
-				),
 			ahead: (key) => {
-				const box = this.boxOf(list, key);
+				const box = this.boxOf(list, key, bottom - top);
 				return !box || box.top >= top - 8;
 			},
 		};
@@ -304,10 +324,12 @@ export class Following implements ReviewGuide {
 			const root = this.root();
 			const list = listOf(root);
 			if (!root || !list) return null;
-			const box = this.boxOf(list, key);
-			if (!box) return null;
 			const { top, bottom } = areaOf(root, list);
 			const room = bottom - top;
+			const box = this.boxOf(list, key, room);
+			if (!box) return null;
+			this.aim = box.spot ? { key, words: box.spot.words } : null;
+			if (box.spot) bringAside(box.spot.element);
 			const at = Math.min(room * READ_AT, (room - (box.bottom - box.top)) / 2);
 			return {
 				port: portOf(list),

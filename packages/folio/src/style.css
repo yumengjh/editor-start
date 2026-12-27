@@ -6485,6 +6485,9 @@ button.fo-review-cell,
 	);
 	visibility: visible;
 }
+.folio[data-side-covers] > .fo-review-controls > .fo-review-follow {
+	display: none;
+}
 /* What changes with the view is above, the switch stays where it is. */
 .fo-review-controls {
 	position: absolute;
@@ -7301,6 +7304,10 @@ button.fo-review-rest::after,
 }
 .folio[data-side="sheet"]:not([data-layout="compact"]) .fo-block-list {
 	padding-bottom: max(40vh, var(--fo-side-high, 0px) + 3rem);
+}
+/* The end of the text can be scrolled to above one that floats over it. */
+.folio[data-side="floating"]:not([data-layout="compact"]) .fo-block-list {
+	padding-bottom: 70vh;
 }
 
 .fo-side {

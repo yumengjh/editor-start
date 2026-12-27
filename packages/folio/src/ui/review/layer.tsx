@@ -7,6 +7,7 @@ import {
 	useState,
 } from "react";
 import { flushSync } from "react-dom";
+import { KEPT } from "../../dom/kept";
 import { offsetFromPoint, rangeForOffsets } from "../../dom/selection";
 import { floats } from "../../model/sticker";
 import type { Block, FocusPosition } from "../../model/types";
@@ -28,7 +29,7 @@ import {
 	type ReviewItem,
 	type ReviewView,
 } from "./session";
-import { arrives, EDITABLE, scrolledIn, seenOf } from "./sight";
+import { arrives, bringIn, EDITABLE, scrolledIn, seenOf } from "./sight";
 
 export { SideColumn } from "../beside";
 export { Below, Joined, reviewCards, Together } from "./card";
@@ -149,16 +150,9 @@ export const Row = memo(function Row({
 		const { activeElement } = document;
 		if (!activeElement?.matches(EDITABLE))
 			element.focus({ preventScroll: true });
-		const seen = seenOf(element);
-		const box = seen.getBoundingClientRect();
-		const port = scrolledIn(element);
-		// The bar is at the bottom, and what is said about it may be above that.
-		const bar = runtime.root.current
-			?.querySelector(".fo-review-controls")
-			?.getBoundingClientRect();
-		const end = bar?.height ? Math.min(bar.top, port.bottom) : port.bottom;
-		if (box.top < port.top + 60 || box.bottom > end - 12)
-			seen.scrollIntoView({ block: "center", behavior: "instant" });
+		const list = element.closest<HTMLElement>(".fo-blocks");
+		if (runtime.root.current && list)
+			bringIn(runtime.root.current, list, element);
 	}, [current, lead, go]);
 
 	const plain = (block: Block | undefined) =>
@@ -617,6 +611,7 @@ export function keepPlace(within: HTMLElement, change: () => void) {
 		const scroller = list.closest<HTMLElement>("[data-scroller]");
 		if (scroller) scroller.scrollTop += moved;
 		else window.scrollBy(0, moved);
+		list.dispatchEvent(new Event(KEPT));
 		return;
 	}
 }

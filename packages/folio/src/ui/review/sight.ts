@@ -1,4 +1,5 @@
 import { NO_ROOM, scrollRoom } from "../../dom/scrollRoom";
+import { bringAside } from "../versions/aside";
 
 /*
  * What is on the page, and what of it one can see.
@@ -30,7 +31,7 @@ export function seenOf(row: HTMLElement): HTMLElement {
 const FRAME = 6;
 const CORNER = 3;
 /** Where a line to what one sees of it ends: at a corner, where a sticker is turned. */
-export function portOf(row: HTMLElement, line: number) {
+export function lineEnd(row: HTMLElement, line: number) {
 	const seen = seenOf(row);
 	const box = seen.getBoundingClientRect();
 	if (seen === row) return { x: box.right, y: box.top + line };
@@ -52,6 +53,157 @@ export function portOf(row: HTMLElement, line: number) {
 		})),
 	);
 	return corners.reduce((a, b) => (b.x > a.x ? b : a));
+}
+
+/** What lies over the text at its bottom, if it is there. */
+const BARS =
+	":scope > :is(.fo-format-toolbar, .fo-statusbar, .fo-review-controls), .fo-dock";
+/** However much is covered, this is left. */
+const LEAST = 80;
+/** A panel over that much of the width of the text is in the way, where there is that much room else. */
+const COVERS = 0.25;
+const ENOUGH = 180;
+export const scrolls = (element: Element) =>
+	element.scrollHeight > element.clientHeight + 1 &&
+	/auto|scroll/.test(getComputedStyle(element).overflowY);
+
+const pageOf = () => document.scrollingElement ?? document.documentElement;
+
+/** What scrolls the text: the editor, something around it, or the page. */
+export function portOf(list: HTMLElement): Element {
+	const page = pageOf();
+	let element = list.closest<HTMLElement>("[data-scroller]");
+	for (; element && element !== page; element = element.parentElement)
+		if (element !== document.body && scrolls(element)) return element;
+	return page;
+}
+
+/** What one can see of the text, clear of all that lies over it. */
+export function areaOf(root: HTMLElement, list: HTMLElement) {
+	const port = portOf(list);
+	const box =
+		port === pageOf()
+			? { top: 0, bottom: window.innerHeight }
+			: port.getBoundingClientRect();
+	const own = list.closest("[data-scroller]");
+	const room = own ? scrollRoom(own) : NO_ROOM;
+	const seen = window.visualViewport;
+	const zoomed = Boolean(seen && seen.scale >= 1.01);
+	const from = seen && !zoomed ? seen.offsetTop : 0;
+	let top = Math.max(box.top, from) + room.top;
+	let bottom = Math.min(box.bottom, window.innerHeight);
+	// Behind the keyboard; not when it is zoomed in with two fingers.
+	if (seen && !zoomed) bottom = Math.min(bottom, from + seen.height);
+	// Unlike the bars it covers the end of the text as well.
+	const sheet = root.querySelector(
+		'.fo-side[data-look="sheet"][data-shown]:not([data-away])',
+	);
+	if (sheet) bottom = Math.min(bottom, sheet.getBoundingClientRect().top);
+	// At the end nothing more can come out from behind them.
+	if (port.scrollHeight - port.scrollTop - port.clientHeight > 2) {
+		if (!sheet) bottom -= room.bottom;
+		const all = root.getBoundingClientRect();
+		const { left, right } = list.getBoundingClientRect();
+		for (const bar of root.querySelectorAll(BARS)) {
+			const at = bar.getBoundingClientRect();
+			if (
+				at.height &&
+				at.top > all.top + all.height / 2 &&
+				at.left < right &&
+				at.right > left &&
+				getComputedStyle(bar).visibility !== "hidden"
+			)
+				bottom = Math.min(bottom, at.top);
+		}
+	}
+	// One that floats over the text: one reads above or below it.
+	const over = root
+		.querySelector('.fo-side[data-look="floating"][data-shown]')
+		?.getBoundingClientRect();
+	if (over) {
+		const text = list.getBoundingClientRect();
+		const covered =
+			Math.min(over.right, text.right) - Math.max(over.left, text.left);
+		if (covered > text.width * COVERS) {
+			const above = Math.min(over.top, bottom) - top;
+			const below = bottom - Math.max(over.bottom, top);
+			// With little left at both ends one reads beside it.
+			if (Math.max(above, below) >= ENOUGH) {
+				if (above >= below) bottom = Math.min(over.top, bottom);
+				else top = Math.max(over.bottom, top);
+			}
+		}
+	}
+	return {
+		top,
+		bottom: Math.max(bottom, top + LEAST),
+		/** Of a phone the keyboard and what is open above it may take all. */
+		clear: bottom - top >= LEAST,
+	};
+}
+
+/** What changed in a block, line by line and cell by cell. */
+const CHANGED =
+	".fo-versions-line:is(.is-added, .is-removed), .fo-versions-ins, .fo-versions-del, :is(td, th):is(.is-added, .is-removed, .is-modified)";
+/** Closer than that they are one place. */
+const NEXT = 24;
+
+/** Lines next to each other that changed. */
+export interface Spot {
+	top: number;
+	bottom: number;
+	/** What is there: known again after more has changed elsewhere in it. */
+	words: string;
+	element: HTMLElement;
+}
+
+/** Where in a change something is new, from the top. */
+export function spotsIn(row: HTMLElement): Spot[] {
+	const all = [...row.querySelectorAll<HTMLElement>(CHANGED)]
+		.filter((element) => !element.parentElement?.closest(CHANGED))
+		.map((element) => ({ element, box: element.getBoundingClientRect() }))
+		.filter(({ box }) => box.height)
+		.sort((a, b) => a.box.top - b.box.top);
+	const spots: Spot[] = [];
+	for (const { element, box } of all) {
+		const last = spots[spots.length - 1];
+		const words = element.textContent ?? "";
+		if (last && box.top - last.bottom < NEXT) {
+			last.bottom = Math.max(last.bottom, box.bottom);
+			last.words += words;
+		} else spots.push({ top: box.top, bottom: box.bottom, words, element });
+	}
+	return spots;
+}
+
+/** It is what one goes to: there it is in view, or what is new in it, where it is long. */
+export function bringIn(
+	root: HTMLElement,
+	list: HTMLElement,
+	row: HTMLElement,
+) {
+	const { top, bottom } = areaOf(root, list);
+	const room = bottom - top;
+	const seen = seenOf(row);
+	let box: { top: number; bottom: number } = seen.getBoundingClientRect();
+	if (box.bottom - box.top > room - 24) {
+		const [first] = spotsIn(row);
+		if (first) {
+			box = first;
+			bringAside(first.element);
+		}
+	}
+	if (box.top >= top + 60 && box.bottom <= bottom - 12) return;
+	const at = Math.max(12, (room - (box.bottom - box.top)) / 2);
+	const port = portOf(list);
+	port.scrollTo({
+		top: port.scrollTop + box.top - top - at,
+		behavior: "instant",
+	});
+	// The editor itself may be out of view, in a page that scrolls.
+	const now = seen.getBoundingClientRect();
+	if (now.bottom < 0 || now.top > window.innerHeight)
+		seen.scrollIntoView({ block: "center", behavior: "instant" });
 }
 
 /** Scrolling that has stopped that long is over. */
@@ -90,7 +242,13 @@ export function whenScrolled(root: HTMLElement | null, run: () => void) {
 	const targets = root ? [root, document] : [document];
 	for (const target of targets) target.addEventListener("scroll", soon, true);
 	window.addEventListener("resize", soon);
+	// The keyboard comes or goes, or what is open at the bottom.
+	window.visualViewport?.addEventListener("resize", soon);
+	const observer = new MutationObserver(soon);
+	if (root) observer.observe(root, { attributeFilter: ["data-side", "style"] });
 	return () => {
+		observer.disconnect();
+		window.visualViewport?.removeEventListener("resize", soon);
 		clearTimeout(timer);
 		for (const target of targets)
 			target.removeEventListener("scroll", soon, true);
@@ -123,18 +281,8 @@ export function boxAt(
 export function inSight(root: HTMLElement | null) {
 	const list = root?.querySelector<HTMLElement>(".fo-blocks");
 	if (!root || !list) return () => false;
-	const scroller = list.closest<HTMLElement>("[data-scroller]");
-	const port = scrolledIn(list);
-	const room = scroller ? scrollRoom(scroller) : NO_ROOM;
-	const top = Math.max(port.top, 0) + room.top;
-	let bottom = Math.min(port.bottom, window.innerHeight);
-	const page = scroller ?? document.documentElement;
-	const bar = root
-		.querySelector(".fo-review-controls")
-		?.getBoundingClientRect();
-	// At the end there is nothing to wait for.
-	if (page.scrollHeight - page.scrollTop - page.clientHeight > 2)
-		bottom = Math.min(bottom - room.bottom, bar?.height ? bar.top : bottom);
+	const { top, bottom, clear } = areaOf(root, list);
+	if (!clear) return () => false;
 	return (id: string, how: string) => {
 		const box = boxAt(list, id, how);
 		if (!box) return false;
@@ -160,12 +308,22 @@ export function arrives(row: HTMLElement) {
 		],
 		{ duration: 800, easing: "ease-out" },
 	);
-	row.querySelector(".fo-versions-row-body")?.animate(
-		[
-			{ opacity: 0, filter: "blur(10px)", transform: "scale(0.94)" },
-			{ opacity: 1, filter: "blur(0)", transform: "scale(1.02)", offset: 0.6 },
-			{ opacity: 1, filter: "blur(0)", transform: "none" },
-		],
-		{ duration: 760, easing: "ease-out" },
-	);
+	const body = row.querySelector<HTMLElement>(".fo-versions-row-body");
+	// Of a long one that would move the lines one is to read, and take long to draw.
+	if (body && body.offsetHeight > window.innerHeight)
+		body.animate([{ opacity: 0 }, { opacity: 1 }], 300);
+	else
+		body?.animate(
+			[
+				{ opacity: 0, filter: "blur(10px)", transform: "scale(0.94)" },
+				{
+					opacity: 1,
+					filter: "blur(0)",
+					transform: "scale(1.02)",
+					offset: 0.6,
+				},
+				{ opacity: 1, filter: "blur(0)", transform: "none" },
+			],
+			{ duration: 760, easing: "ease-out" },
+		);
 }

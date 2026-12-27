@@ -37,6 +37,39 @@ window.change = (numbers, options = {}) => {
 	for (const n of numbers) now[n] = { ...now[n], content: [{ text: "Changed " + n + ", in other words." }] };
 	return window.a.review.show([{ id: "one", by: "Helper", changes: makeChanges(start, now).map((change) => ({ ...change, id: change.before.id, group: change.before.id })) }], { follow: true, ...options });
 };
+window.changeLine = (n, text) => {
+	const at = now.findIndex((block) => block.type === "code");
+	const lines = now[at].props.code.split("\\n");
+	lines[n] = text;
+	now[at] = { ...now[at], props: { ...now[at].props, code: lines.join("\\n") } };
+	return window.change([]);
+};
+/** The same with lines of the code block. */
+window.changeLines = (numbers) => {
+	const at = now.findIndex((block) => block.type === "code");
+	const lines = now[at].props.code.split("\\n");
+	for (const n of numbers) lines[n] = "Changed " + n;
+	now[at] = { ...now[at], props: { ...now[at].props, code: lines.join("\\n") } };
+	return window.change([]);
+};
+/** Lines that were there to be read for a while. */
+window.lines = [];
+const from = new Map();
+const lookAtLines = (time) => {
+	const port = document.querySelector("[data-scroller]").getBoundingClientRect();
+	const bar = document.querySelector(".fo-review-controls")?.getBoundingClientRect();
+	const view = window.visualViewport;
+	const bottom = Math.min(bar?.height ? bar.top : port.bottom, view.offsetTop + view.height);
+	for (const line of document.querySelectorAll(".fo-versions-line.is-added")) {
+		const n = Number(/Changed (\\d+)/.exec(line.textContent)?.[1]);
+		const box = line.getBoundingClientRect();
+		if (box.top < Math.max(port.top, view.offsetTop) || box.bottom > bottom) from.delete(n);
+		else if (!from.has(n)) from.set(n, time);
+		else if (time - from.get(n) > 400 && !window.lines.includes(n)) window.lines.push(n);
+	}
+	requestAnimationFrame(lookAtLines);
+};
+requestAnimationFrame(lookAtLines);
 /** Which changes were in sight for a while, in the order they were, and what had the focus. */
 window.seen = [];
 window.focused = new Set();
@@ -217,8 +250,92 @@ test("in a long text that is drawn in parts", async ({ page }) => {
 		.toEqual([3, 400, 800]);
 });
 
+const CODE = [
+	"Before.",
+	`\`\`\`js\n${Array.from({ length: 120 }, (_, i) => `line(${i});`).join("\n")}\n\`\`\``,
+	...Array.from({ length: 12 }, (_, i) => `After ${i}.`),
+].join("\n\n");
+const lines = (page: Page) => page.evaluate("window.lines") as Promise<number[]>;
+
+test("in a long code block one is taken to each of its lines", async ({
+	page,
+}) => {
+	await open(page, CODE);
+	await page.evaluate("window.changeLines([4, 5, 60, 110])");
+	await expect
+		.poll(() => lines(page), { timeout: 15_000 })
+		.toEqual([4, 5, 60, 110]);
+	// All of it is one change still.
+	await expect(rows(page)).toHaveCount(1);
+});
+
+// Written anew it has no height for a moment, and Safari moves the page up.
+test("the code is not written into the page again when another is looked at", async ({
+	page,
+}) => {
+	await open(page, CODE);
+	await page.evaluate("window.changeLines([4]) && window.change([12])");
+	const line = page.locator(".fo-versions-line").first();
+	await line.evaluate((element) => element.setAttribute("data-same", ""));
+	await expect(page.locator(".fo-review-count")).toHaveText("2 / 2", {
+		timeout: 8_000,
+	});
+	await page.getByRole("button", { name: "Previous change" }).first().click();
+	await expect(page.locator(".fo-review-count")).toHaveText("1 / 2");
+	await expect(line).toHaveAttribute("data-same", "");
+});
+
+test("the first line that is new is gone to, not the top of the code", async ({
+	page,
+}) => {
+	await open(page, CODE);
+	await page.evaluate("window.changeLines([90]) && window.change([12])");
+	await expect.poll(() => lines(page), { timeout: 8_000 }).toEqual([90]);
+	await expect(page.locator(".fo-review-count")).toHaveText("2 / 2");
+	// Going there by the buttons ends at the same place.
+	await page.evaluate(() => {
+		const port = document.querySelector("[data-scroller]");
+		if (port) port.scrollTop = 0;
+		(window as unknown as { lines: number[] }).lines.length = 0;
+	});
+	await page.getByRole("button", { name: "Previous change" }).first().click();
+	await expect.poll(() => lines(page)).toEqual([90]);
+});
+
 test.describe("on a phone", () => {
 	test.use(phone);
+
+	test("what is new at the end of a long line is not to the right of the screen", async ({
+		page,
+	}) => {
+		const line = (end: string) => `${"word ".repeat(30)}${end}`;
+		await open(page, `\`\`\`js\nfirst();\n${line("old")}\n\`\`\`\n\nAfter.`);
+		await page.evaluate((after) => {
+			(
+				window as unknown as { changeLine(at: number, text: string): void }
+			).changeLine(1, after);
+		}, line("Changed"));
+		const added = page.locator(".fo-versions-code .fo-versions-ins").last();
+		await expect(added).toBeInViewport({ ratio: 1 });
+	});
+
+	test("the lines that changed are above the keyboard", async ({ page }) => {
+		await page.addInitScript(() => {
+			const view = new EventTarget();
+			// iOS moves what one sees down as well.
+			Object.assign(view, { offsetTop: 40, offsetLeft: 0, scale: 1 });
+			Object.defineProperty(view, "width", { get: () => window.innerWidth });
+			Object.defineProperty(view, "height", {
+				get: () => window.innerHeight - 320,
+			});
+			Object.defineProperty(window, "visualViewport", { value: view });
+		});
+		await open(page, CODE);
+		await page.evaluate("window.changeLines([4, 60, 119])");
+		await expect
+			.poll(() => lines(page), { timeout: 15_000 })
+			.toEqual([4, 60, 119]);
+	});
 
 	test("the button has room for a finger", async ({ page }) => {
 		await open(page);

@@ -8,6 +8,7 @@ import {
 	type FollowPlace,
 	lettersIn,
 	paceFor,
+	startOf,
 	timingFor,
 } from "./follow";
 import { ReviewSession } from "./session";
@@ -40,6 +41,8 @@ function page() {
 	const at = new Map<string, number>();
 	const words = new Map<string, string>();
 	const log: string[] = [];
+	/** Places further down in a long one, still to be read. */
+	const more = new Map<string, number>();
 	const state = {
 		top: 0,
 		ready: true,
@@ -72,6 +75,11 @@ function page() {
 				log.push(`to ${key}`);
 				done();
 			}, SCROLL_MS * pace),
+		rest: (key) => {
+			const left = more.get(key) ?? 0;
+			if (left) more.set(key, left - 1);
+			return left > 0;
+		},
 		turnTo: () => {
 			state.covered = state.card;
 		},
@@ -99,6 +107,7 @@ function page() {
 		follower,
 		state,
 		log,
+		more,
 		/** Changes come, or say something else. */
 		come(more: Record<string, number>, says?: string) {
 			for (const [key, y] of Object.entries(more)) {
@@ -122,7 +131,56 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
+describe("where in a long block something changes", () => {
+	const code = (words: string): Block => ({
+		id: "c",
+		type: "code",
+		props: { language: "js", code: words },
+	});
+	const lines = (at?: number) =>
+		Array.from({ length: 10 }, (_, i) => (i === at ? "new" : `l${i}`)).join(
+			"\n",
+		);
+
+	it("is told by the line of a code block", () => {
+		expect(startOf(code(lines()), code(lines(7)))).toBeCloseTo(0.7);
+		expect(startOf(code(lines()), code(lines(0)))).toBe(0);
+	});
+
+	it("is the end, where something was added there", () => {
+		expect(startOf(code(lines()), code(`${lines()}\nmore`))).toBe(1);
+		expect(startOf(text("a", "abcd"), text("a", "abXd"))).toBeCloseTo(0.5);
+		expect(startOf(text("a", ""), text("a", "new"))).toBe(0);
+	});
+});
+
 describe("going from one change to the next", () => {
+	it("goes through a long one before it goes on", () => {
+		const { log, come, more } = page();
+		more.set("a", 2);
+		come({ a: 100, b: 2000 });
+		vi.runAllTimers();
+		expect(log.filter((each) => each.startsWith("to"))).toEqual([
+			"to a",
+			"to a",
+			"to b",
+		]);
+	});
+
+	it("does not go on in a long one while nothing of the text is to be seen", () => {
+		const { log, come, more, state, follower } = page();
+		more.set("a", 1);
+		come({ a: 100, b: 2000 });
+		vi.advanceTimersByTime(100);
+		state.ready = false;
+		vi.advanceTimersByTime(60_000);
+		expect(log.filter((each) => each.startsWith("to"))).toEqual([]);
+		state.ready = true;
+		follower.moved();
+		vi.runAllTimers();
+		expect(log).toContain("to b");
+	});
+
 	it("goes from the top down, and what is in view together is one stop", () => {
 		const { log, come } = page();
 		come({ a: 100, b: 300, c: 1500, d: 1700, e: 4000 });
