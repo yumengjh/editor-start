@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh" data-skin="float-glass" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>文档系统试用</title>
+<link rel="stylesheet" href="../../packages/folio/dist/style.css">
+<link rel="stylesheet" href="../../packages/float-glass/dist/style.css">
+<link rel="stylesheet" href="../../packages/document/dist/style.css">
+<link rel="stylesheet" href="../../packages/fonts/style.css">
+<link rel="stylesheet" href="sample.css">
+</head>
+<body>
+<header class="top">
+	<button id="chapter" type="button">最前面加一章</button>
+	<button id="again" type="button">重新开始</button>
+	<button id="probe" type="button" aria-pressed="false">看光标</button>
+</header>
+<main id="editor"></main>
+<output id="caret" hidden></output>
+<script src="../../packages/folio/dist/folio.full.iife.js"></script>
+<script type="module" src="sample.js"></script>
+</body>
+</html>

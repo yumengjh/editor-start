@@ -23,6 +23,8 @@
 - **`packages/mcp-rs/`**：让 AI agent 通过 MCP 读文档的 Rust 包 `yueditor-mcp`（尚未发布到 crates.io），和上面的服务核心一起嵌进后端，每把密钥有自己的权限，文档加密时也能用。现在只能读，提出改动还在做。见 [packages/mcp-rs/README.md](packages/mcp-rs/README.md) 和[设计](docs/design/2026-12-25-mcp.md)。
 - **`packages/board/`**：无限画布画板 `@yumg/yueboard`（尚未发布到 npm），风格类似 iOS 的无边记：手写、便笺、形状、连线、文本和图片。零依赖，可以单独使用（原生、React、Vue、CDN），也可以作为一个块放进编辑器。用法见 [packages/board/README.md](packages/board/README.md)。
 - **`packages/todo/`**：待办插件 `@yumg/yuetodo`（尚未发布到 npm），给编辑器的待办加上日期、重要、步骤进度和收起已完成，还能从文档里取出所有待办。零依赖，只用公开的插件接口。见 [packages/todo/README.md](packages/todo/README.md)。
+- **`packages/document/`**：文档插件 `@yumg/yuedoc`（尚未发布到 npm），用来写长文档：标题自动编号、题注、跟着编号变的交叉引用、目录，改一处全文都变的样式，分页预览和 PDF，打开和存成 Word。零依赖，只用公开的插件接口；演示站还没有装，当前情况见[设计](docs/design/2026-12-26-document.md)。见 [packages/document/README.md](packages/document/README.md)。
+- **`packages/fonts/`**：`@yumg/yuedoc-fonts`（尚未发布到 npm），宋体、仿宋、楷体的开源网页字体，给没有这些字体的手机用，按用到的字下载。见 [packages/fonts/README.md](packages/fonts/README.md)。
 - **`packages/agent/`**：编辑器里的 AI `@yumg/yueagent`（尚未发布到 npm）。**标记**：在正文里指出哪里要改、附一句话，跟着正文走，不写进文档。**对话**：在正文右边问这一篇，或让它改，也可以在标记的卡片里直接叫它改、几处同时做；改动进审阅，由人接受；在网页里直接连自己的模型，不经过服务器。只用公开的插件接口。见 [packages/agent/README.md](packages/agent/README.md)。
 - **`packages/float-glass/`**：主题包“浮岛” `@yumg/float-glass`（尚未发布到 npm），从笔记应用[鱼忘](https://github.com/yumengjh/yuwang)抽出来的整套界面：毛玻璃浮岛、细线条图标、从按钮里长出来的面板。给编辑器换外观，也能单独用来做应用界面（CSS、图标、React 组件）。见 [packages/float-glass/README.md](packages/float-glass/README.md)。
 - **`packages/emoji/`**：可选的安卓 emoji 字体 `@yumg/yueditor-emoji`（尚未发布到 npm），让各种设备上的 emoji 看起来一样，用到哪些才下载哪些。见 [packages/emoji/README.md](packages/emoji/README.md)。
@@ -165,6 +167,13 @@ packages/todo/src/
 ├── panel.ts        日期面板
 └── style.css       全部样式（`yt-` 前缀）
 
+packages/document/src/
+├── plugin.ts       documentPlugin()：插件对象，块、按钮、面板都从这里接上
+├── state.ts        一个编辑器的编号和样式表，文档变了就重算
+├── resolve.ts styles.ts markdown.ts  入口 /model：编号和检查、样式、读写，不碰 DOM
+├── panels.ts side.ts  样式和引用的面板，右侧的“文档”
+└── style.css       全部样式（`yd-` 前缀），引用用的零宽字体由 tools/zero-font.py 生成
+
 packages/agent/src/
 ├── plugin.ts       createAgent()：插件对象，状态按编辑器分开
 ├── places.ts text.ts  位置、范围的级别、引用的原文、断句
@@ -250,6 +259,7 @@ createEditor(el, { plugins: [todoPlugin()] });
 | `cd packages/server && pnpm build` | 构建服务核心包（ESM 与类型声明；先构建编辑器包，类型声明要用它的） |
 | `cd packages/board && pnpm build` | 构建画板包（ESM、CDN IIFE、样式和类型声明） |
 | `cd packages/todo && pnpm build` | 构建待办插件（ESM、样式和类型声明） |
+| `cd packages/document && pnpm build` | 构建文档插件（ESM、样式和类型声明） |
 | `cd packages/agent && pnpm build` | 构建标记和对话的插件（ESM、样式和类型声明） |
 | `cd packages/float-glass && pnpm build` | 构建主题包（ESM、样式和类型声明） |
 | `cd packages/server-rs && cargo test` | Rust 服务核心的单元测试；先 `cargo build --release --example serve`，`pnpm test` 就会连同与 TypeScript 核心的对照测试一起跑，否则跳过 |
@@ -285,6 +295,7 @@ createEditor(el, { plugins: [todoPlugin()] });
 - [在正文里审阅改动](docs/design/2026-12-25-review.md)：改动的格式、为什么不放进文档、原文后来变了怎么办、和虚拟滚动及光标怎么相处
 - [复盘：在正文里审阅改动](docs/design/2026-12-25-review-retro.md)：出过哪些问题、为什么、以后怎么避免
 - [编辑器里的 AI：标记和对话](docs/design/2026-12-26-agent.md)（标记和右侧的对话能用了，正文旁边的卡片里还不能直接叫它改）：标记和执行为什么分开、正文旁边的卡片和右侧的对话怎么共用一份上下文、几处同时怎么办、流式和思考、保存和同步、怎么接到审阅、哪些模型服务能从网页直接连、逐条验收的清单；能点的原型在 `prototypes/agent/index.html`
+- [文档系统：审计与方案](docs/design/2026-12-26-document.md)（设计，还没有实现）：标题编号、样式、题注、引用、分页、模板、DOCX 怎么用插件做；现在有什么、缺什么，数据模型、Markdown 写法、分阶段和验收
 - [浮岛主题包与外观接口](docs/design/2026-12-24-float-glass-theme.md)：为什么加 `skin` 选项、哪些没有采用、样式怎么组织
 - [浮岛毛玻璃（Float Glass）UI 设计规范](docs/design/float-glass-ui.md)：画板的界面风格，给其他项目和 agent 复用：令牌、组件、弹层、动效、图标、检查清单，以及画板全部功能与细节
 - [超大文档编辑设计](docs/design/2026-12-08-large-doc-collab-design.md)：块模型、虚拟滚动、版本与块级 diff、跨块选区与输入法；协作部分只是预留

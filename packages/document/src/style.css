@@ -1,0 +1,466 @@
+/* Drawn inside Yueditor, in its colors. */
+
+/* A reference is one "@" in the text, in a font where that has no width
+   (tools/zero-font.py); what it says comes from a style sheet that is made
+   anew when a number changes. The size must not be 0: in Chromium the caret
+   behind it would have no height. */
+@font-face {
+	font-family: "yd-at";
+	src: url("data:font/ttf;base64,AAEAAAAKAIAAAwAgT1MvMlPuXZEAAACsAAAAYGNtYXAADABzAAABDAAAACxnbHlmymTPZwAAATgAAAAgaGVhZF96QUkAAAFYAAAANmhoZWEEHAD9AAABkAAAACRobXR4AfQAAAAAAbQAAAAIbG9jYQAQABAAAAG8AAAABm1heHAABAAEAAABxAAAACBuYW1lCDEfyAAAAeQAAACecG9zdAADAAAAAAKEAAAAIAAEAPoBkAAFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAABZVU1HAEAAQABAA7b/BgAAA7YA+gAAAAEAAAAAAAAAAAAAACAAAQAAAAEAAwABAAAADAAEACAAAAAEAAQAAQAAAED//wAAAED////BAAEAAAAAAAEAAAAAAGQAZAACAAABAQEAAABk/84AAAAAAGQAAAAAAQAAAAEAAI01fKtfDzz1AAMD6AAAAAAAAAAAAAAAAAAAAAAAAAAAAGQAZAAAAAgAAgAAAAAAAAABAAADtv8GAAAB9AAAAAAAZAABAAAAAAAAAAAAAAAAAAAAAgH0AAAAAAAAAAAAEAAQAAAAAQAAAAIAAwABAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAYATgADAAEECQABAAoAAAADAAEECQACAA4ACgADAAEECQADAA4AGAADAAEECQAEAAoAJgADAAEECQAFABYAMAADAAEECQAGAAoARgB5AGQALQBhAHQAUgBlAGcAdQBsAGEAcgB5AGQALQBhAHQAIAAxAHkAZAAtAGEAdABWAGUAcgBzAGkAbwBuACAAMQAuADAAeQBkAC0AYQB0AAAAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==");
+}
+/* What Chinese is in beside a Latin font that was chosen. Everything here is
+   for an editor that has the plugin now: without it, nothing is left of it. */
+.folio[data-yd] {
+	--fo-cjk: var(--fo-font-sans);
+}
+.folio[data-yd][data-font="serif"] {
+	--fo-cjk: var(--fo-font-serif);
+}
+.folio[data-yd] .fo-rich a[href^="#@"] {
+	font-family: "yd-at", var(--yd-font, var(--fo-font-sans));
+	text-decoration: none;
+	cursor: pointer;
+}
+.folio[data-yd] a[href^="#@"]::before {
+	content: var(--yd-lost, "?");
+	color: var(--fo-danger, #d92d20);
+	font-family: var(--yd-font, var(--fo-font-sans));
+	white-space: nowrap;
+	text-decoration: underline wavy;
+}
+
+.yd-icon {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+.yd-icon svg {
+	display: block;
+}
+
+/* ------------------------------ in the text ------------------------------ */
+
+.yd-no {
+	padding: 3px 0.5em 3px 2px;
+	font-weight: 700;
+	line-height: var(--line, var(--lh));
+	white-space: nowrap;
+	user-select: none;
+	-webkit-user-select: none;
+}
+.yd-no.yd-tight {
+	padding-right: 0;
+}
+.folio .fo-blk.yd-caption {
+	color: var(--fo-text-2);
+	font-size: 0.875em;
+}
+.yd-caption .fo-tb {
+	justify-content: center;
+}
+.yd-caption .fo-rich {
+	flex: 0 1 auto;
+	min-width: 2em;
+}
+.yd-toc {
+	padding: 8px 14px;
+	border-radius: 12px;
+	background: var(--yd-fill);
+}
+.yd-toc button {
+	display: flex;
+	width: 100%;
+	padding: 5px 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+.yd-toc p {
+	margin: 5px 0;
+	color: var(--fo-text-3);
+}
+.yd-break {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	height: 30px;
+	color: var(--fo-text-3);
+	font-size: 12px;
+}
+.yd-break button {
+	min-height: 28px;
+	padding: 0 12px;
+	border: 0;
+	border-radius: 99px;
+	background: var(--ui-fill, rgb(118 118 128 / 0.14));
+	color: var(--fo-text-2);
+	font: inherit;
+	cursor: pointer;
+}
+.yd-break button[aria-pressed="true"] {
+	background: var(--ui-tint, rgb(0 122 255 / 0.14));
+	color: var(--fo-primary);
+}
+.yd-break::before,
+.yd-break::after {
+	flex: 1;
+	border-top: 1px dashed currentColor;
+	content: "";
+}
+
+/* -------------------------------- panels --------------------------------- */
+
+:is(.yd-panel, .yd-side) button {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+}
+.yd-panel {
+	box-sizing: border-box;
+	padding: 10px;
+	color: var(--fo-text);
+	font-size: 15px;
+}
+.fo-plugin-panel .yd-panel {
+	width: 292px;
+	max-width: 100%;
+}
+/* Over the phone's keyboard toolbar it is as wide as the other panels. */
+.fo-dock .fo-plugin-panel .yd-panel {
+	width: 100%;
+}
+.yd-styles {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 6px;
+}
+.yd-panel .yd-style {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 5px;
+	min-width: 0;
+	height: 44px;
+	border-radius: 13px;
+	background: var(--yd-fill);
+	white-space: nowrap;
+}
+/* A hint of how each looks, small enough for its place. */
+.yd-panel .yd-style[data-style="heading1"] {
+	font-size: 19px;
+	font-weight: 700;
+}
+.yd-panel .yd-style[data-style="heading2"] {
+	font-size: 17px;
+	font-weight: 700;
+}
+.yd-panel .yd-style[data-style="heading3"] {
+	font-size: 15px;
+	font-weight: 700;
+}
+.yd-panel .yd-style[data-style="title"] {
+	font-size: 18px;
+	font-weight: 700;
+}
+.yd-panel .yd-style[data-style="info"],
+.yd-panel .yd-style[data-style="abstract"] {
+	color: var(--fo-text-2);
+	font-size: 14px;
+}
+.yd-panel .yd-style.yd-adjust {
+	background: none;
+	color: var(--fo-primary);
+}
+.yd-panel .yd-style[aria-pressed="true"],
+.yd-types button[aria-pressed="true"] {
+	background: var(--yd-tint);
+	color: var(--fo-primary);
+}
+.yd-panel,
+.yd-side {
+	--yd-tint: var(--ui-tint, rgb(0 122 255 / 0.14));
+}
+.yd-panel,
+.yd-side,
+.yd-toc {
+	--yd-fill: var(--ui-fill, rgb(118 118 128 / 0.14));
+}
+/* One strip, like the row of B I U in the panel next to it. */
+.yd-types {
+	display: flex;
+	margin-top: 6px;
+	padding: 2px;
+	border-radius: 13px;
+	background: var(--yd-fill);
+}
+.yd-panel .yd-types button {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	justify-content: center;
+	height: 40px;
+	border-radius: 11px;
+}
+.yd-panel button:active,
+.yd-side button:active {
+	opacity: 0.55;
+}
+.yd-head {
+	display: flex;
+	align-items: center;
+	height: 40px;
+	margin: -4px 0 2px;
+}
+.yd-head strong {
+	flex: 1;
+	font-weight: 600;
+}
+.yd-round {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: 40px;
+	height: 40px;
+	border-radius: 99px;
+}
+.yd-step,
+.yd-line {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 42px;
+	padding-left: 8px;
+}
+.yd-step span,
+.yd-line > span {
+	flex: 1;
+}
+.yd-step output {
+	min-width: 4.2em;
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+}
+:is(.yd-panel, .yd-side) .yd-step button {
+	width: 42px;
+	height: 34px;
+	border-radius: 11px;
+	background: var(--yd-fill);
+	font-size: 18px;
+	line-height: 1;
+}
+.yd-step button:disabled {
+	opacity: 0.35;
+	cursor: default;
+}
+.yd-step .yd-types {
+	flex: none;
+	width: 176px;
+	margin: 0;
+}
+:is(.yd-panel, .yd-side) .yd-step .yd-types button {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	justify-content: center;
+	width: auto;
+	background: none;
+}
+:is(.yd-panel, .yd-side) .yd-types button[aria-pressed="true"] {
+	background: var(--yd-tint);
+	color: var(--fo-primary);
+}
+.yd-side .yd-main {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	width: 100%;
+	min-height: 46px;
+	margin: 0;
+	border-radius: 14px;
+	background: var(--yd-tint);
+	color: var(--fo-primary);
+	font-weight: 600;
+}
+.yd-side .yd-main:disabled {
+	opacity: 0.45;
+}
+.yd-side .yd-stack {
+	padding: 6px 0 4px;
+}
+.yd-stack > span {
+	display: block;
+	padding: 0 8px 5px;
+	color: var(--fo-text-2);
+	font-size: 13px;
+}
+.yd-side .yd-stack .yd-tabs button {
+	padding: 0 4px;
+}
+.yd-label {
+	padding: 8px 8px 2px;
+	color: var(--fo-text-2);
+	font-size: 13px;
+}
+.yd-label:first-child {
+	padding-top: 0;
+}
+:is(.yd-panel, .yd-side) .yd-row {
+	display: flex;
+	align-items: center;
+	gap: 0.8em;
+	width: 100%;
+	min-height: 42px;
+	padding: 0 8px;
+	border-radius: 11px;
+	text-align: left;
+}
+@media (hover: hover) {
+	:is(.yd-panel, .yd-side) .yd-row:hover {
+		background: var(--yd-fill);
+	}
+}
+.yd-side .yd-row > .yd-icon {
+	margin-left: auto;
+	color: var(--fo-text-3);
+}
+.yd-pair {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 6px;
+	margin-bottom: 4px;
+}
+.yd-side .yd-main + .yd-pair {
+	margin-top: 6px;
+}
+:is(.yd-panel, .yd-side) .yd-choose {
+	display: grid;
+	min-width: 0;
+	padding: 5px 10px;
+	border-radius: 11px;
+	background: var(--yd-fill);
+	text-align: left;
+}
+.yd-choose small,
+.yd-font small {
+	color: var(--fo-text-2);
+	font-size: 11px;
+}
+.yd-choose span {
+	overflow: hidden;
+	font-size: 15px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.yd-fonts {
+	display: grid;
+	max-height: 212px;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+:is(.yd-panel, .yd-side) .yd-font {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	min-height: 42px;
+	padding: 0 10px;
+	border-radius: 11px;
+	font-size: 16px;
+	text-align: left;
+}
+.yd-font[aria-pressed="true"] {
+	color: var(--fo-primary);
+}
+.yd-number {
+	flex: none;
+	color: var(--fo-text-2);
+}
+.yd-title {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.yd-note {
+	margin: 0;
+	padding: 8px;
+	color: var(--fo-text-2);
+	font-size: 13px;
+	line-height: 1.5;
+}
+
+.yd-side {
+	flex: 1;
+	min-height: 0;
+	padding: 0 12px 20px;
+	overflow: auto;
+	color: var(--fo-text);
+	font-size: 15px;
+}
+.yd-tabs {
+	display: flex;
+	padding: 2px;
+	border-radius: 11px;
+	background: var(--yd-fill);
+}
+.yd-side > .yd-tabs {
+	margin-bottom: 8px;
+}
+.yd-side .yd-tabs button {
+	flex: 1;
+	min-height: 32px;
+	padding: 0 12px;
+	border-radius: 9px;
+	font-size: 14px;
+	white-space: nowrap;
+}
+.yd-side .yd-tabs button[aria-selected="true"] {
+	background: var(--ui-raised, var(--fo-bg-1));
+	box-shadow: 0 1px 4px rgb(0 0 0 / 0.12);
+}
+.yd-side .yd-switch {
+	position: relative;
+	flex: none;
+	width: 48px;
+	height: 28px;
+	border-radius: 99px;
+	background: var(--fo-text-3);
+	transition: background 0.2s;
+}
+.yd-switch::after {
+	position: absolute;
+	top: 2px;
+	left: 2px;
+	width: 24px;
+	height: 24px;
+	border-radius: 99px;
+	background: #fff;
+	transition: transform 0.25s cubic-bezier(0.34, 1.2, 0.42, 1);
+	content: "";
+}
+.yd-side .yd-switch[aria-checked="true"] {
+	background: var(--fo-primary);
+}
+.yd-switch[aria-checked="true"]::after {
+	transform: translateX(20px);
+}
+.yd-side .yd-problem {
+	flex-wrap: wrap;
+	gap: 0;
+	padding: 7px 8px;
+}
+.yd-problem small {
+	flex-basis: 100%;
+	overflow: hidden;
+	color: var(--fo-text-2);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
