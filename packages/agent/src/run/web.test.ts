@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeServer, wordsOnly } from "./mcp.fixture";
 import type { Search } from "./settings";
 import type { Connection } from "./types";
-import { isKnown, readPage, search } from "./web";
+import { isKnown, search } from "./web";
 
 const connection: Connection = {
 	id: "c",
@@ -15,7 +15,10 @@ const connection: Connection = {
 };
 const signal = () => new AbortController().signal;
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+	vi.useRealTimers();
+	vi.unstubAllGlobals();
+});
 
 /** Exa answers as `free`; everything else goes to `other`. */
 function web(
@@ -403,6 +406,12 @@ describe("search by itself", () => {
 });
 
 describe("readPage", () => {
+	// It remembers whom it could not reach.
+	let readPage: typeof import("./web").readPage;
+	beforeEach(async () => {
+		vi.resetModules();
+		({ readPage } = await import("./web"));
+	});
 	const url = "https://a.example.test/x?y=1";
 
 	it("gives a long page in pieces that belong together", async () => {
@@ -428,25 +437,64 @@ describe("readPage", () => {
 		expect(exa.heard).toHaveLength(0);
 	});
 
-	it("asks Exa when Jina fails, and also then says that there is more", async () => {
-		const text = "x".repeat(50_000);
-		const { exa } = web(
-			() => new Response("", { status: 429 }),
-			(_, args) => wordsOnly(text.slice(0, Number(args.maxCharacters))),
-		);
-		const sizes: number[] = [];
+	/** As it answers: a piece, and where the next one begins. */
+	const pieces =
+		(text: string) => (_: string, args: Record<string, unknown>) => {
+			const from = Number(args.offset ?? 0);
+			const to = Math.min(from + Number(args.maxCharacters), text.length);
+			const more = `Call web_fetch_exa with this URL and offset=${to} to read more.`;
+			return wordsOnly(
+				from >= text.length
+					? `[Offset ${from} is past the end of this page, which has ${text.length} characters.]`
+					: `${text.slice(from, to)}\n\n[Showing characters ${from} to ${to}. ${to < text.length ? more : "This is the end of the page."}]`,
+			);
+		};
+
+	it("asks Exa when Jina fails, and also then goes on to the end", async () => {
+		const text = "x".repeat(130_000);
+		const { exa } = web(() => new Response("", { status: 429 }), pieces(text));
+		let read = "";
 		let at: number | undefined = 0;
-		while (at !== undefined && sizes.length < 9) {
+		for (let i = 0; at !== undefined && i < 9; i++) {
 			const piece = await readPage(url, at, signal());
 			expect(piece.by).toBe("Exa");
-			sizes.push(piece.text.length);
+			read += piece.text;
 			at = piece.next;
 		}
-		expect(sizes).toEqual([20_000, 20_000, 10_000]);
-		expect(exa.of("tools/call")[0].params).toMatchObject({
+		expect(at).toBeUndefined();
+		expect(read).toBe(text);
+		expect(exa.of("tools/call")[1].params).toMatchObject({
 			name: "web_fetch_exa",
-			arguments: { urls: [url] },
+			arguments: { urls: [url], offset: 20_000 },
 		});
+		expect(await readPage(url, 200_000, signal())).toEqual({
+			by: "Exa",
+			text: "",
+		});
+	});
+
+	it("does not wait long for Jina, and for a while asks Exa first", async () => {
+		vi.useFakeTimers();
+		const { asked } = web(
+			(_, init) =>
+				new Promise((_, reject) => {
+					init?.signal?.addEventListener("abort", () =>
+						reject(new DOMException("Stopped", "AbortError")),
+					);
+				}),
+			() => wordsOnly("Words"),
+		);
+		const first = readPage(url, 0, signal());
+		await vi.advanceTimersByTimeAsync(10_000);
+		expect(await first).toEqual({ by: "Exa", text: "Words" });
+		expect(asked).toHaveLength(1);
+		expect(await readPage(url, 0, signal())).toMatchObject({ by: "Exa" });
+		expect(asked).toHaveLength(1);
+		await vi.advanceTimersByTimeAsync(10 * 60_000);
+		const later = readPage(url, 0, signal());
+		await vi.advanceTimersByTimeAsync(10_000);
+		await later;
+		expect(asked).toHaveLength(2);
 	});
 
 	it('tells nobody what stands behind "#"', async () => {
@@ -470,6 +518,8 @@ describe("readPage", () => {
 			by: "Exa",
 			failure: "busy",
 		});
+		vi.resetModules();
+		({ readPage } = await import("./web"));
 		const stop = new AbortController();
 		const next = web(() => {
 			stop.abort();

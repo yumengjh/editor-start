@@ -335,3 +335,49 @@ test("a sticker over the text has the frame around it, not a line in its place",
 	await expect(boxes).toHaveCount(1);
 	expect(await look(0)).toEqual(["solid", "2px", '"−"']);
 });
+
+test("searches the web and reads what it found, where answers come as a stream", async ({
+	page,
+}) => {
+	// As Exa answers. It once worked in Node and in no browser.
+	const headers = {
+		"access-control-allow-origin": "*",
+		"access-control-allow-headers":
+			"accept, content-type, mcp-session-id, mcp-protocol-version",
+		"access-control-expose-headers": "mcp-session-id",
+	};
+	const found = "https://tides.example.com/today";
+	await page.route("https://r.jina.ai/**", (route) => route.abort());
+	await page.route("https://mcp.exa.ai/mcp", (route) => {
+		const { id, method, params } = route.request().postDataJSON() ?? {};
+		if (id === undefined) return route.fulfill({ status: 202, headers });
+		const result =
+			method === "initialize"
+				? {
+						protocolVersion: params.protocolVersion,
+						capabilities: { tools: {} },
+						serverInfo: { name: "exa", version: "1" },
+					}
+				: {
+						content: [
+							{
+								type: "text",
+								text:
+									params.name === "web_search_exa"
+										? `Title: 今天的潮汐\nURL: ${found}`
+										: "高潮在下午三点。",
+							},
+						],
+					};
+		return route.fulfill({
+			headers: { ...headers, "mcp-session-id": "one" },
+			contentType: "text/event-stream",
+			body: `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id, result })}\n\n`,
+		});
+	});
+	const answers = side(page).locator(".ya-run pre");
+	await say(page, `工具 search_web ${JSON.stringify({ query: "今天的潮汐" })}`);
+	await expect(answers.last()).toContainText(found);
+	await say(page, `工具 read_page ${JSON.stringify({ url: found })}`);
+	await expect(answers.last()).toContainText("高潮在下午三点");
+});

@@ -246,7 +246,8 @@ async function free(
 			signal,
 			limit,
 		);
-		if (wrong || !text.trim()) throw new WebError("other", "Exa");
+		// In words, such as that there were too many requests.
+		if (wrong || !text.trim()) throw new WebError(explain(text), "Exa");
 		return text;
 	} catch (error) {
 		signal.throwIfAborted();
@@ -372,40 +373,96 @@ export async function search(
 	return byService(how, key, query, count, signal);
 }
 
-/** The words of a page: a web page itself may not fetch another one. */
-export async function readPage(
-	url: string,
+interface Piece {
+	text: string;
+	/** Where it goes on, if it does. */
+	next?: number;
+	by: string;
+}
+
+/** Where it cannot be reached, nothing says so: it is only silent. */
+const READER_MS = 10_000;
+/** So long the other one is asked first, not to wait again for each page. */
+const READER_RESTS_MS = 10 * 60_000;
+let readerRestsUntil = 0;
+
+async function byJina(
+	address: string,
 	offset: number,
 	signal: AbortSignal,
-): Promise<{ text: string; next?: number; by: string }> {
-	// What stands behind "#" is for a browser. Nobody else is told of it.
-	const address = url.replace(/#.*$/s, "");
-	let text = "";
-	let by = "Jina";
+): Promise<Piece> {
+	const by = "Jina";
+	const own = new AbortController();
+	const stop = () => own.abort();
+	signal.addEventListener("abort", stop, { once: true });
+	const timer = setTimeout(stop, READER_MS);
+	let text: string;
 	try {
 		const response = await fetch(`${READER}${address}`, {
-			signal,
+			signal: own.signal,
 			credentials: "omit",
 			referrerPolicy: "no-referrer",
 		});
 		if (!response.ok) throw new WebError(explain(null, response), by);
 		text = await response.text();
-	} catch {
+	} catch (error) {
 		signal.throwIfAborted();
-		by = "Exa";
-		// One letter more than is told of: so it is known whether there is more.
-		const most = offset + PAGE_LIMIT + 1;
-		text = await free(
-			"web_fetch_exa",
-			{ urls: [address], maxCharacters: most },
-			signal,
-			// Some words about the page come before it.
-			most + 2000,
-		);
+		if (error instanceof WebError) throw error;
+		readerRestsUntil = Date.now() + READER_RESTS_MS;
+		throw new WebError(own.signal.aborted ? "timeout" : explain(error), by);
+	} finally {
+		clearTimeout(timer);
+		signal.removeEventListener("abort", stop);
 	}
 	const piece = clip(text.slice(offset), PAGE_LIMIT);
 	const next = offset + piece.length;
 	return { text: piece, by, ...(next < text.length && { next }) };
+}
+
+/** What it says itself, after a piece: `[Showing characters 0 to 9. Call …]`. */
+const SHOWN =
+	/\s*\[(?:Showing characters \d+ to \d+\.[^\]]*?(?:offset=(\d+)[^\]]*)?|Offset \d+ is past the end[^\]]*)\]\s*$/;
+
+async function byExa(
+	address: string,
+	offset: number,
+	signal: AbortSignal,
+): Promise<Piece> {
+	const said = await free(
+		"web_fetch_exa",
+		{
+			urls: [address],
+			maxCharacters: PAGE_LIMIT,
+			...(offset > 0 && { offset }),
+		},
+		signal,
+		// Some words about the page come before it, and where it goes on after it.
+		PAGE_LIMIT + 4000,
+	);
+	const next = Number(SHOWN.exec(said)?.[1]);
+	return {
+		text: said.replace(SHOWN, ""),
+		by: "Exa",
+		...(next > offset && { next }),
+	};
+}
+
+/** The words of a page: a web page itself may not fetch another one. */
+export async function readPage(
+	url: string,
+	offset: number,
+	signal: AbortSignal,
+): Promise<Piece> {
+	// What stands behind "#" is for a browser. Nobody else is told of it.
+	const address = url.replace(/#.*$/s, "");
+	const [first, second] =
+		Date.now() < readerRestsUntil ? [byExa, byJina] : [byJina, byExa];
+	try {
+		return await first(address, offset, signal);
+	} catch {
+		signal.throwIfAborted();
+		return second(address, offset, signal);
+	}
 }
 
 const bare = (url: string) =>

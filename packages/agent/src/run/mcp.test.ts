@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { callTool, listTools } from "./mcp";
 import { fakeServer, wordsOnly } from "./mcp.fixture";
@@ -57,6 +58,25 @@ describe("listTools", () => {
 		expect(await listTools(address())).toMatchObject({
 			tools: [{ name: "search" }],
 		});
+	});
+
+	// `Buffer` is there in Node, where these run: a search has to be tried in a
+	// browser as well (e2e/agent-tools.spec.ts). See patches/ for what it did.
+	it.each([
+		"client",
+		"protocol/content",
+		"protocol/http-headers",
+		"protocol/jsonrpc",
+		"protocol/stateless",
+		"transports/streamable-http",
+		"transports/transport",
+	])("uses nothing that is only in Node: %s", (name) => {
+		const dist = "../../../../node_modules/@earendil-works/pi-mcp/dist/";
+		const code = readFileSync(
+			new URL(`${dist}${name}.js`, import.meta.url),
+			"utf8",
+		).replace(/^\s*(?:\/\/|\/?\*).*$/gm, "");
+		expect(code).not.toMatch(/\bBuffer\.|\bprocess\.|from "node:/);
 	});
 
 	it.each([

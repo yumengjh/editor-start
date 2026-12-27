@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@earendil-works/pi-mcp@1.11.0': 489730c0ceb916dd679f90863be166408d94ce3d0e96931f19d7778ee765c7ab
+
 importers:
 
   .:
@@ -65,7 +68,7 @@ importers:
         version: 1.11.0(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(ws@8.21.3)(zod@4.6.7)
       '@earendil-works/pi-mcp':
         specifier: 1.11.0
-        version: 1.11.0
+        version: 1.11.0(patch_hash=489730c0ceb916dd679f90863be166408d94ce3d0e96931f19d7778ee765c7ab)
       '@playwright/test':
         specifier: 1.62.1
         version: 1.62.1
@@ -2853,7 +2856,7 @@ snapshots:
       - ws
       - zod
 
-  '@earendil-works/pi-mcp@1.11.0':
+  '@earendil-works/pi-mcp@1.11.0(patch_hash=489730c0ceb916dd679f90863be166408d94ce3d0e96931f19d7778ee765c7ab)':
     dependencies:
       '@earendil-works/pi-schema': 1.11.0
       cross-spawn: 7.1.2
