@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { BG_COLORS, TEXT_COLORS } from "../model/colors";
+import type { PluginTextStyle } from "../plugin";
 import { useRuntime } from "./context";
 import { Dropdown, keepFocus, MenuItem } from "./Dropdown";
 import {
@@ -128,6 +129,106 @@ export function ColorControl({
 	);
 }
 
+/** Sizes to choose from in pixels: those that a plugin has a name for come first. */
+export function useSizes() {
+	const { api, extras } = useRuntime();
+	const named = extras.sizes?.(api) ?? [];
+	const sizes = named.map(({ size }) => size);
+	return {
+		sizes: [...sizes, ...FONT_SIZES.filter((size) => !sizes.includes(size))],
+		nameOf: (size: number) =>
+			named.find((each) => same(each.size, size))?.label,
+	};
+}
+
+/** What a text has of a plugin's style, and how each of its choices looks. */
+export function useChoices(of: PluginTextStyle, value: string | undefined) {
+	const { t, api } = useRuntime();
+	const choices = of.choices(api);
+	const current = value ? (of.current?.(value) ?? [value]) : [];
+	const labelOf = (own: string) => {
+		const label = choices.find((each) => each.value === own)?.label;
+		return label ? t(label) : own;
+	};
+	const property = of.css.replace(/-(\w)/g, (_, letter) =>
+		letter.toUpperCase(),
+	);
+	const show = (own: string) => (
+		<span style={{ [property]: of.draw?.(own) ?? own }}>{labelOf(own)}</span>
+	);
+	return { choices, current, labelOf, show };
+}
+
+/** The menu for a style of a plugin, each choice shown in itself. */
+export function ChoiceSelect({
+	of,
+	current: value,
+	disabled,
+	onPick,
+}: {
+	of: PluginTextStyle;
+	current: string | undefined;
+	disabled: boolean;
+	onPick(value: string | undefined): void;
+}) {
+	const { t } = useRuntime();
+	const { choices, current, labelOf, show } = useChoices(of, value);
+	const shown = current.map(labelOf).join(" · ");
+	return (
+		<Dropdown
+			className="fo-choice-menu"
+			trigger={({ ref, open, toggle }) => (
+				<button
+					ref={ref}
+					type="button"
+					className={`fo-type-select fo-choice-select${open ? " open" : ""}`}
+					disabled={disabled}
+					aria-haspopup="menu"
+					aria-expanded={open}
+					title={`${t(of.title)}  ${shown}`.trim()}
+					onMouseDown={keepFocus}
+					onClick={toggle}
+				>
+					<span className="fo-type-text">{shown || t(of.title)}</span>
+					<Icons.ChevronDown size={12} />
+				</button>
+			)}
+		>
+			{(close) => {
+				const pick = (next: string | undefined) => {
+					close();
+					onPick(next);
+				};
+				return (
+					<>
+						<MenuItem label={t(of.reset)} onClick={() => pick(undefined)} />
+						{choices.map(({ value: own, group, note }, i) => {
+							const on = current.includes(own);
+							return (
+								<Fragment key={own}>
+									{group && group !== choices[i - 1]?.group ? (
+										<div className="fo-menu-label">{t(group)}</div>
+									) : null}
+									<MenuItem
+										label={show(own)}
+										on={on}
+										hint={on ? <Icons.Check size={14} /> : note && t(note)}
+										onClick={() => pick(own)}
+									/>
+								</Fragment>
+							);
+						})}
+					</>
+				);
+			}}
+		</Dropdown>
+	);
+}
+
+/** A size that a browser worked out is not quite the one that was set. */
+export const same = (a: number, b: number | null) =>
+	b !== null && Math.abs(a - b) < 0.1;
+
 /** "16px ▾": current size, from the size mark or the computed style. */
 export function FontSizeSelect({
 	current,
@@ -139,6 +240,8 @@ export function FontSizeSelect({
 	onPick(size: number | undefined): void;
 }) {
 	const { t } = useRuntime();
+	const { sizes, nameOf } = useSizes();
+	const label = (size: number) => nameOf(size) ?? `${Math.round(size)}px`;
 	return (
 		<Dropdown
 			className="fo-size-menu"
@@ -164,7 +267,7 @@ export function FontSizeSelect({
 						</span>
 						<span className="fo-type-current">
 							<span className="fo-type-text">
-								{current ? `${current}px` : t("toolbar.fontSize")}
+								{current ? label(current) : t("toolbar.fontSize")}
 							</span>
 							<Icons.ChevronDown size={12} />
 						</span>
@@ -181,12 +284,12 @@ export function FontSizeSelect({
 							onPick(undefined);
 						}}
 					/>
-					{FONT_SIZES.map((s) => (
+					{sizes.map((s) => (
 						<MenuItem
 							key={s}
-							label={`${s}px`}
-							on={s === current}
-							hint={s === current ? <Icons.Check size={14} /> : undefined}
+							label={label(s)}
+							on={same(s, current)}
+							hint={same(s, current) ? <Icons.Check size={14} /> : undefined}
 							onClick={() => {
 								close();
 								onPick(s);

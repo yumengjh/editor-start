@@ -1,0 +1,27 @@
+{
+  "name": "@yumg/yuedoc-fonts",
+  "version": "0.1.0",
+  "description": "Open Song, FangSong and Kai as web fonts, for phones that have none. Only the parts in use are downloaded.",
+  "license": "OFL-1.1",
+  "files": [
+    "files",
+    "style.css",
+    "LICENSE",
+    "README.md"
+  ],
+  "exports": {
+    "./style.css": "./style.css",
+    "./files/*": "./files/*",
+    "./package.json": "./package.json"
+  },
+  "sideEffects": [
+    "*.css"
+  ],
+  "keywords": [
+    "font",
+    "chinese",
+    "fangsong",
+    "kaiti",
+    "songti"
+  ]
+}

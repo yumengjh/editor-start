@@ -26,8 +26,12 @@ export interface Marks {
 }
 
 /** Marks stored as one inline `style` (a `<span style>` in Markdown). */
-export const STYLE_MARKS = ["color", "bg", "size"] as const;
-export type StyleMark = (typeof STYLE_MARKS)[number];
+export type StyleMark = "color" | "bg" | "size";
+/**
+ * Those of plugins are added when they are installed, by keys that the types do
+ * not know: what others have written for `Marks` must still fit.
+ */
+export const STYLE_MARKS: StyleMark[] = ["color", "bg", "size"];
 
 export type MarkKey = keyof Marks;
 /** Marks that are simply on or off. */

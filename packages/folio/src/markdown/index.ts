@@ -137,21 +137,30 @@ export function parseMarkdown(markdown: string): Block[] {
 	return parseWithMap(markdown).blocks;
 }
 
-/** Parse, also reporting which source lines produced each block. */
-export function parseWithMap(markdown: string): {
+/**
+ * Parse, also reporting which source lines produced each block. `inside`: the
+ * text is a part of a document, such as what a quote holds.
+ */
+export function parseWithMap(
+	markdown: string,
+	inside = false,
+): {
 	blocks: Block[];
 	ranges: LineRange[];
 } {
 	const parsers = [customFenceParser, ...sortedParsers()];
-	const ctx: ParseContext = {
-		parseInline: (src) => parseInline(src),
-		parseBlocks: (src) => parseMarkdown(src),
-		createBlock,
-	};
 	const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
 	const styles = extractStyles(lines);
 	const blocks: Block[] = [];
 	const ranges: LineRange[] = [];
+	const ctx: ParseContext = {
+		parseInline: (src) => parseInline(src),
+		parseBlocks: (src) => parseWithMap(src, true).blocks,
+		createBlock,
+		get atStart() {
+			return !inside && blocks.length === 0;
+		},
+	};
 	let i = 0;
 	const lastContent = (from: number, next: number) => {
 		let to = next - 1;
@@ -641,7 +650,15 @@ export function serializeHtml(blocks: Block[]): string {
 		if (!schema) return;
 		const html = schema.toHtml(block, serializeContext);
 		const css = blockStyleCss(block);
-		out.push(css ? html.replace(/^<(\w+)/, `<$1 style="${css}"`) : html);
+		// After the type's own: what was set on this one block counts.
+		out.push(
+			css
+				? html.replace(
+						/^<(\w+)(?: style="([^"]*)")?/,
+						(_, tag, own) => `<${tag} style="${own ? `${own};` : ""}${css}"`,
+					)
+				: html,
+		);
 	});
 	closeLists(0);
 	return out.join("\n");

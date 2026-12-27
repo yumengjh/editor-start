@@ -14,6 +14,7 @@ import type {
 	KeyCommand,
 	PluginButton,
 	PluginPanel,
+	PluginTextStyle,
 } from "../../plugin";
 import { convertBlock } from "../../store/commands";
 import type { EditorStore } from "../../store/store";
@@ -32,6 +33,9 @@ interface Shortcut {
 /** What the plugins of one editor add to it. */
 export interface Extras {
 	plugins: readonly FolioPlugin[];
+	textStyles: readonly PluginTextStyle[];
+	/** Sizes with a name; undefined where no plugin has any. */
+	sizes?(editor: FolioAPI): { size: number; label: string }[];
 	looks(type: string): readonly BlockLook[];
 	buttons: readonly PluginButton[];
 	panels: ReadonlyMap<string, PluginPanel>;
@@ -98,6 +102,8 @@ export function gather(plugins: readonly FolioPlugin[]): Extras {
 	};
 	return {
 		plugins,
+		textStyles: plugins.flatMap((plugin) => plugin.textStyles ?? []),
+		sizes: plugins.find((plugin) => plugin.sizes)?.sizes,
 		looks(type) {
 			const page = [...getLooks(type), ...getLooks("*")];
 			const mine = ofPlugins(type);

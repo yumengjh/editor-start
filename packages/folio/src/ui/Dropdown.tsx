@@ -99,7 +99,7 @@ export function MenuItem({
 	onClick,
 }: {
 	icon?: ReactNode;
-	label: string;
+	label: ReactNode;
 	hint?: ReactNode;
 	on?: boolean;
 	/** One of a few to choose from, or something to turn on. */

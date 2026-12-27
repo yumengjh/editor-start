@@ -1,0 +1,8 @@
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; height: 100dvh; background: var(--ui-paper); color: var(--ui-ink); font: 14px/1.5 var(--ui-font); }
+.top { flex: none; display: flex; gap: 8px; padding: calc(env(safe-area-inset-top) + 6px) 12px 6px; overflow-x: auto; white-space: nowrap; }
+.top button { flex: none; min-height: 32px; padding: 0 12px; border: 0; border-radius: 99px; background: var(--ui-fill); color: inherit; font: inherit; cursor: pointer; }
+.top button[aria-pressed="true"] { color: var(--ui-accent); }
+#editor { flex: 1; min-height: 0; }
+#caret { position: fixed; z-index: 50; top: calc(env(safe-area-inset-top) + 50px); left: 12px; right: 12px; width: fit-content; max-width: calc(100% - 24px); margin: auto; padding: 6px 12px; border-radius: 12px; background: #000c; color: #fff; font: 12px/1.5 ui-monospace, monospace; pointer-events: none; white-space: pre-wrap; box-sizing: border-box; }
+#caret[hidden] { display: none; }

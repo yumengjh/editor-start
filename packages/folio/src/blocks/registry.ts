@@ -115,7 +115,11 @@ export interface SlashItem {
 	icon: IconComponent;
 	/** Extra search terms (both languages are fine). */
 	keywords: string[];
-	group: "basic" | "list" | "media" | "advanced";
+	/**
+	 * `structure`: what orders a long document, such as a table of contents. The
+	 * "+" panel of the phone sorts its items into tabs once there is one of these.
+	 */
+	group: "basic" | "list" | "structure" | "media" | "advanced";
 	type: string;
 	props?: BlockProps;
 	/** Markdown hint shown on the right, e.g. "#". */

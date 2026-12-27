@@ -974,6 +974,11 @@ export interface FolioAPI extends AnnotateAPI, SideAPI {
 	getFile(format: "md" | "html"): File;
 	/** Start an empty document, once the user agreed: undo ends there. */
 	newDocument(): Promise<void>;
+	/**
+	 * Keep a picture the way the host asked (`uploadImage`), or inside the
+	 * document; resolves to the `src` for an image block.
+	 */
+	storeImage(file: File): Promise<string>;
 	/** Open the file picker to import Markdown. */
 	openImport(): void;
 	openHelp(): void;

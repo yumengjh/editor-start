@@ -345,6 +345,20 @@
 .fo-icon-select .fo-caret {
 	color: var(--fo-text-3);
 }
+.fo-menu.fo-choice-menu {
+	min-width: 11rem;
+	max-height: 26rem;
+}
+/* Always as wide: the tools beside it must not move with the caret. */
+.fo-choice-select {
+	justify-content: space-between;
+	width: 7.5rem;
+	white-space: nowrap;
+}
+.fo-choice-select > svg {
+	flex: none;
+	color: var(--fo-text-3);
+}
 .fo-menu.fo-size-menu {
 	min-width: 7rem;
 	max-height: 20rem;
@@ -2036,6 +2050,42 @@ button.fo-code-lang[aria-expanded="true"] {
 	height: 54px;
 	border-radius: 14px;
 	background: var(--fo-elev);
+}
+/* With tabs below them they are smaller, so that it is no taller than without. */
+.fo-dock-grid[data-tabs] {
+	gap: 10px 4px;
+	padding: 14px 10px 12px;
+}
+.fo-dock-grid[data-tabs] button {
+	gap: 4px;
+	font-size: 12px;
+}
+.fo-dock-grid[data-tabs] .fo-dock-tile {
+	width: 46px;
+	height: 46px;
+	border-radius: 13px;
+}
+.fo-dock-tabs {
+	position: sticky;
+	bottom: 0;
+	display: flex;
+	margin: 0 10px 10px;
+	padding: 2px;
+	border-radius: 12px;
+	background: var(--fo-elev);
+}
+.fo-dock-tabs button {
+	flex: 1;
+	min-height: 34px;
+	border: 0;
+	border-radius: 10px;
+	background: transparent;
+	color: var(--fo-text-2);
+	font-size: 14px;
+}
+.fo-dock-tabs button[aria-selected="true"] {
+	background: var(--fo-bg-1);
+	color: var(--fo-text);
 }
 .fo-dock-format {
 	display: flex;

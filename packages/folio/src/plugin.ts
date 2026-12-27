@@ -8,6 +8,7 @@ import {
 	registerSchema,
 	type SchemaExtension,
 } from "./model/schema";
+import { addTextStyle, type TextStyle } from "./model/textStyles";
 import type { Block, BlockProps } from "./model/types";
 import type {
 	CustomItem,
@@ -158,6 +159,12 @@ export interface Place {
 	/** Name of a built-in item, or `key` of another button. */
 	before?: string;
 	after?: string;
+	/**
+	 * Takes the place of a built-in item that it does more than. While the button
+	 * is not `visible` the built-in one is there; where a host's list has left
+	 * that out, so is this.
+	 */
+	instead?: string;
 }
 
 /** A button of a plugin. Its `key` can also be used in the host's own lists. */
@@ -182,9 +189,34 @@ export interface PluginButton extends CustomItem {
 		corner?: boolean | "start";
 		/** The floating toolbar over selected text. */
 		inline?: boolean;
+		/** The toolbar over a selected image, which is `getTargets()` then. */
+		image?: boolean | Place;
 		/** The menu of the handle beside a block. */
 		menu?: boolean;
 	};
+}
+
+/**
+ * A style of text with a menu in the toolbar, and a row in the "Aa" panel of a
+ * phone. In a host's list of tools it goes by its `key`.
+ */
+export interface PluginTextStyle extends TextStyle {
+	/** Message key or literal text, like those below. */
+	title: string;
+	/** For none of them, e.g. "Default font". */
+	reset: string;
+	/** Each is shown in the style that it is. */
+	choices(editor: FolioAPI): {
+		value: string;
+		label: string;
+		/** A heading above the first of its group. */
+		group?: string;
+		/** Beside it, e.g. that it is missing here. */
+		note?: string;
+	}[];
+	/** Which of them a text has. Default: the one that is its value. */
+	current?(value: string): string[];
+	toolbar?: Place;
 }
 
 /** An entry in the "/" menu and the "+" panel that is not a block type. */
@@ -280,6 +312,20 @@ export interface FolioPlugin {
 	 * `t("todo.today")`. The host's `messages` and `translate` go first.
 	 */
 	messages?: Record<string, Record<string, unknown>>;
+	/** Styles of text that the editor does not have, such as the font. */
+	textStyles?: PluginTextStyle[];
+	/** Sizes of text, in pixels, that have a name: listed before the others. */
+	sizes?(editor: FolioAPI): { size: number; label: string }[];
+	/**
+	 * How a block is set that says nothing about it itself, where that is not the
+	 * editor's own: for what the toolbars show as chosen.
+	 */
+	blockStyle?(
+		block: Block,
+		editor: FolioAPI,
+	):
+		| { align?: "left" | "center" | "right" | "justify"; lineHeight?: number }
+		| undefined;
 	buttons?: PluginButton[];
 	/** Opened by a button's `panel`, by `editor.openPanel` or from a slot. */
 	panels?: Record<string, PluginPanel>;
@@ -303,6 +349,14 @@ export interface FolioPlugin {
 	};
 	/** Blocks about to be pasted. Return them, changed or not. */
 	transformPasted?(blocks: Block[], editor: FolioAPI): Block[];
+	/**
+	 * Blocks about to become HTML: for the preview, a file, `getHTML()` and what
+	 * is copied, which may be a part of the document. Say in their text what the
+	 * editor only draws, such as a number. The document is not changed. Return as
+	 * many, with the same ids, and the same object where nothing is different: a
+	 * long preview only makes those anew that are not.
+	 */
+	forHtml?(blocks: readonly Block[], editor: FolioAPI): readonly Block[];
 	/** After every change of the document. */
 	onChange?(change: EditorChange, editor: FolioAPI): void;
 	/** Once for each editor, before it is first seen. Return how to clean up. */
@@ -322,6 +376,7 @@ const installed = new WeakSet<FolioPlugin>();
 export function installPlugin(plugin: FolioPlugin) {
 	if (installed.has(plugin)) return;
 	installed.add(plugin);
+	for (const style of plugin.textStyles ?? []) addTextStyle(style);
 	for (const def of plugin.blocks ?? []) registerSchema(schemaOf(def));
 	for (const [type, extension] of Object.entries(plugin.extend ?? {}))
 		extendSchema(type, extension);

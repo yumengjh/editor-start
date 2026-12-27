@@ -34,11 +34,13 @@ import {
 	rangeHasMark,
 	runsEqual,
 	setMark,
+	setStyleMark,
 	sliceRuns,
 	textOf,
 	toggleMark,
 	typingMarksAt,
 } from "../model/inline";
+import { textStyle } from "../model/textStyles";
 import {
 	type FocusPosition,
 	type MarkKey,
@@ -476,13 +478,15 @@ function RichTextImpl(props: RichTextProps) {
 				const base = {
 					...(pendingMarks.current ?? marksToType(runs, sel.start) ?? {}),
 				};
-				if (value) base[key] = value;
+				const chosen =
+					value && (textStyle(key)?.merge?.(base[key], value) ?? value);
+				if (chosen) base[key] = chosen;
 				else delete base[key];
 				pendingMarks.current = base;
 				return;
 			}
 			api().apply(
-				setMark(runs, sel.start, sel.end, key, value),
+				setStyleMark(runs, sel.start, sel.end, key, value),
 				sel.start,
 				sel.end,
 			);

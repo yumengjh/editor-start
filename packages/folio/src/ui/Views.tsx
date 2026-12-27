@@ -85,7 +85,11 @@ export function PreviewView() {
 /** The whole document in one piece. */
 function FullPreview() {
 	const blocks = useEditor((s) => s.blocks);
-	const html = useMemo(() => serializeHtml(blocks), [blocks]);
+	const { store } = useRuntime();
+	const html = useMemo(
+		() => serializeHtml(store.forHtml(blocks)),
+		[store, blocks],
+	);
 	const ref = useRef<HTMLElement>(null);
 	const enhance = usePreviewEnhancer();
 	usePreviewImages(ref);
@@ -93,7 +97,6 @@ function FullPreview() {
 	useLayoutEffect(() => {
 		if (ref.current) enhance(ref.current);
 	}, [html]);
-	const { store } = useRuntime();
 	const scroller = useRef<HTMLDivElement>(null);
 	useKeptPlace(
 		() => readPreview(store, scroller.current, ref.current),

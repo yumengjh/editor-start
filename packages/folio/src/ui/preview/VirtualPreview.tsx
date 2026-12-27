@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import { useEditor, useStore } from "../context";
 import { readPreview, useKeptPlace } from "../place";
 import { setViewHandle } from "../viewHandles";
@@ -20,7 +20,8 @@ export function VirtualPreview({
 	overscan?: { before: number; after: number };
 }) {
 	const store = useStore();
-	const blocks = useEditor((s) => s.blocks);
+	const own = useEditor((s) => s.blocks);
+	const blocks = useMemo(() => store.forHtml(own), [store, own]);
 	const scroller = useRef<HTMLDivElement>(null);
 	const article = useRef<HTMLElement>(null);
 	const view = useRef<SectionedView | null>(null);

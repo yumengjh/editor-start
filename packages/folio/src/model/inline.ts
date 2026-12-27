@@ -1,4 +1,5 @@
-import type { MarkKey, Marks, Run, ToggleMark } from "./types";
+import { markOf, textStyle, textStyles } from "./textStyles";
+import type { MarkKey, Marks, Run, StyleMark, ToggleMark } from "./types";
 
 /** Canonical render/serialize order of marks, outermost first. */
 export const MARK_ORDER: MarkKey[] = [
@@ -183,6 +184,33 @@ export function setMark(
 	return concatRuns(sliceRuns(runs, 0, start), middle, sliceRuns(runs, end));
 }
 
+/** A style chosen for a range, where a plugin may keep a part of the old one. */
+export function setStyleMark(
+	runs: Run[],
+	start: number,
+	end: number,
+	key: MarkKey,
+	value: Marks[MarkKey] | undefined,
+): Run[] {
+	const merge = textStyle(key)?.merge;
+	if (!merge || typeof value !== "string" || end <= start)
+		return setMark(runs, start, end, key, value);
+	let next = runs;
+	let at = start;
+	for (const run of sliceRuns(runs, start, end)) {
+		const to = at + run.text.length;
+		next = setMark(
+			next,
+			at,
+			to,
+			key,
+			merge(run.marks?.[key as StyleMark], value),
+		);
+		at = to;
+	}
+	return next;
+}
+
 export function toggleMark(
 	runs: Run[],
 	start: number,
@@ -235,11 +263,24 @@ export function safeHref(href: string): string {
 }
 
 const SAFE_CSS_VALUE = /^[#\w\s.,%()-]{1,40}$/;
+/** For what plugins add: nothing that ends the value or fetches something. */
+const UNSAFE_CSS = /[;:"'<>{}\\@]|url\(|\/\*/i;
 
-/** `color: …; background-color: …; font-size: …` for the style marks, or "". */
-export function styleCss(m?: Marks): string {
+/**
+ * `color: …; background-color: …; font-size: …` for the style marks, or "".
+ * `kept`: to be stored, not drawn; for those of plugins that can differ.
+ */
+export function styleCss(m?: Marks, kept = false): string {
 	if (!m) return "";
 	const parts: string[] = [];
+	for (const style of textStyles()) {
+		const { css, read, draw } = style;
+		const chosen = m[markOf(style)];
+		// Read once more: a document from elsewhere may have anything in it.
+		const own = chosen && read(chosen, false);
+		const value = own && (kept ? own : (draw?.(own) ?? own));
+		if (value && !UNSAFE_CSS.test(value)) parts.push(`${css}: ${value}`);
+	}
 	if (m.color && SAFE_CSS_VALUE.test(m.color)) parts.push(`color: ${m.color}`);
 	if (m.bg && SAFE_CSS_VALUE.test(m.bg))
 		parts.push(`background-color: ${m.bg}`);
@@ -264,15 +305,17 @@ export function sizeAt(runs: Run[], offset: number): string | undefined {
 }
 
 /** Read the style marks back from a CSS declaration list. */
-export function parseStyleCss(
-	css: string,
-): Pick<Marks, "color" | "bg" | "size"> {
-	const out: Pick<Marks, "color" | "bg" | "size"> = {};
+export function parseStyleCss(css: string): Pick<Marks, StyleMark> {
+	const out: Pick<Marks, StyleMark> = {};
 	for (const decl of css.split(";")) {
 		const i = decl.indexOf(":");
 		if (i < 0) continue;
 		const prop = decl.slice(0, i).trim().toLowerCase();
 		const value = decl.slice(i + 1).trim();
+		for (const style of textStyles()) {
+			const own = style.css === prop && style.read(value, false);
+			if (own) out[markOf(style)] = own;
+		}
 		if (!value || !SAFE_CSS_VALUE.test(value)) continue;
 		if (prop === "color") out.color = value;
 		else if (prop === "background-color" || prop === "background")

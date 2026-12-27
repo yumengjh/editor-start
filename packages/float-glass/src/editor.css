@@ -2227,6 +2227,30 @@
 	padding: 18px 10px 16px;
 }
 
+.folio-layer[data-skin="float-glass"] .fo-dock-grid[data-tabs] {
+	gap: 10px 0;
+	padding: 14px 10px 12px;
+}
+.folio-layer[data-skin="float-glass"] .fo-dock-tabs {
+	margin: 0 12px 12px;
+	border-radius: 99px;
+	background: var(--ui-fill);
+}
+.folio-layer[data-skin="float-glass"] .fo-dock-tabs button {
+	border-radius: 99px;
+	color: var(--ui-soft);
+	transition:
+		background 0.18s,
+		color 0.18s;
+}
+.folio-layer[data-skin="float-glass"]
+	.fo-dock-tabs
+	button[aria-selected="true"] {
+	background: var(--ui-raised);
+	box-shadow: var(--ui-raised-shadow);
+	color: var(--ui-ink);
+}
+
 /* On a phone held sideways: in the place of the keyboard and as tall, so the
    toolbar above stays put. */
 .folio-layer[data-skin="float-glass"] .fo-dock-panel {

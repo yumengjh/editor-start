@@ -218,6 +218,13 @@ describe("placeItems", () => {
 			),
 		).toEqual(["a", "[x]", "[y]", "b", "[z]", "[w]"]);
 	});
+	it("puts one in the place of a built-in item, if that is there", () => {
+		const x = button("x", { instead: "b" });
+		expect(place(["a", "b", "c"], [x])).toEqual(["a", "[x]", "c"]);
+		expect(place(["a", "c"], [x])).toEqual(["a", "c"]);
+		// Not visible: it is not among the buttons, and the item stays.
+		expect(place(["a", "b", "c"], [])).toEqual(["a", "b", "c"]);
+	});
 	it("goes by the host's list first, also for a button of another bar", () => {
 		expect(
 			place(

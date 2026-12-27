@@ -27,7 +27,8 @@ function isRun(value: unknown): value is Run {
 			mark === "link" ||
 			mark === "color" ||
 			mark === "bg" ||
-			mark === "size"
+			mark === "size" ||
+			(mark as string).startsWith("x-")
 		) {
 			if (typeof setting !== "string") return false;
 		} else if (setting !== true) {

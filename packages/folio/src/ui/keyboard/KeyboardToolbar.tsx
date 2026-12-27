@@ -21,12 +21,14 @@ import { copyText } from "../../dom/copyText";
 import { caretRect, getAnchorFocus, setAnchorFocus } from "../../dom/selection";
 import { serializeMarkdown } from "../../markdown";
 import { TABLE_OPTION_NAMES, tableOption } from "../../model/table";
+import { markOf } from "../../model/textStyles";
 import {
 	DEFAULT_KEYBOARD_TOOLBAR,
 	type KeyboardToolbarContext,
 	type KeyboardToolbarItem,
 	type KeyboardToolbarItemName,
 } from "../../options";
+import type { PluginTextStyle } from "../../plugin";
 import {
 	convertibleIds,
 	deleteBlocks,
@@ -61,14 +63,23 @@ import { ReviewDock } from "../review";
 import {
 	type Align,
 	BG_COLORS,
-	FONT_SIZES,
 	LINE_HEIGHTS,
+	same,
 	TEXT_COLORS,
+	useChoices,
+	useSizes,
 } from "../StyleControls";
 import { getSourceEditor } from "../source/registry";
 import { insertSticker } from "../stickers";
 import { CELL_FILLS } from "../TableMenus";
 import { DEFAULT_LINE_HEIGHT, type InlineMark, useFormat } from "../useFormat";
+import {
+	frequentOf,
+	INSERT_TABS,
+	insertTab,
+	keepInsertTab,
+	noteInsert,
+} from "./insertTabs";
 import type { KeyboardToolbarProps } from "./useKeyboardToolbar";
 import { keyboardViewport as viewport } from "./viewport";
 
@@ -103,7 +114,13 @@ const WHILE_WRITING: KeyboardToolbarContext[] = [
 ];
 /** Text styles are in the style panel. */
 const STYLES = ["paragraph", "h1", "h2", "h3"];
-const GROUPS: SlashItem["group"][] = ["media", "list", "advanced", "basic"];
+const GROUPS: SlashItem["group"][] = [
+	"media",
+	"list",
+	"advanced",
+	"basic",
+	"structure",
+];
 const ALIGNS: [Align, IconComponent][] = [
 	["left", Icons.AlignLeft],
 	["center", Icons.AlignCenter],
@@ -1502,7 +1519,8 @@ function FormatPanel({
 	/** The table the caret is in: alignment is its column's. */
 	table?: TableCommands;
 }) {
-	const { t } = useRuntime();
+	const { t, extras } = useRuntime();
+	const { sizes, nameOf } = useSizes();
 	const colors = (kind: "color" | "bg", values: string[]) => (
 		<div className="fo-dock-colors">
 			<span className="fo-dock-label">
@@ -1601,14 +1619,21 @@ function FormatPanel({
 					<Icons.Eraser size={21} />
 				</BarButton>
 			</div>
+			{extras.textStyles.map((style) => (
+				<ChoiceChips key={style.key} of={style} format={format} />
+			))}
 			<Chips
 				label={t("toolbar.fontSize")}
-				values={FONT_SIZES}
-				current={
-					format.style.size
-						? Number.parseFloat(format.style.size)
-						: format.computedSize
-				}
+				values={sizes}
+				say={(v) => nameOf(v) ?? (extras.sizes ? `${v}px` : v)}
+				current={sizes.filter((v) =>
+					same(
+						v,
+						format.style.size
+							? Number.parseFloat(format.style.size)
+							: format.computedSize,
+					),
+				)}
 				disabled={!format.marksEnabled}
 				reset={() => format.applyStyle("size", undefined)}
 				onPick={(v) => format.applyStyle("size", `${v}px`)}
@@ -1617,7 +1642,7 @@ function FormatPanel({
 				<Chips
 					label={t("toolbar.lineHeight")}
 					values={LINE_HEIGHTS}
-					current={format.currentLineHeight}
+					current={[format.currentLineHeight]}
 					disabled={!format.typeEnabled}
 					onPick={(v) =>
 						format.applyBlockStyle(
@@ -1734,22 +1759,51 @@ function TablePanel({ read }: { read(): TableCommands | undefined }) {
 	);
 }
 
+/** A style that a plugin adds. */
+function ChoiceChips({
+	of,
+	format,
+}: {
+	of: PluginTextStyle;
+	format: ReturnType<typeof useFormat>;
+}) {
+	const { t } = useRuntime();
+	const { choices, current, show } = useChoices(
+		of,
+		format.style[markOf(of)] ?? format.computed[markOf(of)],
+	);
+	return (
+		<Chips
+			label={t(of.title)}
+			values={choices.map(({ value }) => value)}
+			current={current}
+			say={show}
+			disabled={!format.marksEnabled}
+			reset={() => format.applyStyle(markOf(of), undefined)}
+			onPick={(value) => format.applyStyle(markOf(of), value)}
+		/>
+	);
+}
+
 /** One value out of a swipeable row. */
-function Chips({
+function Chips<V extends string | number>({
 	label,
 	values,
+	say = String,
 	current,
 	disabled,
 	reset,
 	onPick,
 }: {
 	label: string;
-	values: number[];
-	current: number | null;
+	values: readonly V[];
+	/** What stands on one, where that is not its value. */
+	say?(value: V): ReactNode;
+	current: readonly (V | null | undefined)[];
 	disabled: boolean;
 	/** Offers "default", for a value that can be unset. */
 	reset?(): void;
-	onPick(value: number): void;
+	onPick(value: V): void;
 }) {
 	const { t } = useRuntime();
 	const row = useRef<HTMLDivElement>(null);
@@ -1777,14 +1831,14 @@ function Chips({
 					<button
 						key={value}
 						type="button"
-						className={value === current ? "on" : undefined}
+						className={current.includes(value) ? "on" : undefined}
 						aria-label={`${label} ${value}`}
-						aria-pressed={value === current}
+						aria-pressed={current.includes(value)}
 						disabled={disabled}
 						onMouseDown={keepFocus}
 						onClick={() => onPick(value)}
 					>
-						{value}
+						{say(value)}
 					</button>
 				))}
 			</div>
@@ -1802,20 +1856,36 @@ function InsertPanel({
 }) {
 	const { t } = useRuntime();
 	const [parent, setParent] = useState<SlashItem | null>(null);
+	const [tab, setTab] = useState(insertTab);
+	const tabs = items.some((item) => item.group === "structure");
+	// As it was when the panel opened: nothing moves under the finger.
+	const [frequent] = useState(() => frequentOf(items));
+	const shown = !tabs
+		? items
+		: tab === "frequent"
+			? frequent
+			: items.filter(
+					(item) => (item.group === "structure") === (tab === "structure"),
+				);
+	const pick = (item: SlashItem) => {
+		// Of a kind, such as a warning, what it is a kind of.
+		if (tabs) noteInsert((parent ?? item).id);
+		onPick(item);
+	};
 	return (
 		<>
 			{parent ? (
 				<BackRow label={t(parent.label)} onBack={() => setParent(null)} />
 			) : null}
-			<div className="fo-dock-grid">
-				{(parent ? kindsOf(parent) : items).map((item) => {
+			<div className="fo-dock-grid" data-tabs={tabs || undefined}>
+				{(parent ? kindsOf(parent) : shown).map((item) => {
 					const Icon = item.icon;
 					return (
 						<button
 							key={item.id}
 							type="button"
 							onMouseDown={keepFocus}
-							onClick={() => (item.kinds ? setParent(item) : onPick(item))}
+							onClick={() => (item.kinds ? setParent(item) : pick(item))}
 						>
 							<span className="fo-dock-tile">
 								<Icon size={24} style={{ color: item.color }} />
@@ -1825,6 +1895,26 @@ function InsertPanel({
 					);
 				})}
 			</div>
+			{/* At the bottom, so that they stay put when a tab has more rows. */}
+			{tabs && !parent ? (
+				<div className="fo-dock-tabs" role="tablist">
+					{INSERT_TABS.map((name) => (
+						<button
+							key={name}
+							type="button"
+							role="tab"
+							aria-selected={name === tab}
+							onMouseDown={keepFocus}
+							onClick={() => {
+								keepInsertTab(name);
+								setTab(name);
+							}}
+						>
+							{t(`slash.tabs.${name}`)}
+						</button>
+					))}
+				</div>
+			) : null}
 		</>
 	);
 }

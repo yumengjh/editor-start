@@ -8,12 +8,14 @@ import {
 	urlFromInput,
 } from "../model/media";
 import type { Block } from "../model/types";
-import type { ImageToolbarItem } from "../options";
+import type { CustomImageItem, CustomItem, ImageToolbarItem } from "../options";
 import { CustomButton } from "./CustomButton";
 import { useEditor, useRuntime } from "./context";
 import { floatingPortal } from "./floating";
 import { type IconComponent, Icons } from "./icons";
 import { editImage, saveImage, viewImage } from "./images";
+import { placeItems } from "./plugins/place";
+import { useButtons } from "./plugins/useButtons";
 import { pickFiles } from "./uploads";
 import { useBlockToolbar } from "./useBlockToolbar";
 
@@ -44,10 +46,19 @@ export function ImageToolbar({ items }: { items: ImageToolbarItem[] }) {
 		return selected?.type === "image" && selected.props.src ? selected : null;
 	});
 	const mode = useEditor((s) => s.mode);
+	const buttons = useButtons();
 	if (!block || !items.length || mode === "source" || mode === "preview")
 		return null;
 	return (
-		<Toolbar key={block.id} block={block as Block<ImageProps>} items={items} />
+		<Toolbar
+			key={block.id}
+			block={block as Block<ImageProps>}
+			items={placeItems(
+				items as (string | CustomItem)[],
+				buttons,
+				(button) => button.in.image,
+			)}
+		/>
 	);
 }
 
@@ -56,7 +67,8 @@ function Toolbar({
 	items,
 }: {
 	block: Block<ImageProps>;
-	items: ImageToolbarItem[];
+	/** The host's, and buttons of plugins among them. */
+	items: (string | CustomItem)[];
 }) {
 	const runtime = useRuntime();
 	const { store, t, layer, root, uploads } = runtime;
@@ -131,14 +143,19 @@ function Toolbar({
 		</>
 	);
 
-	const renderItem = (item: ImageToolbarItem): ReactNode => {
+	const renderItem = (item: string | CustomItem): ReactNode => {
 		if (typeof item === "object")
 			return (
 				<CustomButton
 					keepFocus
 					item={{
 						...item,
-						onClick: (editor, event) => item.onClick(editor, event, block),
+						onClick: (editor, event) =>
+							(item as Partial<CustomImageItem>).onClick?.(
+								editor,
+								event,
+								block,
+							),
 					}}
 				/>
 			);
