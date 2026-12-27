@@ -17,7 +17,7 @@ use crate::policy::{Action, Decision, Place};
 use crate::script::{is_data_url, Script};
 use crate::vault::{ContentKeys, Step};
 use crate::write::Keep;
-use crate::{requests, Agent, Host, Info, Json};
+use crate::{context, requests, Agent, Host, Info, Json};
 
 /// Fetches a sealed file, by the place of its user and its name.
 pub type Fetch = dyn Fn(&str, &str) -> yueditor_server::Result<Vec<u8>> + Send + Sync;
@@ -55,6 +55,8 @@ pub struct Reader {
 struct Seen {
     index: Option<Arc<Index>>,
     requests: Option<Arc<Index>>,
+    context: Option<Arc<Index>>,
+    stickers: Option<Arc<Index>>,
     /// By the item.
     texts: HashMap<String, Arc<Text>>,
     bytes: usize,
@@ -135,6 +137,30 @@ impl Reader {
         }
         let index = Arc::new(self.library(|library| library.named(requests::LIBRARY).index_light())?);
         self.seen().requests = Some(index.clone());
+        Ok(index)
+    }
+
+    /// What is kept for all documents. Its long texts are files as well, so
+    /// this is not a light read.
+    pub(crate) fn context(&self) -> Told<Arc<Index>> {
+        let head = self.library(|library| library.named(context::LIBRARY).index_head())?.unwrap_or_default();
+        if let Some(index) = self.seen().context.as_ref().filter(|index| index.rev == head) {
+            return Ok(index.clone());
+        }
+        let index = Arc::new(self.library(|library| library.named(context::LIBRARY).index())?);
+        self.seen().context = Some(index.clone());
+        Ok(index)
+    }
+
+    /// The stickers of the user, without their pictures.
+    fn stickers(&self) -> Told<Arc<Index>> {
+        let name = crate::tools::STICKERS_LIBRARY;
+        let head = self.library(|library| library.named(name).index_head())?.unwrap_or_default();
+        if let Some(index) = self.seen().stickers.as_ref().filter(|index| index.rev == head) {
+            return Ok(index.clone());
+        }
+        let index = Arc::new(self.library(|library| library.named(name).index_light())?);
+        self.seen().stickers = Some(index.clone());
         Ok(index)
     }
 
@@ -284,6 +310,14 @@ impl<'a> View<'a> {
             return Ok(());
         }
         Err(format!("This key may not do that here (`{}`).", action.as_str()))
+    }
+
+    /// The stickers, for a key that may use them.
+    pub(crate) fn stickers(&self, action: Action) -> Told<Arc<Index>> {
+        if self.agent.grant.decide_own(action, self.now) != Decision::Auto {
+            return Err(format!("This key may not do that (`{}`).", action.as_str()));
+        }
+        self.reader.stickers()
     }
 
     /* ---------------------------------- items ------------------------------ */

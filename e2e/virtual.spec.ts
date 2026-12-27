@@ -48,6 +48,22 @@ test("windows a 10,000-block document at both scroll extremes", async ({ page })
 });
 
 
+test("a jump far away stays where it went", async ({ page }) => {
+	await openBench(page);
+	// No row is kept from one place to the next. Safari went to the top.
+	for (const share of [0.5, 0.2, 0.8]) {
+		const { asked, got } = await page.locator(SCROLLER).evaluate(async (element, part) => {
+			const asked = Math.round(element.scrollHeight * part);
+			element.scrollTo({ top: asked, behavior: "instant" });
+			for (let i = 0; i < 20; i++) await new Promise(requestAnimationFrame);
+			return { asked, got: element.scrollTop };
+		}, share);
+		expect(Math.abs(got - asked)).toBeLessThan(asked * 0.1);
+	}
+	// What held the height meanwhile is gone again.
+	await expect(page.locator(".fo-blocks-virtual > ul")).toHaveCSS("min-height", /^(0px|auto)$/);
+});
+
 test("explicitly disabling virtualization renders all rows above the auto threshold", async ({ page }) => {
 	await page.goto("/?bench=301&virtualize=0");
 	await expect(page.locator(".fo-blocks > .fo-blk")).toHaveCount(301);
@@ -164,7 +180,8 @@ test("a jump into a long numbered list restores and updates nested ordinals", as
 	await expect(block(page, "numbered-8002").locator(".fo-marker.num")).toHaveText("4.");
 });
 
-test("a live IME composition survives scrolling its block offscreen", async ({ page }) => {
+test("a live IME composition survives scrolling its block offscreen", async ({ page, browserName }) => {
+	test.skip(browserName !== "chromium", "typing with an IME needs CDP");
 	await openBench(page);
 	const first = row(page, 0).locator("[data-rich]");
 	// Place the caret without starting Chromium's native End-key scroll.

@@ -178,6 +178,7 @@ function start(
 	sets: ReviewSet[],
 	writes: boolean,
 	previous?: ReviewSession,
+	wait = true,
 ) {
 	previous?.dispose(true);
 	const session = new ReviewSession(
@@ -195,7 +196,7 @@ function start(
 		writes ? {} : false,
 		previous,
 	);
-	vi.runAllTimers();
+	if (wait) vi.runAllTimers();
 	return session;
 }
 
@@ -594,6 +595,40 @@ function tell({ id, changes }: ReviewSet) {
 		`${id}/${group}${before ? (after ? (moved ? "↕" : "~") : "-") : "+"}${(before ?? after)?.id}@${place.slice(0, 4)}`;
 	return `${id}: ${changes.map(one).join("  ")}`;
 }
+
+describe("where something is about to appear", () => {
+	beforeEach(() => {
+		vi.useFakeTimers();
+		vi.stubGlobal("matchMedia", () => ({ matches: false }));
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+	});
+
+	it("is not said again when the next one comes", () => {
+		const blocks = ["a", "b", "c"].map((id) => text(id, `words of ${id}`));
+		const store = new EditorStore(blocks);
+		const sets: ReviewSet[] = [];
+		let session: ReviewSession | undefined;
+		const coming = () => [...(session?.view.coming.keys() ?? [])];
+		// One after the other, each before the one before it has appeared.
+		for (const [i, { id }] of blocks.entries()) {
+			const after = blocks.map((block) =>
+				block.id === id ? text(id, `other words of ${id}`) : block,
+			);
+			sets.push({ id: `s${i}`, changes: makeChanges(blocks, after) });
+			session = start(store, [...sets], false, session, false);
+			expect(coming()).toContain(id);
+			vi.advanceTimersByTime(1000);
+		}
+		// The first two have appeared in their time; the last one not yet.
+		expect(coming()).toEqual(["c"]);
+		vi.advanceTimersByTime(1000);
+		expect(coming()).toEqual([]);
+		session?.dispose();
+	});
+});
 
 describe("the order on the page", () => {
 	beforeEach(() => {

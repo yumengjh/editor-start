@@ -79,10 +79,14 @@ const marks = (page: Page) =>
 const markdown = (page: Page) => run(page, (w) => w.a.getMarkdown() as string);
 const undoStack = (page: Page) => run(page, (w) => w.a.store.state.canUndo as boolean);
 
+const engine = (page: Page) => page.context().browser()?.browserType().name();
+/** Of the line. Home only scrolls in Safari on a Mac. */
+const toStart = (page: Page) =>
+	page.keyboard.press(engine(page) === "webkit" ? "Meta+ArrowLeft" : "Home");
 /** Selects from one offset to another with the keyboard. */
 async function select(page: Page, index: number, from: number, to: number) {
 	await rich(page, index).click();
-	await page.keyboard.press("Home");
+	await toStart(page);
 	for (let i = 0; i < from; i++) await page.keyboard.press("ArrowRight");
 	for (let i = from; i < to; i++) await page.keyboard.press("Shift+ArrowRight");
 }
@@ -234,7 +238,7 @@ test.describe("on a computer", () => {
 		const words = "The second one is longer.";
 		expect((await marks(page))[0][1]).toBe(words);
 		await rich(page, 1).click();
-		await page.keyboard.press("Home");
+		await toStart(page);
 		await page.keyboard.type("Well. ");
 		expect((await marks(page))[0][1]).toBe(words);
 		// Split in front of it, and joined again.
@@ -292,7 +296,7 @@ test.describe("on a computer", () => {
 		await page.keyboard.type("later");
 		await page.keyboard.press("Enter");
 		await rich(page, 1).click();
-		await page.keyboard.press("Home");
+		await toStart(page);
 		await page.keyboard.type("So: ");
 		await page.reload();
 		await expect(badge(page, "1")).toBeVisible();
@@ -303,7 +307,8 @@ test.describe("on a computer", () => {
 		expect((await marks(page)).map(([no]: [number]) => no)).toEqual([1, 2]);
 	});
 
-	test("an input method keeps its Enter", async ({ page }) => {
+	test("an input method keeps its Enter", async ({ page, browserName }) => {
+		test.skip(browserName !== "chromium", "only its protocol can compose");
 		await open(page);
 		await select(page, 1, 4, 9);
 		await press(page);

@@ -2,6 +2,7 @@
 import type { DocBlock } from "../types";
 import { clip, NOTE_LIMIT } from "./context";
 import type { Picture } from "./host";
+import { smaller } from "./pictures";
 import type { Connection } from "./types";
 
 /** What models can look at. The base64 of it, as services refuse larger ones. */
@@ -45,10 +46,11 @@ export function listFiles(blocks: DocBlock[]) {
 }
 
 /**
- * Whether a model can look at pictures, by its name. A service that gets one
+ * Whether a model can look at pictures: as the user says, or by its name. A service that gets one
  * for a model that cannot refuses all of it: only those that are known to.
  */
-export function seesPictures({ format, model }: Connection): boolean {
+export function seesPictures({ format, model, sees }: Connection): boolean {
+	if (sees !== undefined) return sees;
 	const claude = /claude-(?:3|(?:opus|sonnet|haiku)-[4-9]|fable|mythos)/i.test(
 		model,
 	);
@@ -68,6 +70,9 @@ export function seesPictures({ format, model }: Connection): boolean {
 		)
 	);
 }
+
+export const UNSEEN =
+	"The model you are only reads text, and cannot look at pictures. Say so to the user in one sentence, and that a model that can look at pictures can be chosen at the top of the conversation; if this one can after all, that is to be said in its settings. Do not guess what is to be seen.";
 
 function decoded(src: string): Blob {
 	const comma = src.indexOf(",");
@@ -102,7 +107,15 @@ export async function getFile(
 	src: string,
 	sees: boolean,
 	signal: AbortSignal,
-): Promise<{ about: Record<string, unknown>; picture?: Picture } | string> {
+): Promise<
+	| {
+			about: Record<string, unknown>;
+			picture?: Picture;
+			/** It is one, and this model cannot look at it. */
+			unseen?: boolean;
+	  }
+	| string
+> {
 	let file: Blob | null = null;
 	try {
 		file = await opened(src, signal);
@@ -118,13 +131,17 @@ export async function getFile(
 			return {
 				about: {
 					...about,
-					note: "The model you are only reads text, and cannot look at pictures. Say so to the user; do not guess what is to be seen.",
+					note: UNSEEN,
 				},
+				unseen: true,
 			};
-		if (file.size > (MOST_PICTURE / 4) * 3)
-			return "This picture is too large to be shown. That is not supported yet, but being worked on.";
 		const base64 = base64Of(new Uint8Array(await file.arrayBuffer()));
-		return { about, picture: { mime: type, base64 } };
+		const whole = { mime: type, base64 };
+		// Photos of a phone are larger than services take.
+		const picture = base64.length > MOST_PICTURE ? await smaller(whole) : whole;
+		if (picture.base64.length > MOST_PICTURE)
+			return "This picture is too large to be shown. That is not supported yet, but being worked on.";
+		return { about, picture };
 	}
 	if (/^text\/|^application\/(?:json|xml)$|^image\/svg\+xml$/.test(type)) {
 		const words = await file.text();

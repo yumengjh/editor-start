@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { CONTEXT_LIMITS, CONTEXT_TOOLS } from "./context-tools";
 import { DOCUMENT_TOOLS, type ToolSchema } from "./tools";
 
-const all = Object.entries(DOCUMENT_TOOLS) as [
+const all = Object.entries({ ...DOCUMENT_TOOLS, ...CONTEXT_TOOLS }) as [
 	string,
 	{ about: string; fields: Record<string, ToolSchema>; required: string[] },
 ][];
@@ -13,6 +14,15 @@ describe("the tools for one document", () => {
 		const file = new URL("../../../mcp-rs/js/tools.json", import.meta.url);
 		expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(
 			JSON.parse(JSON.stringify(DOCUMENT_TOOLS)),
+		);
+		const context = new URL(
+			"../../../mcp-rs/js/context-tools.json",
+			import.meta.url,
+		);
+		expect(JSON.parse(readFileSync(context, "utf8"))).toEqual(
+			JSON.parse(
+				JSON.stringify({ limits: CONTEXT_LIMITS, tools: CONTEXT_TOOLS }),
+			),
 		);
 	});
 

@@ -6,6 +6,8 @@ import type { EditorVersion } from "../editor";
 import type { DocBlock } from "../types";
 import { seesPictures } from "./files";
 import type { Desk, Versions } from "./host";
+import { cropPicture } from "./pictures";
+import type { Sticker, Stickers } from "./stickers";
 import { makeTools } from "./tools";
 
 const PNG =
@@ -87,6 +89,186 @@ const versions = (blocks: Record<string, DocBlock[]>): Versions => ({
 	save: async (name, note) => `${name}:${note}`,
 });
 
+const sticker = (id: string, name: string, pack = "日常"): Sticker => ({
+	id,
+	name,
+	pack,
+	src: `/stickers/${id}.webp`,
+});
+function packs(all: Sticker[], more: Partial<Stickers> = {}): Stickers {
+	return {
+		all: async () => all.map((each) => ({ ...each })),
+		look: async ({ id }) =>
+			id === "gone" ? null : { mime: "image/jpeg", base64: id },
+		copy: async ({ src }) => ({ src, ratio: 1.5 }),
+		async rename(id, name) {
+			for (const each of all) if (each.id === id) each.name = name;
+		},
+		...more,
+	};
+}
+const picture = (id: string): DocBlock => ({
+	id,
+	type: "image",
+	props: {
+		src: `data:image/png;base64,${PNG}`,
+		alt: "海边",
+		width: 0.5,
+		align: "right",
+	},
+});
+
+describe("pictures and stickers", () => {
+	it("cuts a picture where it is, with all that is said about it", async () => {
+		const asked: unknown[] = [];
+		const { run, now } = open([paragraph("p", "字"), picture("i")], {
+			sees: false,
+			async crop(src, cut) {
+				asked.push([src.length, cut]);
+				return { mime: "image/webp", base64: "AAAA" };
+			},
+		});
+		const cut = { left: 10, width: 50, ratio: "1:1", turn: 90 };
+		const made = await run("crop_picture", { block: "i", ...cut, why: "x" });
+		expect(made.said.key).toBe("cropped");
+		// It did not see it, so a person has to look.
+		expect(JSON.parse(made.text).note).toContain("ask the user to look");
+		expect(asked).toEqual([[expect.any(Number), cut]]);
+		expect(now()[1]).toEqual({
+			...picture("i"),
+			props: { ...picture("i").props, src: "data:image/webp;base64,AAAA" },
+		});
+		expect(await run("crop_picture", { block: "p", why: "x" })).toMatchObject({
+			wrong: true,
+		});
+	});
+
+	it("cannot cut one outside its places, and says why it could not", async () => {
+		const crop = async () => ({ mime: "image/webp", base64: "AAAA" });
+		const args = { block: "i", turn: 90, why: "x" };
+		const bound = open([paragraph("p", "字"), picture("i")], {
+			places: [{ kind: "block", block: "p" }],
+			crop,
+		});
+		expect(await bound.run("crop_picture", args)).toMatchObject({
+			said: { key: "outside" },
+		});
+		const failed = (reason: string, message = "") =>
+			cropPicture(
+				() => Promise.reject(Object.assign(new Error(message), { reason })),
+				"x",
+				{},
+				new AbortController().signal,
+			);
+		expect(await failed("cut", "Nothing is left.")).toBe("Nothing is left.");
+		expect(await failed("fixed")).toContain("GIF");
+		expect(await failed("unreadable")).toContain("another site");
+	});
+
+	it("finds stickers by name and pack, and says which have none", async () => {
+		const all = [
+			sticker("a", "困了"),
+			sticker("b", "IMG_2034", "猫"),
+			sticker("c", "开心的猫", "猫"),
+		];
+		const { read } = open([], { stickers: packs(all) });
+		expect(await read("list_stickers", { query: "猫 开心" })).toEqual({
+			stickers: [{ id: "c", name: "开心的猫", pack: "猫" }],
+			total: 1,
+		});
+		expect(await read("list_stickers", { unnamed: true })).toEqual({
+			stickers: [{ id: "b", name: "IMG_2034", pack: "猫", unnamed: true }],
+			total: 1,
+		});
+		expect(await read("list_stickers", { limit: 1, offset: 1 })).toMatchObject({
+			total: 3,
+			next: 2,
+		});
+		const { note } = await read("list_stickers", { query: "狗" });
+		expect(note).toContain("None of the 3");
+	});
+
+	it("looks once, and keeps what it saw as the name", async () => {
+		const all = [sticker("a", "困了"), sticker("b", ""), sticker("gone", "")];
+		const { run, read } = open([], { stickers: packs(all) });
+		const seen = await run("look_at_stickers", { stickers: ["b", "gone"] });
+		expect(seen.pictures).toEqual([{ mime: "image/jpeg", base64: "b" }]);
+		expect(JSON.parse(seen.text)).toMatchObject({
+			stickers: [{ id: "b" }],
+			unreadable: ["gone"],
+			note: expect.stringContaining("name_stickers"),
+		});
+		expect(
+			await read("name_stickers", {
+				names: [
+					{ sticker: "a", name: "睡觉" },
+					{ sticker: "b", name: " 小猫  打哈欠 " },
+					{ sticker: "gone", name: "图片 3" },
+					{ sticker: "no", name: "狗" },
+				],
+			}),
+		).toMatchObject({
+			named: 1,
+			kept: [{ sticker: "a" }, { sticker: "gone" }, { sticker: "no" }],
+		});
+		expect(all.map(({ name }) => name)).toEqual(["困了", "小猫 打哈欠", ""]);
+		expect((await read("list_stickers", { unnamed: true })).total).toBe(1);
+	});
+
+	it("says that a model that only reads text cannot look at them", async () => {
+		const { run, read } = open([picture("i")], {
+			sees: false,
+			stickers: packs([sticker("b", "")]),
+		});
+		for (const [name, args] of [
+			["look_at_stickers", { stickers: ["b"] }],
+			["get_file", { block: "i" }],
+		] as const) {
+			const answer = await run(name, args);
+			expect(answer.said.key, name).toBe("unseen");
+			expect(answer.text, name).toContain("can be chosen");
+		}
+		expect((await read("list_stickers")).note).toContain("only reads text");
+	});
+
+	it("puts one in, as large and where it is wanted", async () => {
+		const stickers = packs([sticker("a", "困了")]);
+		const { run, now } = open([paragraph("p", "字"), paragraph("q", "尾")], {
+			stickers,
+		});
+		await run("add_sticker", {
+			sticker: "a",
+			after: "p",
+			width: 25,
+			place: "free",
+			x: 80,
+			rotate: 12,
+			why: "x",
+		});
+		expect(now()[1]).toMatchObject({
+			type: "sticker",
+			props: {
+				src: "/stickers/a.webp",
+				name: "困了",
+				ratio: 1.5,
+				width: 0.25,
+				place: "free",
+				x: 0.8,
+				rotate: 12,
+			},
+		});
+		await run("add_sticker", { sticker: "a", why: "x" });
+		expect(now()[3].props).toMatchObject({ width: 0.4, place: "line" });
+		expect(await run("add_sticker", { sticker: "no", why: "x" })).toMatchObject(
+			{ wrong: true },
+		);
+		// Without a place to keep a name there is no tool for it.
+		const { rename: _, ...rest } = stickers;
+		expect(open([], { stickers: rest }).names).not.toContain("name_stickers");
+		expect(open([]).names.join()).not.toMatch(/sticker|crop/);
+	});
+});
+
 describe("tools that agents outside have as well", () => {
 	it("has to-dos with dates only where the document can keep them", () => {
 		expect(open([]).names).not.toContain("add_todos");
@@ -100,7 +282,11 @@ describe("tools that agents outside have as well", () => {
 	});
 
 	it("has all of them, with the same arguments, and names no placeholder", () => {
-		const { tools } = open([], { versions: versions({}) });
+		const { tools } = open([], {
+			versions: versions({}),
+			stickers: packs([]),
+			crop: async () => "",
+		});
 		for (const [name, { fields, required }] of Object.entries(DOCUMENT_TOOLS)) {
 			const tool = tools.find(
 				(each) => each.name === name.replace("{document}", "note"),
@@ -325,6 +511,15 @@ describe("tools that agents outside have as well", () => {
 			"gpt-4",
 		])
 			expect(sees(model), model).toBe(false);
+		// The user knows better.
+		const said = (model: string, sees: boolean) =>
+			seesPictures({ format: "openai", model, sees } as Parameters<
+				typeof seesPictures
+			>[0]);
+		expect([said("glm-4.6", true), said("gpt-5", false)]).toEqual([
+			true,
+			false,
+		]);
 		expect(sees("claude-opus-5-6", "anthropic")).toBe(true);
 		expect(sees("deepseek-chat", "anthropic")).toBe(false);
 		expect(sees("gemini-3-pro", "gemini")).toBe(true);

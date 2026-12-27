@@ -23,8 +23,13 @@ use yueditor_mcp::view::Source;
 use yueditor_server::storage::{DocStore, MemoryStore};
 use yueditor_server::{Error, ErrorCode};
 
-const NAMES: Names =
-    Names { document: "note", documents: "notes", folder: Some(("notebook", "notebooks")), todos: None };
+const NAMES: Names = Names {
+    document: "note",
+    documents: "notes",
+    folder: Some(("notebook", "notebooks")),
+    todos: None,
+    stickers: false,
+};
 /// The same for what is hidden and for what never was.
 const NONE: &str = "There is nothing with this id, or this key may not see it.";
 

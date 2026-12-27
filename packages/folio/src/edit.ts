@@ -17,10 +17,21 @@ export {
 	isLimit,
 	partsOf,
 } from "./edit/blocks";
+export {
+	CONTEXT_LIMITS,
+	CONTEXT_TOOLS,
+	type ContextToolName,
+	MEMORY_KINDS,
+	type MemoryKind,
+} from "./edit/context-tools";
+export { type Cut, type CutArea, cutOf } from "./edit/cut";
 export { type Edit, type Edited, edit } from "./edit/edit";
+export type { Look } from "./edit/look";
+export { isNameless } from "./edit/names";
 export {
 	DOCUMENT_TOOLS,
 	type DocumentTool,
 	type DocumentToolName,
 	type ToolSchema,
 } from "./edit/tools";
+export { type StickerProps, stickerProps } from "./model/sticker";

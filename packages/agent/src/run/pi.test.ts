@@ -6,7 +6,7 @@ import {
 	fauxThinking,
 	fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Event, Job, Said, Tool } from "./host";
 import { probe, work } from "./pi";
 import type { Connection } from "./types";
@@ -250,7 +250,7 @@ test("reports a midstream failure and redacts before truncating the provider det
 			errorMessage: `Rate limit: ${key}, ${encodeURIComponent(key)}. ${"x".repeat(350)}`,
 		}),
 	);
-	const result = await work(input, model).done;
+	const result = await work(input, { ...model, waits: [] }).done;
 	expect(textOf(events)).toBe("Partial text");
 	expect(events).toContainEqual({ kind: "said" });
 	expect(result?.failure).toBe("busy");
@@ -314,7 +314,9 @@ test("settles on abort even when a running tool is still waiting", async () => {
 	expect(signal.aborted).toBe(true);
 	pending.reject(new Error("Late failure"));
 	await settled.promise;
-	expect(events.map(({ kind }) => kind)).toEqual(["does"]);
+	expect(
+		events.map(({ kind }) => kind).filter((kind) => kind !== "writes"),
+	).toEqual(["does"]);
 	expect(edit).toHaveBeenCalledTimes(1);
 	expect(model.core.state.callCount).toBe(1);
 });
@@ -351,17 +353,65 @@ test("delivers steering in order before the next model request and acknowledges 
 	await expect(run.done).resolves.toBeNull();
 });
 
-test("makes at most 24 model requests", async () => {
+test("makes at most 40 model requests, and says that it can go on", async () => {
 	const { events, input } = job({ tools: [tool()] });
 	const model = fake(
-		...Array.from({ length: 25 }, (_, i) => calls({ text: String(i) })),
+		...Array.from({ length: 41 }, (_, i) => calls({ text: String(i) })),
 	);
 	await expect(work(input, model).done).resolves.toEqual({
-		failure: "other",
-		detail: "The model reached the limit of 24 turns.",
+		failure: "long",
+		detail: "The model reached the limit of 40 turns.",
 	});
-	expect(model.core.state.callCount).toBe(24);
-	expect(events.filter(({ kind }) => kind === "did")).toHaveLength(24);
+	expect(model.core.state.callCount).toBe(40);
+	expect(events.filter(({ kind }) => kind === "did")).toHaveLength(40);
+});
+
+test("goes on for as long as there is something to go on with", async () => {
+	const asks: (string | null)[] = ["Read it again.", "And the title?", null];
+	const goesOn = vi.fn(async () => asks.shift() ?? null);
+	const { events, input } = job({ tools: [tool()], goesOn });
+	const model = fake(
+		fauxAssistantMessage("One."),
+		calls({ text: "x" }),
+		fauxAssistantMessage("Two."),
+		fauxAssistantMessage("Three."),
+	);
+	await expect(work(input, model).done).resolves.toBeNull();
+	// Only when it wants to end, not after each tool.
+	expect(goesOn).toHaveBeenCalledTimes(3);
+	expect(model.core.state.callCount).toBe(4);
+	expect(textOf(events)).toBe("One.Two.Three.");
+});
+
+test("is over with a tool that says all there is, and what that took is told", async () => {
+	const run: Tool["run"] = async () => ({
+		text: "OK",
+		said: { key: "done" },
+		ends: true,
+	});
+	const { events, input } = job({ tools: [tool(run)] });
+	const model = fake(calls({ text: "one" }), fauxAssistantMessage("More."));
+	await expect(work(input, model).done).resolves.toBeNull();
+	expect(model.core.state.callCount).toBe(1);
+	expect(events.filter(({ kind }) => kind === "used")).toHaveLength(1);
+});
+
+test("tells how a tool was called, what came of it, and how long it took", async () => {
+	const { events, input } = job({ tools: [tool()] });
+	await work(input, fake(calls({ text: "one" }), fauxAssistantMessage("Done.")))
+		.done;
+	const writes = events.filter(({ kind }) => kind === "writes");
+	expect(writes.length).toBeGreaterThan(0);
+	expect(events.find(({ kind }) => kind === "does")).toMatchObject({
+		input: JSON.stringify({ text: "one" }, null, 2),
+	});
+	expect(events.find(({ kind }) => kind === "did")).toHaveProperty("output");
+	const used = events.flatMap((event) =>
+		event.kind === "used" ? [event.usage] : [],
+	);
+	expect(used).toHaveLength(2);
+	expect(used[0]).toMatchObject({ asks: 1 });
+	expect(used[0].ms).toBeGreaterThanOrEqual(0);
 });
 
 test("stops on three identical consecutive failures, including within a single batch", async () => {
@@ -600,7 +650,10 @@ for (const { format, base, path, keyHeader, frames } of formats) {
 		await expect(work(input).done).resolves.toBeNull();
 		expect(textOf(events)).toBe("Hello");
 		expect(events).toContainEqual({ kind: "said" });
-		expect(events).toContainEqual({ kind: "used", read: 3, wrote: 2 });
+		expect(events).toContainEqual({
+			kind: "used",
+			usage: expect.objectContaining({ read: 3, wrote: 2, asks: 1 }),
+		});
 		expect(fetch).toHaveBeenCalledTimes(1);
 		const [request, init] = fetch.mock.calls[0];
 		const headers = new Headers(init?.headers);
@@ -682,4 +735,270 @@ test("SiliconFlow is told how much to think in its own words", async () => {
 	expect(await bodyOf("Qwen/Qwen2.5-7B-Instruct", "some")).not.toHaveProperty(
 		"enable_thinking",
 	);
+});
+
+test("tells a model only what the user set for it", async () => {
+	const seen: unknown[] = [];
+	const model = fake(
+		...Array.from(
+			{ length: 2 },
+			() => (_context: unknown, options: unknown) => {
+				const { maxTokens, temperature } = options as Record<string, unknown>;
+				seen.push({ maxTokens, temperature });
+				return fauxAssistantMessage("OK");
+			},
+		),
+	);
+	const set = { ...connection, maxTokens: 1000, temperature: 0 };
+	await expect(
+		work(job({ connection: set }).input, model).done,
+	).resolves.toBeNull();
+	await expect(work(job().input, model).done).resolves.toBeNull();
+	expect(seen[0]).toEqual({ maxTokens: 1000, temperature: 0 });
+	expect(seen[1]).toMatchObject({ temperature: undefined });
+});
+
+test("sends the temperature and the length of an answer to the service", async () => {
+	const fetch = vi.fn<typeof globalThis.fetch>(async () => formats[0].frames());
+	vi.stubGlobal("fetch", fetch);
+	const { input } = job({
+		connection: { ...connection, maxTokens: 1000, temperature: 0.3 },
+	});
+	await expect(work(input).done).resolves.toBeNull();
+	const body = JSON.parse(String(fetch.mock.calls[0][1]?.body));
+	expect(body.temperature).toBe(0.3);
+	expect(body.max_completion_tokens ?? body.max_tokens).toBe(1000);
+});
+
+test("leaves out what tools said first where a model has little room", async () => {
+	const long = "字".repeat(1500);
+	const { input } = job({
+		connection: { ...connection, context: 6000 },
+		tools: [tool(async () => ({ text: long, said: { key: "finished" } }))],
+	});
+	const kept: boolean[][] = [];
+	const look = (messages: readonly { role: string; content: unknown }[]) =>
+		kept.push(
+			messages
+				.filter(({ role }) => role === "toolResult")
+				.map(({ content }) => JSON.stringify(content).includes(long)),
+		);
+	const model = fake(
+		...["a", "b", "c", "d"].map(
+			(text): FauxResponseStep =>
+				(context) => {
+					look(context.messages);
+					return calls({ text });
+				},
+		),
+		(context) => {
+			look(context.messages);
+			return fauxAssistantMessage("Done");
+		},
+	);
+	await expect(work(input, model).done).resolves.toBeNull();
+	expect(kept).toEqual([
+		[],
+		[true],
+		[true, true],
+		[false, true, true],
+		[false, false, true, true],
+	]);
+});
+
+describe("a service that says nothing", () => {
+	const patient = { ...connection, timeout: 30 };
+	const text = (content: string) =>
+		`data: ${JSON.stringify(
+			chatChunk([
+				{
+					index: 0,
+					delta: { role: "assistant", content },
+					finish_reason: null,
+				},
+			]),
+		)}\n\n`;
+	const seconds = async (count: number) => {
+		await vi.advanceTimersByTimeAsync(count * 1000);
+		// What came is read outside of the timers.
+		for (let i = 0; i < 5; i++)
+			await new Promise((resolve) => setImmediate(resolve));
+	};
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	test("is given up, and not asked again", async () => {
+		const asked = Promise.withResolvers<void>();
+		const fetch = vi.fn<typeof globalThis.fetch>(
+			(_, init) =>
+				new Promise((_resolve, reject) => {
+					init?.signal?.addEventListener("abort", () =>
+						reject(init.signal?.reason),
+					);
+					asked.resolve();
+				}),
+		);
+		vi.stubGlobal("fetch", fetch);
+		const over = vi.fn();
+		const { done } = work(job({ connection: patient }).input);
+		void done.then(over);
+		await asked.promise;
+		await seconds(29);
+		expect(over).not.toHaveBeenCalled();
+		await seconds(1);
+		// Whatever asks once more waits a little first.
+		await seconds(120);
+		await expect(done).resolves.toEqual({ failure: "timeout" });
+		expect(fetch).toHaveBeenCalledTimes(1);
+	});
+
+	test("may take its time as long as something comes", async () => {
+		const asked = Promise.withResolvers<void>();
+		let to: ReadableStreamDefaultController<Uint8Array> | undefined;
+		const say = (words: string) => to?.enqueue(new TextEncoder().encode(words));
+		vi.stubGlobal(
+			"fetch",
+			vi.fn<typeof globalThis.fetch>(async (_, init) => {
+				const body = new ReadableStream<Uint8Array>({
+					start(controller) {
+						to = controller;
+					},
+				});
+				init?.signal?.addEventListener("abort", () =>
+					to?.error(init.signal?.reason),
+				);
+				asked.resolve();
+				return new Response(body, {
+					headers: { "content-type": "text/event-stream" },
+				});
+			}),
+		);
+		const over = vi.fn();
+		const { input, events } = job({ connection: patient });
+		const { done } = work(input);
+		void done.then(over);
+		await asked.promise;
+		await seconds(0);
+		for (const words of ["One ", "two ", "three"]) {
+			await seconds(25);
+			say(text(words));
+			await seconds(0);
+		}
+		expect(over).not.toHaveBeenCalled();
+		expect(textOf(events)).toBe("One two three");
+		await seconds(31);
+		await seconds(120);
+		await expect(done).resolves.toMatchObject({ failure: "timeout" });
+	});
+
+	test("counts only for the answer it was, not for the next one", async () => {
+		const replies = [
+			() =>
+				sse(
+					chatChunk([
+						{
+							index: 0,
+							delta: {
+								role: "assistant",
+								tool_calls: [
+									{
+										index: 0,
+										id: "call_1",
+										type: "function",
+										function: { name: "edit", arguments: '{"text":"a"}' },
+									},
+								],
+							},
+							finish_reason: null,
+						},
+					]),
+					chatChunk([{ index: 0, delta: {}, finish_reason: "tool_calls" }]),
+					"[DONE]",
+				),
+			formats[0].frames,
+		];
+		const fetch = vi.fn<typeof globalThis.fetch>(async () => {
+			const reply = replies.shift();
+			if (!reply) throw new Error("Too many requests");
+			return reply();
+		});
+		vi.stubGlobal("fetch", fetch);
+		const entered = Promise.withResolvers<void>();
+		const pending = Promise.withResolvers<ToolReply>();
+		// Such as when it asks the user, who takes longer.
+		const slow = tool(async () => {
+			entered.resolve();
+			return pending.promise;
+		});
+		const { input, events } = job({ connection: patient, tools: [slow] });
+		const { done } = work(input);
+		await entered.promise;
+		await seconds(300);
+		pending.resolve({ text: "Done", said: { key: "finished" } });
+		await expect(done).resolves.toBeNull();
+		expect(textOf(events)).toBe("Hello");
+		expect(fetch).toHaveBeenCalledTimes(2);
+	});
+});
+
+describe("when it breaks off", () => {
+	const broken = (errorMessage = "Connection error.") =>
+		fauxAssistantMessage("Half of", { stopReason: "error", errorMessage });
+
+	test("asks the same again in the middle of the work, and only so often", async () => {
+		const { events, input } = job({ tools: [tool()] });
+		const model = fake(
+			calls({ text: "one" }),
+			broken(),
+			fauxAssistantMessage("Done."),
+		);
+		await expect(
+			work(input, { ...model, waits: [0, 0] }).done,
+		).resolves.toBeNull();
+		expect(model.core.state.callCount).toBe(3);
+		expect(events.filter(({ kind }) => kind === "again")).toHaveLength(1);
+
+		const second = job({ tools: [tool()] });
+		const never = fake(calls({ text: "one" }), broken(), broken(), broken());
+		await expect(
+			work(second.input, { ...never, waits: [0, 0] }).done,
+		).resolves.toMatchObject({ failure: "other" });
+		expect(never.core.state.callCount).toBe(4);
+	});
+
+	test("does not ask again what cannot work, nor after it was stopped", async () => {
+		// Nothing has worked yet: the address may be wrong.
+		for (const message of ["Connection error.", "401 invalid api key"]) {
+			const { input } = job();
+			const model = fake(broken(message), fauxAssistantMessage("Done."));
+			const result = await work(input, { ...model, waits: [0] }).done;
+			expect(result).not.toBeNull();
+			expect(model.core.state.callCount).toBe(1);
+		}
+		const controller = new AbortController();
+		const { input } = job({
+			tools: [tool()],
+			signal: controller.signal,
+			onEvent: ({ kind }) => {
+				if (kind === "again") controller.abort();
+			},
+		});
+		const model = fake(calls({ text: "one" }), broken(), broken());
+		await expect(
+			work(input, { ...model, waits: [0] }).done,
+		).resolves.toMatchObject({ failure: "stopped" });
+		expect(model.core.state.callCount).toBe(2);
+	});
+
+	test("says that an answer was longer than it may be", async () => {
+		const { input } = job();
+		const model = fake(
+			fauxAssistantMessage("On and on", { stopReason: "length" }),
+		);
+		await expect(work(input, model).done).resolves.toEqual({ failure: "cut" });
+	});
 });

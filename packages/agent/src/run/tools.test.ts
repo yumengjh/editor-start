@@ -1,6 +1,6 @@
 import { parseMarkdown } from "@yumg/yueditor/core";
 import { partsOf } from "@yumg/yueditor/edit";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { partsOf as markParts } from "../places";
 import { textOf } from "../text";
 import type { DocBlock, Mark, Place } from "../types";
@@ -396,6 +396,69 @@ describe("note tools", () => {
 		expect(proposals).toHaveLength(1);
 	});
 
+	it("changes how things look, and only where it may", async () => {
+		const original = parsed(
+			"开头。可改。\n\n| 甲 | 乙 |\n| --- | --- |\n| 丙 | 丁 |",
+			["p", "t"],
+		);
+		const picture: DocBlock = {
+			id: "i",
+			type: "image",
+			props: { src: "data:image/png;base64,AAAA", alt: "猫", width: 40 },
+		};
+		const free = fixture([...original, picture]);
+		const read = JSON.parse((await free.call("read_note")).text).blocks;
+		expect(read[2].markdown).toBe(
+			'<img src="yueditor:file/i" alt="猫" width="40%">',
+		);
+		await free.call(
+			"format_blocks",
+			change([
+				{ blocks: ["i"], width: 70.5, align: "right", why: "看得清" },
+				{ blocks: ["p"], text: "可改", color: "red", size: 22 },
+			]),
+		);
+		const [{ next, about }] = free.proposals;
+		expect(next[2].props).toEqual({
+			...picture.props,
+			width: 70.5,
+			align: "right",
+		});
+		expect(next[0].content?.[1]).toEqual({
+			text: "可改",
+			marks: { color: "#d83931", size: "22px" },
+		});
+		expect(about.reasons.i).toBe("看得清");
+
+		const { call, proposals } = fixture(original, [
+			{ kind: "cells", block: "t", from: [1, 0], to: [1, 0] },
+			words("p", 3, 5),
+		]);
+		for (const edit of [
+			{ blocks: ["t"], cells: "A1:A2", background: "blue" },
+			{ blocks: ["t"], header_row: true },
+			{ blocks: ["p"], text: "开头", bold: true },
+			{ blocks: ["p"], align: "center" },
+		])
+			expect(await call("format_blocks", change([edit]))).toMatchObject({
+				wrong: true,
+				said: { key: "outside" },
+			});
+		await call(
+			"format_blocks",
+			change([
+				{ blocks: ["t"], cells: "A2", background: "blue", bold: true },
+				{ blocks: ["p"], text: "可改", bold: true },
+			]),
+		);
+		expect(partsOf(proposals[0].next).join("").trim()).toBe(
+			"开头。**可改**。\n\n| 甲 | 乙 |\n| --- | --- |\n| **丙** | 丁 |\n<!-- table: fill #3370ff33 A2 -->",
+		);
+		expect(
+			await call("format_blocks", change([{ blocks: ["p"], width: "50%" }])),
+		).toMatchObject({ wrong: true, text: expect.stringContaining("number") });
+	});
+
 	it("offers each version against the same draft, and rejects the entire offer if one is outside", async () => {
 		const original = [paragraph("p", "开头。可改。结尾。")];
 		const { call, proposals, desk } = fixture(original, [words("p", 3, 4)]);
@@ -709,6 +772,135 @@ describe("note tools", () => {
 				JSON.stringify([name, args]),
 			).toMatchObject({ wrong: true, said: { key: "wrong" } });
 		expect(proposals).toHaveLength(0);
+	});
+
+	describe("make_picture", () => {
+		const made = { mime: "image/webp", base64: "BBBB" };
+		const src = "data:image/webp;base64,BBBB";
+		const boat = { prompt: "A boat at sea", alt: "船", why: "配图" };
+		const old: DocBlock = {
+			id: "i",
+			type: "image",
+			props: { src: "data:image/png;base64,AAAA", alt: "旧的", width: 320 },
+		};
+		function painting(
+			blocks = [paragraph("a", "甲"), old, paragraph("b", "乙")],
+			places?: Desk["places"],
+		) {
+			const { desk, proposals } = fixture(blocks, places);
+			const paint = vi.fn<NonNullable<Desk["paint"]>>(async () => made);
+			const tool = makeTools({ ...desk, paint }).find(
+				({ name }) => name === "make_picture",
+			);
+			if (!tool) throw new Error("Missing tool");
+			const { signal } = new AbortController();
+			return {
+				paint,
+				proposals,
+				call: (args: Record<string, unknown>) => tool.run(args, signal),
+			};
+		}
+
+		it("is there only where the user has a model for it", () => {
+			const { tools } = fixture([paragraph("a", "甲")]);
+			expect(tools.has("make_picture")).toBe(false);
+			expect(() => painting()).not.toThrow();
+		});
+
+		it.each([
+			[undefined, 3],
+			["start", 0],
+			["a", 1],
+		])("proposes it as a new block after %s", async (after, at) => {
+			const { call, paint, proposals } = painting();
+			expect(
+				await call({ ...boat, shape: "wide", ...(after && { after }) }),
+			).toMatchObject({ said: { key: "painted", detail: boat.prompt } });
+			expect(paint).toHaveBeenCalledWith(
+				{ prompt: boat.prompt, shape: "wide", from: undefined },
+				expect.any(AbortSignal),
+			);
+			expect(proposals).toHaveLength(1);
+			expect(proposals[0].next).toHaveLength(4);
+			expect(proposals[0].next[at]).toMatchObject({
+				type: "image",
+				props: { src, alt: "船" },
+			});
+			expect(proposals[0].about.why).toBe("配图");
+		});
+
+		it("links to one that the page may not read, and says so", async () => {
+			const url = "https://files.example.test/1.png";
+			for (const where of [{}, { from: "i" }]) {
+				const { desk, proposals } = fixture([paragraph("a", "甲"), old]);
+				const tool = makeTools({ ...desk, paint: async () => ({ url }) }).find(
+					({ name }) => name === "make_picture",
+				);
+				if (!tool) throw new Error("Missing tool");
+				const said = await tool.run(
+					{ ...boat, ...where },
+					new AbortController().signal,
+				);
+				expect(said).toMatchObject({ said: { key: "linked" } });
+				expect(JSON.parse(said.text).note).toContain("only as a link");
+				// Where it is is none of the model's business.
+				expect(said.text).not.toContain(url);
+				expect(proposals[0].next.some(({ props }) => props.src === url)).toBe(
+					true,
+				);
+			}
+		});
+
+		it("puts one into an empty note", async () => {
+			const { call, proposals } = painting([]);
+			await call(boat);
+			expect(proposals[0].next).toMatchObject([
+				{ type: "image", props: { src } },
+			]);
+		});
+
+		it("changes a picture in its place, and keeps the rest of it", async () => {
+			const { call, paint, proposals } = painting();
+			await call({ ...boat, from: "i" });
+			expect(paint.mock.calls[0][0]).toEqual({
+				prompt: boat.prompt,
+				shape: "square",
+				from: { mime: "image/png", base64: "AAAA" },
+			});
+			expect(proposals[0].next.map(({ id }) => id)).toEqual(["a", "i", "b"]);
+			expect(proposals[0].next[1].props).toEqual({
+				src,
+				alt: "船",
+				width: 320,
+			});
+		});
+
+		it("makes none for what cannot be done: each costs money", async () => {
+			const { call, paint, proposals } = painting();
+			for (const args of [
+				{ ...boat, from: "a" },
+				{ ...boat, from: "none" },
+				{ ...boat, prompt: "" },
+				{ ...boat, shape: "round" },
+				{ prompt: boat.prompt },
+			])
+				expect(await call(args), JSON.stringify(args)).toMatchObject({
+					wrong: true,
+				});
+			expect(paint).not.toHaveBeenCalled();
+			expect(proposals).toHaveLength(0);
+		});
+
+		it("passes on why there is no picture", async () => {
+			const { call, paint, proposals } = painting();
+			paint.mockResolvedValueOnce("The picture was not made (money).");
+			expect(await call(boat)).toMatchObject({
+				wrong: true,
+				text: "The picture was not made (money).",
+				said: { key: "paintFailed" },
+			});
+			expect(proposals).toHaveLength(0);
+		});
 	});
 
 	it("keeps the original text outside scope in every draft, seed 412826", async () => {

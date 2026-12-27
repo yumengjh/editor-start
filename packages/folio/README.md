@@ -416,6 +416,7 @@ createEditor(el, {
 | `packs()` | 贴纸包，可以是 Promise |
 | `add(files, packId)` | 保存新的贴纸。文件名去掉扩展名，就是用户起的名字 |
 | `edit` | `add` 之前先进入制作页，默认 `true` |
+| `rename(id, name)` | 给一张贴纸改名字，存下来。有它，AI 助手看过没有名字的贴纸以后能把名字填回来；人起过的它不改 |
 | `cutout(image, { signal })` | 识别主体，由你接入，见下面的“接入自动抠图”。有它才显示魔法棒按钮，不给就只有手动抠图 |
 | `onOpen(close)` / `onClose()` | 制作页打开和关闭。app 用来接返回键；`close()` 返回是否真的关了，用户可能选择留下来保住改动 |
 | `manage()` | 打开你自己的管理界面 |
@@ -1172,6 +1173,8 @@ React 中通过 `ref` 获取，原生用法由 `createEditor` 返回（另有 `u
 | `isReadOnly()`、`locale`、`t(key, vars?)` | 是否只读、语言、翻译 |
 | `openFind()` | 打开查找面板，和 Ctrl/⌘F 相同，焦点进入输入框。手机没有快捷键，宿主可以放一个自己的按钮。只在所见即所得和分栏模式下有效；`shortcuts: false` 时也能用 |
 | `selectAll()` | 选中整篇的所有块，和连按两次 `Ctrl/⌘ + A` 相同；键盘会收起，手机上工具栏换成复制、删除等。只在所见即所得和分栏模式下有效，只读时不起作用 |
+| `cropImage(src, cut)` | 裁剪、转、翻一张图片，返回新的 `File`，不改文档。`cut` 写留下的那一块（`left` `top` `width` `height`，百分比）、`ratio`、`turn`、`flip`。失败的错误带 `reason`：`fixed`（动图、SVG）、`unreadable`（读不到）、`cut`（没有裁成，`message` 里是原因） |
+| `stickers` | 你给的贴纸选项，没给是 `undefined` |
 | `hasVersions`、`getVersion(id)` | 有没有开版本历史；一个版本当时的块，不存在时为 `undefined` |
 | `saveVersion(name?)`、`listVersions()`、`openHistory()`、`restoreVersion(id)` | 版本历史：保存版本（可命名）、列出版本（新的在前）、打开历史面板、恢复版本（算一个撤销步骤；文档已经和这个版本相同时返回 `false`）。关闭了版本历史时，异步方法都会 reject |
 | `updateVersion(id, { name?, note?, pinned? })`、`deleteVersion(id)`、`exportVersion(id)` | 管理版本：命名、备注、保留（空字符串清除名称或备注；返回更新后的版本，不存在时为 `undefined`），删除任意版本，把版本导出为 Markdown 文本 |
@@ -1271,7 +1274,9 @@ await editor.review.show(
 
 每份可以有 `why`，是整份的理由：写在第一处没有自己备注的改动旁边，只写一次；修改记录里每一条都带着。
 
-`options`：`open`（默认 `true`；`false` 时先收起）、`look`（默认 `"diff"`；`"auto"` 时，改动至少 6 段、又超过全文一半，先打开“改后”）、`temporary`（离开就结束，不留彩条）、`bar`（`false` 时不显示底部的按钮，宿主自己画）、`onDecide`（`accepted` 为 `null` 表示撤销了，重新等人决定）、`busy`（正在重写的块的 `id`：照样显示，但先不能接受或拒绝，“全部”也跳过它们）、`stay`（`true`：第一次显示时页面不滚到第一处，人正在看别的地方时用）、`source`。
+`options`：`open`（默认 `true`；`false` 时先收起）、`look`（默认 `"diff"`；`"auto"` 时，改动至少 6 段、又超过全文一半，先打开“改后”）、`temporary`（离开就结束，不留彩条）、`bar`（`false` 时不显示底部的按钮，宿主自己画）、`onDecide`（`accepted` 为 `null` 表示撤销了，重新等人决定）、`busy`（正在重写的块的 `id`：照样显示，但先不能接受或拒绝，“全部”也跳过它们）、`stay`（`true`：第一次显示时页面不滚到第一处，人正在看别的地方时用）、`follow`、`source`。
+
+`follow: true`：改动陆续到来时，页面自己一处接一处滚过去，屏幕外的滚到了才出现。人一滚动、点正文、写字、换一处或做决定就停，底部出现“继续跟着看”和还没看到的处数（`bar: false` 时也有）。`stay` 优先：这时不滚，只给这个按钮。停下以后，同一个 `source` 后来的改动也不再跟；要重新开始（例如助手的下一次回答），先不带 `follow` 调用一次 `show()` 再带上，或等全部处理完。
 
 `source` 说这些改动是谁放的：几处各自 `show()`（宿主的、插件的），各管各的，画在一起，编号、上一处下一处连着走；同名的一份换掉原来那份，别的不动。`onDecide` 只告诉放的那一方。`review.close(source)` 只收走这一份，不写是全部。没写 `source` 的算同一份。
 

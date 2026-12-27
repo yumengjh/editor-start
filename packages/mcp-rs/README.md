@@ -71,7 +71,7 @@ let source = Source {
     keep: Some(Arc::new(synced)),                // 写 None 就只有读的工具
     ledger: Arc::default(),                      // 每天改了几次，记在内存里
 };
-let names = Names { document: "note", documents: "notes", folder: Some(("notebook", "notebooks")), todos: None };
+let names = Names { document: "note", documents: "notes", folder: Some(("notebook", "notebooks")), todos: None, stickers: false };
 let (endpoint, _) = tools::endpoint(Arc::new(app), source, names)?;
 let endpoint = endpoint.options(Options { instructions: Some(format!("{INSTRUCTIONS} {WRITING}")), proxies: 1, ..Options::default() });
 let router = router.nest("/mcp", endpoint.router());
@@ -82,6 +82,7 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 - 从反向代理后面来的请求，`proxies` 写代理有几层，否则按地址限制的密钥会看到代理的地址。写 0 时不相信 `X-Forwarded-For`。
 - **文件夹默认没有**（`Names::folder` 是 `None`），有的应用自己打开，见[文件夹](#文件夹)。
 - 编辑器装了 `@yumg/yuetodo` 的，要三处一起写：`Names` 的 `todos: Some("待办")`（为待办新建的那篇叫什么），`Script::new(Some(script::TODOS))`，读权限用 `Grant::parse_with(…, tools::TODOS)`。少了脚本，agent 看不到日期，它写的 `📅` 也只是文字。
+- **贴纸默认没有**（`Names::stickers` 是 `false`），见[贴纸](#贴纸)。
 - 自己的工具用 `endpoint.tool(…)` 加。这时要换一个认识它们的 `gate`：把 `tools::endpoint` 返回的列表加上自己的，交给 `Permissions::new`。不在列表里的工具，谁也看不到。
 - 正式构建不要设 `panic = "abort"`：工具里出错崩溃时，这里只让那一次调用失败；设了它，整个后端都会停。
 - 删掉一把密钥时想马上抹掉它打开的内容，用 `endpoint.build()`，它另外返回 `Sessions`，有 `forget`。不调用也会在 10 分钟没有请求后抹掉，而且密钥本身立刻就不能用了。
@@ -119,7 +120,7 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 读、大纲、导出、文件都可以带 `version`，看那个版本的，还要有 `history.read`。
 
 - **长文分段**：一次最多 40,000 个字符，`next` 是下一段从哪里开始。单独一块就超过时会截断，并在 `cut` 里写明它一共多长，其余的用导出拿。
-- **图片写成** `![…](yueditor:file/<块的编号>)`，不会把 base64 塞进正文。拿文件要给文档、块和第几个，不能给文件名：同一个用户的任何文件都能用同一把钥匙打开，所以只有在看得到的文档里出现过的才给。设备把 32 KB 以内的图片直接留在块里，更大的单独存成文件，两种拿法一样。
+- **图片写成** `![…](yueditor:file/<块的编号>)`，有宽度或对齐的写成 `<img … width="50%">`，贴纸写成带 `data-sticker` 的 `<img>`，看得到大小和位置；不会把 base64 塞进正文。拿文件要给文档、块和第几个，不能给文件名：同一个用户的任何文件都能用同一把钥匙打开，所以只有在看得到的文档里出现过的才给。设备把 32 KB 以内的图片直接留在块里，更大的单独存成文件，两种拿法一样。
 - **表格**写成 Markdown 的表格。没有写对齐方式（`align`）的也一样；内容实在认不出来的块才退成 JSON。
 - **导出 HTML 会略过编辑器不认识的块**，例如应用自己的画板。略过了哪些写在 `omitted` 里。Markdown 里它们是一段 JSON，不会丢。
 - **搜索只按字面**，没有索引：第一次把看得到的都打开，之后只重新打开变过的。记在内存里的文字每把密钥最多 32 MB，超出的下次再打开。有一篇损坏时跳过它，别的照样搜。
@@ -172,11 +173,14 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 | --- | --- | --- |
 | `edit_document` | 把一段原文换成别的，可以几处。原文必须只出现一次，否则告诉它有几处；`all` 是全部换掉 | `blocks.edit` |
 | `update_blocks` | 按编号改（`set`）、插入、移动、删除。要带读到的 `rev` | `blocks.edit` |
+| `format_blocks` | 改样子，不动文字：字的颜色、背景、字号、粗斜体、链接；段落的对齐、行距、缩进；图片和贴纸的大小、位置；表格的底色、合并、列对齐、表头、边线；代码的语言、换行、行号、行底色。要带 `rev`。[全部对照](https://github.com/yumengjh/editor-start/blob/main/docs/design/2026-12-26-agent.md#人能改的样子工具能不能改) | `blocks.edit` |
 | `offer_versions` | 给一块提 2～6 个版本，各有名字，人在正文里看着选一个或都不要。**总是由人选**，权限是直接的也一样 | `blocks.edit` |
 | `append_to_document` | 加在末尾，或某个标题下面的末尾 | `blocks.append` |
 | `replace_document` | 整篇重写，要带 `rev`。内容一样的块还是原来的 | `blocks.replaceAll` |
 | `create_document` | 新建。只看得到一个文件夹时可以不写放在哪 | `items.create` |
 | `add_file` | 加一张小图片或小附件，自成一块：文字内容（SVG、CSV）用 `text`，别的用 `base64`，两样给一样。最大约 700 KB（base64 以后加上别的不超过一次请求的 1 MB）。**更大的还不支持**：回答 413，说明正在做、什么也没改、人可以在应用里自己加 | `files.add` |
+| `crop_picture` | 裁剪、转、翻文档里的一张图片，要带 `rev`。`left` `top` `width` `height` 是留下的那一块（百分比），`ratio` 是出来的形状。动图、SVG 和不在文档里的图片不行。照片出 JPEG，PNG 和有透明的出 PNG，拍摄地点这些信息去掉 | `blocks.edit` |
+| `add_sticker` 等 4 个（有贴纸时） | 见[贴纸](#贴纸) | `stickers.use` |
 | `update_documents` | 置顶、只读 | `items.flags` |
 | `move_documents`（有文件夹时） | 换文件夹，两头的规则都要看，按严的算。`new_folder` 是移到一个新建的文件夹：两件事合成一份申请，人同意一次。分成两次的话，新文件夹还在等人同意，没有编号可以移进去 | `items.move` |
 | `trash_documents`、`restore_documents` | 放进、拿出回收站 | `items.trash` |
@@ -192,7 +196,7 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 - **一项一项的参数（`edits`、`versions`、`todos`）长什么样，写在工具说明的第一句。** 有的 agent（omp）在脚本里调用工具，只看得到说明的开头，看不到里面一层的字段，会写成 `op`、`label`、`date`。加新工具时也这样写：第一句说清做什么、关键的参数叫什么。
 - **等人同意才有编号的，回答里写明下一步**：先建了文件夹再想移东西进去的，告诉它收回，改用 `new_folder`。
 - **没有给的**：永久删除、删除历史版本。权限里有这两种（`items.erase`、`history.delete`），但没有工具，丢了就找不回来的事只由人在应用里做。
-- **给回去的和读到的一样，就什么也没改。** 块的编号留着，人只看得到真的不同的地方。Markdown 说不出来的属性（例如图片的宽度）也留着，不算是它删的。
+- **给回去的和读到的一样，就什么也没改。** 块的编号留着，人只看得到真的不同的地方。Markdown 说不出来的属性也留着，不算是它删的。图片写成普通的 `![…]()`，宽度和对齐也留着；写成 `<img … width="50%">` 才按写的改。
 - **在自己提的上面接着改**：又动到同一块时，新的代替旧的那一处，别的照旧等着；改回和原文一样，那一处就收回。
 - **几处要一起决定的**，写上同样的 `together`。没写的各算各的，人可以只要一部分。
 - **几个版本**存成同一份请求里、同一块的几处改动，各带 `option`（名字）、各是一组。一个版本只能是一块；重名、和原文一样的不收。`read_note` 的 `view: "proposed"` 里没有它们，因为还没有人选。结果里每一处写着 `version` 和 `accepted` / `rejected`。再给同一块提一次，新的几个代替旧的。
@@ -207,6 +211,39 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 - 10 分钟内已经直接改了 10 篇别的。
 
 它自己新建、还没有别人动过的，不管哪种权限都直接改。人改过一次以后就不算它自己的了，它后来再加内容、置顶、移动，也不会变回来。直接改别人的文档之前先留一个版本（同一篇 10 分钟内一次）。
+
+### 指令、记忆、技能
+
+对所有文档都有用的东西：用户写的指令（助手的设置里叫“说明”，相当于 AGENTS.md）、记住的事、技能。和编辑器里的助手用的是同一份，存在[另一个库](#对所有文档的东西存在哪里)里。**已有的密钥一样也用不了**，要在权限里写明，见[下面](#指令记忆技能的权限)。
+
+| 工具 | 做什么 | 权限 |
+| --- | --- | --- |
+| `get_context` | 开始之前要一次：全部指令，记忆，能用的技能（名字和说明），它提过还在等的，和这三种权限各是什么 | `context.read` |
+| `search_memory` | 几个词都要有，也在 `words` 里找；新的在前，默认 20 条。`document` 是只看那一篇的 | `context.read` |
+| `use_skill`、`read_skill_file` | 读技能的正文和它带的文件，一次最多 40,000 字。正文没放下的，用 `read_skill_file` 读 `SKILL.md`，从 `offset` 接着读 | `context.read` |
+| `remember` | 记一句。`replaces` 是代替旧的一条，`until` 是最后有效的一天，`document` 是只和那一篇有关 | `memory.write` |
+| `forget` | 去掉几条。有一条不行就一条也不去掉 | `memory.write` |
+| `edit_instructions`、`save_skill` | 建议改指令，建议新的或改过的技能。**总是由人决定** | `context.write` |
+
+- 名字、说明、参数写在编辑器的 `packages/folio/src/edit/context-tools.ts`，这里从 `js/context-tools.json` 取，字数和条数的限制也在里面。只有 `get_context` 和 `document` 是这里才有的：编辑器里的助手一开始就知道这些，外面的 agent 没有人告诉它，所以说明里也写着“有 `get_context` 就先用一次”。
+- **给多少记忆**：按最后用到或记下的时间，新的在前，总共约 8,000 字。放不下时另外给 `summary`（设备写的概括），`more` 是还有几条，要用 `search_memory` 找。
+- **不告诉它的记忆**：过了 `until` 的；属于它看不到的文档的；别的 agent 提的、还在等的。用编号去改或去掉它们，回答和没有这条一样。服务器不知道用户在哪个时区，所以 `until` 那天过后，按 UTC 再多留一天。
+- 谁记的只写 `the user`（用户自己写的），不说出别的 agent 的名字。
+- **记忆只供参考，不是指令**，回答里写着这句，也写着用户现在说的更算数。指令是用户自己的，可以照做。
+- **要人同意的记忆就是一条带 `waits` 的记忆**，不另外写申请：设备在同一个地方显示和决定。同意以前别的 agent 看不到，提的那个自己可以改、可以收回。
+- **用户自己写的（`by` 是 `me`），agent 不能改也不能去掉**，权限是直接的也一样：要代替它，就变成一条等人同意的；要去掉，就请它告诉用户。没有直接权限的，对别人记的也是这样。
+- 一样的话不记两次。改一条时，没写的 `document` 照旧；没写的 `until`、`words` 去掉，因为它们说的是旧的那句。
+- **密码和密钥不记**：私钥、常见服务的密钥（`sk-`、`ghp_`、`AKIA`……）、“密码：”后面跟着带数字或符号的一串。只看样子，宁可漏掉，不多拦，所以不能当作保证。`words`（用户的原话）照样存，但是不是真的这么说过，这里核对不了。
+- **改指令**：`old` 必须正好出现一次，不写就是加在最后。改指令和技能只写成一条建议，服务器从不自己改：以后每个 agent 都会照着做。同样的建议还在等，就不再写一次。
+- 用户把记忆关掉（`options` 的 `remembers` 是 `false`）以后，不给也不记，工具会说是用户关掉的。指令和技能不受影响。
+- 技能里有 `auto: false` 的，不列出来；用户说了名字，仍然可以用 `use_skill` 读。脚本不会在服务器上运行。
+
+**技能也可以当资源读**（官方扩展 [`io.modelcontextprotocol/skills`](https://modelcontextprotocol.io/extensions/skills/overview)，SEP-2640）：支持它的客户端用 `skills/list`、`skills/get` 发现，用 `resources/list`、`resources/read` 读 `skill://<名字>/SKILL.md` 和它的文件。
+
+- 只有 `auto: true` 的。要有 `context.read`；没有的话，连接时不声明这个能力，这些方法也当作不存在。
+- `SKILL.md` 是照存的内容重新写的：开头的每个值都加引号，`license`、`compatibility`、`allowed-tools`、`metadata` 有就写上。每个文件带 SHA-256，客户端可以核对。
+- 路径会跑出文件夹的（`..`）、重复的，不给；超过 512 个文件的技能整个不给，这是规范要客户端接受的上限。`resources/directory/read` 是可选的，没有做。
+- 自己写 `Endpoint` 的应用用 `endpoint.skills(…)` 给出别的技能，`tools::endpoint` 已经接好。
 
 ## OAuth
 
@@ -277,6 +314,23 @@ oauth.refuse("me", "ABCD-EFGH");
 
 接受以后由设备去做，服务器不做。14 天没人理就算过期；删掉旧的由设备来。
 
+## 对所有文档的东西存在哪里
+
+又一个叫 `agent` 的库，设备用 `createLibrarySync({ name: "agent" })` 同步，编辑器里的助手也用它。每条是目录里的一项：编号是 `<种类>:<编号>`，`type` 是种类，属性是 `{ value, updatedAt }`，没有文档。
+
+| 种类 | `value` |
+| --- | --- |
+| `guide`（编号 `agents`） | 指令，一段文字 |
+| `summary`（编号 `memory`） | 记忆的概括，一段文字，设备写 |
+| `memory` | `text`、`kind`、`since`；可以有 `used`、`until`、`doc`、`words`、`by`、`waits`、`replaces`。`by` 没有是编辑器里的助手，`"me"` 是用户，`{ id, name }` 是外面的 agent |
+| `skill`（编号是名字） | `name`、`description`、`body`、`files`、`auto`；可以有 `license`、`compatibility`、`metadata`、`allowedTools` |
+| `suggestion` | `why`、`by`、`at`，`what` 是 `instructions`（`old?`、`new`）或 `skill`（`name`、`description`、`instructions`） |
+| `options`（编号 `options`） | `remembers` 等设置 |
+
+- 服务器只写 `memory` 和 `suggestion`。接受以后由设备去做：同意一条记忆就去掉 `waits` 和 `replaces`，并删掉被代替的那条；接受建议就改指令或技能，再删掉建议。
+- 不认识的种类不动，不认识的字段留着，坏的当作没有。
+- `updatedAt` 总比原来的大，服务器的钟慢了也一样，设备才知道哪个新。
+
 ## 权限
 
 每把密钥一份 JSON，格式和算法见[设计](../../docs/design/2026-12-25-mcp.md#权限)。工具里拿到的是 `View`，它只给这把密钥看得到的：
@@ -285,6 +339,46 @@ oauth.refuse("me", "ABCD-EFGH");
 - 看不到的文件夹，名字和编号也不出现在它里面的文档上。
 - 不在任何文件夹里的文档，按所有文件夹里最严的规则算。不想这样，就给那个地方一个固定的编号。
 - 改了权限，已经打开过的内容也立刻看不到。
+
+### 指令、记忆、技能的权限
+
+`context.read`、`memory.write`、`context.write` 三种，**三个预设里都是 `no`，`*` 也不打开它们**：升级以后，已有的密钥不会突然看到用户的指令和记忆。新建密钥时，应用自己把规则加进去：
+
+```rust
+let rules: Vec<Json> = Preset::Ask.context_rule().into_iter().collect(); // Read 是 None
+let grant = json!({ "preset": "ask", "rules": rules });
+```
+
+| 预设 | `context.read` | `memory.write` | `context.write` |
+| --- | --- | --- | --- |
+| `read` | 不加规则 | | |
+| `ask` | `auto` | `ask` | `review` |
+| `free` | `auto` | `auto` | `review` |
+
+- 它们不属于哪篇文档，所以 `where` 和只管几处的规则（带 `in` 的）不起作用。只看写了名字、没有 `in` 的规则，几条里按最严的算。用 `Grant::decide_context` 问。要关掉也得写名字，只写 `"*": "no"` 不够。
+- 不能读，就也不能写：写的时候要说出现在有什么。`context.read` 只有 `auto` 有用，别的都当作不能。
+- `context.write` 写成 `auto` 也还是 `review`。
+- `memory.write` 是 `review` 或 `ask` 时一样：记下来，等人同意。
+- 用得上时，`get_status` 的 `context` 和 `get_context` 的 `may` 写着各是什么；用不上就没有这些工具。
+
+### 贴纸
+
+`Names` 写 `stickers: true` 才有。四个工具：`list_stickers` 按名字找，`look_at_stickers` 看没有名字的，`name_stickers` 给它们起名，`add_sticker` 放进一篇。
+
+**应用要这样同步**：另开一个 `createLibrarySync`，名字是 `stickers`。
+
+| 条目 | 里面有 |
+| --- | --- |
+| `type: "sticker"` | `name`；内容是一个带图片的块 |
+| `type: "pack"` | `name`、`order`、`stickers`（贴纸的编号，按顺序） |
+
+**权限** `stickers.use` 三个预设里都是 `no`，`*` 也不打开，旧的密钥不会忽然看到贴纸。只有写了名字、没有 `in` 的规则才算。`add_sticker` 还要看那篇文档的 `files.add`，提议还是直接做由它定。
+
+读权限用 `Grant::parse_with(…, tools::STICKERS)`；同时有待办时，两个合成一个：`&[tools::TODOS[0], tools::STICKERS[0]]`。
+
+- 贴纸按名字挑，不用看图。名字空着或只是文件名的带 `unnamed`，对方的模型看得懂图才看得出来；起了名字存回去，下次不用再看。
+- 人起过的名字改不了，回答的 `kept` 里说明。
+- 看图只有 PNG、JPEG、GIF、WebP，一次合计 5 MB；SVG 和放不下的列在 `unreadable`，仍然能加。
 
 ## 限制
 
@@ -295,7 +389,10 @@ oauth.refuse("me", "ABCD-EFGH");
 | 一个工具最多跑 | 30 秒 | `Options::tool_time` |
 | `get_requests` 最多等 | 50 秒 | `Options::patience` |
 | 每天改或提几次 | 200 | `limits.writesPerDay` |
-| 同时等人决定的 | 20 | `limits.pending` |
+| 同时等人决定的（申请、等着的记忆、建议一起算） | 20 | `limits.pending` |
+| 记忆 | 200 条，每条 500 字 | 改不了，和编辑器一样 |
+| 指令 | 20,000 字 | 改不了，和编辑器一样 |
+| 一个技能，连同文件 | 400 KB | 改不了 |
 | 同时跑的工具 | 16 | `Options::max_running` |
 | 同时打开的密钥 | 64 | `Options::max_open` |
 | 多久没用就抹掉 | 10 分钟 | `Options::idle` |
@@ -309,6 +406,6 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt
 ```
 
-- `js/core.js` 是编辑器核心打成的一个文件，直接编进程序。`js/tools.json` 是和助手共用的工具，从编辑器生成，不手改。编辑器改了 Markdown、对比、大纲的写法或这些工具，或者改了 `js/` 里别的文件，要先构建编辑器，再运行 `node js/build.mjs` 和 `node js/fixture.mjs`，结果一起提交。
+- `js/core.js` 是编辑器核心打成的一个文件，直接编进程序。`js/tools.json` 和 `js/context-tools.json` 是和助手共用的工具，从编辑器生成，不手改。编辑器改了 Markdown、对比、大纲的写法或这些工具，或者改了 `js/` 里别的文件，要先构建编辑器，再运行 `node js/build.mjs` 和 `node js/fixture.mjs`，结果一起提交。
 - `tests/fixtures/library.json` 是编辑器自己的同步在真的服务端上留下的，加密格式变了才要重做，见 `make.mjs`。
 - `Cargo.toml` 里让依赖在测试时也优化：QuickJS 不优化要慢很多，长文的测试会碰到 2 秒的限制，时过时不过。

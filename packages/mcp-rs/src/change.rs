@@ -324,7 +324,8 @@ impl View<'_> {
 
     pub(crate) fn room_for_request(&self, own: &[Request]) -> Told<()> {
         let most = self.agent.grant.limits().pending as usize;
-        if own.iter().filter(|it| it.status(self.now).waits()).count() >= most {
+        let waiting = own.iter().filter(|it| it.status(self.now).waits()).count();
+        if waiting + self.waiting_in_context() >= most {
             return Err(format!(
                 "{most} requests of yours wait for the user already. Wait for some to be decided, or withdraw some."
             ));

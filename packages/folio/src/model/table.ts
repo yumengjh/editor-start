@@ -61,7 +61,7 @@ export const toggleTableOption = (props: TableLook, name: TableOption) => {
 };
 
 const COLOR = /^#(?:[\da-f]{6}|[\da-f]{8})$/i;
-const boxOf = (a: CellArea): CellBox => ({
+export const boxOf = (a: CellArea): CellBox => ({
 	r0: a.row,
 	r1: a.row + a.rows - 1,
 	c0: a.col,
@@ -226,7 +226,8 @@ export function tableLayout(props: TableProps): TableLayout {
 	};
 }
 
-function growBox(merges: CellArea[], box: CellBox): CellBox {
+/** With all of every merged cell that is partly in it. */
+export function growBox(merges: CellArea[], box: CellBox): CellBox {
 	let out = box;
 	for (let grown = true; grown; ) {
 		grown = false;
@@ -545,6 +546,44 @@ export function writeLook(props: TableProps): string {
 		parts.push(`fill ${color} ${list.join(" ")}`);
 	return parts.length ? `<!-- table: ${parts.join("; ")} -->` : "";
 }
+
+/**
+ * Cells by their names, some of them apart by spaces: `B2`, `A1:C1`, and whole
+ * columns and rows, `B`, `2:3`. Null where one is not in a table of this size.
+ */
+export function boxesNamed(
+	names: string,
+	height: number,
+	width: number,
+): CellBox[] | null {
+	const boxes: CellBox[] = [];
+	for (const name of names
+		.toUpperCase()
+		.split(/[\s,;]+/)
+		.filter(Boolean)) {
+		const [first, last = first, ...more] = name.split(":");
+		const end = (part: string, far: boolean): [number, number] | null => {
+			if (/^\d+$/.test(part)) return [Number(part) - 1, far ? width - 1 : 0];
+			if (/^[A-Z]+$/.test(part)) {
+				const cell = readCell(`${part}1`);
+				return cell && [far ? height - 1 : 0, cell[1]];
+			}
+			return readCell(part);
+		};
+		const a = end(first, false);
+		const b = end(last, true);
+		if (!a || !b || more.length) return null;
+		const [r0, r1] = [Math.min(a[0], b[0]), Math.max(a[0], b[0])];
+		const [c0, c1] = [Math.min(a[1], b[1]), Math.max(a[1], b[1])];
+		if (r0 < 0 || r1 >= height || c1 >= width) return null;
+		boxes.push({ r0, r1, c0, c1 });
+	}
+	return boxes.length ? boxes : null;
+}
+
+/** What a table's last cell is called: `C4`. */
+export const lastCell = (height: number, width: number) =>
+	`${columnName(width - 1)}${height}`;
 
 /** The look in such a line; null when it is another line. */
 export function readLook(line: string | undefined): TableLook | null {

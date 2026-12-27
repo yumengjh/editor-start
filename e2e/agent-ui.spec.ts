@@ -146,7 +146,7 @@ test("the keys: from mark to mark, and to stop it", async ({ page }) => {
 	await field.fill("改短一点");
 	await field.press("Enter");
 	await expect(
-		side(page).getByRole("button", { name: "停下", exact: true }),
+		side(page).locator(".ya-live-stop"),
 	).toBeVisible();
 	await page.keyboard.press("ControlOrMeta+.");
 	await expect(side(page)).toContainText("停下了");

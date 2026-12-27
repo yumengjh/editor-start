@@ -24,6 +24,12 @@ export function drawFollowing(
 	const element = make("div", `${className}-frame`, box, latest);
 	let follows = true;
 	let top = 0;
+	let height = 0;
+	/** When a finger, a wheel or a key last moved it. */
+	let byHand = Number.NEGATIVE_INFINITY;
+	const hand = () => {
+		byHand = performance.now();
+	};
 
 	const gap = () => box.scrollHeight - box.clientHeight - box.scrollTop;
 	const setFollows = (next: boolean) => {
@@ -34,18 +40,27 @@ export function drawFollowing(
 		setFollows(true);
 		box.scrollTop = hasEnd() ? box.scrollHeight : 0;
 		top = box.scrollTop;
+		height = box.scrollHeight;
 	};
 	box.addEventListener(
 		"scroll",
 		() => {
 			const { scrollTop } = box;
 			if (gap() <= NEAR) setFollows(true);
-			// Down is on the way to the end; only up is away from it.
-			else if (scrollTop < top - 1) setFollows(false);
+			// Down is on the way to the end; only up is away from it. When something
+			// above folds up the browser goes up, too: that is nobody's wish.
+			else if (
+				scrollTop < top - 1 &&
+				(box.scrollHeight === height || performance.now() - byHand < 1000)
+			)
+				setFollows(false);
 			top = scrollTop;
+			height = box.scrollHeight;
 		},
 		{ passive: true },
 	);
+	for (const name of ["wheel", "touchmove", "pointerdown", "keydown"] as const)
+		box.addEventListener(name, hand, { passive: true });
 	// More of it, or less room, such as with the keyboard: before it is painted.
 	const watch = new ResizeObserver(() => {
 		if (!hasEnd()) return;

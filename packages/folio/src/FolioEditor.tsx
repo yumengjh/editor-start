@@ -83,6 +83,7 @@ import { highlightCode } from "./ui/highlight";
 import { ImageToolbar } from "./ui/ImageToolbar";
 import { InlineToolbar } from "./ui/InlineToolbar";
 import { Icons, SkinIcons } from "./ui/icons";
+import { cropImage } from "./ui/images";
 import { useKeyboardToolbar } from "./ui/keyboard/useKeyboardToolbar";
 import { LazyBoundary } from "./ui/LazyPart";
 import { gather } from "./ui/plugins/extras";
@@ -705,6 +706,10 @@ function EditorRoot({
 			},
 			listVersions: () => versions.listVersions(),
 			getVersion: (id) => versions.getVersion(id),
+			get stickers() {
+				return propsRef.current.stickers;
+			},
+			cropImage,
 			openHistory: () => versions.openHistory(),
 			restoreVersion: (id) => versions.restoreVersion(id),
 			updateVersion: (id, patch) => versions.updateVersion(id, patch),

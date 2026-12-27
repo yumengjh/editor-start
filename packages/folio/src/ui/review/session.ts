@@ -104,6 +104,25 @@ export interface ReviewMove {
 	after?: string;
 }
 
+/** Where a change is: at the block, or in the gap `before` or `after` it. */
+export interface ReviewStop {
+	item: ReviewItem;
+	/** What is one place to the user has the same. */
+	place: string;
+	/** Where it ends up, then where it leaves. */
+	ends: ReadonlyArray<readonly [id: string, how: string]>;
+}
+
+/** Takes the user from one change to the next as they come (`following.tsx`). */
+export interface ReviewGuide {
+	/** It is shown when one gets there, and not before. */
+	holds(key: string): boolean;
+	/** The user goes elsewhere, or decides. */
+	end(): void;
+	/** The user has seen all of them. */
+	saw(): void;
+}
+
 export interface ReviewSpot {
 	item: ReviewItem;
 	/** Where the block leaves, not where it goes. */
@@ -620,6 +639,8 @@ export class ReviewSession {
 	/** Not drawn yet; `pulsing`: it shows where. */
 	private coming = new Set<string>();
 	private pulsing = new Set<string>();
+	/** When they appear, also for the session that goes on with it. */
+	private due = new Map<string, number>();
 	/** Where someone dragged cards to, from their own place. */
 	readonly dragged: Map<string, { x: number; y: number }>;
 	/** The row or column that is gone whose mark in a table was pressed. */
@@ -631,6 +652,8 @@ export class ReviewSession {
 	private readonly numbers: Map<string, number>;
 	/** Where they will be. */
 	private places = new Map<string, Array<[id: string, how: string]>>();
+	/** All that others propose, from the top. */
+	stops: readonly ReviewStop[] = [];
 	/** Someone went to this one, an item: its place counts as seen. */
 	private wanted: string | null = null;
 	private stopWaiting: () => void = () => {};
@@ -695,6 +718,7 @@ export class ReviewSession {
 		own: false | { by?: string },
 		/** What was shown until now: the reader stays where they are in it. */
 		previous?: ReviewSession,
+		private readonly guide?: ReviewGuide,
 	) {
 		this.open = options.open ?? previous?.open ?? true;
 		this.look = previous?.look ?? "diff";
@@ -730,7 +754,7 @@ export class ReviewSession {
 		}
 		if (options.look === "auto" && this.open && !previous?.view.groups.length)
 			this.readFirst();
-		this.announce();
+		this.announce(previous?.due);
 		this.off = store.subscribeChanges(({ origin }) => {
 			this.follow(origin);
 			this.settle(origin);
@@ -762,7 +786,9 @@ export class ReviewSession {
 		if (!replaced) this.letGo(null);
 		this.off();
 		this.offState();
+		const { due } = this;
 		this.calm();
+		if (replaced) this.due = due;
 		const { changes } = this.own;
 		if (!replaced && changes.length) this.tellOwn(changes, true);
 		clearTimeout(this.landing);
@@ -790,8 +816,13 @@ export class ReviewSession {
 		this.view = this.compute();
 	}
 
-	/** Say first where something is about to appear: what is suddenly there is easily missed. */
-	private announce() {
+	/**
+	 * Say first where something is about to appear: what is suddenly there is
+	 * easily missed. `due`: where that is shown already, and when they appear.
+	 * That stays: with one proposal after the other, all of them would else be
+	 * about to appear until the last one is there.
+	 */
+	private announce(due?: ReadonlyMap<string, number>) {
 		this.calm();
 		if (this.look !== "diff" || !moves()) return;
 		for (const { key, set } of this.items())
@@ -802,6 +833,8 @@ export class ReviewSession {
 			)
 				this.coming.add(key);
 		if (!this.coming.size) return;
+		const known = [...(due ?? [])].filter(([key]) => this.coming.has(key));
+		if (known.length) this.pulse(known);
 		this.view = this.compute();
 		if (this.open) this.stopWatching = this.whenScrolled(() => this.point());
 		this.pointSoon();
@@ -815,7 +848,7 @@ export class ReviewSession {
 	}
 
 	/** Not while the page is still sliding in, or on its way to a place. */
-	private pointSoon() {
+	pointSoon() {
 		this.stopWaiting();
 		if (this.coming.size) this.stopWaiting = this.whenStill(() => this.point());
 	}
@@ -829,26 +862,64 @@ export class ReviewSession {
 				(key) =>
 					this.coming.has(key) &&
 					!this.pulsing.has(key) &&
+					!(this.open && this.guide?.holds(key)) &&
 					(key === this.wanted ||
 						this.places.get(key)?.some(([id, how]) => sees(id, how))),
 			);
 		this.wanted = null;
 		if (!now.length) return;
+		// All at once nobody can follow.
+		this.bring(now, COMING_MS, Math.min(TURN_MS, TURNS_MS / now.length));
+	}
+
+	/** These appear, the first after `wait`, each of the others `turn` later. */
+	private bring(now: readonly string[], wait: number, turn: number) {
+		const first = Date.now() + wait;
 		const show = () => {
-			for (const key of now) this.pulsing.add(key);
+			this.pulse(now.map((key, i) => [key, first + i * turn]));
 			this.update();
 		};
 		if (this.open) this.glide(show);
 		else show();
-		// All at once nobody can follow.
-		const turn = Math.min(TURN_MS, TURNS_MS / now.length);
-		now.forEach((key, i) => {
+	}
+
+	/** The user was taken to these. Returns those that are there already. */
+	come(keys: readonly string[], wait: number, turn: number): string[] {
+		const there = keys.filter((key) => !this.coming.has(key));
+		const now = keys.filter(
+			(key) => this.coming.has(key) && !this.pulsing.has(key),
+		);
+		if (now.length) this.bring(now, wait, turn);
+		return there;
+	}
+
+	/** The change with this key is the current one. Nothing is scrolled, and the focus stays. */
+	turnTo(key: string) {
+		for (const { key: group, items } of this.view.groups) {
+			const item = items.find((each) =>
+				partsOf(each).some((part) => part.key === key),
+			);
+			if (!item) continue;
+			this.current = group;
+			this.spot = { key: item.key, leaves: false };
+			// Its row is not to take the focus, for one gone to before that.
+			this.arrived = this.go;
+			this.update();
+			return;
+		}
+	}
+
+	/** Shows where these are about to appear, until then. */
+	private pulse(due: readonly (readonly [key: string, at: number])[]) {
+		due.forEach(([key, at], i) => {
+			this.pulsing.add(key);
+			this.due.set(key, at);
 			const timer = setTimeout(
 				() => {
 					this.timers.delete(timer);
 					this.appear(key, i === 0);
 				},
-				COMING_MS + i * turn,
+				Math.max(0, at - Date.now()),
 			);
 			this.timers.add(timer);
 		});
@@ -874,6 +945,7 @@ export class ReviewSession {
 			(this.open ? this.seen : this.marked).add(key);
 			this.coming.delete(key);
 			this.pulsing.delete(key);
+			this.due.delete(key);
 		}
 	}
 
@@ -885,6 +957,7 @@ export class ReviewSession {
 		this.timers.clear();
 		this.coming.clear();
 		this.pulsing.clear();
+		this.due = new Map();
 		this.wanted = null;
 	}
 
@@ -1120,6 +1193,7 @@ export class ReviewSession {
 		const { store } = this;
 		const group = this.view.groups.find((each) => each.key === key);
 		if (!group || group.conflict || group.set === this.own) return;
+		this.guide?.end();
 		const entry = {
 			group: key,
 			sets: this.sets,
@@ -1646,6 +1720,11 @@ export class ReviewSession {
 			});
 			gaps.set(gap, there);
 		}
+		this.stops = this.stopsOf(owns, ghosts, (item) => ({
+			position: positions.get(item) ?? 0,
+			rank: ranks.get(item) ?? -1,
+			shown: joint.get(item) ?? item,
+		}));
 		/** Out of sight, the marks in the margin are all there is. */
 		const drawn = ({ item }: { item: ReviewItem }) =>
 			!this.open || !this.coming.has(item.key);
@@ -1737,6 +1816,41 @@ export class ReviewSession {
 			entered: this.entered,
 			spot: this.spotOf(sorted[index]),
 		};
+	}
+
+	/** What there is to go to, one after the other. */
+	private stopsOf(
+		owns: ReadonlyArray<{ item: ReviewItem; id: string }>,
+		ghosts: ReadonlyArray<{ item: ReviewItem; at: string; start: boolean }>,
+		about: (item: ReviewItem) => {
+			position: number;
+			rank: number;
+			/** What is drawn for it. */
+			shown: ReviewItem;
+		},
+	): ReviewStop[] {
+		const stops: Array<Pick<ReviewStop, "item" | "ends">> = [];
+		for (const { item, id } of owns)
+			stops.push({ item, ends: [[id, item.kind]] });
+		for (const { item, at, start } of ghosts) {
+			const to = [at, start ? "before" : "after"] as const;
+			stops.push({
+				item,
+				ends: item.move ? [to, [item.move.from, "moved"]] : [to],
+			});
+		}
+		return stops
+			.filter(({ item }) => item.set !== this.own)
+			.map((stop) => ({ ...stop, ...about(stop.item) }))
+			.sort((a, b) => a.position - b.position || a.rank - b.rank)
+			.map(({ item, ends, shown }) => ({
+				item,
+				ends,
+				// Of several versions one chooses one, at one place.
+				place: isOption(item)
+					? `${item.set.id}\u0000${blockIdOf(item.change)}`
+					: `${shown.group}\u0000${shown.run}`,
+			}));
 	}
 
 	private spotOf(group: ReviewGroup | undefined): ReviewSpot | null {
@@ -1840,6 +1954,7 @@ export class ReviewSession {
 
 	setOpen(open: boolean) {
 		if (this.open === open) return;
+		this.guide?.end();
 		// What was only marked is about to appear in the text.
 		this.calm();
 		this.open = open;
@@ -1865,6 +1980,8 @@ export class ReviewSession {
 
 	setLook(look: ReviewLook) {
 		// Now one has seen all of it.
+		this.guide?.saw();
+		this.guide?.end();
 		this.drop(this.items().map(({ key }) => key));
 		this.wide = false;
 		this.calm();
@@ -1889,6 +2006,7 @@ export class ReviewSession {
 	/** Bring the current one into view; what is not mounted is scrolled to first. */
 	private show() {
 		const { store } = this;
+		this.guide?.end();
 		this.go++;
 		this.wanted =
 			this.view.groups.find(({ key }) => key === this.current)?.items[0]?.key ??
@@ -1929,6 +2047,7 @@ export class ReviewSession {
 	/** From one end of a move to the other. */
 	goAlong(item: ReviewItem, to: "from" | "to", scroll: (id: string) => void) {
 		if (!item.move) return;
+		this.guide?.end();
 		this.goTo(item.group, false, { key: item.key, leaves: to === "from" });
 		scroll(item.move[to]);
 	}
@@ -1938,6 +2057,7 @@ export class ReviewSession {
 		const group = this.view.groups.find(({ key }) => key === item.group);
 		const next = group?.runs[(item.run + 1) % group.runs.length];
 		if (!next) return;
+		this.guide?.end();
 		this.goTo(item.group, false, { key: next.key, leaves: false });
 		scroll(next);
 	}
@@ -2038,6 +2158,7 @@ export class ReviewSession {
 					)
 		).filter(({ busy }) => !busy);
 		if (!chosen.length) return;
+		this.guide?.end();
 		this.drop(
 			chosen.flatMap(({ items }) => items.flatMap(partsOf).map((i) => i.key)),
 		);
@@ -2201,6 +2322,7 @@ export class ReviewSession {
 				? this.steps.slice(0, which)
 				: this.steps.filter(({ id }) => id === which.id);
 		if (!steps.length) return;
+		this.guide?.end();
 		let missed = 0;
 		let back: string | null = null;
 		for (const step of steps) {

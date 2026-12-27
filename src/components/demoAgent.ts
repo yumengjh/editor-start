@@ -84,6 +84,11 @@ export function demoAgent(locale: Locale) {
 			runs: {
 				load: () => load<Run>(RUNS),
 				put: (_, run) => save(RUNS, [...load<Run>(RUNS), run].slice(-LAST)),
+				remove: (_, ids) =>
+					save(
+						RUNS,
+						load<Run>(RUNS).filter(({ id }) => !ids.includes(id)),
+					),
 			},
 		},
 	});

@@ -208,6 +208,9 @@ const RowView = memo(function RowView({
 		<div
 			className={`fo-versions-row is-${status}${current ? " is-current" : ""}${onRestore && change ? " can-restore" : ""}`}
 			data-row-key={row.key}
+			data-floats={
+				floats(block) && (!before || floats(before)) ? "" : undefined
+			}
 			tabIndex={-1}
 		>
 			{status !== "unchanged" ? (

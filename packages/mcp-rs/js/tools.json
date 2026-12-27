@@ -1,6 +1,6 @@
 {
 	"read_{document}": {
-		"about": "What a {document} says, as Markdown, block by block, with the id of each block. A long one comes in parts: `next` is the block to go on `from`. For one part under a heading give its id as `section`. `![…](yueditor:file/…)` stands for a picture or a file: `get_file` with the id of that block shows it.",
+		"about": "What a {document} says, as Markdown, block by block, with the id of each block. A long one comes in parts: `next` is the block to go on `from`. For one part under a heading give its id as `section`. `![…](yueditor:file/…)`, or `<img>` with a size or place, stands for a picture or a file: `get_file` with the id of that block shows it.",
 		"fields": {
 			"section": {
 				"type": "string",
@@ -230,6 +230,213 @@
 			"why"
 		]
 	},
+	"format_blocks": {
+		"about": "Change how blocks look, or words, cells or lines in them{rev}: each of `edits` is `{\"blocks\":[…],\"text\":\"some words\",\"color\":\"red\"}`, with all that is to be different and nothing else. Without `text` it is about the whole block. The words stay as they are. Blocks of text and tables have bold, colors, size and align; pictures `width` and `align`; stickers their place; tables `cells`; code `lines`. What a block is, such as a heading, a list or a note box (`> [!TIP]`), is changed with `update_blocks`. Reading shows looks in the Markdown, and new Markdown can have them from the start: `<u>…</u>`, `<span style=\"color: #d83931; background-color: #ffd00059; font-size: 19px\">…</span>`, `<!-- align: center; line-height: 1.5; indent: 1 -->` at the end of a paragraph, `<!-- table: header-row; merge A1:B1; fill #3370ff33 A2:C2 -->` in the line after a table, and after the language of code `showLineNumbers wrap collapsed {1,3-5} ins={7}`. Use looks where the user asks for them or the {document} has them already.",
+		"fields": {
+			"edits": {
+				"type": "array",
+				"minItems": 1,
+				"maxItems": 200,
+				"items": {
+					"type": "object",
+					"required": [
+						"blocks"
+					],
+					"additionalProperties": false,
+					"properties": {
+						"blocks": {
+							"type": "array",
+							"minItems": 1,
+							"maxItems": 500,
+							"items": {
+								"type": "string",
+								"maxLength": 128
+							},
+							"description": "The ids of the blocks."
+						},
+						"text": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 2000,
+							"description": "Only these words, as one sees them, without Markdown. They have to be there only once."
+						},
+						"all": {
+							"type": "boolean",
+							"description": "`text` everywhere it is."
+						},
+						"bold": {
+							"type": "boolean"
+						},
+						"italic": {
+							"type": "boolean"
+						},
+						"underline": {
+							"type": "boolean"
+						},
+						"strike": {
+							"type": "boolean"
+						},
+						"code": {
+							"type": "boolean",
+							"description": "As code within a line."
+						},
+						"link": {
+							"type": "string",
+							"maxLength": 2000,
+							"description": "An address, or `none`."
+						},
+						"color": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 20,
+							"description": "Of words: gray, red, orange, yellow, green, blue, purple, pink, one like #d83931, or `none`."
+						},
+						"background": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 20,
+							"description": "Behind words, cells, or lines of code: the same names and cyan, one like #ffd00059, or `none`. Of code only yellow, green, red, blue, purple."
+						},
+						"size": {
+							"type": "integer",
+							"minimum": 0,
+							"maximum": 200,
+							"description": "Of words, in pixels. Usual is 0: about 16."
+						},
+						"align": {
+							"type": "string",
+							"enum": [
+								"left",
+								"center",
+								"right",
+								"justify"
+							],
+							"description": "Of text, a picture, a sticker on its line, or the columns of `cells`."
+						},
+						"line_height": {
+							"type": "number",
+							"minimum": 0,
+							"maximum": 5,
+							"description": "Such as 1.5. Usual is 0."
+						},
+						"indent": {
+							"type": "integer",
+							"minimum": 0,
+							"maximum": 8,
+							"description": "Of text or an item of a list, which goes with what is beneath it."
+						},
+						"width": {
+							"type": "number",
+							"minimum": 0,
+							"maximum": 100,
+							"description": "Of a picture or a sticker, in percent of the text. 0 is a picture's own size."
+						},
+						"cells": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 500,
+							"description": "Of a table: `B2`, `A1:C1`, a column `B`, rows `2:3`, or several with spaces between."
+						},
+						"merge": {
+							"type": "boolean",
+							"description": "Makes `cells` one. `false` parts them again."
+						},
+						"header_row": {
+							"type": "boolean",
+							"description": "Shades the first row."
+						},
+						"header_column": {
+							"type": "boolean"
+						},
+						"end_borders": {
+							"type": "boolean",
+							"description": "The lines at the top and bottom of a table."
+						},
+						"side_borders": {
+							"type": "boolean"
+						},
+						"lines": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 200,
+							"description": "Of code, for `background`: `3` or `1,3-5`."
+						},
+						"language": {
+							"type": "string",
+							"maxLength": 50,
+							"description": "Of code."
+						},
+						"wrap": {
+							"type": "boolean",
+							"description": "Long lines of code."
+						},
+						"line_numbers": {
+							"type": "boolean"
+						},
+						"collapsed": {
+							"type": "boolean",
+							"description": "Only the head of the code is shown."
+						},
+						"place": {
+							"type": "string",
+							"enum": [
+								"line",
+								"free"
+							],
+							"description": "Of a sticker: on a line of its own, or freely over the text."
+						},
+						"x": {
+							"type": "number",
+							"minimum": 0,
+							"maximum": 100,
+							"description": "Of a free sticker: its middle, from the left, in percent of the text."
+						},
+						"y": {
+							"type": "number",
+							"minimum": -5000,
+							"maximum": 5000,
+							"description": "The same, down from where its block is, in percent of the width too."
+						},
+						"rotate": {
+							"type": "number",
+							"minimum": -360,
+							"maximum": 360,
+							"description": "Of a free sticker: degrees, clockwise."
+						},
+						"flip": {
+							"type": "boolean",
+							"description": "A sticker, left to right."
+						},
+						"behind": {
+							"type": "boolean",
+							"description": "A free sticker under the text."
+						},
+						"why": {
+							"type": "string",
+							"maxLength": 300,
+							"description": "Why this one, where that is not what `why` says."
+						},
+						"together": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 40,
+							"description": "The same word for edits that only make sense together, wherever they are: the user accepts or rejects them as one. Leave it out for all others, so that they can take a part."
+						}
+					}
+				}
+			},
+			"why": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 300,
+				"description": "What it is for, in one short sentence in the language of the user. They see it."
+			}
+		},
+		"required": [
+			"edits",
+			"why"
+		]
+	},
 	"offer_versions": {
 		"about": "Offer the user two or more `versions` of one block to choose from, each `{\"name\":…,\"markdown\":…}`{rev}. Use it when they ask for some, or when it is a matter of taste. They are shown in the {document}, in the place of the block; the user looks at each there and takes one, or none. It is always the user who decides about this.",
 		"fields": {
@@ -362,6 +569,220 @@
 		},
 		"required": [
 			"block"
+		]
+	},
+	"crop_picture": {
+		"about": "Cut a picture that is in a {document}, turn or mirror it{rev}: `left`, `top`, `width` and `height` say the part that stays, in percent of the picture as it is now, and `ratio` gives it a shape such as `1:1`, with all of that part in it as far as the picture goes. After that it is turned, and then mirrored. A `ratio` alone cuts evenly from both sides. To cut by what is to be seen, look at the picture first (`get_file`). If you cannot look at pictures, never guess where something is: say that this takes a model that can, or ask how much to cut from which side. Its text, width and place in the {document} stay. GIFs and SVGs cannot be cut.",
+		"fields": {
+			"block": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 128,
+				"description": "The id of the block of the picture."
+			},
+			"left": {
+				"type": "number",
+				"minimum": 0,
+				"maximum": 100,
+				"description": "Where the part begins, from the left. Without it: 0."
+			},
+			"top": {
+				"type": "number",
+				"minimum": 0,
+				"maximum": 100,
+				"description": "The same from the top."
+			},
+			"width": {
+				"type": "number",
+				"minimum": 1,
+				"maximum": 100,
+				"description": "How wide the part is. Without it: up to the edge."
+			},
+			"height": {
+				"type": "number",
+				"minimum": 1,
+				"maximum": 100
+			},
+			"ratio": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 20,
+				"description": "Width to height of what comes out: `16:9`."
+			},
+			"turn": {
+				"type": "integer",
+				"minimum": 0,
+				"maximum": 270,
+				"description": "To the right: 90, 180 or 270."
+			},
+			"flip": {
+				"type": "boolean",
+				"description": "Left to right."
+			},
+			"why": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 300,
+				"description": "What it is for, in one short sentence in the language of the user. They see it."
+			}
+		},
+		"required": [
+			"block",
+			"why"
+		]
+	},
+	"list_stickers": {
+		"about": "The stickers that the user has, in their packs. A name says what a sticker shows: choose by it. Those with `unnamed` have none, or one like IMG_2034 that says nothing: `look_at_stickers` shows what they are.",
+		"fields": {
+			"query": {
+				"type": "string",
+				"maxLength": 200,
+				"description": "Only those with all these words in the name or the pack."
+			},
+			"unnamed": {
+				"type": "boolean",
+				"default": false,
+				"description": "Only those whose name says nothing."
+			},
+			"limit": {
+				"type": "integer",
+				"minimum": 1,
+				"maximum": 500,
+				"default": 200
+			},
+			"offset": {
+				"type": "integer",
+				"minimum": 0,
+				"default": 0
+			}
+		},
+		"required": []
+	},
+	"look_at_stickers": {
+		"about": "See what stickers show, a few at a time. Only for those that `list_stickers` calls `unnamed`: the others are known by their names. Give each one a name right after (`name_stickers`), so that nobody has to look again.",
+		"fields": {
+			"stickers": {
+				"type": "array",
+				"minItems": 1,
+				"maxItems": 8,
+				"items": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 128
+				},
+				"description": "Their ids."
+			}
+		},
+		"required": [
+			"stickers"
+		]
+	},
+	"name_stickers": {
+		"about": "Give names to stickers that have none that says anything: each of `names` is `{\"sticker\":\"…\",\"name\":\"sleepy cat, good night\"}`, in the language of the user, in a few words: what it shows, and what one says with it. Only after you saw them, or as the user told you. A name that says something already is the user's, and stays.",
+		"fields": {
+			"names": {
+				"type": "array",
+				"minItems": 1,
+				"maxItems": 50,
+				"items": {
+					"type": "object",
+					"required": [
+						"sticker",
+						"name"
+					],
+					"additionalProperties": false,
+					"properties": {
+						"sticker": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 128,
+							"description": "Its id."
+						},
+						"name": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 60
+						}
+					}
+				}
+			}
+		},
+		"required": [
+			"names"
+		]
+	},
+	"add_sticker": {
+		"about": "Put a sticker of the user's into a {document}, by its id from `list_stickers`: on a line of its own, or freely over the text. Only where the user asks for stickers, and one or two rather than many.",
+		"fields": {
+			"sticker": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 128,
+				"description": "Its id."
+			},
+			"after": {
+				"type": "string",
+				"maxLength": 128,
+				"description": "The id of the block it comes after, or `start`. Without it: at the end."
+			},
+			"width": {
+				"type": "number",
+				"minimum": 6,
+				"maximum": 100,
+				"description": "In percent of the text. Without it: 40."
+			},
+			"align": {
+				"type": "string",
+				"enum": [
+					"left",
+					"center",
+					"right"
+				]
+			},
+			"place": {
+				"type": "string",
+				"enum": [
+					"line",
+					"free"
+				],
+				"description": "Of a sticker: on a line of its own, or freely over the text."
+			},
+			"x": {
+				"type": "number",
+				"minimum": 0,
+				"maximum": 100,
+				"description": "Of a free sticker: its middle, from the left, in percent of the text."
+			},
+			"y": {
+				"type": "number",
+				"minimum": -5000,
+				"maximum": 5000,
+				"description": "The same, down from where its block is, in percent of the width too."
+			},
+			"rotate": {
+				"type": "number",
+				"minimum": -360,
+				"maximum": 360,
+				"description": "Of a free sticker: degrees, clockwise."
+			},
+			"flip": {
+				"type": "boolean",
+				"description": "A sticker, left to right."
+			},
+			"behind": {
+				"type": "boolean",
+				"description": "A free sticker under the text."
+			},
+			"why": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 300,
+				"description": "What it is for, in one short sentence in the language of the user. They see it."
+			}
+		},
+		"required": [
+			"sticker",
+			"why"
 		]
 	},
 	"add_file": {

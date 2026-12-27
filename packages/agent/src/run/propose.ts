@@ -67,6 +67,15 @@ export function changesOf(
 			});
 		}
 	}
+	// "g1" is another one as soon as something above it is changed as well.
+	const groups = new Map<string, string>();
+	for (const change of changes)
+		if (!groups.has(change.group))
+			groups.set(change.group, `block ${blockIdOf(change)}`);
+	for (const change of changes) {
+		change.group = groups.get(change.group) ?? change.group;
+		if (change.loose) change.loose = groups.get(change.loose) ?? change.loose;
+	}
 	for (const change of changes) {
 		const id = blockIdOf(change);
 		const alternatives = versions.get(id);

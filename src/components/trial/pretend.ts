@@ -11,6 +11,8 @@ export const PRETEND = {
 	url: "https://pretend.invalid/v1",
 	key: "none",
 	model: "假的模型",
+	// So that one sees what the numbers look like. It is no real money.
+	price: { currency: "CNY", read: 2, wrote: 8, cached: 0.2 },
 };
 export const PRETEND_EN = {
 	...PRETEND,
@@ -262,8 +264,106 @@ function atMark(
 	];
 }
 
+/** One that goes on until all is done: a plan, part by part, and read again. */
+function thorough(
+	asked: string,
+	calls: number,
+	blocks: Block[],
+): Part[] | null {
+	const edits = blocks.filter(isProse).flatMap(({ text }) => {
+		const made = shorten(text);
+		return made !== text ? [{ old: text, new: made }] : [];
+	});
+	if (edits.length < 3) return null;
+	const tasks = [
+		l("日期、地点和数字一个都不变", "No date, place or number is another one"),
+		...edits
+			.slice(0, 2)
+			.map(({ old }) =>
+				l(`改短“${old.slice(0, 8)}…”`, `Shorten “${old.slice(0, 18)}…”`),
+			),
+		l("从头再读一遍", "Read all of it once more"),
+	];
+	const plan = (done: number): Part => ({
+		call: "update_plan",
+		args: {
+			tasks: tasks.map((text, i) => ({
+				text,
+				state: i < done ? "done" : i === done ? "doing" : "todo",
+				...(i < done &&
+					i > 0 && {
+						note: l("回读过，意思没变", "Read again: it says the same"),
+					}),
+			})),
+		},
+	});
+	const edit = (at: number): Part => ({
+		call: "edit_note",
+		args: {
+			edits: [edits[at]],
+			why: l("去掉多余的话，意思不变", "Shorter, with the same meaning"),
+		},
+	});
+	const read: Part = { call: "read_note", args: {} };
+	const think = (zh: string, en: string): Part => ({ think: l(zh, en) });
+	const again = asked.startsWith("Somebody else has compared");
+	const steps: Part[][] = again
+		? [
+				[
+					think(
+						"说得对，后面还有一段没有改到。先看清楚再改。",
+						"That is right: one more paragraph says too much.",
+					),
+					edit(2),
+				],
+				[read],
+				[plan(tasks.length)],
+			]
+		: [
+				[
+					think(
+						"先想清楚最后要成什么样：短，但是日期、地点、数字都在。\n分成几处，一处一处来，每处改完都回头看。",
+						"First what it has to be in the end: short, with every date, place and number.\nThen part by part, and each is read again.",
+					),
+					plan(0),
+				],
+				[read],
+				[
+					think("第一处重复的话多，先改它。", "The first one repeats itself."),
+					plan(1),
+					edit(0),
+				],
+				[read],
+				[think("读着顺，意思没变。下一处。", "That reads well. On."), plan(2)],
+				[edit(1)],
+				[read],
+				[plan(3)],
+				[read],
+				[plan(tasks.length)],
+			];
+	return (
+		steps[calls] ?? [
+			{
+				say: again
+					? l(
+							"第二遍：漏掉的那一段也改短了，**日期、地点和数字**都在。",
+							"Second time: the one I missed is shorter as well. **Dates, places and numbers** are all there.",
+						)
+					: l(
+							"改短了两段，每段改完都回读过。",
+							"Two paragraphs are shorter, and each was read again.",
+						),
+			},
+		]
+	);
+}
+
 /** What it does next, by what was said and what it did since. */
-function next(messages: Message[]): Part[] {
+function next(all: Message[]): Part[] {
+	/** Pictures a tool gave come after it as if the user had sent them. */
+	const messages = all.filter(
+		(message) => !textOf(message).startsWith("Attached image"),
+	);
 	const blocks = blocksOf(messages);
 	english = isEnglish(blocks);
 	const at = messages.map(({ role }) => role).lastIndexOf("user");
@@ -273,6 +373,8 @@ function next(messages: Message[]): Part[] {
 	const said = asked.includes("Note (block IDs")
 		? (asked.split(/\n\n(?=[^\n[])/).pop() ?? asked)
 		: asked;
+	/** Without what is told by the way after it: "[...]". */
+	const own = said.split(/\n\n\[/)[0];
 	const marks = [
 		...said.matchAll(
 			/标记 (\d+)：\[([^\]]+)\] ("(?:[^"\\]|\\.)*")(?:，留言 ("(?:[^"\\]|\\.)*"))?/g,
@@ -298,6 +400,178 @@ function next(messages: Message[]): Part[] {
 					},
 				]
 			: [{ call: tool, args: JSON.parse(args) }];
+
+	// What is asked of it while nobody waits: see `mind.ts` of the assistant.
+	const about = textOf(messages[0] ?? { role: "system" });
+	if (/Call report_check once/.test(about)) {
+		if (!calls)
+			return [
+				{ call: "count_note", args: {} },
+				{ call: "read_note", args: {} },
+			];
+		const met = /第二遍|Second time/.test(asked);
+		return [
+			{
+				call: "report_check",
+				args: {
+					met,
+					gaps: met
+						? []
+						: [
+								l(
+									"还有一段没有改短，里面有重复的话。",
+									"One more paragraph is as long as before.",
+								),
+							],
+				},
+			},
+		];
+	}
+	if (/done thoroughly/.test(about)) {
+		const turn = messages.slice(at + 1);
+		// Of one answer several calls can come: what counts is how often it was asked.
+		const parts = thorough(
+			asked,
+			turn.filter(({ role }) => role === "assistant").length,
+			blocks,
+		);
+		if (parts) return parts;
+	}
+	if (/keep_memories/.test(about)) {
+		const spoken = (asked.split("the oldest first:\n")[1] ?? "")
+			.split("\n")
+			.flatMap((line) => {
+				try {
+					return [JSON.parse(line) as string];
+				} catch {
+					return [];
+				}
+			});
+		return [
+			{
+				call: "keep_memories",
+				args: {
+					memories: spoken
+						.filter((line) =>
+							/以后|总是|喜欢|我[是在叫]|always|i (?:am|like)/i.test(line),
+						)
+						.slice(0, 3)
+						.map((words) => ({
+							text: words,
+							words,
+							kind: /以后|总是|喜欢|always|like/i.test(words)
+								? "preference"
+								: "user",
+						})),
+				},
+			},
+		];
+	}
+	if (/tidy_memories/.test(about)) {
+		const all = asked.split("\n").flatMap((line) => {
+			try {
+				return [
+					JSON.parse(line) as {
+						id: string;
+						text: string;
+						by?: string;
+						times?: number;
+						kind: string;
+					},
+				];
+			} catch {
+				return [];
+			}
+		});
+		const own = all.filter(({ by }) => by !== "user");
+		// Of two where one has all the words of the other, the longer one.
+		const merge = own.flatMap((long) => {
+			const short = own.find(
+				(each) => each !== long && long.text.includes(each.text),
+			);
+			return short
+				? [{ ids: [short.id, long.id], text: long.text, kind: long.kind }]
+				: [];
+		});
+		const often = own.filter(({ times = 1 }) => times >= 3).slice(0, 1);
+		return [
+			{
+				call: "tidy_memories",
+				args: {
+					merge,
+					rules: often.map(({ id, text }) => ({
+						ids: [id],
+						text: `- ${text}`,
+						why: l("这件事你说过几次了", "You said this several times"),
+					})),
+					summary: all
+						.map(({ text }) => text)
+						.join(" ")
+						.slice(0, 300),
+				},
+			},
+		];
+	}
+
+	// What it keeps of the user, from the words it always gets.
+	const known = [
+		...textOf(messages[0] ?? { role: "system" }).matchAll(
+			/^- \[([\w-]+)\] (.+)$/gm,
+		),
+	].map(([, id, text]) => ({ id, text }));
+	const [, fact] =
+		/^(?:请|帮我|你要)?记(?:住|一下|得)[：:，,\s]*(.+)$/s.exec(own) ??
+		/^(?:please )?remember(?: that)?[:,\s]+(.+)$/is.exec(own) ??
+		[];
+	if (fact)
+		return calls
+			? [
+					{
+						say: l(
+							"记住了，别的文档里也记得。",
+							"I will remember, in all documents.",
+						),
+					},
+				]
+			: [
+					{
+						call: "remember",
+						args: {
+							text: fact.trim().slice(0, 500),
+							words: fact.trim().slice(0, 500),
+							kind: /喜欢|以后|用|like|always/i.test(fact)
+								? "preference"
+								: "user",
+						},
+					},
+				];
+	const [, gone] =
+		/^(?:请|帮我)?忘(?:掉|记|了)[：:，,\s]*(.+)$/s.exec(own) ??
+		/^(?:please )?forget(?: that)?[:,\s]+(.+)$/is.exec(own) ??
+		[];
+	if (gone) {
+		if (calls) return [{ say: l("忘掉了。", "Forgotten.") }];
+		const word = gone.trim();
+		const ids = known
+			.filter(({ text }) => text.includes(word) || word.includes(text))
+			.map(({ id }) => id);
+		return ids.length
+			? [{ call: "forget", args: { ids } }]
+			: [
+					{
+						say: l("没有记过这件事。", "There is no such thing in my memory."),
+					},
+				];
+	}
+	if (/记得.*(?:什么|哪些)|what .*remember/i.test(said))
+		return [
+			{
+				say: known.length
+					? known.map(({ text }) => `- ${text}`).join("\n")
+					: l("还没有记住什么。", "Nothing yet."),
+				whole: true,
+			},
+		];
 
 	if (/This is said at mark/.test(said))
 		return atMark(said, marks[0], since, blocks);
@@ -553,6 +827,24 @@ function next(messages: Message[]): Part[] {
 	];
 }
 
+/** About as many as there would be: what was sent before is in the cache. */
+function usageOf(messages: Message[], parts: Part[]) {
+	const count = (value: unknown) => Math.ceil(JSON.stringify(value).length / 2);
+	const last = messages.map(({ role }) => role).lastIndexOf("assistant");
+	const thought = count(parts.filter((part) => "think" in part));
+	const prompt = count(messages) + 1200;
+	const written = count(parts);
+	return {
+		prompt_tokens: prompt,
+		completion_tokens: written,
+		total_tokens: prompt + written,
+		prompt_tokens_details: {
+			cached_tokens: last < 0 ? 0 : count(messages.slice(0, last)) + 1200,
+		},
+		completion_tokens_details: { reasoning_tokens: thought },
+	};
+}
+
 const wait = (ms: number, signal?: AbortSignal | null) =>
 	new Promise<void>((resolve, reject) => {
 		const timer = setTimeout(resolve, ms);
@@ -603,6 +895,11 @@ function answer(messages: Message[], signal?: AbortSignal | null): Response {
 					}
 				}
 				send({}, calls ? "tool_calls" : "stop");
+				controller.enqueue(
+					encoder.encode(
+						`data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", created: 1, model: PRETEND.model, choices: [], usage: usageOf(messages, parts) })}\n\n`,
+					),
+				);
 				controller.enqueue(encoder.encode("data: [DONE]\n\n"));
 				controller.close();
 			} catch (error) {

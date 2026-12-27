@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { AnnotateAPI } from "./annotate";
 import type { CodeBlockOptions } from "./code/info";
+import type { Cut } from "./edit/cut";
 import type { DeepPartial, Messages, Translate } from "./i18n";
 import type { ImageOptions } from "./model/media";
 import type { Block, BlockProps, Run, ViewMode } from "./model/types";
@@ -502,6 +503,11 @@ export interface StickerOptions {
 	 * without its ending is the name the user gave the sticker.
 	 */
 	add?(files: File[], packId?: string): Promise<void> | void;
+	/**
+	 * Keep another name for one of them. With it a plugin, such as an
+	 * assistant, can name stickers that have no name that says anything.
+	 */
+	rename?(id: string, name: string): Promise<void> | void;
 	/** Crop, cut out and shrink pictures before `add` gets them. Default true. */
 	edit?: boolean;
 	/**
@@ -994,6 +1000,15 @@ export interface FolioAPI extends AnnotateAPI, SideAPI {
 	listVersions(): Promise<FolioVersion[]>;
 	/** What the document was in a version; undefined when there is none with this id. */
 	getVersion(id: string): Promise<Block[] | undefined>;
+	/** The user's stickers, as the option `stickers` has them; undefined without it. */
+	readonly stickers: StickerOptions | undefined;
+	/**
+	 * Cut, turn or mirror a picture without showing anything: a new file, and
+	 * the document is as it was. Rejects with an error whose `reason` is
+	 * "fixed" for a GIF or SVG, "unreadable" where the picture cannot be
+	 * fetched, or "cut" with what is wrong about `cut` in `message`.
+	 */
+	cropImage(src: string, cut: Cut): Promise<File>;
 	/** Open the version history panel. */
 	openHistory(): void;
 	/**

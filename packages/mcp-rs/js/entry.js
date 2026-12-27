@@ -5,13 +5,19 @@
 import "./globals.js";
 import { EditorStore, plainTextOf } from "@yumg/yueditor/core";
 import { renderToHtml } from "@yumg/yueditor/render-server";
-import { amountOf, edit as doEdits, forgiving, isLimit, partsOf } from "@yumg/yueditor/edit";
+import { amountOf, cutOf, edit as doEdits, forgiving, isLimit, isNameless, partsOf, stickerProps } from "@yumg/yueditor/edit";
 import { applyChanges, makeChanges } from "@yumg/yueditor/review";
 
 /** For plugins: `yueditor.installPlugin({ name, blocks, extend })`. */
 export { extendSchema, installPlugin } from "@yumg/yueditor/core";
 
 export const edit = ([blocks, edits]) => doEdits(blocks, edits);
+
+export const cut = ([size, wish]) => cutOf(size, wish);
+/** Of names, which say nothing. */
+export const nameless = (names) => names.map(isNameless);
+/** What a sticker is in a document, with every number in its range. */
+export const sticker = stickerProps;
 
 /** The document in Markdown, cut before each block. */
 export const markdown = partsOf;

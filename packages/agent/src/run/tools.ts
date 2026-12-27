@@ -1,6 +1,7 @@
 import { newId, plainTextOf } from "@yumg/yueditor/core";
 import {
 	amountOf,
+	type Cut,
 	DOCUMENT_TOOLS,
 	type DocumentToolName,
 	type Edit,
@@ -8,8 +9,11 @@ import {
 	edit,
 	FILE,
 	isLimit,
+	isNameless,
+	type Look,
 	partsOf,
 	passagesOf,
+	stickerProps,
 	type ToolSchema,
 } from "@yumg/yueditor/edit";
 import {
@@ -24,7 +28,7 @@ import { foundPlaces } from "../state";
 import { hasText, splitsPair, textOf } from "../text";
 import type { DocBlock, Mark, Place } from "../types";
 import { clip, NOTE_LIMIT, noteBlocks, noteOutline } from "./context";
-import { fileBlock, filesOf, getFile, listFiles } from "./files";
+import { fileBlock, filesOf, getFile, listFiles, UNSEEN } from "./files";
 import type {
 	Asked,
 	Desk,
@@ -34,7 +38,9 @@ import type {
 	Tool,
 	Versions,
 } from "./host";
+import { SHAPES, type Shape } from "./pictures";
 import { allowed, check, type Scope } from "./scope";
+import { findStickers, lookAt, type Sticker, type Stickers } from "./stickers";
 import { hasDates, type TodoArgs, tasksIn, todoProps } from "./todos";
 
 type Args = Record<string, unknown>;
@@ -154,7 +160,10 @@ function invalid(
 			break;
 		}
 		case "integer":
-			if (typeof value !== "number" || !Number.isSafeInteger(value))
+		case "number":
+			if (typeof value !== "number" || !Number.isFinite(value))
+				return `${path} must be a number.`;
+			if (schema.type === "integer" && !Number.isSafeInteger(value))
 				return `${path} must be an integer.`;
 			if (schema.minimum !== undefined && value < schema.minimum)
 				return `${path} must be at least ${schema.minimum}.`;
@@ -463,6 +472,7 @@ interface WriteArgs {
 	mark?: number | number[];
 }
 type Replacement = Info & { old: string; new: string; all?: boolean };
+type Formatting = Info & Look & { blocks: string[] };
 type Update = Info &
 	(
 		| { do: "set"; block: string; markdown: string }
@@ -524,7 +534,8 @@ function updates(edits: Update[]): Edit[] | string {
 	return result;
 }
 
-function draftOf(blocks: DocBlock[], edits: Edit[]) {
+/** `linked`: an address that did not come from the model. */
+function draftOf(blocks: DocBlock[], edits: Edit[], linked?: string) {
 	const prepared = noteBlocks(blocks);
 	let edited: Edited;
 	try {
@@ -549,7 +560,7 @@ function draftOf(blocks: DocBlock[], edits: Edit[]) {
 		};
 	}
 	const known = new Map<string, string>();
-	const existing = new Set<string>();
+	const existing = new Set<string>(linked === undefined ? [] : [linked]);
 	for (const [i, block] of blocks.entries()) {
 		if (prepared[i] !== block)
 			known.set(prepared[i].props.src as string, block.props.src as string);
@@ -915,11 +926,12 @@ export function makeTools(desk: Desk): Tool[] {
 		edits: Edit[],
 		info: Info[],
 		signal: AbortSignal,
+		linked?: string,
 	): Result {
 		const about = aboutOf(args);
 		if ("text" in about) return about;
 		const blocks = desk.blocks();
-		const draft = draftOf(blocks, edits);
+		const draft = draftOf(blocks, edits, linked);
 		if (draft.error) return draft.error;
 		goOn(signal);
 		return proposed(about, blocks, draft, info);
@@ -1060,6 +1072,24 @@ export function makeTools(desk: Desk): Tool[] {
 				return typeof edits === "string"
 					? wrong(edits)
 					: propose(input, edits, input.edits, signal);
+			},
+			{ more: { mark } },
+		),
+		common(
+			"format_blocks",
+			"trying",
+			(args, signal) => {
+				const input = args as unknown as WriteArgs & { edits: Formatting[] };
+				return propose(
+					input,
+					input.edits.map(({ blocks, why, together, ...as }) => ({
+						do: "look",
+						look: [...new Set(blocks)],
+						as,
+					})),
+					input.edits,
+					signal,
+				);
 			},
 			{ more: { mark } },
 		),
@@ -1406,6 +1436,9 @@ export function makeTools(desk: Desk): Tool[] {
 		),
 	];
 	all.push(...fileTools(), ...restTools());
+	if (desk.crop) all.push(cropTool(desk.crop));
+	if (desk.stickers) all.push(...stickerTools(desk.stickers));
+	if (desk.paint) all.push(pictureTool(desk.paint));
 	if (hasDates()) all.push(...todoTools());
 	if (versions) all.push(...versionTools(versions));
 	// Where there are no versions nothing takes one.
@@ -1483,12 +1516,12 @@ export function makeTools(desk: Desk): Tool[] {
 				const got = await getFile(src, desk.sees, signal);
 				goOn(signal);
 				if (typeof got === "string") return wrong(got);
-				const { about, picture } = got;
+				const { about, picture, unseen } = got;
 				const { name, alt } = block.props;
 				return {
 					...done(
 						{ block: block.id, ...about },
-						"filed",
+						unseen ? "unseen" : "filed",
 						undefined,
 						line(String(name || alt || about.type)),
 					),
@@ -1525,6 +1558,323 @@ export function makeTools(desk: Desk): Tool[] {
 				{ more: { mark } },
 			),
 		];
+	}
+
+	function cropTool(crop: NonNullable<Desk["crop"]>): Tool {
+		return common(
+			"crop_picture",
+			"cropping",
+			async (args, signal) => {
+				const { block: id, why: _, mark: __, ...cut } = args as Cut & Args;
+				const block = desk.blocks().find((each) => each.id === id);
+				const [src] = block ? filesOf(block) : [];
+				if (!block) return notFound("There is no block with this id.");
+				if (block.type !== "image" || !src)
+					return wrong("This block is not a picture.");
+				const made = await crop(src, cut, signal);
+				goOn(signal);
+				if (typeof made === "string") return wrong(made, "cropFailed");
+				const next = `data:${made.mime};base64,${made.base64}`;
+				const put = propose(
+					args as unknown as WriteArgs,
+					[{ do: "picture", picture: block.id, src: next }],
+					[],
+					signal,
+				);
+				if (put.wrong) return put;
+				const look = desk.sees ? await lookAt(next, signal, 640) : null;
+				const note = look
+					? "This is what came of it. If it is not what was asked for, take it back (`withdraw_changes`) and cut again: percent are always of the picture as it is then."
+					: desk.sees
+						? undefined
+						: "You cannot see what came of it. Say how much you cut, and ask the user to look.";
+				return {
+					...put,
+					text: JSON.stringify({ ...JSON.parse(put.text), note }),
+					said: {
+						key: "cropped",
+						detail: line(String(block.props.alt || args.why)),
+					},
+					...(look && { pictures: [look] }),
+				};
+			},
+			{ more: { mark } },
+		);
+	}
+
+	function stickerTools(stickers: Stickers): Tool[] {
+		const nameOf = ({ name }: Sticker) => line(name) || "—";
+		const all = [
+			common("list_stickers", "looking", async (args, signal) => {
+				const there = await stickers.all();
+				goOn(signal);
+				const { offset = 0, limit = 200 } = args as {
+					offset?: number;
+					limit?: number;
+				};
+				const found = findStickers(there, args);
+				const shown = found.slice(offset, offset + limit);
+				const nameless = found.some(({ name }) => isNameless(name));
+				const next = offset + shown.length;
+				return done(
+					{
+						stickers: shown.map(({ id, name, pack }) => ({
+							id,
+							name,
+							pack,
+							...(isNameless(name) && { unnamed: true }),
+						})),
+						total: found.length,
+						...(next < found.length && { next }),
+						...(!found.length &&
+							there.length && {
+								note: `None of the ${there.length} has these words. Try others, or look through all of them.`,
+							}),
+						...(nameless && !desk.sees && { note: UNSEEN }),
+					},
+					"stickers",
+					{ count: found.length },
+					shown.map(nameOf).join("\n"),
+				);
+			}),
+			common("look_at_stickers", "looking", async (args, signal) => {
+				if (!desk.sees) return wrong(UNSEEN, "unseen");
+				const ids = [...new Set(args.stickers as string[])];
+				const there = await stickers.all();
+				const chosen = ids.flatMap(
+					(id) => there.find((each) => each.id === id) ?? [],
+				);
+				if (chosen.length < ids.length)
+					return wrong(
+						"There is no such sticker. `list_stickers` has those that are there.",
+					);
+				const looks = await Promise.all(
+					chosen.map((each) => stickers.look(each, signal)),
+				);
+				goOn(signal);
+				const seen = chosen.filter((_, i) => looks[i]);
+				const pictures = looks.filter((each) => each !== null);
+				if (!pictures.length)
+					return wrong("These pictures cannot be read from here.");
+				return {
+					...done(
+						{
+							// In the order of the pictures.
+							stickers: seen.map(({ id, name }) => ({ id, name })),
+							...(seen.length < chosen.length && {
+								unreadable: chosen
+									.filter((each) => !seen.includes(each))
+									.map(({ id }) => id),
+							}),
+							note: `The pictures are in this order.${stickers.rename && seen.some(({ name }) => isNameless(name)) ? " Now name those without a name, with `name_stickers`." : ""}`,
+						},
+						"stickersSeen",
+						{ count: seen.length },
+						seen.map(nameOf).join("\n"),
+					),
+					pictures,
+				};
+			}),
+			common(
+				"add_sticker",
+				"trying",
+				async (args, signal) => {
+					const {
+						sticker: id,
+						after,
+						why,
+						mark: _,
+						...look
+					} = args as unknown as Look &
+						WriteArgs & { sticker: string; after?: string };
+					const found = (await stickers.all()).find((each) => each.id === id);
+					if (!found)
+						return wrong(
+							"There is no such sticker. `list_stickers` has those that are there.",
+						);
+					const copy = await stickers.copy(found, signal);
+					goOn(signal);
+					if (!copy) return wrong("This sticker cannot be read from here.");
+					const blocks = desk.blocks();
+					const place = after ?? blocks[blocks.length - 1]?.id ?? "start";
+					const made = {
+						id: newId(),
+						type: "sticker",
+						props: stickerProps({ name: found.name, ...copy }),
+					};
+					const put = propose(
+						args as unknown as WriteArgs,
+						[
+							{
+								do: "insert",
+								after: place === "start" ? null : place,
+								markdown: "",
+								blocks: [made],
+							},
+							...(Object.keys(look).length
+								? [{ do: "look" as const, look: [made.id], as: look }]
+								: []),
+						],
+						[],
+						signal,
+						copy.src,
+					);
+					if (put.wrong) return put;
+					return {
+						...put,
+						said: {
+							key: "stickered",
+							vars: { name: nameOf(found) },
+							detail: why,
+						},
+					};
+				},
+				{ more: { mark } },
+			),
+		];
+		const { rename } = stickers;
+		if (rename)
+			all.push(
+				common("name_stickers", "naming", async (args, signal) => {
+					const there = await stickers.all();
+					const named: string[] = [];
+					const kept: Args[] = [];
+					for (const { sticker: id, name } of args.names as {
+						sticker: string;
+						name: string;
+					}[]) {
+						goOn(signal);
+						const found = there.find((each) => each.id === id);
+						const next = name.replace(/\s+/g, " ").trim();
+						if (!found)
+							kept.push({ sticker: id, why: "There is none with this id." });
+						else if (!isNameless(found.name))
+							kept.push({
+								sticker: id,
+								why: `It has a name already: ${found.name}`,
+							});
+						else if (isNameless(next))
+							kept.push({ sticker: id, why: "This name says nothing either." });
+						else {
+							await rename(id, next);
+							found.name = next;
+							named.push(next);
+						}
+					}
+					if (!named.length) return wrong(JSON.stringify({ named: 0, kept }));
+					return done(
+						{ named: named.length, ...(kept.length && { kept }) },
+						"stickersNamed",
+						{ count: named.length },
+						named.join("\n"),
+					);
+				}),
+			);
+		return all;
+	}
+
+	/** Not one of the common ones: outside, agents have their own way for it. */
+	function pictureTool(paint: NonNullable<Desk["paint"]>): Tool {
+		return tool(
+			"make_picture",
+			"Have a picture made and put it into the note, for the user to accept. `prompt` describes it in full: what is to be seen, the style, the light, the colours, and words in it exactly as they are to be written. To change a picture that is in the note, give its block as `from`: the new one takes its place.",
+			object(
+				{
+					prompt: string(4000, undefined, 1),
+					shape: { type: "string", enum: [...SHAPES] },
+					alt: string(300, "What is to be seen, in a few words.", 1),
+					after: {
+						...id,
+						description:
+							"The block that it comes after; `start` for the beginning. Default: the end.",
+					},
+					from: id,
+					why: string(300, undefined, 1),
+					mark,
+				},
+				"prompt",
+				"alt",
+				"why",
+			),
+			"painting",
+			async (args, signal) => {
+				const about = args as { prompt: string; shape?: Shape; alt: string };
+				let from: Picture | undefined;
+				if (args.from) {
+					const block = desk.blocks().find((each) => each.id === args.from);
+					const [src] = block ? filesOf(block) : [];
+					if (block?.type !== "image" || !src)
+						return notFound("`from` is not a picture in this note.");
+					const got = await getFile(src, true, signal);
+					goOn(signal);
+					if (typeof got === "string") return wrong(got);
+					if (!got.picture) return wrong("This picture cannot be changed.");
+					from = got.picture;
+				}
+				const made = await paint(
+					{ prompt: about.prompt, shape: about.shape ?? "square", from },
+					signal,
+				);
+				goOn(signal);
+				if (typeof made === "string") return wrong(made, "paintFailed");
+				const blocks = desk.blocks();
+				const linked = "url" in made ? made.url : undefined;
+				const src =
+					"url" in made ? made.url : `data:${made.mime};base64,${made.base64}`;
+				const old = blocks.find((each) => each.id === args.from);
+				let put: Result;
+				if (old) {
+					// In its place, as one change.
+					const next = blocks.map((each) =>
+						each === old
+							? { ...old, props: { ...old.props, src, alt: about.alt } }
+							: each,
+					);
+					const why = aboutOf(args as unknown as WriteArgs);
+					if ("text" in why) return why;
+					const changes = makeChanges(blocks, next);
+					put = proposed(why, blocks, {
+						next,
+						changes,
+						touched: {},
+						moved: [],
+					});
+				} else {
+					const last = blocks[blocks.length - 1]?.id ?? "start";
+					const after = (args.after as string | undefined) ?? last;
+					put = propose(
+						args as unknown as WriteArgs,
+						[
+							{
+								do: "insert",
+								after: after === "start" ? null : after,
+								markdown: "",
+								blocks: [
+									{
+										id: newId(),
+										type: "image",
+										props: { src, alt: about.alt },
+									},
+								],
+							},
+						],
+						[],
+						signal,
+						linked,
+					);
+				}
+				if (put.wrong) return put;
+				const said = { key: "painted", detail: about.prompt };
+				if (!linked) return { ...put, said };
+				const note =
+					"The picture is there, but only as a link: the service that made it does not let a web page copy it into the note, and it may be gone from there some day. Tell the user in one short sentence: to keep it, they can download it and put it in themselves. Do not make it again.";
+				return {
+					...put,
+					text: JSON.stringify({ ...JSON.parse(put.text), note }),
+					said: { ...said, key: "linked" },
+				};
+			},
+		);
 	}
 
 	function todoTools(): Tool[] {

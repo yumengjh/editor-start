@@ -1,3 +1,4 @@
+import type { Cut } from "../../edit/cut";
 import { safeImageSrc } from "../../model/media";
 import type { Block } from "../../model/types";
 import type { Runtime } from "../context";
@@ -9,6 +10,12 @@ import { openViewer } from "./viewer";
 
 // Few pictures are cropped: that screen downloads when it first opens.
 const loadSheet = retryableImport(() => import("./openSheet"));
+
+const loadCut = retryableImport(() => import("./cutPicture"));
+
+/** The same without a screen, for plugins. */
+export const cropImage = async (src: string, cut: Cut) =>
+	(await loadCut()).cutPicture(safeImageSrc(src), cut);
 
 /** Something covers the page; returns what to call as it leaves. */
 export type Cover = (leave: () => Promise<void> | void) => () => void;

@@ -26,6 +26,8 @@ export function connectionBase(connection: Connection): string {
 
 const nonChat =
 	/(?:^|[-_./])(?:embed(?:dings?)?|bge|rerank(?:er)?|tts|whisper|image(?:gen)?|imagen\d*|dall-e|moderation|transcri(?:be|ption)|speech|realtime|veo\d*|sora)(?=$|[-_./])|^(?:text|code)-(?:ada|babbage|curie|davinci)|^(?:babbage|davinci)-\d/;
+const paints =
+	/image|imagen|dall-e|flux|kolors|seedream|stable-?diffusion|sdxl|cogview|banana|recraft|ideogram|hidream|wan\d.*t2i/;
 const snapshot =
 	/(?:^|[-_.])(?:preview|experimental|exp|beta|alpha|20\d{2}(?:[-_.]?\d{2}){2}|\d{4})(?=$|[-_.])/i;
 const common =
@@ -56,7 +58,12 @@ export async function listModels(
 	}
 	const { key, format, service } = connection;
 	// It has pictures, voices and films as well, under names that do not say so.
-	if (service === "siliconflow") url.searchParams.set("sub_type", "chat");
+	const pictures = connection.use === "pictures";
+	if (service === "siliconflow")
+		url.searchParams.set("sub_type", pictures ? "text-to-image" : "chat");
+	// Those that only make pictures are not in the usual list there.
+	if (service === "openrouter" && pictures)
+		url.searchParams.set("output_modalities", "image");
 	const gemini = format === "gemini";
 	const anthropic = format === "anthropic";
 	const headers = new Headers();
@@ -112,14 +119,16 @@ export async function listModels(
 	} catch (error) {
 		return explain(error);
 	}
-	return [...ids]
-		.filter((id) => id.trim() && !nonChat.test(id.toLowerCase()))
+	const drawing = [...ids].filter((id) => paints.test(id.toLowerCase()));
+	// With names that say nothing, all of them are there to choose from.
+	return (pictures && drawing.length ? drawing : [...ids])
+		.filter((id) => id.trim() && (pictures || !nonChat.test(id.toLowerCase())))
 		.sort((a, b) => rank(a) - rank(b) || modelOrder.compare(b, a));
 }
 
 function isConnection(value: unknown): value is Connection {
 	if (!value || typeof value !== "object") return false;
-	const { id, service, name, format, url, key, model, forget } =
+	const { id, service, name, format, url, key, model, forget, sees } =
 		value as Partial<Connection>;
 	return (
 		typeof id === "string" &&
@@ -133,9 +142,14 @@ function isConnection(value: unknown): value is Connection {
 		typeof url === "string" &&
 		typeof key === "string" &&
 		typeof model === "string" &&
-		(forget === undefined || typeof forget === "boolean")
+		(forget === undefined || typeof forget === "boolean") &&
+		(sees === undefined || typeof sees === "boolean")
 	);
 }
+
+/** "deepseek-ai/DeepSeek-V4" has whose it is before it: too long for one line. */
+export const shortModel = (model: string) =>
+	model.slice(model.lastIndexOf("/") + 1) || model;
 
 export function browserKeys(name = "yueditor.agent.connections"): KeyStore {
 	let snapshot: Connection[] | undefined;

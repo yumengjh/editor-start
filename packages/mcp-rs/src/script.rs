@@ -26,6 +26,7 @@ use serde::Deserialize;
 use serde_json::{json, Map};
 use yueditor_server::{Error, ErrorCode, Result};
 
+use crate::picture::Cut;
 use crate::vault::Step;
 use crate::Json;
 
@@ -258,6 +259,39 @@ impl Script {
             }
         }
         Ok(changes)
+    }
+
+    /// Which part of a picture of this size is meant, or what has to be put right.
+    pub fn cut(
+        &self,
+        (width, height): (u32, u32),
+        wish: &Map<String, Json>,
+    ) -> Result<std::result::Result<Cut, String>> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Answer {
+            Wrong { wrong: String },
+            Done(Cut),
+        }
+        Ok(match self.call("cut", json!([{ "width": width, "height": height }, wish]))? {
+            Answer::Wrong { wrong } => Err(wrong),
+            Answer::Done(cut) => Ok(cut),
+        })
+    }
+
+    /// Of these names of stickers, which say nothing: `IMG_2034`.
+    pub fn nameless(&self, names: &[&str]) -> Result<Vec<bool>> {
+        let said: Vec<bool> = self.call("nameless", json!(names))?;
+        if said.len() == names.len() {
+            Ok(said)
+        } else {
+            Err(unexpected())
+        }
+    }
+
+    /// What a sticker is in a document, with all numbers in their range.
+    pub fn sticker(&self, props: &Json) -> Result<Json> {
+        self.call("sticker", props.clone())
     }
 
     /// Does edits, as the `edit` of the editor has them. The inner `Err` is for the agent:

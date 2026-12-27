@@ -263,11 +263,12 @@ const addressOf = ({ id }) => `yueditor:file/${id}`;
 /** In Markdown every file is a picture with its name. */
 const pictured = (b) => {
 	if (!inside(b)) return b;
-	const { alt, name, caption } = b.props;
+	if (b.type === "sticker") return addressed(b);
+	const { alt, name, caption, width } = b.props;
 	return {
 		...b,
 		type: "image",
-		props: { src: addressOf(b), alt: alt ?? name, ...(caption && { caption }) },
+		props: { src: addressOf(b), alt: alt ?? name, ...(caption && { caption }), ...(width && { width }) },
 	};
 };
 const addressed = (b) =>

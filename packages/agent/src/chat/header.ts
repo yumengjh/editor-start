@@ -1,6 +1,9 @@
 import { iconButton, make, makeIcon, pressable, setText } from "../editor";
 import { icons } from "../icons";
+import { shortModel } from "../run/connect";
+import { seesPictures } from "../run/files";
 import type { Thinking } from "../run/types";
+import { chatOf } from "./usage";
 import { type ViewContext, viewOf } from "./view";
 
 const LEVELS: Thinking[] = ["off", "some", "much"];
@@ -28,7 +31,10 @@ export function drawChatHeader(element: HTMLElement, context: ViewContext) {
 		talk.newChat();
 		view.go({ at: "chat" });
 	});
-	const root = make("div", "ya-top", button, history, fresh);
+	const settings = iconButton(icons.settings, t("agent.settings.title"), () =>
+		view.go({ at: view.page.at === "settings" ? "chat" : "settings" }),
+	);
+	const root = make("div", "ya-top", button, history, settings, fresh);
 	element.append(root);
 
 	let menu: HTMLElement | null = null;
@@ -83,7 +89,9 @@ export function drawChatHeader(element: HTMLElement, context: ViewContext) {
 			const key = JSON.stringify([
 				now,
 				talk.thinking(),
-				talk.connections().map(({ id, name, model }) => [id, name, model]),
+				talk
+					.connections()
+					.map((each) => [each.id, each.name, each.model, seesPictures(each)]),
 			]);
 			// Or it would be another button by the time that a press is over.
 			if (key === drawn) return;
@@ -99,7 +107,13 @@ export function drawChatHeader(element: HTMLElement, context: ViewContext) {
 							"span",
 							"ya-menu-words",
 							make("span", "ya-menu-name", connection.model || connection.name),
-							make("span", "ya-menu-more", connection.name),
+							make(
+								"span",
+								"ya-menu-more",
+								seesPictures(connection)
+									? `${connection.name} · ${t("agent.chat.seesPictures")}`
+									: connection.name,
+							),
 						),
 					),
 					() => {
@@ -154,9 +168,30 @@ export function drawChatHeader(element: HTMLElement, context: ViewContext) {
 			const line = make("hr", "ya-menu-rule");
 			const label = make("p", "ya-menu-label", t("agent.chat.thinkingMenu"));
 			label.setAttribute("aria-hidden", "true");
+			const took = chatOf(context);
+			const usage = pressable(
+				make(
+					"button",
+					"ya-menu-row ya-menu-use",
+					make("span", "ya-menu-name", t("agent.usage.here")),
+					make("span", "ya-menu-more", took),
+				),
+				() => {
+					close();
+					view.go({ at: "usage", of: "chat", from: { at: "chat" } });
+				},
+			);
+			usage.setAttribute("role", "menuitem");
 			const all = [...box.querySelectorAll("button")];
 			const at = all.indexOf(document.activeElement as HTMLButtonElement);
-			box.replaceChildren(...rows, add, line, label, levels);
+			box.replaceChildren(
+				...rows,
+				add,
+				line,
+				label,
+				levels,
+				...(took ? [make("hr", "ya-menu-rule"), usage] : []),
+			);
 			if (at >= 0) box.querySelectorAll("button")[at]?.focus();
 		};
 		draw();
@@ -184,7 +219,7 @@ export function drawChatHeader(element: HTMLElement, context: ViewContext) {
 		setText(
 			name,
 			connection
-				? connection.model || connection.name
+				? shortModel(connection.model) || connection.name
 				: t("agent.chat.connectTitle"),
 		);
 		setText(

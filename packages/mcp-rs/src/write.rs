@@ -99,11 +99,17 @@ impl Writer<'_> {
 
     /// Adds items, or gives those that are there other properties, all at once.
     pub fn items(&self, was: &Index, items: &[NewItem<'_>]) -> Result<Option<String>> {
+        self.exchange(was, items, &[])
+    }
+
+    /// The same, and removes those with the ids in `gone`, that have to be there.
+    pub fn exchange(&self, was: &Index, items: &[NewItem<'_>], gone: &[String]) -> Result<Option<String>> {
         let blocks: Vec<Json> = items.iter().map(|it| it.block(was)).collect();
         let changes = items.iter().zip(&blocks).map(|(NewItem { item, .. }, block)| {
             let after = (!was.stand.hashes.contains_key(&item.id)).then_some(None);
             Change { id: &item.id, block: Some(block), after }
         });
+        let changes = changes.chain(gone.iter().map(|id| Change { id, block: None, after: None }));
         let marks: Vec<Mark> = items.iter().flat_map(|it| it.marks).cloned().collect();
         self.push(self.library.name, &was.stand, &changes.collect::<Vec<_>>(), &marks)
     }

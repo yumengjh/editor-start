@@ -20,10 +20,10 @@
 - **`packages/folio/`**：编辑器本身，以 [`@yumg/yueditor`](https://www.npmjs.com/package/@yumg/yueditor) 发布到 npm，不依赖 TanStack、i18next 或 Tailwind。它提供原生挂载 API `createEditor()`、React 组件 `<FolioEditor />`、不含 UI 的核心 `@yumg/yueditor/core`，不依赖 React 的模块化入口 `@yumg/yueditor/modular`，以及只读渲染器 `@yumg/yueditor/render`（另有 `render-react`、`render-vue`、`render-server`）。用法、配置项和自定义方式见 [packages/folio/README.md](packages/folio/README.md)。
 - **`packages/server/`**：文档服务核心 `@yumg/yueditor-server`，给编辑器提供增量同步、冲突检测、服务端版本与恢复。它不是一个后端应用，而是一组嵌进宿主后端的函数：Web 标准的 `Request → Response` 处理器，可挂到 Hono、Express 等框架上，存储可用内存、SQLite（`node:sqlite`）或 PostgreSQL，鉴权由宿主决定。接入方式见 [packages/server/README.md](packages/server/README.md)。
 - **`packages/server-rs/`**：同一个文档服务核心的 Rust 实现 `yueditor-server`（尚未发布到 crates.io），协议和 SQLite 的表与上面相同，给 Rust 后端和内存小的服务器用。路由接在 axum 上，也可以不用 axum；还能存大文件（服务器的目录或 S3），端到端加密的同步要用它；还没有服务端版本和 PostgreSQL。见 [packages/server-rs/README.md](packages/server-rs/README.md)。
-- **`packages/mcp-rs/`**：让 AI agent 通过 MCP 读文档的 Rust 包 `yueditor-mcp`（尚未发布到 crates.io），和上面的服务核心一起嵌进后端，每把密钥有自己的权限，文档加密时也能用。现在只能读，提出改动还在做。见 [packages/mcp-rs/README.md](packages/mcp-rs/README.md) 和[设计](docs/design/2026-12-25-mcp.md)。
+- **`packages/mcp-rs/`**：让 AI agent 通过 MCP 读文档的 Rust 包 `yueditor-mcp`（尚未发布到 crates.io），和上面的服务核心一起嵌进后端，每把密钥有自己的权限，文档加密时也能用。能读、能提出改动等人接受，也能用你的说明、记忆和技能。见 [packages/mcp-rs/README.md](packages/mcp-rs/README.md) 和[设计](docs/design/2026-12-25-mcp.md)。
 - **`packages/board/`**：无限画布画板 `@yumg/yueboard`（尚未发布到 npm），风格类似 iOS 的无边记：手写、便笺、形状、连线、文本和图片。零依赖，可以单独使用（原生、React、Vue、CDN），也可以作为一个块放进编辑器。用法见 [packages/board/README.md](packages/board/README.md)。
 - **`packages/todo/`**：待办插件 `@yumg/yuetodo`（尚未发布到 npm），给编辑器的待办加上日期、重要、步骤进度和收起已完成，还能从文档里取出所有待办。零依赖，只用公开的插件接口。见 [packages/todo/README.md](packages/todo/README.md)。
-- **`packages/agent/`**：编辑器里的 AI `@yumg/yueagent`（尚未发布到 npm）。**标记**：在正文里指出哪里要改、附一句话，跟着正文走，不写进文档。**对话**：在正文右边问这一篇，或让它改，也可以在标记的卡片里直接叫它改、几处同时做；改动进审阅，由人接受；在网页里直接连自己的模型，不经过服务器。只用公开的插件接口。见 [packages/agent/README.md](packages/agent/README.md)。
+- **`packages/agent/`**：编辑器里的 AI `@yumg/yueagent`（尚未发布到 npm）。**标记**：在正文里指出哪里要改、附一句话，跟着正文走，不写进文档。**对话**：在正文右边问这一篇，或让它改，也可以在标记的卡片里直接叫它改、几处同时做；改动进审阅，由人接受；在网页里直接连自己的模型，不经过服务器。能加技能（SKILL.md）和说明（AGENTS.md），会记住你说过的事、自己整理，能上网搜、生图、连外部的 MCP 工具。只用公开的插件接口。见 [packages/agent/README.md](packages/agent/README.md)。
 - **`packages/float-glass/`**：主题包“浮岛” `@yumg/float-glass`（尚未发布到 npm），从笔记应用[鱼忘](https://github.com/yumengjh/yuwang)抽出来的整套界面：毛玻璃浮岛、细线条图标、从按钮里长出来的面板。给编辑器换外观，也能单独用来做应用界面（CSS、图标、React 组件）。见 [packages/float-glass/README.md](packages/float-glass/README.md)。
 - **`packages/emoji/`**：可选的安卓 emoji 字体 `@yumg/yueditor-emoji`（尚未发布到 npm），让各种设备上的 emoji 看起来一样，用到哪些才下载哪些。见 [packages/emoji/README.md](packages/emoji/README.md)。
 - **`src/`**：基于 TanStack Start 模板的演示站。它像普通项目一样通过 `@folio/editor/react` 引入编辑器（`src/components/EditorPage.tsx`；`@folio/editor` 是指向 `packages/folio/src` 的别名），并负责路由、SEO、页面主题和语言切换。中文站点在 `/`，英文站点在 `/en`；文档自动保存在浏览器的 IndexedDB。`/board` 是单独使用的画板（`src/routes/board.tsx`），编辑器的 `/` 菜单里也有画板。整站有两种外观：浮岛和编辑器自带的，顶栏右边的调色板按钮切换，选择记在浏览器里（`src/lib/skin.ts`，第一次打开用哪种是里面的 `FIRST_SKIN`）；网址加 `?skin=float-glass` 或 `?skin=default` 可以临时指定。
@@ -173,9 +173,11 @@ packages/agent/src/
 ├── card.ts         卡片
 ├── picking.ts      连着标，底部那一条
 ├── panel.ts        对话放进编辑器的侧面板，第一次打开才下载
-├── chat/           对话的界面：输入框、过程、回答、连接、历史；只认 run/types.ts 里的 Talk
+├── chat/           对话的界面：输入框、过程、回答、连接、历史、设置；只认 run/types.ts 里的 Talk
 ├── run/            不带界面的部分：talk.ts 总装，proposals.ts 进审阅，tools.ts context.ts 工具和给模型的话，
-│                   schedule.ts log.ts 先后和记录，connect.ts services.ts 连接，pi.ts 循环（发出去时才下载）
+│                   schedule.ts log.ts 先后和记录，connect.ts services.ts 连接，pi.ts 循环（发出去时才下载），
+│                   settings.ts 设置的存储，skills.ts mcp.ts web.ts pictures.ts 技能、外部工具、联网、生图，
+│                   own.ts 只有助手有的工具，budget.ts 上下文放不下时去掉什么
 └── style.css chat.css  全部样式（`ya-` 前缀）
 
 packages/board/src/
@@ -255,7 +257,7 @@ createEditor(el, { plugins: [todoPlugin()] });
 | `cd packages/server-rs && cargo test` | Rust 服务核心的单元测试；先 `cargo build --release --example serve`，`pnpm test` 就会连同与 TypeScript 核心的对照测试一起跑，否则跳过 |
 | `pnpm typecheck` | TypeScript 检查 |
 | `pnpm check` | Biome 检查（格式化可用 `pnpm biome check --write`） |
-| `pnpm test:e2e` | Playwright（需先 `pnpm exec playwright install chromium`），含 ESM 分包、CDN 单文件和慢网下载失败检查。默认测编辑器自带的外观，`E2E_SKIN=float-glass` 用浮岛再测一遍 |
+| `pnpm test:e2e` | Playwright（需先 `pnpm exec playwright install chromium`），含 ESM 分包、CDN 单文件和慢网下载失败检查。默认测编辑器自带的外观，`E2E_SKIN=float-glass` 用浮岛再测一遍，`E2E_BROWSER=webkit` 用 Safari 的内核测（先 `pnpm exec playwright install webkit`） |
 
 ## 性能
 

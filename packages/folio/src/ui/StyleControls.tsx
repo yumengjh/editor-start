@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { BG_COLORS, TEXT_COLORS } from "../model/colors";
 import { useRuntime } from "./context";
 import { Dropdown, keepFocus, MenuItem } from "./Dropdown";
 import {
@@ -8,53 +9,7 @@ import {
 	Icons,
 } from "./icons";
 
-/** Text colors: neutrals, then saturated hues, then their lighter tints. */
-export const TEXT_COLORS = [
-	"#1f2329",
-	"#646a73",
-	"#8f959e",
-	"#d83931",
-	"#de7802",
-	"#dc9b04",
-	"#2ea121",
-	"#245bdb",
-	"#6425d0",
-	"#c71585",
-	"#bbbfc4",
-	"#cacdd1",
-	"#dee0e3",
-	"#f76964",
-	"#ffa53d",
-	"#ffc60a",
-	"#62d256",
-	"#4e83fd",
-	"#935af6",
-	"#f14bad",
-];
-
-/** Backgrounds with alpha, so they read on light and dark themes alike. */
-export const BG_COLORS = [
-	"#8f959e33",
-	"#f5444433",
-	"#ff8c1a33",
-	"#ffd00059",
-	"#34c72433",
-	"#14c0ff33",
-	"#3370ff33",
-	"#7f3bf533",
-	"#f0429e33",
-	"#00000000",
-	"#8f959e66",
-	"#f5444466",
-	"#ff8c1a66",
-	"#ffd00099",
-	"#34c72466",
-	"#14c0ff66",
-	"#3370ff66",
-	"#7f3bf566",
-	"#f0429e66",
-	"#00000000",
-];
+export { BG_COLORS, TEXT_COLORS };
 
 export const FONT_SIZES = [12, 13, 14, 15, 16, 19, 22, 24, 29, 32, 40, 48];
 export const LINE_HEIGHTS = [1, 1.15, 1.5, 1.75, 2, 2.5, 3];

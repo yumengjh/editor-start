@@ -13,7 +13,8 @@
     "emitDeclarationOnly": true,
     "paths": {
       "@yumg/yueditor/*": ["../folio/dist/types/*.d.ts"],
-      "@yumg/yuetodo/tasks": ["../todo/dist/types/tasks.d.ts"]
+      "@yumg/yuetodo/tasks": ["../todo/dist/types/tasks.d.ts"],
+      "@yumg/pi-mcp/*": ["../../node_modules/@earendil-works/pi-mcp/dist/*"]
     },
     "rootDir": "src",
     "outDir": "dist/types"

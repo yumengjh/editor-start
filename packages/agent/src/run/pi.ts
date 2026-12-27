@@ -12,8 +12,10 @@ import {
 	type ProviderStreams,
 	type UserMessage,
 } from "@earendil-works/pi-ai";
+import { ANSWER, lighter, limitsOf, tokensOf } from "./budget";
 import { connectionBase } from "./connect";
-import { explain, type Failure, plainFetch } from "./fetch";
+import { clip } from "./context";
+import { explain, type Failure, FetchFailure, plainFetch } from "./fetch";
 import { seesPictures } from "./files";
 import type { Event, Job, Said, Tool, Working } from "./host";
 import type { Connection } from "./types";
@@ -35,11 +37,18 @@ const loaders: Record<Connection["format"], () => Promise<ProviderStreams>> = {
 const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 const usage = { ...cost, totalTokens: 0, cost: { ...cost, total: 0 } };
 const levels = { off: "off", some: "low", much: "high" } as const;
-const maxTurns = 24;
+const maxTurns = 40;
+/** Letters of a call and of its result that are kept to be looked at. */
+const mostShown = 4000;
 const failedTool = { key: "toolFailed" };
 const stopped = { failure: "stopped" } as const;
 type Outcome = Awaited<Working["done"]>;
-type StreamOptions = { stream?: StreamFn };
+type StreamOptions = {
+	stream?: StreamFn;
+	/** Before it is asked the same again when it broke off, in ms; that often. */
+	waits?: readonly number[];
+};
+const WAITS = [1500, 6000];
 type ChatCompat = NonNullable<Model<"openai-completions">["compat"]>;
 
 const compatibility: Record<string, ChatCompat> = {
@@ -102,6 +111,7 @@ function makeModel(connection: Connection): Model<Api> {
 	const id = format === "gemini" ? inputId.replace(/^models\//, "") : inputId;
 	const base = connectionBase(connection);
 	const reasoning = reasoner(id, format);
+	const { context, maxTokens } = limitsOf(connection);
 	const model: Model<Api> = {
 		id,
 		name: id,
@@ -111,8 +121,10 @@ function makeModel(connection: Connection): Model<Api> {
 		reasoning,
 		input: seesPictures(connection) ? ["text", "image"] : ["text"],
 		cost,
-		contextWindow: 128_000,
-		maxTokens: reasoning ? 16_384 : 8192,
+		contextWindow: context,
+		maxTokens:
+			maxTokens ??
+			Math.min(reasoning ? 2 * ANSWER : ANSWER, Math.floor(context / 4)),
 	};
 	if (
 		format === "gemini" &&
@@ -238,6 +250,7 @@ function agentTool(
 					],
 					details: { said: result.said },
 					isError: result.wrong,
+					...(result.ends && { terminate: true }),
 				};
 			} catch (error) {
 				current.throwIfAborted();
@@ -256,6 +269,57 @@ function agentTool(
 	};
 }
 
+/** Gives up on an answer when nothing comes of it for so many seconds. */
+async function inTime(
+	ask: (signal: AbortSignal) => Promise<Response>,
+	signal: AbortSignal | undefined,
+	seconds: number | undefined,
+	onLate: () => void,
+): Promise<Response> {
+	if (!seconds) return ask(signal ?? new AbortController().signal);
+	const own = new AbortController();
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const wait = () => {
+		clearTimeout(timer);
+		timer = setTimeout(() => {
+			onLate();
+			own.abort(new FetchFailure("timeout"));
+		}, seconds * 1000);
+	};
+	const stop = () => clearTimeout(timer);
+	signal?.addEventListener("abort", stop, { once: true });
+	wait();
+	try {
+		const response = await ask(
+			signal ? AbortSignal.any([signal, own.signal]) : own.signal,
+		);
+		stop();
+		if (!response.body) return response;
+		const reader = response.body.getReader();
+		const body = new ReadableStream<Uint8Array>({
+			async pull(to) {
+				wait();
+				try {
+					const { done, value } = await reader.read();
+					if (done) to.close();
+					else to.enqueue(value);
+				} finally {
+					stop();
+				}
+			},
+			// Such as before it is tried again: nobody waits for this one.
+			cancel(reason) {
+				stop();
+				return reader.cancel(reason);
+			},
+		});
+		return new Response(body, response);
+	} catch (error) {
+		stop();
+		throw error;
+	}
+}
+
 function callSignature(name: string, args: unknown): string {
 	return JSON.stringify([name, args], (_key, value: unknown) =>
 		value && typeof value === "object" && !Array.isArray(value)
@@ -268,8 +332,15 @@ function callSignature(name: string, args: unknown): string {
 	);
 }
 
+const shown = (value: unknown) => {
+	const text =
+		typeof value === "string" ? value : (JSON.stringify(value, null, 2) ?? "");
+	return clip(text, mostShown) + (text.length > mostShown ? "\n…" : "");
+};
+
 function pieces(emit: (event: Event) => void) {
 	let active: { kind: "thinking" | "text"; index?: number } | undefined;
+	let letters = 0;
 	function close() {
 		if (!active) return;
 		const { kind } = active;
@@ -287,6 +358,17 @@ function pieces(emit: (event: Event) => void) {
 		close();
 		active = { kind: "thinking", index };
 		emit({ kind: "thinks", delta: "" });
+	}
+	function writes({
+		partial,
+		contentIndex,
+	}: Extract<
+		AssistantMessageEvent,
+		{ type: "toolcall_start" | "toolcall_delta" }
+	>) {
+		const call = partial.content[contentIndex];
+		if (call?.type === "toolCall" && call.name)
+			emit({ kind: "writes", tool: call.name, letters });
 	}
 	function update(event: AssistantMessageEvent) {
 		switch (event.type) {
@@ -315,6 +397,12 @@ function pieces(emit: (event: Event) => void) {
 				break;
 			case "toolcall_start":
 				if (active?.kind === "thinking") close();
+				letters = 0;
+				writes(event);
+				break;
+			case "toolcall_delta":
+				letters += event.delta.length;
+				writes(event);
 				break;
 		}
 	}
@@ -322,6 +410,7 @@ function pieces(emit: (event: Event) => void) {
 }
 
 function start(job: Job, options: StreamOptions): Working {
+	const { waits = WAITS } = options;
 	const { connection, signal } = job;
 	const { format } = connection;
 	const key = connection.key.trim();
@@ -331,12 +420,40 @@ function start(job: Job, options: StreamOptions): Working {
 	const tools = new Map(job.tools.map((tool) => [tool.name, tool]));
 	let closed = false;
 	let turns = 0;
+	const most = job.turns ?? maxTurns;
+	/** Of the request that is on its way. */
+	let asked = 0;
+	let first: number | undefined;
+	/** Without its tools, which come after it. */
+	let took = 0;
 	let outcome: Outcome = null;
 	let limit: string | undefined;
+	let tooLong = false;
 	let attempt: { signature: string; count: number } | undefined;
 	let call: { id: string; signature: string } | undefined;
 	let status: number | undefined;
 	let fetchError: unknown;
+	/** The last request came to nothing, and may do better. */
+	let retries = false;
+	let failures = 0;
+	/** An answer was there already: the key, the address and the model are right. */
+	let went = false;
+	const { context, maxTokens, temperature, timeout } = limitsOf(connection);
+	/** What the messages may take, next to all that goes with them. */
+	const room =
+		context -
+		model.maxTokens -
+		tokensOf(job.system) -
+		tokensOf(
+			JSON.stringify(
+				job.tools.map(({ name, description, parameters }) => [
+					name,
+					description,
+					parameters,
+				]),
+			),
+		);
+	let late = false;
 	const emit = (event: Event) => {
 		if (!signal.aborted && !closed) job.onEvent(event);
 	};
@@ -347,13 +464,23 @@ function start(job: Job, options: StreamOptions): Working {
 	);
 	const fetchRequest: typeof fetch = async (input, init) => {
 		try {
-			const response = await fetchPlain(input, { ...init, redirect: "error" });
+			// It is tried again by what asks: not after so long.
+			if (late) throw new FetchFailure("timeout");
+			const response = await inTime(
+				(signal) => fetchPlain(input, { ...init, signal, redirect: "error" }),
+				init?.signal ?? undefined,
+				timeout,
+				() => {
+					late = true;
+					fetchError = new FetchFailure("timeout");
+				},
+			);
 			status = response.status;
 			fetchError = undefined;
 			return response;
 		} catch (error) {
-			fetchError = error;
-			throw error;
+			fetchError = late ? new FetchFailure("timeout") : error;
+			throw fetchError;
 		}
 	};
 	const providerStream: StreamFn = (requestModel, context, opts) =>
@@ -375,22 +502,43 @@ function start(job: Job, options: StreamOptions): Working {
 			tools: job.tools.map((tool) => agentTool(tool, signal, key)),
 		},
 		identity: { attribution: null },
+		transformContext: async (messages) =>
+			lighter(
+				messages as Parameters<typeof lighter>[0],
+				room,
+			) as typeof messages,
 		// OpenAI-compatible local servers can accept requests without auth.
 		getApiKey: () => key || (unauthenticated ? "unused" : undefined),
 		steeringMode: "all",
 		toolExecution: "sequential",
 		beforeToolCall: async () =>
 			limit ? { block: true, terminate: true, reason: limit } : undefined,
-		finishTurn: () => (limit ? { action: "end" } : undefined),
+		finishTurn: async ({ message }) => {
+			if (limit) return { action: "end" };
+			if (
+				!job.goesOn ||
+				// The user has said something: it goes on by itself.
+				queued.size ||
+				message.stopReason === "error" ||
+				message.stopReason === "aborted" ||
+				message.content.some(({ type }) => type === "toolCall")
+			)
+				return;
+			const next = await job.goesOn();
+			if (next && !signal.aborted && !closed) agent.followUp(user(next));
+		},
 		prepareRequest: () => {
-			if (turns >= maxTurns) {
-				limit = `The model reached the limit of ${maxTurns} turns.`;
+			if (turns >= most) {
+				tooLong = true;
+				limit = `The model reached the limit of ${most} turns.`;
 				throw new Error(limit);
 			}
 		},
 		streamFn: (requestModel, context, opts) => {
 			signal.throwIfAborted();
 			turns++;
+			asked = Date.now();
+			first = undefined;
 			status = undefined;
 			fetchError = undefined;
 			// At this point Pi has put the selected steering messages in the request transcript.
@@ -409,6 +557,8 @@ function start(job: Job, options: StreamOptions): Working {
 			return (options.stream ?? providerStream)(requestModel, context, {
 				...opts,
 				fetch: fetchRequest,
+				...(maxTokens !== undefined && { maxTokens }),
+				...(temperature !== undefined && { temperature }),
 				cacheRetention: "short",
 				transport: "sse",
 			});
@@ -418,10 +568,13 @@ function start(job: Job, options: StreamOptions): Working {
 		if (signal.aborted) return;
 		switch (event.type) {
 			case "message_update":
+				first ??= Date.now() - asked;
 				output.update(event.assistantMessageEvent);
 				break;
 			case "message_end":
-				if (event.message.role === "assistant") output.close();
+				if (event.message.role !== "assistant") break;
+				took = Date.now() - asked;
+				output.close();
 				break;
 			case "tool_execution_start": {
 				if (limit) break;
@@ -437,7 +590,13 @@ function start(job: Job, options: StreamOptions): Working {
 					} catch {
 						said = { key: "toolRunning" };
 					}
-					emit({ kind: "does", id: call.id, tool: tool.name, said });
+					emit({
+						kind: "does",
+						id: call.id,
+						tool: tool.name,
+						said,
+						input: shown(event.args),
+					});
 				}
 				break;
 			}
@@ -460,6 +619,12 @@ function start(job: Job, options: StreamOptions): Working {
 						id: event.toolCallId,
 						said: details?.said ?? failedTool,
 						wrong: event.isError,
+						output: shown(
+							(event.result.content as { type: string; text?: string }[])
+								.map(({ text }) => text ?? "")
+								.join("\n")
+								.trim(),
+						),
 					});
 				}
 				break;
@@ -467,7 +632,7 @@ function start(job: Job, options: StreamOptions): Working {
 			case "turn_end": {
 				if (event.message.role !== "assistant") break;
 				if (limit) {
-					outcome = { failure: "other", detail: limit };
+					outcome = { failure: tooLong ? "long" : "other", detail: limit };
 				} else if (event.message.stopReason === "aborted") {
 					outcome = stopped;
 				} else if (event.message.stopReason === "error") {
@@ -476,15 +641,46 @@ function start(job: Job, options: StreamOptions): Working {
 						key,
 						status,
 					);
+					retries =
+						failures < waits.length &&
+						(outcome.failure === "busy" ||
+							(/^(other|offline|cors)$/.test(outcome.failure) &&
+								(status === undefined
+									? went
+									: status === 200 || status >= 500)));
+					if (retries) emit({ kind: "again" });
+				} else {
+					went = true;
+					failures = 0;
+					// It was still thinking or writing, and nobody is there to go on.
+					if (
+						event.message.stopReason === "length" &&
+						!job.goesOn &&
+						!event.message.content.some(({ type }) => type === "toolCall")
+					)
+						outcome = { failure: "cut" };
 				}
 				const {
 					input,
 					output: wrote,
 					cacheRead,
 					cacheWrite,
+					reasoning,
 				} = event.message.usage;
 				if (input || wrote || cacheRead || cacheWrite)
-					emit({ kind: "used", read: input + cacheRead + cacheWrite, wrote });
+					emit({
+						kind: "used",
+						usage: {
+							read: input + cacheRead + cacheWrite,
+							wrote,
+							asks: 1,
+							ms: took,
+							...(cacheRead && { cached: cacheRead }),
+							...(cacheWrite && { stored: cacheWrite }),
+							...(reasoning && { thought: reasoning }),
+							...(first !== undefined && { first }),
+						},
+					});
 				break;
 			}
 		}
@@ -509,10 +705,25 @@ function start(job: Job, options: StreamOptions): Working {
 		cancelled.resolve(stopped);
 	};
 	signal.addEventListener("abort", abort, { once: true });
-	const run = agent.prompt(history).then(
-		() => outcome,
-		(error: unknown) => failed(error, key),
-	);
+	/** One break in a long piece of work must not be the end of all of it. */
+	const goAgain = async () => {
+		while (retries && !signal.aborted) {
+			retries = false;
+			await new Promise((resolve) =>
+				setTimeout(resolve, waits[failures++] ?? 0),
+			);
+			if (signal.aborted) break;
+			outcome = null;
+			// Without the answer that broke off.
+			agent.state.messages = agent.state.messages.slice(0, -1);
+			await agent.continue();
+		}
+		return outcome;
+	};
+	const run = agent
+		.prompt(history)
+		.then(goAgain)
+		.catch((error: unknown) => failed(error, key));
 	const done = Promise.race([run, cancelled.promise]).then((result) => {
 		closed = true;
 		signal.removeEventListener("abort", abort);
@@ -589,7 +800,8 @@ export async function probe(
 			signal,
 			onEvent() {},
 		},
-		options,
+		// Somebody waits for the answer, and can press it again.
+		{ waits: [], ...options },
 	).done;
 	return (
 		result ??

@@ -86,6 +86,61 @@ test.describe("beside the text", () => {
 		).toContain("改过");
 	});
 
+	test("one near the bottom comes up as it grows, but not while one writes in the text", async ({
+		page,
+	}) => {
+		await start(page);
+		const at = 9;
+		const scrolled = () =>
+			page.evaluate(
+				() => document.querySelector("[data-scroller]")?.scrollTop ?? -1,
+			);
+		await mark(page, at);
+		await page.keyboard.type("给几个版本");
+		await page.keyboard.press("ControlOrMeta+Enter");
+		await expect(open(page).locator(".fo-review-choice")).toHaveCount(3, DONE);
+		const tools = page.locator(".fo-format-toolbar");
+		await expect
+			.poll(async () => {
+				const card = await open(page).boundingBox();
+				const bar = await tools.boundingBox();
+				return card && bar ? Math.round(card.y + card.height - bar.y) : 999;
+			})
+			.toBeLessThanOrEqual(0);
+		await expect(block(page, at - 1)).toBeInViewport();
+
+		// More is said on it, but the caret is in the text.
+		await page.keyboard.type("为什么这样写？");
+		await page.keyboard.press("Enter");
+		await block(page, at - 3).click();
+		await page.waitForTimeout(400);
+		const before = await scrolled();
+		await page.waitForTimeout(3500);
+		expect(await scrolled()).toBe(before);
+	});
+
+	test("the numbers stay at their words when the panel opens", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 1500, height: 860 });
+		await start(page);
+		await mark(page, 1);
+		await page.keyboard.type("改短一点");
+		await page.keyboard.press("Enter");
+		/** From the left of its paragraph. */
+		const at = async () => {
+			const own = await number(page, 1).boundingBox();
+			const text = await block(page, 1).boundingBox();
+			if (!own || !text) throw new Error("Not there");
+			return { by: Math.round(own.x - text.x), left: Math.round(text.x) };
+		};
+		const before = await at();
+		await page.locator('[data-item="agentChat"]:visible').click();
+		await expect(page.locator(".fo-side")).toBeVisible();
+		await expect.poll(async () => (await at()).left).toBeLessThan(before.left);
+		await expect.poll(async () => (await at()).by).toBe(before.by);
+	});
+
 	test("goes on from what it did; the old one is not to be accepted", async ({
 		page,
 	}) => {
@@ -320,5 +375,27 @@ test.describe("on a phone", () => {
 		expect(inside.y + inside.height).toBeLessThanOrEqual(bar.y);
 		await page.locator(".fo-review-bar .fo-review-accept").tap();
 		await expect(open(page)).toHaveCount(0);
+	});
+
+	test("the card grows, and what it is about stays in sight", async ({
+		page,
+	}) => {
+		await start(page);
+		await mark(page, 2);
+		await page.keyboard.type("给几个版本");
+		await page.getByRole("button", { name: "现在改" }).tap();
+		const choices = open(page).locator(".fo-review-choice");
+		await expect(choices).toHaveCount(3, DONE);
+		// The reason they have in common is said once.
+		await expect(open(page).getByText("换几种说法")).toHaveCount(1);
+		const row = page.locator(".fo-review-row").first();
+		await expect(row).toBeVisible();
+		await expect
+			.poll(async () => {
+				const text = await row.boundingBox();
+				const card = await open(page).boundingBox();
+				return text && card ? Math.round(text.y + text.height - card.y) : 999;
+			})
+			.toBeLessThanOrEqual(0);
 	});
 });

@@ -108,7 +108,8 @@ test("whole and sectioned preview consume safe HTML for untrusted block values",
 	}
 });
 
-test("a 100,000-block document previews in sections", async ({ page }) => {
+test("a 100,000-block document previews in sections", async ({ page, browserName }) => {
+	test.skip(browserName !== "chromium", "the wheel gesture needs CDP");
 	test.setTimeout(480_000);
 	await openBench(page, 100_000);
 	await settle(page);

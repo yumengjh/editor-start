@@ -6,6 +6,8 @@ const baseURL = `http://127.0.0.1:${port}`;
 // The specs describe the editor's own look. E2E_SKIN=float-glass runs them in
 // the other one; float-glass.spec.ts and theme-switch.spec.ts choose themselves.
 const skin = process.env.E2E_SKIN ?? "default";
+// E2E_BROWSER=webkit runs them in the engine of Safari, as far as Playwright has it.
+const browser = process.env.E2E_BROWSER === "webkit" ? "webkit" : "chromium";
 
 export default defineConfig({
 	fullyParallel: true,
@@ -34,8 +36,10 @@ export default defineConfig({
 	},
 	projects: [
 		{
-			name: "chromium",
-			use: { ...devices["Desktop Chrome"] },
+			name: browser,
+			use: {
+				...devices[browser === "webkit" ? "Desktop Safari" : "Desktop Chrome"],
+			},
 		},
 	],
 });

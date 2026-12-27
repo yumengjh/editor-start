@@ -1,14 +1,19 @@
 import { blockIdOf } from "@yumg/yueditor/review";
+import { promptOf } from "../chat/words";
 import type { AgentEditor } from "../editor";
 import { partsOf } from "../places";
 import { foundPlaces } from "../state";
 import { textOf } from "../text";
 import type { DocBlock, Mark, Place } from "../types";
-import { listModels } from "./connect";
+import { lineOfRuns, parentOf, versionsOf as siblingsOf } from "./branches";
+import { fitting, limitsOf, tokensOf } from "./budget";
+import { chatsOf } from "./chats";
+import { listModels, shortModel } from "./connect";
 import {
 	askMessage,
 	changedSince,
 	documentMessage,
+	NOTE_LIMIT,
 	systemPrompt,
 } from "./context";
 import type { Failure } from "./fetch";
@@ -23,27 +28,52 @@ import type {
 	Working,
 } from "./host";
 import { append, type Entry, type Log, toMessages } from "./log";
+import { holding, toTell } from "./memory";
+import { createMind } from "./mind";
+import { ownTools } from "./own";
+import {
+	checkPrompt,
+	createGoal,
+	type Goal,
+	MOST_TURNS,
+	PLAN,
+	REPORT,
+	reportTool,
+	type Verdict,
+} from "./persist";
+import { cropPicture, makePicture, smaller } from "./pictures";
+import { addUsage, costOf, priceOf } from "./prices";
 import { Proposals } from "./proposals";
 import { createSchedule } from "./schedule";
+import { browserSettings, createSettings, type SettingStore } from "./settings";
 import { placesIn } from "./shown";
+import { createSpent, type Purpose } from "./spent";
+import { stickersOf } from "./stickers";
 import { makeTools } from "./tools";
-import type {
-	Command,
-	Connection,
-	KeyStore,
-	MarkRef,
-	Mention,
-	Run,
-	Step,
-	Talk,
-	Thinking,
+import {
+	AGAIN,
+	type Command,
+	type Connection,
+	type Doing,
+	type KeyStore,
+	type MarkRef,
+	type Mention,
+	type Price,
+	type Run,
+	type Step,
+	type Talk,
+	type Thinking,
+	type Usage,
 } from "./types";
+import { WebError } from "./web";
 
 /** Where conversations are kept. Without one they are only in memory. */
 export interface RunStore {
 	load(doc: string): Run[] | Promise<Run[]>;
 	/** Once for each, when it is over: it does not change any more. */
 	put(doc: string, run: Run): void | Promise<void>;
+	/** Without it nobody can remove a conversation. */
+	remove?(doc: string, runs: string[]): void | Promise<void>;
 }
 
 /** The marks, as far as a conversation has to do with them. */
@@ -74,6 +104,8 @@ export interface TalkOptions {
 	marks: Marks;
 	keys: KeyStore;
 	runs?: RunStore;
+	/** Default: in this browser. */
+	settings?: SettingStore;
 	commands?: Command[];
 	tools?(editor: AgentEditor): Tool[];
 	engine(): Promise<Engine>;
@@ -84,6 +116,9 @@ export interface TalkOptions {
 }
 
 type Ask = Parameters<Talk["send"]>[0];
+
+/** What was changed is shown when it was left alone for so long, in ms. */
+const SHOWN_AFTER = 1500;
 
 interface Active {
 	run: Run;
@@ -109,6 +144,17 @@ interface Active {
 	over: boolean;
 	/** When the current piece of thinking began. */
 	began: number;
+	/** So many steps are of answers that were complete. */
+	kept: number;
+	/** When a tool began, by its call. */
+	calls: Map<string, number>;
+	doing: Doing | null;
+	/** Until what it changed last is shown. */
+	showing?: ReturnType<typeof setTimeout>;
+	goal?: Goal;
+	connection?: Connection;
+	/** Null: nobody knows. */
+	price?: Price | null;
 }
 
 /** Characters of thinking that are kept of one run. */
@@ -141,6 +187,8 @@ const today = () => {
 	return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
 };
 
+type Crop = NonNullable<AgentEditor["cropImage"]>;
+
 function versionsOf(editor: AgentEditor): Versions | undefined {
 	if (!editor.hasVersions) return;
 	return {
@@ -172,6 +220,10 @@ export function createTalk(options: TalkOptions) {
 	const t = (key: string, vars?: Record<string, string | number>) =>
 		editor.t(`agent.${key}`, vars);
 	const listeners = new Set<(run?: string) => void>();
+	const settings = createSettings(
+		options.settings ?? browserSettings(),
+		!options.settings,
+	);
 	const schedule = createSchedule();
 	const active = new Map<string, Active>();
 	const asked = new Map<string, Ask>();
@@ -180,12 +232,21 @@ export function createTalk(options: TalkOptions) {
 	/** What was decided and the model was not told of. */
 	const untold = { accepted: new Set<string>(), rejected: new Set<string>() };
 
+	const spent = createSpent(settings, today);
 	const runs: Run[] = [];
+	/** By conversation, and there by the one it comes after: the open version. */
+	const versions = new Map<string, Map<string, string>>();
+	/** The open conversation as it is shown, until something is different. */
+	let line: readonly Run[] | null = null;
 	/** In the order they were done, so that what a model has read stays as it was. */
 	let logs = new Map<string, Log>();
 	let chat = newId();
 	/** The document as a conversation began with it. */
 	const begun = new Map<string, DocBlock[]>();
+	/** What was found outside in a conversation: addresses in it may be read. */
+	const found = new Map<string, string[]>();
+	/** Outside tools that may be used without being asked for, in a conversation. */
+	const allowed = new Set<string>();
 	let connections: Connection[] = [];
 	let { id: using, thinking = "some" } = chosen();
 	/** What was said before there was a connection. */
@@ -207,6 +268,7 @@ export function createTalk(options: TalkOptions) {
 	const tell = (run?: string) => {
 		if (ended) return;
 		if (run === undefined) {
+			line = null;
 			for (const listener of [...listeners]) listener();
 			return;
 		}
@@ -269,6 +331,29 @@ export function createTalk(options: TalkOptions) {
 		};
 	}
 
+	/* ------------------------------- versions ------------------------------ */
+
+	const runsOf = (id: string) => runs.filter((run) => run.chat === id);
+	const lineOf = (id: string) => lineOfRuns(runsOf(id), versions.get(id));
+	const isSide = ({ where }: Run) => where === "side";
+
+	function choose(run: Run) {
+		const own = versions.get(run.chat) ?? new Map<string, string>();
+		versions.set(run.chat, own);
+		own.set(parentOf(runsOf(run.chat), run.id) ?? "", run.id);
+	}
+	/** What is proposed in a version that is not open is not in the text. */
+	function setAside() {
+		const shown = new Set(
+			[...new Set(runs.map((run) => run.chat))]
+				.flatMap(lineOf)
+				.map(({ id }) => id),
+		);
+		proposals.setAside(
+			new Set(runs.flatMap(({ id }) => (shown.has(id) ? [] : id))),
+		);
+	}
+
 	/* --------------------------------- runs -------------------------------- */
 
 	const labelOf = ({ key, vars }: Said) => t(`step.${key}`, vars);
@@ -284,11 +369,21 @@ export function createTalk(options: TalkOptions) {
 			}
 		};
 		switch (event.kind) {
+			case "writes":
+				work.doing = { tool: event.tool, letters: event.letters };
+				break;
 			case "thinks": {
+				work.doing = null;
 				const step = open("thought");
+				const last = steps[steps.length - 1];
 				if (step?.kind === "thought") {
 					step.text += event.delta;
 					step.ms = Date.now() - work.began;
+				} else if (last?.kind === "thought") {
+					// Between the two it only saw to its plan, which has a place of its own.
+					work.began = Date.now() - last.ms;
+					last.done = false;
+					last.text += `\n\n${event.delta}`;
 				} else {
 					work.began = Date.now();
 					steps.push({
@@ -310,6 +405,7 @@ export function createTalk(options: TalkOptions) {
 				break;
 			}
 			case "says": {
+				work.doing = null;
 				const step = open("said");
 				if (step?.kind === "said") step.text += event.delta;
 				else steps.push({ kind: "said", text: event.delta, done: false });
@@ -321,12 +417,17 @@ export function createTalk(options: TalkOptions) {
 				break;
 			}
 			case "does":
+				work.doing = null;
+				work.calls.set(event.id, Date.now());
+				// The plan itself is there to be seen.
+				if (event.tool === PLAN) break;
 				steps.push({
 					kind: "did",
 					id: event.id,
 					tool: event.tool,
 					label: labelOf(event.said),
 					detail: event.said.detail,
+					input: event.input,
 					state: "doing",
 				});
 				break;
@@ -338,18 +439,40 @@ export function createTalk(options: TalkOptions) {
 				step.label = labelOf(event.said);
 				step.detail = event.said.detail;
 				step.state = event.wrong ? "failed" : "done";
+				step.output = event.output;
+				step.ms = Date.now() - (work.calls.get(event.id) ?? Date.now());
+				work.kept = steps.length;
 				break;
 			}
 			case "used":
-				run.usage = {
-					read: (run.usage?.read ?? 0) + event.read,
-					wrote: (run.usage?.wrote ?? 0) + event.wrote,
-				};
+				spend(work, event.usage, run.where === "card" ? "card" : "chat");
+				if (work.doing?.tool !== AGAIN) work.kept = steps.length;
 				break;
 			case "heard":
 				return;
+			case "again":
+				// What it had begun to say it says anew.
+				while (
+					steps.length > work.kept &&
+					steps[steps.length - 1].kind === "said"
+				)
+					steps.pop();
+				work.doing = { tool: AGAIN, letters: 0 };
+				break;
 		}
 		tell(run.id);
+	}
+
+	/** One run has one connection: all of it costs the same. */
+	function spend(
+		{ run, connection, price }: Active,
+		usage: Usage,
+		purpose: Purpose,
+	) {
+		// One by one: where long requests cost more, two short ones do not.
+		const used = price ? { ...usage, cost: costOf(usage, price) } : usage;
+		run.usage = addUsage(run.usage, used);
+		if (connection) spent.add({ connection, purpose, usage: used });
 	}
 
 	/** All that is left open is closed, and nothing more comes. */
@@ -359,6 +482,7 @@ export function createTalk(options: TalkOptions) {
 	) {
 		if (work.over) return;
 		work.over = true;
+		clearTimeout(work.showing);
 		const { run } = work;
 		active.delete(run.id);
 		for (const each of work.answers.values()) each.reject(new Error("over"));
@@ -373,9 +497,14 @@ export function createTalk(options: TalkOptions) {
 				left = Math.max(0, left - step.text.length);
 			}
 			if (step.kind === "thought" || step.kind === "said") step.done = true;
-			else if (step.kind === "did" && step.state === "doing")
+			else if (
+				(step.kind === "did" || step.kind === "checked") &&
+				step.state === "doing"
+			)
 				step.state = "failed";
 		}
+		work.doing = null;
+		run.ended = Date.now();
 		run.state = !result
 			? "done"
 			: result.failure === "stopped"
@@ -398,8 +527,23 @@ export function createTalk(options: TalkOptions) {
 		keep(run);
 		tell(run.id);
 		tell();
+		if (!ended) minding.moved(run.chat);
 		if (!result && !ended && work.leaves.size) marks.remove([...work.leaves]);
 	}
+
+	/** What the user said themselves. */
+	const saidBy = ({ ask, steps }: Run) => [
+		ask,
+		...steps.flatMap((step) =>
+			step.kind === "added"
+				? step.text
+				: step.kind === "asked"
+					? (step.answer ?? "")
+					: [],
+		),
+	];
+	const saidIn = (id: string) =>
+		runs.filter((each) => each.chat === id).flatMap(saidBy);
 
 	const keep = (run: Run) => {
 		logs.set(run.chat, append(logs.get(run.chat) ?? [], entryOf(run)));
@@ -429,6 +573,7 @@ export function createTalk(options: TalkOptions) {
 			state: "running",
 			changes: [],
 			model: work.run.model,
+			parent: isSide(work.run) ? work.run.id : work.run.parent,
 		};
 		runs.push(run);
 		// First as one that is at work: when that is over, there is news.
@@ -472,9 +617,20 @@ export function createTalk(options: TalkOptions) {
 			),
 		]);
 
+	/** What is told of the user each time. */
+	function remembered() {
+		const all = holding(settings.memories(), { today: today(), doc });
+		const { told, left } = toTell(all);
+		const summary = settings.get("summary", "memory");
+		return { told, left, ...(left && summary && { summary }) };
+	}
+
 	async function carryOut(work: Active, ask: Ask, signal: AbortSignal) {
 		const { run, at, handles } = work;
 		const connection = current();
+		const waits = settings.ready();
+		if (waits) await waits;
+		if (work.over) return;
 		const along = marksOf(at === undefined ? ask.marks : [at]);
 		if (handles) work.places = along.flatMap(({ places }) => places);
 		const readOnly = editor.isReadOnly();
@@ -485,6 +641,7 @@ export function createTalk(options: TalkOptions) {
 			once: true,
 		});
 		if (!connection) return finish(work, { failure: "key" });
+		work.connection = connection;
 
 		const now = editor.getBlocks();
 		const focus = [
@@ -520,7 +677,45 @@ export function createTalk(options: TalkOptions) {
 		]
 			.filter(Boolean)
 			.join("\n");
-		const messages = toMessages(logs.get(run.chat) ?? []);
+		const painter = readOnly ? null : painting();
+		const { search, reads, remembers } = settings.options();
+		const system = systemPrompt({
+			language: editor.locale,
+			readOnly,
+			today: today(),
+			guide: settings.guide(),
+			memories: remembers ? remembered() : undefined,
+			skills: settings.skills().filter(({ auto }) => auto),
+			web: search !== "off" || reads,
+			paints: Boolean(painter),
+			sees: seesPictures(connection),
+			persists: Boolean(run.persists) && !readOnly,
+		});
+		const { context, maxTokens = 0 } = limitsOf(connection);
+		// Half of it is for what comes while it works, and for the answer.
+		const room = Math.max(
+			context / 5,
+			context / 2 - maxTokens / 2 - tokensOf(system),
+		);
+		const whole = documentMessage(first, { focus });
+		const before = new Set(lineOf(run.chat).map(({ id }) => id));
+		/** Of it, as much as there is room for. */
+		const share = (room * 0.7) / Math.max(1, tokensOf(whole));
+		const text =
+			tokensOf(whole) > room * 0.7
+				? documentMessage(first, {
+						focus,
+						limit: Math.min(
+							NOTE_LIMIT,
+							Math.max(1500, Math.floor(whole.length * share)),
+						),
+					})
+				: whole;
+		const { messages, left } = fitting(
+			// Only what is said in this version of it.
+			toMessages((logs.get(run.chat) ?? []).filter(({ id }) => before.has(id))),
+			room - tokensOf(text),
+		);
 		messages.push({
 			role: "user",
 			content: askMessage({
@@ -548,7 +743,7 @@ export function createTalk(options: TalkOptions) {
 		untold.rejected.clear();
 		messages[0] = {
 			...messages[0],
-			content: `${documentMessage(first, { focus })}\n\n${messages[0].content}`,
+			content: `${text}${left ? `\n\n[${t("model.left", { count: left })}]` : ""}\n\n${messages[0].content}`,
 		};
 
 		const tools = makeTools({
@@ -617,17 +812,55 @@ export function createTalk(options: TalkOptions) {
 					at === undefined ? about.marks : [...new Set([...about.marks, at])];
 				proposals.propose(
 					run.id,
-					connection.model,
+					shortModel(connection.model),
 					next,
 					{ ...about, marks: all },
 					at !== undefined,
 				);
 				hold();
+				// At a mark one waits for the one place, and it may try a few versions.
+				// Here one wants to see how it goes on, also while it reads and thinks.
+				if (at !== undefined) return;
+				clearTimeout(work.showing);
+				work.showing = setTimeout(() => {
+					if (!work.over) proposals.settle(run.id);
+				}, SHOWN_AFTER);
 			},
 			ask: (text, choices, many) =>
 				question(work, { text, options: choices, ...(many && { many }) }),
 			versions: versionsOf(editor),
 			sees: seesPictures(connection),
+			stickers: stickersOf(editor),
+			...(editor.cropImage && {
+				crop: (src, cut, signal) =>
+					cropPicture(
+						(src, cut) => (editor.cropImage as Crop)(src, cut),
+						src,
+						cut,
+						signal,
+					),
+			}),
+			...(painter && {
+				async paint(what, signal) {
+					try {
+						const made = await makePicture(painter, what, signal);
+						// What a picture costs is told by nobody.
+						spent.add({
+							connection: painter,
+							purpose: "pictures",
+							usage: { read: 0, wrote: 0, asks: 1 },
+						});
+						return "url" in made ? made : await smaller(made);
+					} catch (error) {
+						signal.throwIfAborted();
+						if (!(error instanceof WebError)) throw error;
+						return `The picture was not made (${error.failure}). ${t(
+							`chat.fail.${error.failure}`,
+							{ service: error.by, model: painter.model },
+						)}`;
+					}
+				},
+			}),
 			today,
 			async askFor(text, blocks) {
 				const yes = t("chat.allow");
@@ -650,33 +883,206 @@ export function createTalk(options: TalkOptions) {
 				}
 				return { answer, allowed };
 			},
-		})
-			.filter(({ name }) => !readOnly || !WRITES.has(name))
-			.map((tool) => told(work, tool));
+		}).filter(({ name }) => !readOnly || !WRITES.has(name));
 
 		let engine: Engine;
 		try {
-			engine = await options.engine();
+			[engine, work.price] = await Promise.all([
+				options.engine(),
+				priceOf(connection),
+			]);
 		} catch {
 			return finish(work, { failure: "offline" });
 		}
 		if (work.over) return;
+		if (run.persists)
+			work.goal = createGoal({
+				writes: CHANGES,
+				reads: SEES,
+				onPlan(tasks) {
+					const step = run.steps.find((each) => each.kind === "plan");
+					if (step?.kind === "plan") step.tasks = tasks;
+					else run.steps.push({ kind: "plan", tasks });
+					tell(run.id);
+				},
+				check: (round) =>
+					compare(work, engine, tools, {
+						round,
+						system: checkPrompt(editor.locale),
+						// Without what the other one says of itself: it is to be seen.
+						asked: [...lineOf(run.chat).filter(isSide).flatMap(saidBy)]
+							.filter(Boolean)
+							.join("\n\n"),
+						guide: settings.guide(),
+						limit: Math.floor(room),
+						signal,
+					}),
+				onChecked(round, verdict) {
+					const step = run.steps.find(
+						(each) => each.kind === "checked" && each.round === round,
+					);
+					if (step?.kind !== "checked") return;
+					step.gaps = verdict?.gaps ?? [];
+					step.state = !verdict
+						? "failed"
+						: verdict.met
+							? "met"
+							: verdict.gaps.length
+								? "open"
+								: "failed";
+					tell(run.id);
+				},
+			});
 		const working = engine.work({
 			connection,
 			thinking,
-			system: systemPrompt({
-				language: editor.locale,
-				readOnly,
-				today: today(),
-			}),
+			system,
 			messages,
-			tools: [...tools, ...(options.tools?.(editor) ?? [])],
+			turns: run.persists ? MOST_TURNS : undefined,
+			goesOn: work.goal && (() => work.goal?.goesOn() ?? Promise.resolve(null)),
+			tools: [
+				...tools.map((tool) => told(work, tool)),
+				...(work.goal ? [work.goal.tool] : []),
+				...ownTools({
+					settings,
+					connection,
+					doc,
+					today,
+					said: () => saidIn(run.chat),
+					sources: () => [
+						...saidIn(run.chat),
+						JSON.stringify(editor.getBlocks()),
+						...(found.get(run.chat) ?? []),
+					],
+					found(words) {
+						found.set(run.chat, [...(found.get(run.chat) ?? []), words]);
+					},
+					async agrees(what, { why = "", name = "" }, quotes) {
+						const yes = t("chat.agree");
+						const answer = await question(work, {
+							text: [t(`chat.agrees.${what}`, { name }), why]
+								.filter(Boolean)
+								.join("\n"),
+							options: [yes, t("chat.agreeNo")],
+							quotes,
+						});
+						return answer === yes;
+					},
+					async may(server, name, args) {
+						const key = JSON.stringify([run.chat, server.id, name]);
+						if (server.asks === "never") return true;
+						if (server.asks === "first" && allowed.has(key)) return true;
+						const once = t("chat.sendOnce");
+						const always = t("chat.sendChat");
+						const answer = await question(work, {
+							text: t("chat.sendAsk", { name: server.name, tool: name }),
+							options: [
+								once,
+								...(server.asks === "first" ? [always] : []),
+								t("chat.sendNo"),
+							],
+							// All of it: something could be hidden at the end.
+							quotes: Object.entries(args).map(
+								([field, value]) =>
+									`${field}: ${typeof value === "string" ? value : JSON.stringify(value)}`,
+							),
+						});
+						if (answer === always) allowed.add(key);
+						return answer === once || answer === always;
+					},
+				}).map((tool) => told(work, tool)),
+				...(options.tools?.(editor) ?? []),
+			],
 			signal,
 			onEvent: (event) => onEvent(work, event),
 		});
 		work.working = working;
 		for (const text of work.early) working.add(text);
 		finish(work, await working.done);
+	}
+
+	/** Somebody who has not seen the work looks at what came of it. */
+	async function compare(
+		work: Active,
+		engine: Engine,
+		tools: readonly Tool[],
+		{
+			round,
+			system,
+			asked,
+			guide,
+			limit,
+			signal,
+		}: {
+			round: number;
+			system: string;
+			asked: string;
+			guide: string;
+			limit: number;
+			signal: AbortSignal;
+		},
+	): Promise<Verdict | null> {
+		const { run, connection } = work;
+		if (!connection || work.over) return null;
+		run.steps.push({ kind: "checked", round, state: "doing", gaps: [] });
+		tell(run.id);
+		const changes = proposals
+			.all()
+			.filter((each) => each.run === run.id)
+			.map(({ change }) => {
+				const [was, is] = [change.before, change.after].map((block) =>
+					block ? short(textOf(block).trim(), 1200) : "",
+				);
+				return `[${blockIdOf(change)}]\nbefore: ${was || "(nothing)"}\nnow: ${is || "(removed)"}`;
+			})
+			.join("\n\n");
+		let verdict: Verdict | null = null;
+		const enough = new AbortController();
+		const stop = () => enough.abort();
+		signal.addEventListener("abort", stop, { once: true });
+		try {
+			await engine.work({
+				connection,
+				thinking,
+				system,
+				messages: [
+					{
+						role: "user",
+						content: [
+							`What the user asked for:\n<<<\n${asked}\n>>>`,
+							guide.trim() &&
+								`What they want kept to in all notes:\n<<<\n${guide.trim()}\n>>>`,
+							changes && `What was changed:\n${short(changes, 24_000)}`,
+							`What was answered:\n<<<\n${answerOf(run)}\n>>>`,
+							`The note as it stands now:\n${documentMessage(proposals.blocks(), { limit: Math.max(1500, Math.min(NOTE_LIMIT, limit)) })}`,
+						]
+							.filter(Boolean)
+							.join("\n\n"),
+					},
+				],
+				tools: [
+					...tools.filter(({ name }) => LOOKS.has(name)),
+					reportTool((found) => {
+						verdict = found;
+					}),
+				],
+				turns: 12,
+				signal: enough.signal,
+				onEvent(event) {
+					if (event.kind === "used") spend(work, event.usage, "check");
+					// It called something else along with its report. All was said.
+					else if (verdict && event.kind !== "did") stop();
+					else if (event.kind === "does" && event.tool !== REPORT) {
+						work.doing = { tool: event.tool, letters: 0 };
+						tell(run.id);
+					}
+				},
+			}).done;
+		} finally {
+			signal.removeEventListener("abort", stop);
+			work.doing = null;
+		}
+		return work.over ? null : verdict;
 	}
 
 	const question = (
@@ -700,6 +1106,7 @@ export function createTalk(options: TalkOptions) {
 		...tool,
 		async run(args, signal) {
 			const result = await tool.run(args, signal);
+			if (!result.wrong) work.goal?.did(tool.name);
 			if (!work.news.length) return result;
 			const news = work.news.splice(0).join("\n");
 			return { ...result, text: `${result.text}\n\n[${news}]` };
@@ -710,6 +1117,14 @@ export function createTalk(options: TalkOptions) {
 		const { at } = ask;
 		const along = marksOf(at === undefined ? ask.marks : [at]);
 		if (at !== undefined && !along.length) return;
+		const own = runsOf(chat);
+		const instead =
+			at === undefined && own.some(({ id }) => id === ask.instead)
+				? ask.instead
+				: undefined;
+		// What comes after it is of another version then.
+		if (instead) stop();
+		const side = lineOf(chat).filter(isSide);
 		const run: Run = {
 			id: newId(),
 			chat,
@@ -721,8 +1136,17 @@ export function createTalk(options: TalkOptions) {
 			state: "waiting",
 			changes: [],
 			model: current()?.model ?? "",
+			parent: instead
+				? parentOf(own, instead)
+				: (side[side.length - 1]?.id ?? null),
+			...(ask.persists && at === undefined && { persists: true }),
 		};
 		runs.push(run);
+		if (at === undefined) {
+			choose(run);
+			if (instead) setAside();
+			proposals.follow(settings.options().follows);
+		}
 		asked.set(run.id, ask);
 		const work: Active = {
 			run,
@@ -737,6 +1161,9 @@ export function createTalk(options: TalkOptions) {
 			answers: new Map(),
 			over: false,
 			began: 0,
+			calls: new Map(),
+			kept: 0,
+			doing: null,
 		};
 		active.set(run.id, work);
 		hold();
@@ -769,6 +1196,15 @@ export function createTalk(options: TalkOptions) {
 		}
 	});
 
+	/** What was asked for, also after the page was closed meanwhile. */
+	const askOf = (run: Run): Ask =>
+		asked.get(run.id) ?? {
+			text: run.ask,
+			prompt: promptOf(talk.commands(run.where), run.ask),
+			marks: run.marks.map((mark) => mark.id),
+			persists: run.persists,
+		};
+
 	const at = (mark: string) =>
 		runs.filter(
 			({ where, marks: [first] }) => where === "card" && first?.id === mark,
@@ -796,8 +1232,43 @@ export function createTalk(options: TalkOptions) {
 
 	/* ------------------------------ connections ----------------------------- */
 
+	const talking = () => connections.filter(({ use }) => !use);
+	const thinkers = () => connections.filter(({ use }) => use !== "pictures");
+	const painting = () =>
+		connections.find(({ use }) => use === "pictures") ?? null;
 	const current = () =>
-		connections.find(({ id }) => id === using) ?? connections[0] ?? null;
+		talking().find(({ id }) => id === using) ?? talking()[0] ?? null;
+
+	const minding = createMind({
+		settings,
+		engine: options.engine,
+		// One that is gone, or on another device: then as in the conversation.
+		connection: () =>
+			thinkers().find(({ id }) => id === settings.options().mind) ?? current(),
+		doc,
+		today,
+		chats() {
+			const busy = new Set([...active.values()].map(({ run }) => run.chat));
+			const all = new Map<string, { at: number; text: string }[]>();
+			for (const run of runs) {
+				if (busy.has(run.chat)) continue;
+				const said = all.get(run.chat) ?? [];
+				all.set(run.chat, said);
+				for (const text of saidBy(run))
+					if (text) said.push({ at: run.at, text });
+			}
+			return [...all].map(([chat, said]) => ({ chat, said }));
+		},
+		tell: () => tell(),
+		async spend(connection, usage) {
+			const price = await priceOf(connection);
+			spent.add({
+				connection,
+				purpose: "memory",
+				usage: price ? { ...usage, cost: costOf(usage, price) } : usage,
+			});
+		},
+	});
 
 	const remember = () => {
 		try {
@@ -841,10 +1312,14 @@ export function createTalk(options: TalkOptions) {
 		const last = runs[runs.length - 1];
 		if (last && !runs.some((run) => run.chat === chat)) chat = last.chat;
 		tell();
+		minding.catchUp();
 	}
 
 	const talk: Talk = {
-		runs: () => runs.filter((run) => run.chat === chat),
+		runs() {
+			line ??= lineOf(chat);
+			return line;
+		},
 		subscribe(listener) {
 			listeners.add(listener);
 			return () => {
@@ -859,8 +1334,10 @@ export function createTalk(options: TalkOptions) {
 				return tell();
 			}
 			const work = ask.at === undefined ? running() : workAt(ask.at);
-			// To work through marks is something of its own, and comes after that.
-			if (!work || (!text && ask.at === undefined)) return begin(ask);
+			// To work through marks is something of its own, and comes after that; what
+			// is said instead of something else ends it.
+			if (!work || ask.instead || (!text && ask.at === undefined))
+				return begin(ask);
 			if (!text) return;
 			// The marks it was given stay the only ones: this is about the same work.
 			const said = ask.prompt ?? (text || t("model.handled"));
@@ -878,14 +1355,93 @@ export function createTalk(options: TalkOptions) {
 			const [first] = run?.marks ?? [];
 			const beside = run?.where === "card" ? first?.id : undefined;
 			if (!run || (beside === undefined ? running() : workAt(beside))) return;
-			begin(
-				asked.get(id) ?? {
-					text: run.ask,
-					at: beside,
-					marks: run.marks.map((mark) => mark.id),
-				},
-			);
+			begin({ ...askOf(run), at: beside, instead: id });
 		},
+		another(id) {
+			const run = runs.find((each) => each.id === id);
+			const [first] = run?.marks ?? [];
+			const beside = run?.where === "card" ? first?.id : undefined;
+			if (!run || (beside === undefined ? running() : workAt(beside))) return;
+			if (beside === undefined) return begin({ ...askOf(run), instead: id });
+			// What it answered before is in what it is told of the conversation.
+			begin({
+				text: t("chat.another"),
+				prompt: t("model.another"),
+				at: beside,
+				mentions: asked.get(id)?.mentions,
+			});
+		},
+		goOn(id) {
+			const run = runs.find((each) => each.id === id);
+			const [first] = run?.marks ?? [];
+			const beside = run?.where === "card" ? first?.id : undefined;
+			if (!run || (beside === undefined ? running() : workAt(beside))) return;
+			begin({
+				text: t("chat.goOn"),
+				prompt: t("model.goOn"),
+				at: beside,
+				marks: run.marks.map((mark) => mark.id),
+				mentions: asked.get(id)?.mentions,
+				persists: run.persists,
+			});
+		},
+		version(id) {
+			const all = siblingsOf(runsOf(chat), id);
+			return { at: Math.max(0, all.indexOf(id)), of: Math.max(1, all.length) };
+		},
+		turn(id, by) {
+			const own = runsOf(chat);
+			const all = siblingsOf(own, id);
+			const next = own.find((run) => run.id === all[all.indexOf(id) + by]);
+			// What is at work is of the version that is open.
+			if (!next || running()) return;
+			choose(next);
+			setAside();
+			tell();
+		},
+		fork(id) {
+			const all = lineOf(chat).filter(isSide);
+			const end = all.findIndex((run) => run.id === id);
+			if (end < 0) return;
+			stopAll();
+			minding.over(chat);
+			const from = chat;
+			const next = newId();
+			let parent: string | null = null;
+			const names = new Map<string, string>();
+			for (const run of all.slice(0, end + 1)) {
+				const copy: Run = {
+					...structuredClone(run),
+					id: newId(),
+					chat: next,
+					parent,
+					// They are decided on where they were proposed.
+					changes: [],
+				};
+				names.set(run.id, copy.id);
+				parent = copy.id;
+				runs.push(copy);
+				if (!ended) void options.runs?.put(doc, copy);
+			}
+			runs.sort((a, b) => a.at - b.at);
+			logs.set(
+				next,
+				(logs.get(from) ?? []).reduce<Log>((log, entry) => {
+					const own = names.get(entry.id);
+					return own ? append(log, { ...entry, id: own }) : log;
+				}, []),
+			);
+			const start = begun.get(from);
+			if (start) begun.set(next, start);
+			const words = found.get(from);
+			if (words) found.set(next, [...words]);
+			// What was learned from them was learned.
+			const learned = settings.get("learned", from);
+			if (learned) void settings.set("learned", next, learned);
+			chat = next;
+			tell();
+		},
+		doing: (id) => active.get(id)?.doing ?? null,
 		answer(id, step, text) {
 			const work = active.get(id);
 			const waiting = work?.answers.get(step);
@@ -943,15 +1499,23 @@ export function createTalk(options: TalkOptions) {
 			const places = editor.getRange()?.places;
 			proposals.insert(
 				newId(),
-				current()?.model ?? "",
+				shortModel(current()?.model ?? ""),
 				markdown,
 				places?.[places.length - 1]?.block ?? null,
 			);
 			tell();
 		},
 
-		connections: () => connections,
+		connections: talking,
 		connection: current,
+		painter: painting,
+		doc,
+		settings,
+		mind: minding.mind,
+		minds: thinkers,
+		async outside(address) {
+			return (await import("./mcp")).listTools(address);
+		},
 		use(id) {
 			using = id;
 			remember();
@@ -964,16 +1528,21 @@ export function createTalk(options: TalkOptions) {
 		},
 		models: (draft) => listModels(draft),
 		async connect(draft) {
-			let result: Awaited<ReturnType<Engine["probe"]>>;
-			try {
-				result = await (await options.engine()).probe(draft);
-			} catch {
-				return "offline";
+			if (draft.use !== "pictures") {
+				let result: Awaited<ReturnType<Engine["probe"]>>;
+				try {
+					result = await (await options.engine()).probe(draft);
+				} catch {
+					return "offline";
+				}
+				if (result) return result.failure;
+				if (ended) return null;
+				if (!draft.use) {
+					using = draft.id;
+					remember();
+				}
 			}
-			if (result) return result.failure;
-			if (ended) return null;
-			using = draft.id;
-			remember();
+			if (draft.use === "memory") void settings.setOptions({ mind: draft.id });
 			const rest = connections.some(({ id }) => id === draft.id)
 				? connections.map((each) => (each.id === draft.id ? draft : each))
 				: [...connections, draft];
@@ -989,34 +1558,65 @@ export function createTalk(options: TalkOptions) {
 		},
 
 		chat: () => chat,
-		chats() {
-			const first = new Map<string, Run>();
-			const last = new Map<string, number>();
-			for (const run of runs) {
-				if (!first.has(run.chat)) first.set(run.chat, run);
-				last.set(run.chat, run.at);
-			}
-			return [...first]
-				.map(([id, run]) => ({
-					id,
-					title: short(run.ask || run.marks[0]?.quote || "", 60),
-					at: last.get(id) ?? run.at,
-				}))
-				.sort((a, b) => b.at - a.at);
+		chats: (words = "") => chatsOf(runs, words),
+		canRemove: !options.runs || Boolean(options.runs.remove),
+		removeChat(id) {
+			for (const { run } of [...active.values()])
+				if (run.chat === id) stop(run.id);
+			const gone = runs.filter((run) => run.chat === id);
+			const log = logs.get(id);
+			const drop = new Set(gone);
+			runs.splice(0, runs.length, ...runs.filter((run) => !drop.has(run)));
+			logs.delete(id);
+			// Nothing is learned from it any more.
+			if (chat === id) chat = newId();
+			if (gone.length)
+				void options.runs?.remove?.(
+					doc,
+					gone.map((run) => run.id),
+				);
+			tell();
+			return () => {
+				if (ended || !gone.length) return;
+				runs.push(...gone.splice(0));
+				runs.sort((a, b) => a.at - b.at);
+				if (log) logs.set(id, log);
+				for (const run of drop) void options.runs?.put(doc, run);
+				tell();
+			};
 		},
 		newChat() {
 			stopAll();
+			minding.over(chat);
 			chat = newId();
 			tell();
 		},
 		openChat(id) {
 			if (id === chat) return;
 			stopAll();
+			minding.over(chat);
 			chat = id;
 			tell();
 		},
 		commands(where) {
-			const all = [...builtIn(t), ...(options.commands ?? [])];
+			const known = [...builtIn(t), ...(options.commands ?? [])];
+			/** What does something at once keeps its name. */
+			const fixed = new Set(
+				known.flatMap(({ name, prompt }) => (prompt ? [] : name)),
+			);
+			const skills = settings
+				.skills()
+				.filter(({ name }) => !fixed.has(name))
+				.map(
+					({ name, description }): Command => ({
+						name,
+						hint: description,
+						prompt: `Use the skill \`${name}\` for this: load it with use_skill first, then do as it says.`,
+					}),
+				);
+			// Else the one that the user brought counts.
+			const own = new Set(skills.map(({ name }) => name));
+			const all = [...known.filter(({ name }) => !own.has(name)), ...skills];
 			return all.filter((command) => !command.in || command.in === where);
 		},
 		mentions() {
@@ -1047,6 +1647,10 @@ export function createTalk(options: TalkOptions) {
 		},
 	};
 
+	const unlisten = settings.subscribe(() => {
+		if (!settings.options().follows) proposals.follow(false);
+		tell();
+	});
 	read();
 	const stored = options.runs?.load(doc);
 	if (Array.isArray(stored)) takeRuns(stored);
@@ -1068,6 +1672,10 @@ export function createTalk(options: TalkOptions) {
 			ended = true;
 			cancelAnimationFrame(frame);
 			listeners.clear();
+			unlisten();
+			minding.end();
+			spent.end();
+			settings.end();
 			proposals.end();
 		},
 	};
@@ -1078,9 +1686,13 @@ const stopped = { failure: "stopped" } as const;
 const WRITES = new Set([
 	"edit_note",
 	"update_blocks",
+	"format_blocks",
 	"append_to_note",
 	"replace_note",
 	"add_file",
+	"crop_picture",
+	"add_sticker",
+	"make_picture",
 	"add_todos",
 	"update_todos",
 	"delete_todos",
@@ -1089,6 +1701,32 @@ const WRITES = new Set([
 	"restore_version",
 	"list_changes",
 	"withdraw_changes",
+]);
+
+/** After these the note is another one, and is to be read again. */
+const CHANGES = new Set([
+	"edit_note",
+	"update_blocks",
+	"format_blocks",
+	"append_to_note",
+	"replace_note",
+	"add_file",
+	"crop_picture",
+	"add_sticker",
+	"make_picture",
+	"add_todos",
+	"update_todos",
+	"delete_todos",
+]);
+const SEES = new Set(["read_note"]);
+/** What somebody has who only looks at it. */
+const LOOKS = new Set([
+	"read_note",
+	"search_note",
+	"count_note",
+	"get_outline",
+	"list_todos",
+	"list_marks",
 ]);
 
 const isHeading = (block: DocBlock) => block.type === "heading";
@@ -1129,6 +1767,7 @@ function builtIn(t: Text): Command[] {
 		say("explain", { in: "card" }),
 		say("check", { in: "side" }),
 		say("summary", { in: "side" }),
+		say("persist", { in: "side", persists: true }),
 		act("handle", {
 			run: (talk) =>
 				talk.send({ text: "", marks: talk.marks().map(({ id }) => id) }),
@@ -1137,6 +1776,7 @@ function builtIn(t: Text): Command[] {
 		act("model", { opens: "model" }),
 		act("new", { run: (talk) => talk.newChat() }),
 		act("history", { opens: "history" }),
+		act("settings", { opens: "settings" }),
 		act("stop", { run: (talk) => talk.stop() }),
 	];
 }

@@ -142,6 +142,8 @@ export function createEditorCore(
 		blocksOf: (set: string) =>
 			(sets.find(({ id }) => id === set)?.changes ?? []).map(blockIdOf),
 		shown: () => sets.flatMap(({ changes }) => changes.map(blockIdOf)),
+		groups: () =>
+			sets.flatMap(({ changes }) => changes.map(({ group }) => group)),
 		words: () =>
 			sets.flatMap(({ changes }) =>
 				changes.map(

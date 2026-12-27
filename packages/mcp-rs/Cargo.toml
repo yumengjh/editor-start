@@ -5,7 +5,7 @@ edition = "2021"
 rust-version = "1.88"
 description = "Lets AI agents read documents of Yueditor over MCP, with permissions for every key, also where they are end-to-end encrypted. Embedded in a Rust backend beside yueditor-server."
 license = "MIT"
-include = ["src", "js/core.js", "js/todos.js", "js/tools.json", "README.md"]
+include = ["src", "js/core.js", "js/todos.js", "js/tools.json", "js/context-tools.json", "README.md"]
 
 [dependencies]
 # Only for its feature: the ciphers of aes-gcm wipe their keys from memory as well.
@@ -17,6 +17,8 @@ flate2 = "1"
 getrandom = { version = "0.4", features = ["std"] }
 hkdf = "0.12"
 hmac = "0.12"
+# To cut pictures: only what cameras and editors write, all of it in Rust.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 rmcp = { version = "3.17", default-features = false, features = ["server", "macros", "transport-streamable-http-server"] }
 rquickjs = "0.15"
 serde = { version = "1", features = ["derive"] }

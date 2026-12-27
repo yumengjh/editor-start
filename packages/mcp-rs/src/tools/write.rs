@@ -23,6 +23,7 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
     // Its words have to be there as they were read: it does without the `rev`.
     let edits = changing("edit_{document}", &["id"]);
     let updates = changing("update_blocks", &["id", "rev"]);
+    let looks = changing("format_blocks", &["id", "rev"]);
     let offers = changing("offer_versions", &["id", "rev"]).and("`get_requests` says which one was `accepted`.");
     let replaces = changing("replace_{document}", &["id", "rev"]);
     let (appends, adds) = (adding("append_to_{document}"), adding("add_file"));
@@ -50,6 +51,10 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
                 updates.schema,
                 update,
             ),
+        ),
+        writing(
+            false,
+            tool(names, Action::BlocksEdit, "format_blocks", "Change how blocks look", &looks.about, looks.schema, format),
         ),
         writing(
             false,
@@ -205,6 +210,17 @@ fn update(view: &View<'_>, args: &Args) -> Told<Answer> {
         })
     })?;
     // Only new blocks at the end change nothing that is there.
+    Ok(answer(view.change(&doc, &wish(args, Action::BlocksEdit, edits))?))
+}
+
+/// How blocks look: the script knows what each of them has.
+fn format(view: &View<'_>, args: &Args) -> Told<Answer> {
+    let doc = the(view, args)?;
+    let edits = edits(args, &|edit| {
+        let mut look = edit.clone();
+        look.retain(|name, _| !["blocks", "why", "together"].contains(&name.as_str()));
+        Ok(json!({ "do": "look", "look": edit.get("blocks"), "as": look }))
+    })?;
     Ok(answer(view.change(&doc, &wish(args, Action::BlocksEdit, edits))?))
 }
 

@@ -230,6 +230,8 @@ function connectViewport(
 
 	function sync(): void {
 		const layout = readLayout();
+		if (range && sameRange(range, layout.renderedRange))
+			list.style.minHeight = "";
 		const model = modelFor(layout);
 		const { top, listTop, portTop, height } = viewport();
 		if (didScroll) {
@@ -281,6 +283,9 @@ function connectViewport(
 		const alignedRow = alignment && rows.get(alignment.key);
 		if (!range || !sameRange(next, range)) {
 			range = next;
+			// After a far jump every row is taken out before the first new one is
+			// in. Safari lays out in between and moves an emptied page to its top.
+			list.style.minHeight = `${list.offsetHeight}px`;
 			setRange(next);
 		} else if (
 			alignment &&

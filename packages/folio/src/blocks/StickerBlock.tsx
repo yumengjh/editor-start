@@ -269,6 +269,8 @@ function StickerImpl({ block, readOnly }: BlockViewProps<StickerProps>) {
 						marginTop: `${sticker.y * 100}%`,
 					}),
 					transform: transform || undefined,
+					// For what stands on it and is to be read upright.
+					...(shown.rotate && { "--fo-upright": `${-shown.rotate}deg` }),
 				}}
 			>
 				<div

@@ -48,12 +48,14 @@ const a = 1;
 Text.
 `;
 
+/** With ids that are always the same: they decide where the sections are cut. */
 function paragraphs(count: number): Block[] {
-	return Array.from({ length: count }, (_, i) =>
-		createBlock(i % 7 === 0 ? "heading" : "paragraph", { level: 2 }, [
+	return Array.from({ length: count }, (_, i) => ({
+		...createBlock(i % 7 === 0 ? "heading" : "paragraph", { level: 2 }, [
 			{ text: `block ${i}` },
 		]),
-	);
+		id: `block-${i}`,
+	}));
 }
 
 describe("html sections", () => {
@@ -145,7 +147,10 @@ describe("html sections", () => {
 		const cache = new HtmlSections();
 		const before = cache.build(blocks).sections;
 		const inserted = [...blocks];
-		inserted.splice(1_000, 0, createBlock("paragraph", {}, [{ text: "new" }]));
+		inserted.splice(1_000, 0, {
+			...createBlock("paragraph", {}, [{ text: "new" }]),
+			id: "new",
+		});
 		const after = cache.build(inserted).sections;
 		const kept = after.filter((section) => before.includes(section)).length;
 		expect(kept).toBeGreaterThanOrEqual(before.length - 3);

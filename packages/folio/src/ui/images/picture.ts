@@ -4,10 +4,16 @@ import { animated, encode } from "../fileData";
 import { type Area, type Bounds, type Pose, posed, poseMatrix } from "./crop";
 import { extensionOf, fetchPicture } from "./save";
 
-/** `fixed`: moving or drawn from shapes, which a canvas would take from it. */
+/**
+ * `fixed`: moving or drawn from shapes, which a canvas would take from it.
+ * `cut`: what was asked for cannot be cut from it, and why.
+ */
 export class PictureError extends Error {
-	constructor(readonly reason: "fixed" | "unreadable") {
-		super(`Folio: the picture is ${reason}`);
+	constructor(
+		readonly reason: "fixed" | "unreadable" | "cut",
+		message = `Folio: the picture is ${reason}`,
+	) {
+		super(message);
 	}
 }
 

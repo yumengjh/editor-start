@@ -97,6 +97,15 @@ export interface ReviewOptions {
 	look?: "diff" | "auto";
 	/** The page stays where it is: one is at something else as they come. */
 	stay?: boolean;
+	/**
+	 * Changes that come are gone to one after the other, as one would read them:
+	 * the page scrolls to the next when the ones in sight can be seen, and does
+	 * not wait until all of them have moved in. It ends as soon as the user
+	 * scrolls, writes or decides; a button then offers to go on. It begins anew
+	 * once all are decided on, or when it was left out and is given again. With
+	 * `stay` nothing is scrolled until it is shown without. Default false.
+	 */
+	follow?: boolean;
 	/** Leaving puts them away for good, instead of only out of sight. */
 	temporary?: boolean;
 	/** The editor's own buttons at the bottom. Default true. */

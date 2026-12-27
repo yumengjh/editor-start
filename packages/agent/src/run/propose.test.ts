@@ -32,6 +32,18 @@ describe("changesOf", () => {
 		expect(changesOf([], [], [])).toEqual([]);
 	});
 
+	it("keeps apart what was proposed at other times", () => {
+		const base = ["a", "b", "c", "d"].map((id) => paragraph(id, id));
+		const with_ = (...ids: string[]) =>
+			base.map((block) =>
+				ids.includes(block.id) ? paragraph(block.id, "新") : block,
+			);
+		const [below] = changesOf(base, with_("d"), [proposal()]);
+		const above = changesOf(base, with_("a", "d"), [proposal()]);
+		expect(above[0].group).not.toBe(below.group);
+		expect(above[1].group).toBe(below.group);
+	});
+
 	it("preserves movement and groups distant edits, then replaces metadata only for the later blocks", () => {
 		const [a, b, c] = [
 			paragraph("a", "甲"),

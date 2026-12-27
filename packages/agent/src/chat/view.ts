@@ -11,7 +11,23 @@ export type Page =
 	| { at: "chat" }
 	| { at: "history" }
 	/** Of one that is there already, or a new one. */
-	| { at: "connect"; edit?: Connection };
+	| {
+			at: "connect";
+			edit?: Connection;
+			use?: Connection["use"];
+			/** What one came to fill in. */
+			about?: "price";
+			/** Where one comes from, and goes back to. */
+			from?: Page;
+	  }
+	| {
+			at: "settings" | "guide" | "memory" | "skills" | "web" | "servers";
+	  }
+	/** Of all, or at first of the open conversation. */
+	| { at: "usage"; of?: "chat"; from?: Page }
+	/** Without a name, a new one. */
+	| { at: "skill"; name?: string }
+	| { at: "server"; id?: string; url?: string };
 
 /** The row at the top and what is below it are drawn apart, and say this to each other. */
 class View {

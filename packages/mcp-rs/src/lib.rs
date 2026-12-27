@@ -8,12 +8,14 @@
 //! See docs/design/2026-12-25-mcp.md.
 
 pub mod change;
+pub mod context;
 pub mod gate;
 pub mod host;
 pub mod http;
 pub mod library;
 pub mod manage;
 pub mod oauth;
+pub mod picture;
 pub mod policy;
 pub mod requests;
 pub mod script;

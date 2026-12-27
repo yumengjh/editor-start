@@ -1,11 +1,13 @@
 import { make, makeIcon, pressable, setOff, setText } from "../editor";
 import { icons } from "../icons";
 import type { Failure } from "../run/fetch";
+import { seesPictures } from "../run/files";
+import { type ListPrice, money, priceOf } from "../run/prices";
 import { checkUrl, detect, type Service, services } from "../run/services";
-import type { Connection } from "../run/types";
+import type { Connection, Price } from "../run/types";
 import { drawTitle } from "./history";
 import { drawChoices, drawSelect, placeList, showText } from "./menu";
-import { type ViewContext, viewOf } from "./view";
+import { type Page, type ViewContext, viewOf } from "./view";
 
 const OWN = "custom";
 const FORMATS: Service["format"][] = [
@@ -14,6 +16,31 @@ const FORMATS: Service["format"][] = [
 	"anthropic",
 	"gemini",
 ];
+/** Services that make pictures, in a way that is known here. */
+const PAINTERS = [
+	"openai",
+	"gemini",
+	"openrouter",
+	"siliconflow",
+	"xai",
+	"ark",
+];
+const PAINT_FORMATS: Service["format"][] = ["openai", "gemini"];
+/** What can be set for a model, from the least to the most. */
+const TUNING = {
+	maxTokens: [256, 1_000_000],
+	context: [4000, 10_000_000],
+	temperature: [0, 2],
+	timeout: [5, 3600],
+} as const;
+type Tuned = keyof typeof TUNING;
+const PRICES = ["read", "wrote", "cached"] as const;
+/** For a million tokens. */
+const PRICE_RANGE = [0, 100_000] as const;
+const CURRENCIES = new Map([
+	["USD", "USD ($)"],
+	["CNY", "CNY (¥)"],
+]);
 /** Of a service with hundreds of models; the rest is found by typing. */
 const MOST_MODELS = 80;
 
@@ -30,14 +57,14 @@ const hostOf = (url: string) => {
 const isLocal = (url: string) =>
 	/^(localhost|127\.0\.0\.1|\[::1\])$/.test(hostOf(url));
 
-function drawLine(label: string, field: HTMLElement, id: string) {
+export function drawLine(label: string, field: HTMLElement, id: string) {
 	const name = make("label", "ya-label", label);
 	name.htmlFor = id;
 	field.id = id;
 	return name;
 }
 
-const quiet = (field: HTMLInputElement) => {
+export const quiet = (field: HTMLInputElement) => {
 	field.autocomplete = "off";
 	field.spellcheck = false;
 	field.setAttribute("autocapitalize", "off");
@@ -54,12 +81,14 @@ let last = 0;
 export function drawConnect(
 	element: HTMLElement,
 	context: ViewContext,
-	edit?: Connection,
+	{ edit, use, from, about }: Omit<Extract<Page, { at: "connect" }>, "at">,
 ) {
 	const { t, talk } = context;
 	const view = viewOf(talk);
 	const id = `ya-connect-${++last}`;
-	const back = () => view.go({ at: "chat" });
+	const back = () => view.go(from ?? { at: "chat" });
+	const purpose = edit ? edit.use : use;
+	const paints = purpose === "pictures";
 	const draftId = edit?.id ?? newId();
 
 	/* ---------------------------------- key ---------------------------------- */
@@ -95,13 +124,15 @@ export function drawConnect(
 		label: t("agent.chat.serviceLabel"),
 		place: t("agent.chat.pickService"),
 		options: [
-			...services.map((each) => ({
-				value: each.id,
-				label:
-					each.direct === "no"
-						? t("agent.chat.notDirect", { service: each.name })
-						: each.name,
-			})),
+			...services
+				.filter(({ id }) => !paints || PAINTERS.includes(id))
+				.map((each) => ({
+					value: each.id,
+					label:
+						each.direct === "no"
+							? t("agent.chat.notDirect", { service: each.name })
+							: each.name,
+				})),
 			{ value: OWN, label: t("agent.chat.own") },
 		],
 		value: edit?.service ?? "",
@@ -130,7 +161,7 @@ export function drawConnect(
 	const urlNote = make("p", "ya-note-line");
 	const format = drawSelect({
 		label: t("agent.chat.formatLabel"),
-		options: FORMATS.map((each) => ({
+		options: (paints ? PAINT_FORMATS : FORMATS).map((each) => ({
 			value: each,
 			label: t(`agent.chat.format.${each}`),
 		})),
@@ -143,7 +174,7 @@ export function drawConnect(
 		make(
 			"div",
 			"ya-line",
-			drawLine(t("agent.chat.url"), url, `${id}-url`),
+			drawLine(t("agent.chat.address"), url, `${id}-url`),
 			url,
 			urlNote,
 		),
@@ -220,6 +251,153 @@ export function drawConnect(
 		make("span", "", t("agent.chat.forgetLater")),
 		forget,
 	);
+	/* What few need, and then for a model of their own. */
+	const drawNumber = <N extends string>(
+		name: N,
+		label: string,
+		start: number | undefined,
+		[least, most]: readonly [least: number, most: number],
+	) => {
+		const field = make("input", "ya-input");
+		field.type = "text";
+		field.inputMode = "decimal";
+		quiet(field);
+		field.placeholder = t("agent.chat.byDefault");
+		field.value = start === undefined ? "" : String(start);
+		const note = make("p", "ya-note-line");
+		field.addEventListener("input", () => draw());
+		return {
+			name,
+			field,
+			note,
+			/** NaN: it is none that can be. */
+			get value() {
+				const text = field.value.trim().replace(",", ".");
+				if (!text) return undefined;
+				const number = Number(text);
+				return number >= least && number <= most ? number : Number.NaN;
+			},
+			line: make(
+				"div",
+				"ya-line",
+				drawLine(label, field, `${id}-${name}`),
+				field,
+				note,
+			),
+		};
+	};
+	const numbers = (Object.keys(TUNING) as Tuned[])
+		.filter((name) => !paints || name === "timeout")
+		.map((name) =>
+			drawNumber(name, t(`agent.chat.${name}`), edit?.[name], TUNING[name]),
+		);
+	/* Whether it looks at pictures: mostly its name says it. */
+	const looks = drawSelect({
+		label: t("agent.chat.sees"),
+		options: ["byName", "yes", "no"].map((value) => ({
+			value,
+			label: t(`agent.chat.sees_${value}`),
+		})),
+		value: edit?.sees === undefined ? "byName" : edit.sees ? "yes" : "no",
+		onChange: () => draw(),
+	});
+	const looksNote = make("p", "ya-note-line");
+	const looksLine = make(
+		"div",
+		"ya-line",
+		drawLine(t("agent.chat.sees"), looks.field, `${id}-sees`),
+		looks.element,
+		looksNote,
+	);
+	looksLine.hidden = Boolean(purpose);
+	/* Pictures are paid by the piece, which is not reckoned here. */
+	const prices = PRICES.filter(() => !paints).map((name) =>
+		drawNumber(
+			name,
+			t(`agent.usage.price.${name}`),
+			edit?.price?.[name],
+			PRICE_RANGE,
+		),
+	);
+	const currency = drawSelect({
+		label: t("agent.usage.price.currency"),
+		options: [
+			...new Set([...CURRENCIES.keys(), edit?.price?.currency ?? "USD"]),
+		].map((value) => ({ value, label: CURRENCIES.get(value) ?? value })),
+		// Those that are not listed are mostly paid with it.
+		value:
+			edit?.price?.currency ??
+			(context.locale.startsWith("zh") ? "CNY" : "USD"),
+		onChange: () => draw(),
+	});
+	const priceNote = make("p", "ya-note-line");
+	const priceTitle = make("p", "ya-label", t("agent.usage.price.title"));
+	priceTitle.id = `${id}-price`;
+	const priced = make(
+		"div",
+		"ya-prices",
+		priceTitle,
+		...prices.map(({ line }) => line),
+		make(
+			"div",
+			"ya-line",
+			drawLine(
+				t("agent.usage.price.currency"),
+				currency.field,
+				`${id}-currency`,
+			),
+			currency.element,
+		),
+		priceNote,
+	);
+	priced.setAttribute("role", "group");
+	priced.setAttribute("aria-labelledby", priceTitle.id);
+	priced.hidden = paints;
+	/** Undefined: as it is listed. */
+	const priceNow = (): Price | undefined => {
+		const [read, wrote, cached] = prices.map(({ value }) => value);
+		if (read === undefined || wrote === undefined) return undefined;
+		return {
+			currency: currency.value,
+			read,
+			wrote,
+			...(cached !== undefined && { cached }),
+		};
+	};
+	/** Half a price would count the rest as nothing. */
+	const isHalf = () =>
+		!priceNow() && prices.some(({ value }) => value !== undefined);
+	const isWrong = () =>
+		isHalf() ||
+		[...numbers, ...prices].some(({ value }) => Number.isNaN(value));
+	const tuned = make(
+		"div",
+		"ya-own",
+		looksLine,
+		...numbers.map(({ line }) => line),
+		priced,
+	);
+	tuned.id = `${id}-tuning`;
+	tuned.hidden =
+		about !== "price" &&
+		edit?.sees === undefined &&
+		[...numbers, ...prices].every(({ value }) => value === undefined);
+	const unfold = pressable(
+		make(
+			"button",
+			"ya-fold ya-unfold",
+			t("agent.chat.tuning"),
+			makeIcon(icons.unfold),
+		),
+		() => {
+			tuned.hidden = !tuned.hidden;
+			unfold.setAttribute("aria-expanded", String(!tuned.hidden));
+			askPrice();
+		},
+	);
+	unfold.setAttribute("aria-controls", tuned.id);
+	unfold.setAttribute("aria-expanded", String(!tuned.hidden));
+
 	const trouble = make("p", "ya-trouble-text");
 	trouble.setAttribute("role", "alert");
 	const connect = pressable(make("button", "ya-main ya-connect-button"), () =>
@@ -251,6 +429,8 @@ export function drawConnect(
 		own,
 		modelLine,
 		forgetLine,
+		unfold,
+		tuned,
 		trouble,
 		connect,
 		privacy,
@@ -261,10 +441,24 @@ export function drawConnect(
 		"ya-page ya-page-connect",
 		drawTitle(
 			context,
-			t(edit ? "agent.chat.editTitle" : "agent.chat.connectTitle"),
-			talk.connection() ? back : null,
+			t(
+				purpose
+					? `agent.chat.${paints ? "paintTitle" : "mindTitle"}`
+					: edit
+						? "agent.chat.editTitle"
+						: "agent.chat.connectTitle",
+			),
+			from || talk.connection() ? back : null,
 		),
-		make("p", "ya-soft", t("agent.chat.connectText")),
+		make(
+			"p",
+			"ya-soft",
+			t(
+				purpose
+					? `agent.chat.${paints ? "paintText" : "mindText"}`
+					: "agent.chat.connectText",
+			),
+		),
 		fields,
 	);
 	element.append(root);
@@ -289,6 +483,15 @@ export function drawConnect(
 		key: key.value.trim(),
 		model: model.value.trim(),
 		...(forget.checked && { forget: true }),
+		...(!purpose &&
+			looks.value !== "byName" && { sees: looks.value === "yes" }),
+		...(purpose && { use: purpose }),
+		...(priceNow() && { price: priceNow() }),
+		...Object.fromEntries(
+			numbers.flatMap(({ name, value }) =>
+				value === undefined ? [] : [[name, value]],
+			),
+		),
 	});
 	const canAsk = () =>
 		Boolean(address()) &&
@@ -336,6 +539,24 @@ export function drawConnect(
 		}, 450);
 	};
 
+	let listed: ListPrice | null = null;
+	/** What it was looked up for. */
+	let listedFor = "";
+	/** Only where it is seen: the lists are not small. */
+	const askPrice = () => {
+		if (paints || tuned.hidden) return;
+		const draft: Connection = { ...draftNow(), price: undefined };
+		const now = JSON.stringify([draft.url, draft.model]);
+		if (now === listedFor) return;
+		listedFor = now;
+		listed = null;
+		void priceOf(draft).then((found) => {
+			if (now !== listedFor || isGone) return;
+			listed = found;
+			draw();
+		});
+	};
+
 	const draw = () => {
 		const barred = isBarred();
 		const bad = badUrl();
@@ -370,6 +591,49 @@ export function drawConnect(
 					: "",
 		);
 		forgetLine.hidden = barred;
+		unfold.hidden = barred;
+		const guess = seesPictures({ ...draftNow(), sees: undefined });
+		showText(
+			looksNote,
+			looks.value !== "byName"
+				? t("agent.chat.seesNote")
+				: model.value.trim()
+					? t(`agent.chat.sees_guess_${guess ? "yes" : "no"}`)
+					: "",
+		);
+		for (const { name, note, value } of numbers) {
+			const bad = Number.isNaN(value);
+			const [least, most] = TUNING[name];
+			note.toggleAttribute("data-bad", bad);
+			showText(
+				note,
+				bad
+					? t("agent.chat.badNumber", { least, most })
+					: name === "maxTokens"
+						? ""
+						: t(`agent.chat.${name}Note`),
+			);
+		}
+		for (const { name, field, note, value } of prices) {
+			const [least, most] = PRICE_RANGE;
+			const price = listed && (listed[name] ?? listed.read);
+			field.placeholder =
+				listed && price !== null
+					? t("agent.usage.price.listed", {
+							price: money(price, listed.currency, context.locale),
+						})
+					: t("agent.usage.price.unknown");
+			showText(
+				note,
+				Number.isNaN(value) ? t("agent.chat.badNumber", { least, most }) : "",
+			);
+			note.setAttribute("data-bad", "");
+		}
+		setText(
+			priceNote,
+			t(isHalf() ? "agent.usage.price.both" : "agent.usage.price.note"),
+		);
+		priceNote.toggleAttribute("data-bad", isHalf());
 		showText(
 			trouble,
 			failure && failure !== "stopped"
@@ -380,21 +644,31 @@ export function drawConnect(
 				: "",
 		);
 		connect.hidden = barred;
-		setText(connect, t(isTrying ? "agent.chat.trying" : "agent.chat.connect"));
-		setOff(connect, isTrying || !canAsk() || !model.value.trim());
+		const verb = paints
+			? isTrying
+				? "keeping"
+				: "keep"
+			: isTrying
+				? "trying"
+				: "connect";
+		setText(connect, t(`agent.chat.${verb}`));
+		setOff(connect, isTrying || !canAsk() || !model.value.trim() || isWrong());
 		showText(
 			privacy,
 			barred || !address()
 				? ""
 				: isLocal(address())
 					? t("agent.chat.privacyLocal")
-					: t("agent.chat.privacy", { service }),
+					: t(paints ? "agent.chat.paintPrivacy" : "agent.chat.privacy", {
+							service,
+						}),
 		);
 		remove.hidden = !edit;
 		setText(remove, t(sure ? "agent.chat.forgetSure" : "agent.chat.forget"));
 	};
 	const update = () => {
 		askModels();
+		askPrice();
 		draw();
 	};
 	/** What was wrong is about something else now, and so is an answer on its way. */
@@ -448,10 +722,19 @@ export function drawConnect(
 		if (connect.getAttribute("aria-disabled") !== "true") connect.click();
 	});
 	update();
+	if (about === "price")
+		// Not `scrollIntoView`, which would also move what is around it.
+		root.scrollTop +=
+			priced.getBoundingClientRect().top -
+			root.getBoundingClientRect().top -
+			12;
 
 	return {
 		update() {},
-		focus: () => key.focus({ preventScroll: true }),
+		focus: () =>
+			(about === "price" ? prices[0]?.field : key)?.focus({
+				preventScroll: true,
+			}),
 		destroy() {
 			isGone = true;
 			window.clearTimeout(timer);
@@ -459,6 +742,7 @@ export function drawConnect(
 			list.destroy();
 			service.destroy();
 			format.destroy();
+			currency.destroy();
 			root.remove();
 		},
 	};

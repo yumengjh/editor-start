@@ -5,6 +5,7 @@ import { cleanMarks, writeMarks } from "../../code/marks";
 import type { Translate } from "../../i18n";
 import { runsToHtml, textOf } from "../../model/inline";
 import { hasContent, indentOf } from "../../model/schema";
+import { floats } from "../../model/sticker";
 import {
 	nameAreas,
 	TABLE_OPTIONS,
@@ -191,11 +192,39 @@ function formatValue(value: unknown, t: Translate): string {
 	return text.length > 40 ? `${text.slice(0, 39)}…` : text;
 }
 
+/** `right` in words, and a share of the width as such. */
+function wordsFor(
+	{ type }: Block,
+	key: string,
+	value: unknown,
+	t: Translate,
+): string {
+	if (key === "align" && typeof value === "string") {
+		const name = `toolbar.align_${value}`;
+		const said = t(name);
+		if (said !== name) return said;
+	}
+	if (type === "image" && key === "width" && typeof value === "number")
+		return `${value}%`;
+	if (type === "sticker") {
+		if (key === "place" && (value === "line" || value === "free"))
+			return t(`sticker.${value}`);
+		if (typeof value === "number")
+			return key === "rotate"
+				? `${value}°`
+				: `${Math.round(value * 1000) / 10}%`;
+	}
+	return formatValue(value, t);
+}
+
 /** What a block is that says nothing about it: that is no change to tell of. */
 const USUAL: Record<string, unknown> = {
 	checked: false,
 	collapsed: false,
 	indent: 0,
+	flip: false,
+	behind: false,
+	rotate: 0,
 };
 
 /** Short descriptions of a block's type and property changes. */
@@ -240,8 +269,8 @@ export function propBadges(
 		)
 			continue;
 		const name = label === key ? change.key : label;
-		const from = formatValue(change.before ?? usual, t);
-		const to = formatValue(change.after ?? usual, t);
+		const from = wordsFor(before, change.key, change.before ?? usual, t);
+		const to = wordsFor(after, change.key, change.after ?? usual, t);
 		// The same cells in another color.
 		badges.push(from === to ? name : `${name}: ${from} → ${to}`);
 	}
@@ -448,7 +477,19 @@ export function ModifiedBlock({
 	const shown = side === "base" ? before : after;
 	let body: React.ReactNode;
 	const apart = side === "both" && isRewritten(before, after, diff);
-	if (picture || apart)
+	// It has no height of its own: both are where they are, one over the other.
+	if (side === "both" && (floats(before) || floats(after)))
+		body = (
+			<div className="fo-versions-floats">
+				<div className="fo-versions-part is-removed">
+					<PlainBlock block={before} index={index} ordinal={ordinal} />
+				</div>
+				<div className="fo-versions-part is-added">
+					<PlainBlock block={after} index={index} ordinal={ordinal} />
+				</div>
+			</div>
+		);
+	else if (picture || apart)
 		body = (
 			<div className={picture ? "fo-versions-pair" : "fo-versions-both"}>
 				<div className="fo-versions-part is-removed">

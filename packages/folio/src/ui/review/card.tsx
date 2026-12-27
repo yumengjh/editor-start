@@ -30,6 +30,7 @@ import {
 	type ReviewItem,
 	type ReviewView,
 } from "./session";
+import { portOf, seenOf } from "./sight";
 import {
 	cellName,
 	lineKey,
@@ -514,6 +515,14 @@ function Card({
 		set.by ?? (set.id === OWN ? t("review.me") : undefined);
 	const { choices } = item;
 	const versions = choices?.every(isOption);
+	const whyOf = (each: ReviewItem) =>
+		each.change.why ??
+		partsOf(each).find(({ change }) => change.why)?.change.why;
+	const whys = new Set(versions ? choices?.map(whyOf) : []);
+	/** Of all the versions: it is said above them, and not with each. */
+	const shared = versions
+		? (set.why ?? (whys.size === 1 ? [...whys][0] : undefined))
+		: undefined;
 	/** Each who proposed it, once for each reason. */
 	const voices: Array<{ by?: string; why?: string }> = [];
 	for (const source of sourcesOf(item)) {
@@ -526,7 +535,7 @@ function Card({
 		// It is said once for all that belongs together.
 		// Of versions each has its own with its name.
 		const why = versions
-			? source.set.why
+			? (source.set.why ?? shared)
 			: (source.change.why ??
 				group.items
 					.flatMap(sourcesOf)
@@ -722,11 +731,8 @@ function Card({
 						) : null}
 					</div>
 					{choices.map((each) => {
-						const said =
-							each.change.why ??
-							partsOf(each).find(({ change }) => change.why)?.change.why;
-						// What is said for all of them is above.
-						const why = versions && said === each.set.why ? undefined : said;
+						const said = whyOf(each);
+						const why = versions && said === shared ? undefined : said;
 						// By whom, where that is not the same for all.
 						const name = choices.every(({ set }) => set.by === each.set.by)
 							? undefined
@@ -886,9 +892,10 @@ export function Together({ view }: { view: ReviewView }) {
 				const above = store.indexOf(item.at) < first;
 				return { y: (above ? all.top : all.bottom) - origin.top, row: false };
 			}
-			const box = row.getBoundingClientRect();
+			const box = seenOf(row).getBoundingClientRect();
 			// The frame of a row is as wide as the row; that of a block is wider.
-			if (row.matches(".fo-review-row")) left ??= box.left;
+			if (row.matches(".fo-review-row"))
+				left ??= row.getBoundingClientRect().left;
 			// Below the mark, which is at the first line.
 			const y = Math.min(box.top + 31, box.bottom - 7) - origin.top;
 			return { y: Math.round(y) + 0.5, row: true };
@@ -992,11 +999,15 @@ export function reviewCards(
 				const about = byKey.get(key);
 				const row = about && find(about.item, about.leaves);
 				if (!row) return null;
-				const box = row.getBoundingClientRect();
+				const box = seenOf(row).getBoundingClientRect();
 				return {
 					row,
-					top: box.top,
-					from: { x: box.right, y: box.top + lineAt(box) },
+					// A sticker may reach out of the text, to under the buttons.
+					top: Math.max(box.top, list.getBoundingClientRect().top),
+					from: {
+						...portOf(row, lineAt(box)),
+						via: row.getBoundingClientRect().right,
+					},
 				};
 			};
 		},
@@ -1028,7 +1039,7 @@ export function Below({
 			places={review.getShown()?.session.dragged ?? new Map()}
 			find={(list) => {
 				const row = about && rowsIn(list)(about.item, about.leaves);
-				return row ? { box: row.getBoundingClientRect() } : null;
+				return row ? { box: seenOf(row).getBoundingClientRect() } : null;
 			}}
 		>
 			{about ? (

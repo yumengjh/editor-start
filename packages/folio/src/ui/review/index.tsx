@@ -154,19 +154,24 @@ export function ReviewControls() {
 	const review = useReview();
 	const mode = useEditor((s) => s.mode);
 	const typing = useEditor((s) => s.activeId !== null);
-	const shown =
-		review?.view.bar &&
-		review.view.groups.length &&
-		(mode === "wysiwyg" || mode === "split");
+	const there =
+		review?.view.groups.length && (mode === "wysiwyg" || mode === "split")
+			? review
+			: null;
+	const shown = there?.view.bar;
+	const { guide } = there ?? {};
 	return (
 		<>
-			{shown ? (
+			{there && (shown || guide) ? (
 				// On a phone the keyboard's toolbar has this place.
 				<div
 					className="fo-review-controls"
 					data-typing={typing ? "" : undefined}
 				>
-					<review.layer.Bar view={review.view} />
+					{guide ? (
+						<there.layer.FollowOn view={there.view} guide={guide} />
+					) : null}
+					{shown ? <there.layer.Bar view={there.view} /> : null}
 					<ReviewSwitch />
 				</div>
 			) : null}

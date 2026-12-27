@@ -12,6 +12,9 @@ export default defineConfig({
 					),
 				]),
 			),
+			"@yumg/pi-mcp": fileURLToPath(
+				new URL("./node_modules/@earendil-works/pi-mcp/dist", import.meta.url),
+			),
 			"@yumg/yuetodo/tasks": fileURLToPath(
 				new URL("./packages/todo/src/tasks.ts", import.meta.url),
 			),

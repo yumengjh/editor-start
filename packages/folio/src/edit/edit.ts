@@ -4,7 +4,9 @@
  * keeps its id: people see what is different, and nothing else.
  */
 import { type Block, EditorStore, getSchema, parseMarkdown } from "../core";
+import { stickerProps } from "../model/sticker";
 import { asPicture, FILE, FILES, forgiving, partsOf } from "./blocks";
+import { type Look, looking, same, Wrong, wrong } from "./look";
 
 type Props = Block["props"];
 
@@ -25,7 +27,11 @@ export type Edit =
 	| { do: "deleteTodos"; todos: string[] }
 	/** Markdown that is there once, unless `all`. */
 	| { do: "replace"; old: string; new: string; all?: boolean }
-	| { do: "write"; markdown: string };
+	| { do: "write"; markdown: string }
+	/** How these blocks look, or words in them. */
+	| { do: "look"; look: string[]; as: Look }
+	/** Another picture in the same place, with what is said about it. */
+	| { do: "picture"; picture: string; src: string };
 
 type Of<Do extends Edit["do"]> = Omit<Extract<Edit, { do: Do }>, "do">;
 
@@ -41,27 +47,8 @@ export type Edited =
 	/** What has to be put right; none of them is done. */
 	| { wrong: string };
 
-/** Something the agent can put right: it reads the words. */
-class Wrong extends Error {}
-const wrong = (text: string): never => {
-	throw new Wrong(text);
-};
-
 const isList = (block: Block) => Boolean(getSchema(block.type)?.list);
 const levelOf = (block: Block) => Number(block.props.indent) || 0;
-const same = (a: unknown, b: unknown) => canonical(a) === canonical(b);
-function canonical(value: unknown): string {
-	return JSON.stringify(value, (_, each) =>
-		each && typeof each === "object" && !Array.isArray(each)
-			? Object.fromEntries(
-					Object.keys(each)
-						.sort()
-						.map((key) => [key, each[key]]),
-				)
-			: each,
-	);
-}
-
 /** Without the indentation that all of it has, of a nested item. */
 function dedent(markdown: string): string {
 	const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
@@ -96,19 +83,42 @@ class Editing {
 		return parseMarkdown(dedent(markdown)).map((block) => this.file(block));
 	}
 
-	/** A file that was shown as a picture is what it was before. */
+	/**
+	 * A file that was shown as a picture is what it was before. A tag says all
+	 * about its size and place; Markdown says nothing about them.
+	 */
 	file(block: Block): Block {
-		const { src, alt, caption } = block.props;
-		if (block.type !== "image" || typeof src !== "string") return block;
-		if (!src.startsWith(FILE)) return block;
+		const { src } = block.props;
+		if (block.type !== "image" && block.type !== "sticker") return block;
+		if (typeof src !== "string" || !src.startsWith(FILE)) return block;
 		const from = this.known.get(decodeURIComponent(src.slice(FILE.length)));
 		if (!from || !FILES.has(from.type) || from.props.src !== src) return block;
-		const was = asPicture(from).props;
 		const props = { ...from.props };
-		if (alt !== was.alt)
-			props[from.type === "attachment" ? "name" : "alt"] = alt;
-		if (caption !== was.caption) props.caption = caption;
-		if (props.caption === undefined) delete props.caption;
+		const say = (name: string, value: unknown, was: unknown) => {
+			if (same(value, was)) return;
+			if (value === undefined) delete props[name];
+			else props[name] = value;
+		};
+		if (from.type === "sticker" && block.type === "sticker") {
+			const was: Props = stickerProps(from.props);
+			for (const name of new Set([
+				...Object.keys(was),
+				...Object.keys(block.props),
+			]))
+				say(name, block.props[name], was[name]);
+			return { ...block, props };
+		}
+		const was = asPicture(from).props;
+		const text = block.type === "sticker" ? block.props.name : block.props.alt;
+		say(from.type === "image" ? "alt" : "name", text, was.alt ?? was.name);
+		if (block.type === "image" && from.type !== "sticker") {
+			say("caption", block.props.caption, was.caption);
+			const { width, align } = block.props;
+			if (from.type === "image" && (width !== undefined || align)) {
+				say("width", width, was.width);
+				say("align", align, was.align);
+			}
+		}
 		return { ...block, type: from.type, props };
 	}
 
@@ -222,6 +232,49 @@ class Editing {
 			this.moved.add(id);
 		}
 		this.blocks = next;
+	}
+
+	look({ look: ids, as }: Of<"look">) {
+		const blocks = looking(
+			ids.map((id) => this.blocks[this.at(id)]),
+			as,
+		);
+		for (const next of blocks) {
+			const at = this.at(next.id);
+			if (!same(this.blocks[at], next)) this.splice(at, 1, [next]);
+		}
+		if (as.indent === undefined) return;
+		// Items of a list go with what is beneath them, one level at most.
+		for (const id of ids) {
+			const at = this.at(id);
+			if (!isList(this.blocks[at])) continue;
+			const above = this.blocks[at - 1];
+			const most = above && isList(above) ? levelOf(above) + 1 : 0;
+			if (as.indent > most)
+				wrong(`${id} is in a list: its \`indent\` can be ${most} at most.`);
+			const by = as.indent - levelOf(this.blocks[at]);
+			if (!by) continue;
+			const group = this.blocks.slice(at, this.endOf(at));
+			this.splice(
+				at,
+				group.length,
+				group.map((block) =>
+					isList(block)
+						? {
+								...block,
+								props: { ...block.props, indent: levelOf(block) + by },
+							}
+						: block,
+				),
+			);
+		}
+	}
+
+	picture({ picture: id, src }: Of<"picture">) {
+		const at = this.at(id);
+		const old = this.blocks[at];
+		if (old.type !== "image") wrong(`${id} is not a picture.`);
+		this.splice(at, 1, [{ ...old, props: { ...old.props, src } }]);
 	}
 
 	delete({ delete: ids }: Of<"delete">) {

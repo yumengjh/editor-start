@@ -36,11 +36,79 @@ describe("model context", () => {
 			"ask_user",
 			"without editing",
 			"中文",
-			"external links",
+			"Only give links that the user, the note, a page or a tool gave you",
 			"2026-12-26",
 		])
 			expect(prompt).toContain(words);
 		expect(systemPrompt({ ...options, readOnly: true })).toContain("read-only");
+	});
+
+	it("tells of skills, memories, the web and pictures only where there are some", () => {
+		const options = { language: "中文", readOnly: false, today: "2026-12-26" };
+		const plain = systemPrompt(options);
+		for (const words of [
+			"use_skill",
+			"remember",
+			"search_web",
+			"make_picture",
+			"<instructions>",
+		])
+			expect(plain).not.toContain(words);
+		expect(systemPrompt({ ...options, guide: "  \n" })).toBe(plain);
+		expect(systemPrompt({ ...options, skills: [] })).toBe(plain);
+
+		const prompt = systemPrompt({
+			...options,
+			guide: "\nWrite short sentences.\n",
+			skills: [{ name: "tidy", description: "Puts notes\n  in order." }],
+			memories: { told: [{ id: "m1", text: "Likes\ntea" }], left: 0 },
+			web: true,
+			paints: true,
+		});
+		expect(prompt).toContain(
+			"<instructions>\nWrite short sentences.\n</instructions>",
+		);
+		// A line each: what stands in one cannot look like another.
+		expect(prompt).toContain("\n- tidy: Puts notes in order.\n");
+		expect(prompt).toContain("\n- [m1] Likes tea\n");
+		expect(prompt).toContain("search_web");
+		expect(prompt).toContain("make_picture");
+		// Nothing is known yet, but it is to remember.
+		expect(
+			systemPrompt({ ...options, memories: { told: [], left: 0 } }),
+		).toContain("remember");
+		// Only then it is told of more.
+		expect(prompt).not.toContain("search_memory");
+		const more = systemPrompt({
+			...options,
+			memories: {
+				told: [{ id: "m1", text: "Likes tea" }],
+				left: 7,
+				summary: "Lives in\nHangzhou.",
+			},
+		});
+		expect(more).toContain("\nLives in Hangzhou.\n- [m1] Likes tea\n[7 more");
+		expect(more).toContain("search_memory");
+	});
+
+	it("keeps to a smaller limit, with the outline and what is in focus", () => {
+		const blocks = Array.from({ length: 40 }, (_, i) => [
+			heading(`h${i}`, `第 ${i} 节`),
+			paragraph(`p${i}`, "字".repeat(100)),
+		]).flat();
+		for (const limit of [1500, 3000]) {
+			const message = documentMessage(blocks, { focus: ["p20"], limit });
+			expect(message.length).toBeLessThanOrEqual(limit);
+			expect(message).toContain("# [h0]");
+			expect(message).toContain("[p20]\n字");
+			expect(message).toContain("read_note");
+			expect(message).not.toContain("[p0]");
+		}
+		// All of it, where there is room.
+		expect(documentMessage(blocks)).toContain("[p39]");
+		expect(documentMessage(blocks, { limit: 40_000 })).toBe(
+			documentMessage(blocks),
+		);
 	});
 
 	it("includes an outline and complete numbered Markdown for a short or empty note", () => {

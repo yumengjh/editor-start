@@ -1,5 +1,6 @@
 /** Blocks of any document, however broken, in the shape the core relies on. */
 import { type Block, getSchema, serializeWithMap } from "../core";
+import { imageAlign, imageWidth } from "../model/media";
 
 /** Deeper than anyone nests a list; the core counts up to the number given. */
 const MAX_LEVEL = 100;
@@ -73,14 +74,21 @@ export const FILE = "yueditor:file/";
 /** Types that are a file, and nothing else. */
 export const FILES = new Set(["image", "attachment", "sticker"]);
 
-/** All files look the same: a name, and where to ask for them. */
+/**
+ * All files look the same: a name, and where to ask for them. How large a
+ * picture is and where it stands is said as well, and so of a sticker.
+ */
 export function asPicture(block: Block): Block {
-	if (!FILES.has(block.type)) return block;
-	const { src, alt, name, caption } = block.props;
+	if (!FILES.has(block.type) || block.type === "sticker") return block;
+	const { src, alt, name, caption, width, align } = block.props;
 	if (typeof src !== "string" || !src.startsWith(FILE)) return block;
 	const text = [alt, name].find((each) => typeof each === "string") ?? "";
 	const props: Block["props"] = { src, alt: text };
 	if (typeof caption === "string") props.caption = caption;
+	if (block.type === "image") {
+		if (imageWidth(width) !== undefined) props.width = width;
+		if (imageAlign(align)) props.align = align;
+	}
 	return { ...block, type: "image", props };
 }
 

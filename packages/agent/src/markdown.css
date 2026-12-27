@@ -1,0 +1,404 @@
+/* Markdown in the conversation: what was answered, thought, and said by the
+   user. The panel is 300 to 360 px wide: what is wider is scrolled inside of
+   its own box, and headings are hardly larger than the text. */
+.ya-prose {
+	line-height: 1.62;
+	overflow-wrap: anywhere;
+	-webkit-user-select: text;
+	user-select: text;
+}
+/* Nothing of it can be told yet. */
+.ya-prose p:empty {
+	display: none;
+}
+/* Twice, to count more than the plain paragraphs of a card. */
+.ya-prose.ya-prose > * + *,
+.ya-prose.ya-prose blockquote > * + *,
+.ya-prose.ya-prose li > * + *,
+.ya-prose.ya-prose .ya-task > div > * + * {
+	margin-top: 0.6em;
+}
+.ya-prose.ya-prose li > :is(ul, ol),
+.ya-prose.ya-prose .ya-task > div > :is(ul, ol),
+.ya-prose.ya-prose li + li {
+	margin-top: 0.25em;
+}
+.ya-prose strong {
+	font-weight: var(--ui-strong, 600);
+}
+
+/* -------------------------------- headings ------------------------------- */
+
+.ya-prose .ya-heading {
+	font-weight: var(--ui-strong, 600);
+	line-height: 1.4;
+}
+.ya-prose .ya-heading[data-level="1"] {
+	font-size: 1.2em;
+}
+.ya-prose .ya-heading[data-level="2"] {
+	font-size: 1.12em;
+}
+.ya-prose .ya-heading[data-level="3"] {
+	font-size: 1.05em;
+}
+/* Nearer to what it is for than to what was before. */
+.ya-prose.ya-prose > * + .ya-heading {
+	margin-top: 1.1em;
+}
+.ya-prose.ya-prose > .ya-heading + * {
+	margin-top: 0.4em;
+}
+
+/* --------------------------------- lists --------------------------------- */
+
+.ya-prose :is(ul, ol) {
+	padding-inline-start: 1.5em;
+}
+.ya-prose.ya-prose > * + :is(ul, ol) {
+	margin-top: 0.4em;
+}
+.ya-prose ul {
+	list-style: disc;
+}
+.ya-prose ul ul {
+	list-style: circle;
+}
+.ya-prose ul ul ul {
+	list-style: square;
+}
+.ya-prose ol {
+	list-style: decimal;
+}
+.ya-prose ol[data-digits="2"] {
+	padding-inline-start: 2em;
+}
+.ya-prose ol[data-digits="3"] {
+	padding-inline-start: 2.6em;
+}
+.ya-prose ol[data-digits="4"] {
+	padding-inline-start: 3.2em;
+}
+.ya-prose li::marker {
+	color: var(--fo-text-2);
+	font-variant-numeric: tabular-nums;
+}
+.ya-prose .ya-task {
+	display: flex;
+	gap: 0.5em;
+	margin-inline-start: -1.5em;
+	list-style: none;
+}
+.ya-task > div {
+	flex: 1;
+	min-width: 0;
+}
+.ya-box {
+	flex: none;
+	width: 0.95em;
+	height: 0.95em;
+	margin-top: 0.33em;
+	border: 1.5px solid var(--fo-text-3);
+	border-radius: 50%;
+}
+.ya-box[data-on] {
+	border-color: var(--fo-primary);
+	background: var(--fo-primary);
+	box-shadow: inset 0 0 0 2px var(--fo-bg);
+}
+
+/* ------------------------------ small things ----------------------------- */
+
+.ya-prose blockquote {
+	padding-inline-start: 0.8em;
+	border-inline-start: 2px solid var(--fo-border);
+	color: var(--fo-text-2);
+}
+.ya-prose hr {
+	height: 1px;
+	border: 0;
+	background: var(--fo-border);
+}
+.ya-prose.ya-prose hr {
+	margin: 1em 0;
+}
+.ya-prose del {
+	color: var(--fo-text-2);
+	text-decoration: line-through;
+}
+.ya-link {
+	color: var(--fo-primary);
+	overflow-wrap: anywhere;
+	text-decoration: underline;
+	text-decoration-thickness: 1px;
+	text-underline-offset: 2px;
+	border-radius: 3px;
+}
+.ya-prose code {
+	padding: 0.1em 0.35em;
+	border-radius: 5px;
+	background: var(--fo-hover);
+	font-family: var(--fo-font-mono);
+	font-size: 0.875em;
+}
+/* LaTeX as it was written: nothing here can draw it. */
+.ya-prose .ya-math {
+	padding: 0;
+	background: none;
+}
+.ya-prose .ya-formula {
+	overflow-x: auto;
+	padding: 8px 13px;
+	border-radius: 12px;
+	background: var(--fo-hover);
+	font-family: var(--fo-font-mono);
+	font-size: 0.8125rem;
+	line-height: 1.5;
+	overflow-wrap: normal;
+	overscroll-behavior-x: contain;
+	scrollbar-width: thin;
+	white-space: pre;
+}
+.ya-formula:focus-visible {
+	outline: 2px solid var(--fo-primary);
+	outline-offset: 1px;
+}
+
+/* ---------------------------------- code --------------------------------- */
+
+.ya-code-box {
+	min-width: 0;
+	border-radius: 12px;
+	background: var(--fo-hover);
+}
+.ya-code-top {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	min-height: 32px;
+	padding: 2px 4px 0 13px;
+	color: var(--fo-text-2);
+	font-size: 0.75rem;
+	-webkit-user-select: none;
+	user-select: none;
+}
+.ya-code-top > .ya-tool,
+.ya-table-box > .ya-tool {
+	color: var(--fo-text-2);
+}
+.ya-code-top > .ya-tool svg,
+.ya-table-box > .ya-tool svg {
+	width: 16px;
+	height: 16px;
+}
+.ya-prose .ya-code {
+	overflow-x: auto;
+	padding: 2px 13px 11px;
+	border-radius: 0 0 12px 12px;
+	font-family: var(--fo-font-mono);
+	font-size: 0.8125rem;
+	line-height: 1.5;
+	overflow-wrap: normal;
+	overscroll-behavior-x: contain;
+	scrollbar-width: thin;
+	tab-size: 4;
+	white-space: pre;
+}
+.ya-prose .ya-code-top[hidden] + .ya-code {
+	padding-top: 10px;
+	border-radius: 12px;
+}
+.ya-prose .ya-code > code {
+	padding: 0;
+	background: none;
+	font-size: 1em;
+}
+/* 15 lines and a bit of the next: there is more. `draw.ts` says when. */
+.ya-prose .ya-code-box[data-folded] > .ya-code {
+	overflow-y: hidden;
+	max-height: calc(15.5 * 1.5em + 2px);
+	padding-bottom: 0;
+	-webkit-mask-image: linear-gradient(#000 calc(100% - 3em), transparent);
+	mask-image: linear-gradient(#000 calc(100% - 3em), transparent);
+}
+.ya-code-more {
+	display: block;
+	width: 100%;
+	min-height: 34px;
+	margin: 0;
+	padding: 4px 13px;
+	border: 0;
+	border-radius: 0 0 12px 12px;
+	background: none;
+	color: var(--fo-primary);
+	font: inherit;
+	font-size: 0.8125rem;
+	text-align: center;
+	cursor: pointer;
+	touch-action: manipulation;
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-tap-highlight-color: transparent;
+}
+.ya-code-more:active {
+	background: var(--fo-active);
+}
+.ya-code-more:focus-visible {
+	outline: 2px solid var(--fo-primary);
+	outline-offset: -2px;
+}
+@media (hover: hover) {
+	.ya-code-more:not(:active):hover {
+		background: var(--fo-hover);
+	}
+}
+
+/* The colours of the editor's own code: they know light and dark. */
+.ya-tk-comment {
+	color: var(--fo-tk-comment);
+}
+.ya-tk-string {
+	color: var(--fo-tk-string);
+}
+.ya-tk-number {
+	color: var(--fo-tk-number);
+}
+.ya-tk-keyword {
+	color: var(--fo-tk-keyword);
+}
+.ya-tk-constant {
+	color: var(--fo-tk-constant);
+}
+.ya-tk-fn {
+	color: var(--fo-tk-fn);
+}
+.ya-tk-type {
+	color: var(--fo-tk-type);
+}
+.ya-tk-tag {
+	color: var(--fo-tk-tag);
+}
+.ya-tk-inserted {
+	background: var(--fo-tk-inserted-bg);
+	color: var(--fo-tk-inserted);
+}
+.ya-tk-deleted {
+	background: var(--fo-tk-deleted-bg);
+	color: var(--fo-tk-deleted);
+}
+
+/* --------------------------------- tables -------------------------------- */
+
+.ya-table-box {
+	position: relative;
+	min-width: 0;
+}
+.ya-table {
+	overflow-x: auto;
+	border: 1px solid var(--fo-border);
+	border-radius: 10px;
+	overscroll-behavior-x: contain;
+	scrollbar-width: thin;
+}
+.ya-table:focus-visible {
+	outline: 2px solid var(--fo-primary);
+	outline-offset: 1px;
+}
+/* Its columns say how narrow they can be: `draw.ts` gives them that. */
+.ya-table table {
+	width: 100%;
+	margin: 0;
+	border-collapse: separate;
+	border-spacing: 0;
+	font-size: 0.875rem;
+	line-height: 1.45;
+}
+.ya-table :is(th, td) {
+	padding: 6px 10px;
+	border: 0;
+	border-bottom: 1px solid var(--fo-border);
+	background: none;
+	overflow-wrap: anywhere;
+	text-align: start;
+	vertical-align: top;
+}
+.ya-table th {
+	background: var(--fo-hover);
+	color: var(--fo-text);
+	font-weight: var(--ui-strong, 600);
+}
+.ya-table tbody > tr:last-child > td {
+	border-bottom: 0;
+}
+/* With a finger there is no hovering: then it has a place of its own. */
+.ya-table-box > .ya-tool {
+	margin: 2px 0 0 -6px;
+}
+@media (hover: hover) {
+	.ya-table-box > .ya-tool {
+		position: absolute;
+		top: 2px;
+		right: 3px;
+		margin: 0;
+		background: var(--fo-elev);
+		box-shadow: 0 0 0 1px var(--fo-border);
+		opacity: 0;
+		transition: opacity 0.12s;
+	}
+	.ya-table-box:is(:hover, :focus-within) > .ya-tool {
+		opacity: 1;
+	}
+}
+
+/* ----------------------------- the user's own ---------------------------- */
+
+/* Its lines are elements here, not characters. */
+.ya-own-words.ya-prose {
+	line-height: 1.5;
+	white-space: normal;
+}
+
+/* What lies behind the field while one types: letters must stay as wide as
+   they are in it, so only colours can tell what they are. */
+.ya-typed-mark {
+	color: var(--fo-text-2);
+	opacity: 0.7;
+}
+.ya-typed-code {
+	background: var(--fo-hover);
+}
+.ya-typed-link,
+.ya-typed-command,
+.ya-typed-mention {
+	color: var(--fo-primary);
+}
+
+/* -------------------------------- a finger ------------------------------- */
+
+@media (pointer: coarse) {
+	.ya-code-top {
+		min-height: 40px;
+		padding-block: 0;
+	}
+	.ya-code-top > .ya-tool {
+		width: 44px;
+		height: 40px;
+		border-radius: 20px;
+	}
+	/* As large as a finger, without looking so. */
+	.ya-code-top > .ya-tool::after {
+		content: "";
+		position: absolute;
+		inset: -4px 0 0;
+	}
+	.ya-table-box > .ya-tool {
+		width: 44px;
+		height: 44px;
+		margin-inline-start: -10px;
+		border-radius: 22px;
+	}
+	.ya-code-more {
+		min-height: 44px;
+		font-size: 0.875rem;
+	}
+}
