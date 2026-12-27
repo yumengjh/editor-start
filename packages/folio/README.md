@@ -1157,6 +1157,7 @@ React 中通过 `ref` 获取，原生用法由 `createEditor` 返回（另有 `u
 | `focus("start" \| "end")`、`undo()`、`redo()` | 编辑 |
 | `insertBlock(type, props?)`、`setBlockType(type, props?)`、`toggleMark("bold")` | 和工具栏按钮相同的操作；`toggleMark` 接受 `bold` `italic` `underline` `strike` `code` |
 | `download("md" \| "html")`、`openImport()`、`openHelp()` | 文件与帮助 |
+| `storeImage(file)` | 按宿主的办法（`uploadImage`）存一张图片，没有设就放进文档里；得到图片块要的 `src`。给从别的格式读文档的插件用 |
 | `getFile("md" \| "html")` | 和 `download` 相同的文件（`File`），交给宿主自己分享或保存。手机 app 的网页里不能下载，用这个 |
 | `getShortcuts()` | 帮助里列出的快捷键，自己画快捷键列表用：`[{ id, title, items: [{ keys, label }] }]`，按当前语言和系统，只列出有效的，包含插件的。没有打开编辑器时，用同样的选项调用 `listShortcuts(options)` |
 | `getStats()`、`subscribeStats(listener)` | 自己画字数统计用。`{ words, chars, minutes, selected }`：`selected` 是选中部分的 `{ words, chars, blocks }`，没有选中时为 `null`；一个块里、跨块、整块、源码和预览里的选择都算。订阅时先调用一次，之后写字或改变选择时在空闲时调用；返回取消函数 |
@@ -1512,6 +1513,16 @@ createEditor(el, {
 
 ### Markdown 里的样式
 
+#### 插件加文字样式
+
+编辑器自己只有颜色、背景色和字号。插件用 `textStyles` 可以再加，每种对应一个 CSS 属性，和颜色写在同一个 `<span style>` 里。编辑器不知道它是什么，只负责保存、撤销、复制、合并和画出菜单。例子见 `packages/document/src/fonts.ts`。
+
+- `key` 以 `x-` 开头，就是它在 `run.marks` 里的名字，也可以写进宿主的工具栏清单。
+- `read(value, computed)`：从 CSS 读出要保存的值，不认识就返回 `undefined`。`computed` 为真时，值来自浏览器算出的样式，可能只是页面本来的样子。
+- `draw(value)`：保存的值怎么显示，例如把“仿宋”换成各系统上的字体。带引号、分号、`url()` 的一律不写进页面。
+- `merge(old, chosen)`：选了新的，旧的要不要留一部分，例如选西文字体时留着中文的。
+- 登记以后整个页面都认得，和块的类型一样。**没有装这个插件时**，编辑器和原来一样：读到不认识的样式会忽略，再保存就没有了，所以同一篇文档要一直带着插件打开。
+
 Markdown 没有下划线、颜色、字号、对齐的语法，Folio 用在其他渲染器里也安全的写法保存，可无损往返：
 
 - 下划线：`<u>文字</u>`（快捷键 `Ctrl/⌘ + U`）
@@ -1653,13 +1664,17 @@ createEditor("#editor", { plugins: [review] });
 | `name` | 名字 | 必填，不能和别的插件相同 |
 | `blocks` | 新的块类型 | 每一项和 `defineBlock` 的参数相同（见[自定义块](#自定义块)） |
 | `extend` | 改已有的块类型 | 见[扩展已有的块](#扩展已有的块)；键是类型名，`"*"` 表示所有类型 |
+| `blockStyle` | 一段自己没有写时，它的对齐和行高实际是多少：`(block, editor) => { align?, lineHeight? }` | 工具栏和手机面板显示这个值；选回同样的值时不在那一段留记号 |
+| `textStyles` | 编辑器自己没有的文字样式，例如字体：`{ key: "x-font", css, read, draw?, merge?, title, reset, choices, current?, toolbar? }` | 工具栏多一个菜单，手机“Aa”面板多一排，见[插件加文字样式](#插件加文字样式) |
+| `sizes` | `(editor) => { size, label }[]`：有名字的字号，如“四号” | 排在原来的字号前面 |
 | `messages` | 各语言的文案 | `{ zh: { … }, en: { … } }`，用 `t("分组.键")` 读取；宿主的 `messages`、`translate` 优先，没有当前语言时用英文 |
 | `buttons` | 按钮 | 见[按钮](#按钮) |
 | `panels` | 面板 | 见[面板](#面板) |
-| `slash` | 做一件事的 `/` 菜单项 | `{ id, label, icon, keywords, group, hint, run(editor) }`，也在手机的“＋”面板里。执行时打的 `/…` 已经去掉，光标在原处。插入块的菜单项不写在这里，由块自己的 `slash` 提供 |
+| `slash` | 做一件事的 `/` 菜单项 | `{ id, label, icon, keywords, group, hint, run(editor) }`，也在手机的“＋”面板里。执行时打的 `/…` 已经去掉，光标在原处。插入块的菜单项不写在这里，由块自己的 `slash` 提供。`group` 写 `"structure"`（整理长文档的东西，如目录、题注）时，手机的“＋”面板分成“常用、结构、内容”三组，见[手机的“＋”面板](#手机的面板分组) |
 | `inputRules` | 打字时的转换 | 见[输入规则](#输入规则与粘贴) |
 | `keys`、`keyHelp` | 快捷键，和它在帮助里的分组 | 见[快捷键](#快捷键) |
 | `transformPasted(blocks, editor)` | 改将要粘贴的块 | 见[输入规则与粘贴](#输入规则与粘贴) |
+| `forHtml(blocks, editor)` | 把块变成 HTML 之前 | 用在预览、导出的 HTML、`getHTML()` 和复制到别处的内容上，复制时只有文档的一部分。把编辑器里画出来而没有存的东西（如编号）写成真的字；文档本身不变。返回同样多的块，`id` 不变；没有变化的返回原来的对象，长文档的预览只重做变了的部分。第一次调用可能早于 `setup`。只读渲染器 `render` 不经过它 |
 | `onChange(change, editor)` | 每次修改文档后 | 参数和 `onChange` 选项相同 |
 | `setup(editor)` | 每个编辑器一次 | 在第一次显示之前执行，这时 `editor.root` 已经有了；返回的函数在卸载、插件被移除时执行。计时器、事件监听写在这里 |
 
@@ -1731,14 +1746,27 @@ extendBlock("todo", {
 
 | `in` 的字段 | 位置 | 取值 |
 | --- | --- | --- |
-| `keyboard` | 手机键盘工具栏 | `true`，或 `{ before?, after?, contexts? }`。`contexts` 不写时是 `text`、`selection`、`list`、`block` |
-| `toolbar` | 格式工具栏 | `true`，或 `{ before?, after? }` |
+| `keyboard` | 手机键盘工具栏 | `true`，或 `{ before?, after?, instead?, contexts? }`。`contexts` 不写时是 `text`、`selection`、`list`、`block` |
+| `toolbar` | 格式工具栏 | `true`，或 `{ before?, after?, instead? }` |
 | `header` | 顶栏 | `true`，或 `{ before?, after? }` |
 | `corner` | 右上角，给打开[侧面板](#一直开着的侧面板)这类按钮。有顶栏时排在顶栏最后，编辑器不宽于 980px、按钮放不下时它留在原处，别的按钮在它左边滑，切掉的地方渐隐；没有顶栏时在格式工具栏的最右端；工具栏也没有、或工具栏在底部时，单独在右上角。手机这样窄的地方也一样，宿主不用自己再放一个；它不进键盘工具栏。页面在右上角有自己的按钮时，要给它让出位置 | `true` |
 | `inline` | 选中文字时的浮动工具栏 | `true` |
+| `image` | 选中图片时的浮动工具栏，这时 `editor.getTargets()` 就是那张图片 | `true`，或 `{ before?, after?, instead? }` |
 | `menu` | 手柄菜单 | `true`，菜单里显示 `label`，没有时显示 `title` |
 
 `before`、`after` 写内置项的名字或别的按钮的 `key`；没写、或那一项不在时放在最后。
+
+`instead` 写一个内置项的名字，按钮就顶替它：做的事比它多时用，工具栏不会变长。按钮的 `visible` 返回 `false` 时，内置的那个会回来；宿主的列表里没有那一项时，按钮也不出现。
+
+#### 手机的面板分组
+
+有插件提供了 `group: "structure"` 的项，“＋”面板底部才多出三个标签，没有的话和原来一样：
+
+- **常用**：最近插入过的 8 样；还没用过时先列出“结构”里的，再是图片、表格、待办、代码块。面板开着时顺序不变，下次打开才更新。
+- **结构**：`group` 是 `"structure"` 的。
+- **内容**：其余所有的，和没有分组时一样多。
+
+停在哪个标签、最近插入了什么，记在这台设备上（`localStorage` 的 `folio:insert`），关掉面板或重新打开页面都还在。标签放在底部，是因为各组行数不同，面板从底部长出来，放在上面会跟着跳。
 
 | 按钮的字段 | 说明 |
 | --- | --- |
@@ -1821,6 +1849,7 @@ keyHelp: {
 - 查找到隐藏的块、撤销后光标要回到那里时，会先显示出来。
 - 每个 `owner`（用插件的名字）各有一份名单，再次调用是替换；传空数组全部恢复。插件被移除时自动清空。
 - 跨过隐藏块选中文字再删除，中间隐藏的也会删掉，可以撤销。
+- 删掉一些块之后，光标放到前面（没有就后面）看得见的一块，不放进隐藏的块；看得见的都删完了，就新建一个空段落。
 
 ### 在文字旁边显示东西
 

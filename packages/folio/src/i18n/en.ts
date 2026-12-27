@@ -43,8 +43,14 @@ export const en = {
 		groups: {
 			basic: "Basic",
 			list: "Lists",
+			structure: "Structure",
 			advanced: "Advanced",
 			media: "Media & layout",
+		},
+		tabs: {
+			frequent: "Frequent",
+			structure: "Structure",
+			content: "Content",
 		},
 	},
 	format: {

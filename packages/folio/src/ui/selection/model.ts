@@ -13,6 +13,7 @@ import {
 	rangeHasMark,
 	runsEqual,
 	setMark,
+	setStyleMark,
 	sliceRuns,
 } from "../../model/inline";
 import { createBlock, hasContent } from "../../model/schema";
@@ -243,7 +244,7 @@ export function setRangeMark(
 	value: Marks[MarkKey] | undefined,
 ) {
 	return mapRangeRuns(blocks, range, (runs, from, to) =>
-		setMark(runs, from, to, key, value),
+		setStyleMark(runs, from, to, key, value),
 	);
 }
 

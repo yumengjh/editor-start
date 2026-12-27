@@ -45,8 +45,14 @@ export const zh: Messages = {
 		groups: {
 			basic: "基础",
 			list: "列表",
+			structure: "结构",
 			advanced: "高级",
 			media: "媒体与布局",
+		},
+		tabs: {
+			frequent: "常用",
+			structure: "结构",
+			content: "内容",
 		},
 	},
 	format: {

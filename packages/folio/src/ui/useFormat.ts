@@ -3,6 +3,7 @@ import { getSlashItems, type SlashItem } from "../blocks/registry";
 import { emptyTable } from "../blocks/schemas";
 import { serializeMarkdown } from "../markdown";
 import { createBlock } from "../model/schema";
+import { markOf, textStyle, textStyles } from "../model/textStyles";
 import type {
 	Block,
 	BlockProps,
@@ -11,6 +12,7 @@ import type {
 	StyleMark,
 	ToggleMark,
 } from "../model/types";
+import { STYLE_MARKS } from "../model/types";
 import {
 	indent,
 	insertBlock,
@@ -29,11 +31,13 @@ export type InlineMark = ToggleMark;
 export const DEFAULT_LINE_HEIGHT = 1.75;
 
 const inlineKeys = ["bold", "italic", "underline", "strike", "code"] as const;
-const styleKeys = ["color", "bg", "size"] as const;
+const styleKeys = STYLE_MARKS;
 const emptyFormat = {
 	marks: {} as Partial<Record<MarkKey, boolean>>,
 	style: {} as Partial<Record<StyleMark, string>>,
 	computedSize: null as number | null,
+	/** What plugins read from the look of the block, for text with no style of its own. */
+	computed: {} as Partial<Record<StyleMark, string>>,
 	focused: false,
 	collapsed: true,
 };
@@ -100,15 +104,32 @@ export function useFormat() {
 		const block = blockAt(s.blocks);
 		return block?.content ? block.props.align : undefined;
 	});
+	/** What a plugin gives the block, as text: the same one draws nothing anew. */
+	const givenStyle = useEditor((s) => {
+		const { plugins } = runtime.extras;
+		if (!plugins.some((plugin) => plugin.blockStyle)) return "";
+		// It may have changed without the block.
+		void s.refreshes;
+		const block = blockAt(s.blocks);
+		const given = block
+			? plugins.flatMap((each) => each.blockStyle?.(block, runtime.api) ?? [])
+			: [];
+		return given.length ? JSON.stringify(Object.assign({}, ...given)) : "";
+	});
+	const given: { align?: Align; lineHeight?: number } = givenStyle
+		? JSON.parse(givenStyle)
+		: {};
+	const baseAlign = given.align ?? "left";
+	const baseLineHeight = given.lineHeight ?? DEFAULT_LINE_HEIGHT;
 	const blockLineHeight = useEditor(
-		(s) => Number(blockAt(s.blocks)?.props.lineHeight) || DEFAULT_LINE_HEIGHT,
+		(s) => Number(blockAt(s.blocks)?.props.lineHeight) || baseLineHeight,
 	);
 	const [target, setTarget] = useState<Target>(
 		mode === "source" ? "source" : "blocks",
 	);
 	const [richState, setRichState] = useState(emptyFormat);
 	const richRef = useRef(richState);
-	const { marks, style, computedSize } = richState;
+	const { marks, style, computedSize, computed } = richState;
 	const [lineType, setLineType] = useState<{ type: string; level?: number }>({
 		type: "paragraph",
 	});
@@ -139,18 +160,30 @@ export function useFormat() {
 					: null;
 			const controller = active ? richControllers.get(active) : undefined;
 			const state = controller?.state();
-			const computedSize =
-				state && active
-					? Math.round(Number.parseFloat(getComputedStyle(active).fontSize))
-					: null;
+			const look = state && active ? getComputedStyle(active) : null;
+			// Those that have a name need not be whole pixels.
+			const exact = runtime.extras.sizes ? 100 : 1;
+			const computedSize = look
+				? Math.round(Number.parseFloat(look.fontSize) * exact) / exact
+				: null;
+			const computed: Partial<Record<StyleMark, string>> = {};
+			if (look)
+				for (const each of textStyles())
+					computed[markOf(each)] = each.read(
+						look.getPropertyValue(each.css),
+						true,
+					);
 			const previous = richRef.current;
 			const next = state
-				? { ...state, computedSize, focused: true }
+				? { ...state, computedSize, computed, focused: true }
 				: emptyFormat;
 			if (
 				previous.focused !== next.focused ||
 				previous.collapsed !== next.collapsed ||
 				!Object.is(previous.computedSize, next.computedSize) ||
+				styleKeys.some(
+					(key) => previous.computed[key] !== next.computed[key],
+				) ||
 				inlineKeys.some((key) => previous.marks[key] !== next.marks[key]) ||
 				styleKeys.some((key) => previous.style[key] !== next.style[key])
 			) {
@@ -232,6 +265,8 @@ export function useFormat() {
 		const off = store.subscribe((changed) => {
 			if (
 				changed.has("selection") ||
+				// The style of the block may say another font or size.
+				changed.has("refreshes") ||
 				(changed.has("blocks") && store.state.selection?.kind === "text")
 			)
 				refresh();
@@ -417,7 +452,7 @@ export function useFormat() {
 					? "color"
 					: key === "bg"
 						? "background-color"
-						: "font-size";
+						: (textStyle(key)?.css ?? "font-size");
 			sourceCommands?.wrapStyleSpan(ed, `${prop}: ${value}`, t("toolbar.text"));
 		} else controller()?.setStyle(key, value);
 		after();
@@ -438,14 +473,22 @@ export function useFormat() {
 				);
 			return;
 		}
-		setBlockStyle(store, { [key]: value });
+		// Only what differs is kept: from the plugin's, if one has something to say.
+		const base = key === "align" ? baseAlign : baseLineHeight;
+		const own = value ?? (key === "align" ? "left" : DEFAULT_LINE_HEIGHT);
+		setBlockStyle(store, { [key]: own === base ? undefined : own });
 	};
 
 	const rawAlign = target === "source" ? undefined : blockAlign;
 	const currentAlign: Align =
-		rawAlign === "center" || rawAlign === "right" || rawAlign === "justify"
+		rawAlign === "center" ||
+		rawAlign === "right" ||
+		rawAlign === "justify" ||
+		(rawAlign === "left" && given.align)
 			? rawAlign
-			: "left";
+			: target === "source"
+				? "left"
+				: baseAlign;
 	const currentLineHeight =
 		target === "source" ? DEFAULT_LINE_HEIGHT : blockLineHeight;
 
@@ -466,6 +509,7 @@ export function useFormat() {
 		marks,
 		style,
 		computedSize,
+		computed,
 		focused: richState.focused,
 		collapsed: richState.collapsed,
 		crossText,

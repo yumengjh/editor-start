@@ -1,8 +1,10 @@
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { offeredSlashItems, type SlashItem } from "../blocks/registry";
 import { emptyTable } from "../blocks/schemas";
+import { markOf } from "../model/textStyles";
 import type { BlockProps } from "../model/types";
 import type { CustomItem, ToolbarItem } from "../options";
+import type { PluginTextStyle } from "../plugin";
 import { CustomButton } from "./CustomButton";
 import { useEditor, useRuntime } from "./context";
 import { Dropdown, keepFocus, MenuItem } from "./Dropdown";
@@ -13,6 +15,7 @@ import { placeItems } from "./plugins/place";
 import { useButtons } from "./plugins/useButtons";
 import {
 	AlignSelect,
+	ChoiceSelect,
 	ColorControl,
 	FontSizeSelect,
 	LineHeightSelect,
@@ -49,7 +52,11 @@ export const BLOCK_BUTTONS: Record<
 
 export function FormatToolbar({ items: listed }: { items: ToolbarItem[] }) {
 	const runtime = useRuntime();
-	const items = placeItems(listed, useButtons(), (button) => button.in.toolbar);
+	const items = placeItems(
+		placeItems(listed, useButtons(), (button) => button.in.toolbar),
+		runtime.extras.textStyles,
+		(style) => style.toolbar ?? true,
+	);
 	const { store, t, mac } = runtime;
 	const canUndo = useEditor((s) => s.canUndo);
 	const canRedo = useEditor((s) => s.canRedo);
@@ -60,6 +67,7 @@ export function FormatToolbar({ items: listed }: { items: ToolbarItem[] }) {
 		marks,
 		style,
 		computedSize,
+		computed,
 		focused,
 		painter,
 		togglePainter,
@@ -104,7 +112,16 @@ export function FormatToolbar({ items: listed }: { items: ToolbarItem[] }) {
 
 	/* -------------------------------- render --------------------------------- */
 
-	const renderItem = (item: ToolbarItem): ReactNode => {
+	const renderItem = (item: ToolbarItem | PluginTextStyle): ReactNode => {
+		if (typeof item === "object" && "css" in item)
+			return (
+				<ChoiceSelect
+					of={item}
+					current={style[markOf(item)] ?? computed[markOf(item)]}
+					disabled={!marksEnabled}
+					onPick={(value) => applyStyle(markOf(item), value)}
+				/>
+			);
 		if (typeof item === "object")
 			return <CustomButton item={item as CustomItem} keepFocus />;
 		if (item === "|") return <span className="fo-sep" />;

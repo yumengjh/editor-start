@@ -42,6 +42,11 @@ export interface ParseContext {
 	parseInline(src: string): Run[];
 	parseBlocks(markdown: string): Block[];
 	createBlock(type: string, props?: BlockProps, content?: Run[]): Block;
+	/**
+	 * Nothing of the document has been read yet, and this is the document itself,
+	 * not what is inside a quote: for what stands only at the top of a file.
+	 */
+	readonly atStart: boolean;
 }
 
 export interface MarkdownBlockParser {

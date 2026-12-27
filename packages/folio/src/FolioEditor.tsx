@@ -583,7 +583,7 @@ function EditorRoot({
 				o?.history === false
 					? store.load(blocks)
 					: store.commit(blocks, { focus: null, origin: "load" }),
-			getHTML: () => serializeHtml(store.state.blocks),
+			getHTML: () => serializeHtml(store.forHtml(store.state.blocks)),
 			isUploading: () => uploads.pending,
 			getTitle: title,
 			getMode: () => store.state.mode,
@@ -654,11 +654,14 @@ function EditorRoot({
 						type: "text/markdown;charset=utf-8",
 					});
 				const { codeBlock, typography } = propsRef.current;
-				const body = enhanceHtml(serializeHtml(store.state.blocks), {
-					highlight: highlightCode,
-					codeBlock,
-					links: false,
-				});
+				const body = enhanceHtml(
+					serializeHtml(store.forHtml(store.state.blocks)),
+					{
+						highlight: highlightCode,
+						codeBlock,
+						links: false,
+					},
+				);
 				const name = title().replace(/</g, "&lt;");
 				const lang =
 					rootRef.current?.closest("[lang]")?.getAttribute("lang") ?? "en";
@@ -667,6 +670,8 @@ function EditorRoot({
 					type: "text/html;charset=utf-8",
 				});
 			},
+			storeImage: (file) =>
+				storeFile(file, "image", propsRef.current, tRef.current),
 			download: (format) => download(handle.getFile(format)),
 			openImport: () => fileInput.current?.click(),
 			openHelp: () => setHelp(true),
@@ -711,6 +716,12 @@ function EditorRoot({
 		return handle;
 	});
 	useImperativeHandle(props.apiRef, () => api, [api]);
+	// Before the views are drawn: a preview may be the first of them.
+	store.forHtml = (blocks) =>
+		extrasRef.current.plugins.reduce<Block[]>(
+			(all, plugin) => (plugin.forHtml?.(all, api) as Block[]) ?? all,
+			blocks,
+		);
 
 	/* -------------------------------- sync -------------------------------- */
 	const syncProvider = props.sync;

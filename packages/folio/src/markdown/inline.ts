@@ -9,6 +9,7 @@ import {
 	type Marks,
 	type Run,
 	STYLE_MARKS,
+	type StyleMark,
 } from "../model/types";
 
 /* ------------------------------------------------------------------ */
@@ -334,14 +335,12 @@ function codeSpan(text: string) {
 
 type Open = { key: MarkKey | "style"; value: string | true };
 
-const SKIP = new Set<string>(["code", ...STYLE_MARKS]);
-
 function wanted(marks?: Marks): Open[] {
 	const out: Open[] = [];
-	const css = styleCss(marks);
+	const css = styleCss(marks, true);
 	if (css) out.push({ key: "style", value: css });
 	for (const key of MARK_ORDER) {
-		if (SKIP.has(key)) continue;
+		if (key === "code" || STYLE_MARKS.includes(key as StyleMark)) continue;
 		const value = marks?.[key];
 		if (value) out.push({ key, value });
 	}

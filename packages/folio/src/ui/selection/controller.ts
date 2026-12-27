@@ -767,7 +767,11 @@ export class TextSelectionController {
 		if (!range || !e.clipboardData) return false;
 		stop(e);
 		const blocks = this.store.state.blocks;
-		writeBlocksToClipboard(sliceTextRange(blocks, range), e.clipboardData);
+		writeBlocksToClipboard(
+			this.store,
+			sliceTextRange(blocks, range),
+			e.clipboardData,
+		);
 		return true;
 	}
 

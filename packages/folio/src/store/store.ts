@@ -229,6 +229,8 @@ export class EditorStore {
 	private readonly documentIndex: DocumentIndex;
 	private blockScroller: BlockScroller | null = null;
 	private projection: Projection | null = null;
+	/** What the plugins make of blocks that become HTML. */
+	forHtml: (blocks: Block[]) => Block[] = (blocks) => blocks;
 	private hiddenBy = new Map<string, ReadonlySet<string>>();
 	private sourceSync?: SourceSync;
 	private sourceDraftListeners = new Set<() => void>();

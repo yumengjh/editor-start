@@ -628,12 +628,12 @@ export function BlockList(props: Props) {
 		const onCopy = (e: ClipboardEvent) => {
 			if (!owns() || !e.clipboardData) return;
 			e.preventDefault();
-			writeBlocksToClipboard(selectedBlocks(store), e.clipboardData);
+			writeBlocksToClipboard(store, selectedBlocks(store), e.clipboardData);
 		};
 		const onCut = (e: ClipboardEvent) => {
 			if (!owns() || !e.clipboardData || readOnly) return;
 			e.preventDefault();
-			writeBlocksToClipboard(selectedBlocks(store), e.clipboardData);
+			writeBlocksToClipboard(store, selectedBlocks(store), e.clipboardData);
 			deleteSelectedBlocks(store);
 		};
 		const onPaste = (e: ClipboardEvent) => {

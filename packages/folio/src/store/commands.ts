@@ -344,9 +344,26 @@ export function deleteBlocks(store: EditorStore, ids: string[]) {
 		store.clearSelection();
 		return;
 	}
-	const target = remaining[Math.max(0, first - 1)] ?? remaining[0];
-	store.commit(remaining, { focus: { blockId: target.id, position: "end" } });
+	const target = shownNear(store, remaining, first);
+	if (target)
+		store.commit(remaining, { focus: { blockId: target.id, position: "end" } });
+	else {
+		const fresh = createBlock("paragraph");
+		store.commit([...remaining, fresh], {
+			focus: { blockId: fresh.id, position: "start" },
+		});
+	}
 	store.clearSelection();
+}
+
+/**
+ * Where to go on after a deletion at `index`: before it, else behind it, and
+ * never into what is hidden, where the next deletion would take that unseen.
+ */
+function shownNear(store: EditorStore, blocks: Block[], index: number) {
+	for (let i = Math.min(index, blocks.length) - 1; i >= 0; i--)
+		if (!store.isHidden(blocks[i].id)) return blocks[i];
+	return blocks.slice(index).find(({ id }) => !store.isHidden(id));
 }
 
 /** Delete the block-selected range without listing its ids. */
@@ -361,10 +378,19 @@ export function deleteSelectedBlocks(store: EditorStore) {
 			focus: { blockId: fresh.id, position: "start" },
 		});
 	} else {
-		const target = start > 0 ? blocks[start - 1] : blocks[end + 1];
-		store.splice(start, end - start + 1, [], {
-			focus: { blockId: target.id, position: "end" },
-		});
+		const count = end - start + 1;
+		const rest = [...blocks.slice(0, start), ...blocks.slice(end + 1)];
+		const target = shownNear(store, rest, start);
+		if (target)
+			store.splice(start, count, [], {
+				focus: { blockId: target.id, position: "end" },
+			});
+		else {
+			const fresh = createBlock("paragraph");
+			store.splice(start, count, [fresh], {
+				focus: { blockId: fresh.id, position: "start" },
+			});
+		}
 	}
 	store.clearSelection();
 }
@@ -482,9 +508,13 @@ export function textRange(runs: Run[] | undefined, from: number, to: number) {
 	return textOf(sliceRuns(runs ?? [], from, to));
 }
 
-export function writeBlocksToClipboard(blocks: Block[], data: DataTransfer) {
+export function writeBlocksToClipboard(
+	store: EditorStore,
+	blocks: Block[],
+	data: DataTransfer,
+) {
 	data.setData("text/plain", serializeMarkdown(blocks).trimEnd());
-	data.setData("text/html", serializeHtml(blocks));
+	data.setData("text/html", serializeHtml(store.forHtml(blocks)));
 	data.setData(BLOCKS_MIME, JSON.stringify(blocks));
 }
 

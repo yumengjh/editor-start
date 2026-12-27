@@ -66,7 +66,13 @@ export function applySlashItem(
 	});
 }
 
-const GROUPS: SlashItem["group"][] = ["basic", "list", "advanced", "media"];
+const GROUPS: SlashItem["group"][] = [
+	"basic",
+	"list",
+	"structure",
+	"advanced",
+	"media",
+];
 
 export function SlashMenu() {
 	const runtime = useRuntime();
