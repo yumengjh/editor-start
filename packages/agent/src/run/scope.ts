@@ -211,6 +211,20 @@ function insideCells(before: unknown, after: unknown, cells: Cells[]): boolean {
 	});
 }
 
+/** The background of every cell: a table keeps areas of them. */
+function painted(rows: unknown, fills: unknown): unknown {
+	if (!Array.isArray(rows)) return rows;
+	const grid = rows.map((row) =>
+		Array.isArray(row) ? row.map((): unknown => null) : row,
+	);
+	for (const fill of Array.isArray(fills) ? fills : [])
+		for (let r = fill?.row; r < fill?.row + fill?.rows; r++)
+			for (let c = fill?.col; c < fill?.col + fill?.cols; c++)
+				if (Array.isArray(grid[r]) && c < grid[r].length)
+					grid[r][c] = fill.color;
+	return grid;
+}
+
 export function check(
 	{ before, after, beside = [] }: Change,
 	scope: Scope,
@@ -232,12 +246,13 @@ export function check(
 	if (!after || before.type !== after.type)
 		return "当前范围只能改块的一部分，请保留原来的块和类型。";
 	if (before.type === "table" && area.cells.length) {
-		const { rows: old, ...props } = before.props;
-		const { rows: next, ...nextProps } = after.props;
+		const { rows: old, fills, ...props } = before.props;
+		const { rows: next, fills: nextFills, ...nextProps } = after.props;
 		if (
 			equal(props, nextProps) &&
 			equal(before.content, after.content) &&
-			insideCells(old, next, area.cells)
+			insideCells(old, next, area.cells) &&
+			insideCells(painted(old, fills), painted(next, nextFills), area.cells)
 		)
 			return null;
 		return "只能改标记里的单元格，请保留表格结构和其他单元格。";

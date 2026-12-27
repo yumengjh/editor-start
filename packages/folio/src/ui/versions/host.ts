@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
+import type { Block } from "../../model/types";
 import type { FolioVersion } from "../../options";
 import type { EditorStore } from "../../store/store";
 import type {
@@ -409,6 +410,11 @@ export class VersionsHost {
 	async listVersions(): Promise<FolioVersion[]> {
 		const controller = await this.ready();
 		return (await controller.list()).map(toPublicVersion);
+	}
+
+	async getVersion(id: string): Promise<Block[] | undefined> {
+		const controller = await this.ready();
+		return (await controller.get(id)) && controller.blocksOf(id);
 	}
 
 	openHistory() {

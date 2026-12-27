@@ -1,0 +1,70 @@
+/** Text colors: neutrals, then saturated hues, then their lighter tints. */
+export const TEXT_COLORS = [
+	"#1f2329",
+	"#646a73",
+	"#8f959e",
+	"#d83931",
+	"#de7802",
+	"#dc9b04",
+	"#2ea121",
+	"#245bdb",
+	"#6425d0",
+	"#c71585",
+	"#bbbfc4",
+	"#cacdd1",
+	"#dee0e3",
+	"#f76964",
+	"#ffa53d",
+	"#ffc60a",
+	"#62d256",
+	"#4e83fd",
+	"#935af6",
+	"#f14bad",
+];
+
+/** Backgrounds with alpha, so they read on light and dark themes alike. */
+export const BG_COLORS = [
+	"#8f959e33",
+	"#f5444433",
+	"#ff8c1a33",
+	"#ffd00059",
+	"#34c72433",
+	"#14c0ff33",
+	"#3370ff33",
+	"#7f3bf533",
+	"#f0429e33",
+	"#00000000",
+	"#8f959e66",
+	"#f5444466",
+	"#ff8c1a66",
+	"#ffd00099",
+	"#34c72466",
+	"#14c0ff66",
+	"#3370ff66",
+	"#7f3bf566",
+	"#f0429e66",
+	"#00000000",
+];
+
+/** What agents call them: the same ones a person would have picked. */
+export const TEXT_NAMES: Record<string, string> = {
+	gray: "#646a73",
+	red: "#d83931",
+	orange: "#de7802",
+	yellow: "#dc9b04",
+	green: "#2ea121",
+	blue: "#245bdb",
+	purple: "#6425d0",
+	pink: "#c71585",
+};
+export const BG_NAMES: Record<string, string> = {
+	gray: "#8f959e33",
+	red: "#f5444433",
+	orange: "#ff8c1a33",
+	yellow: "#ffd00059",
+	green: "#34c72433",
+	cyan: "#14c0ff33",
+	blue: "#3370ff33",
+	purple: "#7f3bf533",
+	pink: "#f0429e33",
+};

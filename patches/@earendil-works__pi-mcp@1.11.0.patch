@@ -1,0 +1,43 @@
+diff --git a/dist/protocol/http-headers.js b/dist/protocol/http-headers.js
+--- a/dist/protocol/http-headers.js
++++ b/dist/protocol/http-headers.js
+@@ -21,7 +21,7 @@
+         const code = value.charCodeAt(i);
+         plain = code >= 0x20 && code <= 0x7e;
+     }
+-    return plain ? value : `=?base64?${Buffer.from(value, "utf8").toString("base64")}?=`;
++    return plain ? value : `=?base64?${btoa(Array.from(new TextEncoder().encode(value), (byte) => String.fromCharCode(byte)).join(""))}?=`;
+ }
+ /** `Mcp-Method`, and `Mcp-Name` for the methods that name a tool, prompt, or resource. */
+ export function standardRequestHeaders(method, params) {
+diff --git a/dist/transports/streamable-http.js b/dist/transports/streamable-http.js
+--- a/dist/transports/streamable-http.js
++++ b/dist/transports/streamable-http.js
+@@ -7,6 +7,9 @@
+ const DEFAULT_RECONNECT_INITIAL_DELAY_MS = 1_000;
+ const DEFAULT_RECONNECT_MAX_DELAY_MS = 30_000;
+ const DEFAULT_RECONNECT_MAX_RETRIES = 5;
++// `Buffer` is only in Node; this also runs in web pages.
++const utf8 = new TextEncoder();
++const bytesOf = (text) => utf8.encode(text).length;
+ export async function consumeSseStream(stream, options) {
+     const reader = stream.getReader();
+     const decoder = new TextDecoder();
+@@ -47,7 +50,7 @@
+         if (value.startsWith(" "))
+             value = value.slice(1);
+         if (field === "data") {
+-            dataBytes += Buffer.byteLength(value) + (dataLines.length > 0 ? 1 : 0);
++            dataBytes += bytesOf(value) + (dataLines.length > 0 ? 1 : 0);
+             if (dataBytes > maxEventBytes)
+                 throw new Error(`MCP SSE event exceeds ${maxEventBytes} bytes`);
+             dataLines.push(value);
+@@ -85,7 +88,7 @@
+         }
+         const rest = text.slice(start);
+         pendingLine += rest;
+-        pendingLineBytes += Buffer.byteLength(rest);
++        pendingLineBytes += bytesOf(rest);
+     };
+     try {
+         while (true) {

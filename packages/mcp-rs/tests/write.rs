@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
+use base64::prelude::{Engine, BASE64_STANDARD};
 use common::{list, text, Fixture, ME};
 use rmcp::model::{CallToolRequestParams, ClientConfig};
 use rmcp::service::RunningService;
@@ -19,16 +20,23 @@ use serde_json::{json, Map, Value};
 use yueditor_mcp::host::{Agent, Host, Info, Kind};
 use yueditor_mcp::library::{Document, Index, Item, Library};
 use yueditor_mcp::policy::Grant;
+use yueditor_mcp::policy::OwnAction;
 use yueditor_mcp::script::{self, Script};
-use yueditor_mcp::tools::{endpoint, Names, TODOS};
+use yueditor_mcp::tools::{endpoint, Names, STICKERS, TODOS};
 use yueditor_mcp::vault::ContentKeys;
 use yueditor_mcp::view::Source;
 use yueditor_mcp::write::{Keep, NewItem, Writer};
 use yueditor_server::storage::SqliteStore;
 use yueditor_server::{Action, Error, ErrorCode, Policy, Result, ServerCore};
 
-const NAMES: Names =
-    Names { document: "note", documents: "notes", folder: Some(("notebook", "notebooks")), todos: Some("待办") };
+const NAMES: Names = Names {
+    document: "note",
+    documents: "notes",
+    folder: Some(("notebook", "notebooks")),
+    todos: Some("待办"),
+    stickers: true,
+};
+const OWN: &[OwnAction] = &[TODOS[0], STICKERS[0]];
 /// Long after everything in the fixture.
 const NOW: i64 = 1_800_000_000_000;
 
@@ -87,7 +95,7 @@ impl Host for App {
             name: "生活助手".into(),
             place: ME.into(),
             wrapped: self.wrapped.clone(),
-            grant: Grant::parse_with(&self.grant.lock().unwrap(), TODOS).unwrap_or_default(),
+            grant: Grant::parse_with(&self.grant.lock().unwrap(), OWN).unwrap_or_default(),
         }))
     }
 
@@ -405,6 +413,31 @@ async fn decided_in_part() {
 }
 
 #[tokio::test]
+async fn words_by_a_rule() {
+    let server = Server::new(ask()).await;
+    let before = server.document("n1");
+    let rule = |preview: bool| json!({ "id": "n1", "why": "统一", "preview": preview, "words": [{ "from": "京都", "to": "大阪" }] });
+    let found = server.ok("replace_words", rule(true)).await;
+    let places = found["places"].as_u64().unwrap();
+    assert!(places >= 1, "{found}");
+    assert_eq!(found["words"], json!([{ "from": "京都", "times": places }]));
+    assert!(text(&found["examples"][0]["text"]).contains("[[京都]]"));
+    assert_eq!(server.document("n1").blocks, before.blocks);
+    assert!(server.ok("get_requests", json!({ "waiting": true })).await["requests"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+
+    let said = server.ok("replace_words", rule(false)).await;
+    assert_eq!(
+        (&said["status"], said["changes"].as_array().unwrap().len() as u64),
+        (&json!("pending"), found["blocks"].as_u64().unwrap())
+    );
+    let none = json!({ "id": "n1", "why": "x", "words": [{ "from": "没有这个词", "to": "x" }] });
+    assert!(server.error("replace_words", none).await.contains("None of these words"));
+}
+
+#[tokio::test]
 async fn asked_for_and_decided() {
     let server = Server::new(ask()).await;
     let before = server.document("n1");
@@ -523,6 +556,19 @@ async fn pictures_are_the_same_wherever_they_go() {
         .await;
     assert_eq!(added["status"], "pending");
 
+    // Its words are enough where it is text.
+    server.grant(free());
+    let words = "名,价\n茶,3\n";
+    let sheet = json!({ "id": "n1", "name": "价目.csv", "type": "text/csv", "text": words, "why": "x" });
+    let added = server.ok("add_file", sheet).await;
+    let file = server.ok("get_file", json!({ "id": "n1", "block": added["changes"][0]["block"] })).await;
+    assert_eq!((text(&file["content"]), &file["whole"]), (words, &json!(true)), "{file}");
+    let both = json!({ "id": "n1", "name": "a", "type": "text/csv", "text": "a", "base64": "YQ==", "why": "x" });
+    let neither = json!({ "id": "n1", "name": "a", "type": "text/csv", "why": "x" });
+    for wrong in [both, neither] {
+        assert!(server.error("add_file", wrong).await.contains("one of the two"));
+    }
+
     // Not yet, and it is said so that nobody guesses.
     server.grant(free());
     let pdf = json!({ "id": "n1", "name": "合同.pdf", "type": "application/pdf", "base64": "JVBERi0=", "after": "h", "why": "x" });
@@ -530,6 +576,132 @@ async fn pictures_are_the_same_wherever_they_go() {
     let file = server.ok("get_file", json!({ "id": "n1", "block": added["changes"][0]["block"] })).await;
     assert_eq!((&file["type"], &file["size"]), (&json!("application/pdf"), &json!(5)));
     assert!(text(&file["note"]).contains("cannot be read yet"), "{file}");
+}
+
+#[tokio::test]
+async fn how_things_look() {
+    let server = Server::new(ask()).await;
+    let rev = server.ok("read_note", json!({ "id": "n1" })).await["rev"].clone();
+    let ask = |edits: Value| json!({ "id": "n1", "rev": rev, "why": "好看", "edits": edits });
+    let edits = json!([
+        { "blocks": ["pic"], "width": 62.5, "align": "right" },
+        { "blocks": ["h"], "text": "旅行", "color": "blue", "size": 32, "why": "醒目" },
+        { "blocks": ["t"], "cells": "A1", "background": "yellow", "header_row": true },
+    ]);
+    let said = server.ok("format_blocks", ask(edits)).await;
+    assert_eq!((said["status"].as_str(), list(&said["changes"]).len()), (Some("pending"), 3), "{said}");
+    let proposed = server.ok("read_note", json!({ "id": "n1", "view": "proposed" })).await;
+    let of = |id: &str| {
+        let block = list(&proposed["blocks"]).iter().find(|it| it["id"] == id).unwrap();
+        text(&block["markdown"]).to_owned()
+    };
+    assert_eq!(of("pic"), r#"<p align="right"><img src="yueditor:file/pic" alt="照片" width="62.5%"></p>"#);
+    assert!(of("h").contains(r#"<span style="color: #245bdb; font-size: 32px">旅行</span>"#), "{}", of("h"));
+    assert!(of("t").ends_with("<!-- table: header-row; fill #ffd00059 A1 -->"), "{}", of("t"));
+
+    let not = server.error("format_blocks", ask(json!([{ "blocks": ["h"], "width": 5 }]))).await;
+    assert!(not.contains("`width` is nothing that h"), "{not}");
+    server.error("format_blocks", ask(json!([{ "blocks": ["pic"], "width": 500 }]))).await;
+    server.error("format_blocks", ask(json!([{ "blocks": ["nobody"], "bold": true }]))).await;
+}
+
+fn png(width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let dot = |x, _| image::Rgb([(x * 255 / width) as u8, 0, 0]);
+    let picture = image::DynamicImage::from(image::RgbImage::from_fn(width, height, dot));
+    picture.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
+    bytes
+}
+
+#[tokio::test]
+async fn a_picture_is_cut_where_it_is() {
+    let server = Server::new(free()).await;
+    let base64 = BASE64_STANDARD.encode(png(40, 20));
+    let file = json!({ "id": "n1", "name": "天", "type": "image/png", "base64": base64, "why": "x" });
+    let added = server.ok("add_file", file).await;
+    let id = text(&added["changes"][0]["block"]).to_owned();
+    assert_eq!(added["status"], "applied", "{added}");
+
+    server.grant(ask());
+    let crop = |more: Value| {
+        let mut args = json!({ "id": "n1", "rev": added["rev"], "block": id, "why": "只留右边" });
+        args.as_object_mut().unwrap().extend(more.as_object().cloned().unwrap());
+        args
+    };
+    let said = server.ok("crop_picture", crop(json!({ "left": 50, "turn": 90 }))).await;
+    assert_eq!((&said["status"], list(&said["changes"]).len()), (&json!("pending"), 1), "{said}");
+    let change = server.requests().items.remove(0).props["changes"][0].clone();
+    assert_eq!((&change["after"]["id"], &change["after"]["props"]["alt"]), (&json!(id), &json!("天")));
+    let made = text(&change["after"]["props"]["src"]).strip_prefix("data:image/png;base64,").unwrap();
+    let made = image::load_from_memory(&BASE64_STANDARD.decode(made).unwrap()).unwrap();
+    assert_eq!((made.width(), made.height()), (20, 20));
+
+    for (more, words) in [
+        (json!({}), "whole picture"),
+        (json!({ "ratio": "wide" }), "`ratio`"),
+        (json!({ "left": 99 }), "in percent"),
+        (json!({ "block": "h", "turn": 90 }), "not a picture"),
+        // Not a picture at all, whatever it says it is.
+        (json!({ "block": "pic", "turn": 90 }), "cannot be cut"),
+    ] {
+        let error = server.error("crop_picture", crop(more)).await;
+        assert!(error.contains(words), "{error}");
+    }
+}
+
+#[tokio::test]
+async fn stickers_by_their_names() {
+    let mut grant = ask();
+    let server = Server::new(grant.clone()).await;
+    // Nobody named it: a key from before cannot do more than it could.
+    let tools = server.client.list_all_tools().await.unwrap();
+    assert!(!tools.iter().any(|tool| tool.name.contains("sticker")));
+    grant["rules"] = json!([{ "set": { "stickers.use": "auto" } }]);
+    server.grant(grant);
+    let one = json!({ "id": "s1", "name": "鱼", "pack": "" });
+    assert_eq!(server.ok("list_stickers", json!({})).await, json!({ "stickers": [one], "total": 1 }));
+    assert!(server.ok("list_stickers", json!({ "query": "猫" })).await["note"].is_string());
+    assert_eq!(server.ok("list_stickers", json!({ "unnamed": true })).await["total"], 0);
+    let seen = server.ok("look_at_stickers", json!({ "stickers": ["s1"] })).await;
+    assert_eq!(seen["stickers"], json!([{ "id": "s1", "name": "鱼" }]));
+
+    let place =
+        json!({ "id": "n1", "sticker": "s1", "after": "h", "width": 30, "align": "center", "why": "好玩" });
+    let said = server.ok("add_sticker", place).await;
+    assert_eq!((&said["status"], list(&said["changes"]).len()), (&json!("pending"), 1), "{said}");
+    let new = text(&said["changes"][0]["block"]).to_owned();
+    let proposed = server.ok("read_note", json!({ "id": "n1", "view": "proposed" })).await;
+    let block = list(&proposed["blocks"]).iter().find(|it| it["id"] == new).unwrap();
+    let markdown = format!(r#"<img src="yueditor:file/{new}" alt="鱼" width="30%" data-sticker="line center">"#);
+    assert_eq!(block["markdown"], markdown);
+    server.error("add_sticker", json!({ "id": "n1", "sticker": "s2", "why": "x" })).await;
+
+    // A person named it, and it stays so.
+    let name = |name: &str| json!({ "names": [{ "sticker": "s1", "name": name }] });
+    assert!(server.error("name_stickers", name("大鱼")).await.contains("has a name already"));
+    server.library(|library| {
+        let library = library.named("stickers");
+        let index = library.index().unwrap();
+        let mut one = index.items[0].clone();
+        one.props.insert("name".into(), "IMG_2034".into());
+        let mut pack = Item { id: "p1".into(), kind: "pack".into(), props: Map::new(), doc: None };
+        pack.props.insert("name".into(), "海里".into());
+        pack.props.insert("stickers".into(), json!(["gone", "s1"]));
+        let items = [&one, &pack].map(|item| NewItem { item, cursor: None, marks: &[] });
+        Writer { library, keep: &*server.disk }.items(&index, &items).unwrap().unwrap();
+    });
+    let listed = server.ok("list_stickers", json!({ "query": "海里" })).await;
+    let one = json!({ "id": "s1", "name": "IMG_2034", "pack": "海里", "unnamed": true });
+    assert_eq!(listed["stickers"], json!([one]));
+    assert!(server.error("name_stickers", name("图片 2")).await.contains("says nothing either"));
+    assert_eq!(server.ok("name_stickers", name(" 小鱼  你好 ")).await["named"], 1);
+    server.library(|library| {
+        let library = library.named("stickers");
+        let index = library.index().unwrap();
+        let one = index.items.iter().find(|item| item.id == "s1").unwrap();
+        assert_eq!((&one.props["name"], index.cursors.contains_key("s1")), (&json!("小鱼 你好"), true));
+        assert!(library.document(one).unwrap().is_some());
+    });
 }
 
 #[tokio::test]
@@ -736,7 +908,7 @@ async fn into_a_folder_that_is_not_there_yet() {
 async fn without_folders() {
     let server = Server::called(ask(), Names { folder: None, ..NAMES }).await;
     let tools = server.client.list_all_tools().await.unwrap();
-    assert_eq!(tools.len(), 32);
+    assert_eq!(tools.len(), 35);
     for tool in &tools {
         let said = serde_json::to_string(tool).unwrap();
         for word in ["folder", "notebook"] {
@@ -889,7 +1061,7 @@ async fn who_may_not() {
         }
     }
     let all = names(tools);
-    assert!(all.len() == 37 && all.contains(&"edit_note".into()), "{all:?}");
+    assert!(all.len() == 40 && all.contains(&"edit_note".into()), "{all:?}");
 
     server.grant(json!({ "preset": "ask", "limits": { "pending": 1, "writesPerDay": 2 } }));
     let edit = |id: &str, old: &str| json!({ "id": id, "why": "x", "edits": [{ "old": old, "new": "x" }] });

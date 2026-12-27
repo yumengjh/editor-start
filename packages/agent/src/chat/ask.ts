@@ -2,9 +2,10 @@ import { iconButton, make, makeIcon, pressable, setOff } from "../editor";
 import { icons } from "../icons";
 import type { Command, MarkRef, Mention } from "../run/types";
 import { drawSuggest } from "./suggest";
+import { attachTyping, drawTyped, showsAs } from "./typing";
 import type { ViewContext } from "./view";
 import { viewOf } from "./view";
-import { byNumber, mentionsIn, promptOf } from "./words";
+import { byNumber, commandOf, mentionsIn, promptOf } from "./words";
 
 export interface Asked {
 	text: string;
@@ -12,6 +13,7 @@ export interface Asked {
 	prompt?: string;
 	marks: string[];
 	mentions: Mention[];
+	persists?: boolean;
 }
 
 export interface AskOptions extends ViewContext {
@@ -19,6 +21,8 @@ export interface AskOptions extends ViewContext {
 	/** What was not sent is kept under this name, for as long as the page is open. */
 	draft(): string;
 	placeholder(): string;
+	/** It can be told to go on until all is done. */
+	persists?: boolean;
 	/** Something is at work: an empty field stops it. */
 	busy(): boolean;
 	/** Those that would go along. Leave it out where there is one mark only. */
@@ -34,6 +38,7 @@ interface Draft {
 	mentions: Mention[];
 	/** Marks that do not go along this time. */
 	without: Set<string>;
+	persists?: boolean;
 }
 
 const drafts = new Map<string, Draft>();
@@ -46,6 +51,11 @@ const draftOf = (name: string): Draft => {
 	}
 	return draft;
 };
+
+/** What a field that is not there yet begins with. */
+export function beginDraft(name: string, text: string, persists = false) {
+	drafts.set(name, { text, mentions: [], without: new Set(), persists });
+}
 
 /** An input method closes its list with the same key. */
 const composes = (event: KeyboardEvent) =>
@@ -60,15 +70,41 @@ export function drawAsk(element: HTMLElement, options: AskOptions) {
 	field.rows = 1;
 	field.enterKeyHint = "send";
 	field.setAttribute("aria-label", t("agent.chat.say"));
-	const words = make("div", "ya-say ya-ask-words", field);
+	/** What is typed, in colours, right behind the field. */
+	const behind = make("div", "ya-behind");
+	behind.setAttribute("aria-hidden", "true");
+	const words = make("div", "ya-say ya-ask-words", behind, field);
 	const go = pressable(make("button", "ya-send"), () => press());
-	const box = make("div", "ya-ask-box", words, go);
+	const lasting = pressable(
+		make(
+			"button",
+			"ya-lasting",
+			makeIcon(icons.persist),
+			make("span", "", t("agent.chat.persist")),
+		),
+		() => {
+			draft.persists = !draft.persists;
+			field.focus({ preventScroll: true });
+			update();
+		},
+	);
+	lasting.title = t("agent.chat.persistHint");
+	// Its words are only seen while it is on.
+	lasting.setAttribute("aria-label", t("agent.chat.persist"));
+	lasting.hidden = !options.persists;
+	const box = make("div", "ya-ask-box", lasting, words, go);
 	const taken = make("div", "ya-taken");
 	taken.setAttribute("role", "group");
 	taken.setAttribute("aria-label", t("agent.chat.taken"));
 
 	let name = options.draft();
 	let draft = draftOf(name);
+	// Before the list and what is below: a key that it uses does not get to them.
+	const untype = attachTyping(field, () => {
+		draft.text = field.value;
+		grow();
+		drawButton();
+	});
 	const list = drawSuggest(field, {
 		t,
 		talk,
@@ -86,9 +122,45 @@ export function drawAsk(element: HTMLElement, options: AskOptions) {
 
 	/* --------------------------------- words --------------------------------- */
 
+	let composing = false;
 	const grow = () => {
 		words.dataset.words = field.value || field.placeholder;
+		colour();
 	};
+	/** Only where there is something to tell apart, and never while an input method writes. */
+	const colour = () => {
+		const text = field.value;
+		const looks = !composing && (/^[/／]|[@＠]/.test(text) || showsAs(text));
+		words.toggleAttribute("data-typed", looks);
+		if (!looks) {
+			behind.replaceChildren();
+			return;
+		}
+		// A last line without words has no height of its own.
+		behind.replaceChildren(
+			drawTyped(
+				text,
+				draft.mentions.map(({ label }) => label),
+			),
+			"\u200b",
+		);
+		follow();
+	};
+	/** As wide as the words are in the field, also where that has a bar to scroll. */
+	const follow = () => {
+		const { clientWidth, offsetWidth } = field;
+		behind.style.width = clientWidth < offsetWidth ? `${clientWidth}px` : "";
+		behind.scrollTop = field.scrollTop;
+	};
+	field.addEventListener("scroll", follow, { passive: true });
+	field.addEventListener("compositionstart", () => {
+		composing = true;
+		colour();
+	});
+	field.addEventListener("compositionend", () => {
+		composing = false;
+		colour();
+	});
 	const write = (text: string, caret = text.length) => {
 		field.value = text;
 		draft.text = text;
@@ -98,6 +170,8 @@ export function drawAsk(element: HTMLElement, options: AskOptions) {
 	};
 	const clear = () => {
 		draft.mentions = [];
+		// It costs more: said for each thing it is wanted for.
+		draft.persists = false;
 		draft.without.clear();
 		write("");
 		list.close();
@@ -203,22 +277,37 @@ export function drawAsk(element: HTMLElement, options: AskOptions) {
 		go.title = label;
 		setOff(go, look === "off");
 	};
+	/** On a phone the sheet with the keyboard covers the text, where it now goes on. */
+	const putAway = () => {
+		if (
+			root.closest('.fo-side[data-look="sheet"]') &&
+			window.matchMedia("(pointer: coarse)").matches
+		)
+			field.blur();
+	};
 	const press = () => {
 		const text = field.value.trim();
 		const marks = goingAlong();
 		if (!text) {
 			if (options.busy()) options.onStop();
 			else if (marks.length) {
+				const lasts = options.persists && draft.persists;
 				clear();
 				options.onSend({
 					text,
 					marks: marks.map(({ id }) => id),
 					mentions: [],
+					...(lasts && { persists: true }),
 				});
+				update();
+				putAway();
 			}
 			return;
 		}
 		const known = talk.commands(where);
+		const lasts =
+			options.persists &&
+			(draft.persists || commandOf(known, text)?.persists === true);
 		const now = known.find(
 			(command) =>
 				command.prompt === undefined &&
@@ -232,7 +321,10 @@ export function drawAsk(element: HTMLElement, options: AskOptions) {
 			prompt: promptOf(known, text),
 			marks: marks.map(({ id }) => id),
 			mentions,
+			...(lasts && { persists: true }),
 		});
+		update();
+		putAway();
 	};
 
 	/* ---------------------------------- keys --------------------------------- */
@@ -254,7 +346,8 @@ export function drawAsk(element: HTMLElement, options: AskOptions) {
 	});
 	// Beside the words, too, one means the field.
 	box.addEventListener("mousedown", (event) => {
-		if (event.target === field || go.contains(event.target as Node)) return;
+		const at = event.target as Node;
+		if (at === field || go.contains(at) || lasting.contains(at)) return;
 		event.preventDefault();
 		field.focus({ preventScroll: true });
 	});
@@ -267,7 +360,11 @@ export function drawAsk(element: HTMLElement, options: AskOptions) {
 			list.close();
 			write(draft.text);
 		}
-		const placeholder = options.placeholder();
+		const persists = Boolean(options.persists && draft.persists);
+		lasting.setAttribute("aria-pressed", String(persists));
+		const placeholder = persists
+			? t("agent.chat.placePersist")
+			: options.placeholder();
 		if (field.placeholder !== placeholder) {
 			field.placeholder = placeholder;
 			grow();
@@ -291,7 +388,14 @@ export function drawAsk(element: HTMLElement, options: AskOptions) {
 			field.focus({ preventScroll: true });
 			write(text);
 		},
+		/** The same, after what is written there already. */
+		add(text: string) {
+			const now = field.value.trim();
+			field.focus({ preventScroll: true });
+			if (now !== text) write(now ? `${now}\n${text}` : text);
+		},
 		destroy() {
+			untype();
 			list.destroy();
 			root.remove();
 		},

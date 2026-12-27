@@ -8,6 +8,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { KEPT } from "../../dom/kept";
 import { scrollRoom } from "../../dom/scrollRoom";
 import { AnchorTracker, type ScrollModel } from "./anchoring";
 import type {
@@ -148,6 +149,8 @@ function connectViewport(
 	let range: IndexRange | undefined;
 	let frame: number | undefined;
 	let didScroll = false;
+	/** Where it was scrolled to goes by heights that are still to be taken in. */
+	let kept = false;
 	let lastScrollTop: number | undefined;
 	let followEnd = false;
 	let alignment:
@@ -229,7 +232,10 @@ function connectViewport(
 	}
 
 	function sync(): void {
+		if (kept) return;
 		const layout = readLayout();
+		if (range && sameRange(range, layout.renderedRange))
+			list.style.minHeight = "";
 		const model = modelFor(layout);
 		const { top, listTop, portTop, height } = viewport();
 		if (didScroll) {
@@ -281,6 +287,9 @@ function connectViewport(
 		const alignedRow = alignment && rows.get(alignment.key);
 		if (!range || !sameRange(next, range)) {
 			range = next;
+			// After a far jump every row is taken out before the first new one is
+			// in. Safari lays out in between and moves an emptied page to its top.
+			list.style.minHeight = `${list.offsetHeight}px`;
 			setRange(next);
 		} else if (
 			alignment &&
@@ -308,12 +317,14 @@ function connectViewport(
 
 	function flush(): void {
 		frame = undefined;
+		const wasKept = kept;
+		kept = false;
 		if (!measurements.size) {
 			sync();
 			return;
 		}
 		const layout = readLayout();
-		if (didScroll) {
+		if (didScroll && !wasKept) {
 			const { top, listTop, height } = viewport();
 			readUserScroll(top, listTop, height, modelFor(layout));
 			lastScrollTop = top;
@@ -346,6 +357,20 @@ function connectViewport(
 		frame ??= view.requestAnimationFrame(flush);
 	}
 
+	function measureAll(): void {
+		for (const row of rows.values()) {
+			measured.delete(row);
+			measurements.set(row, row.getBoundingClientRect().height);
+		}
+		schedule();
+	}
+
+	function onKept(): void {
+		kept = true;
+		didScroll = true;
+		measureAll();
+	}
+
 	function onScroll(): void {
 		didScroll = true;
 		schedule();
@@ -365,6 +390,8 @@ function connectViewport(
 	if (container) observer.observe(container);
 	scroller.addEventListener("scroll", onScroll, { passive: true });
 	view.addEventListener("resize", schedule);
+	const outer = list.parentElement;
+	outer?.addEventListener(KEPT, onKept);
 
 	return {
 		sync,
@@ -378,13 +405,7 @@ function connectViewport(
 			measurements.delete(element);
 			measured.delete(element);
 		},
-		remeasure() {
-			for (const row of rows.values()) {
-				measured.delete(row);
-				measurements.set(row, row.getBoundingClientRect().height);
-			}
-			schedule();
-		},
+		remeasure: measureAll,
 		scrollToIndex(index, align, afterAlign) {
 			const { getKey, heightIndex } = readLayout();
 			if (!Number.isInteger(index) || index < 0 || index >= heightIndex.size)
@@ -402,6 +423,7 @@ function connectViewport(
 			observer.disconnect();
 			scroller.removeEventListener("scroll", onScroll);
 			view.removeEventListener("resize", schedule);
+			outer?.removeEventListener(KEPT, onKept);
 		},
 	};
 }

@@ -65,7 +65,10 @@ export function drawAtMark(
 			return false;
 		});
 		for (const run of runs.slice(rows.length))
-			rows.push({ run, ...drawRun(latest.inside, run, context) });
+			rows.push({
+				run,
+				...drawRun(latest.inside, run, context, { reuse: ask.add }),
+			});
 	};
 	draw();
 	const stop = talk.subscribe((id) => {

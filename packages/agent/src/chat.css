@@ -234,11 +234,82 @@
 	justify-content: center;
 	border-radius: 13px;
 }
+/* What one said, and before it the way to say it otherwise. */
+.ya-mine {
+	display: flex;
+	flex-direction: row-reverse;
+	align-items: center;
+	gap: 2px;
+	align-self: stretch;
+}
+.ya-mine > .ya-bubble {
+	margin-inline-start: 0;
+	transition: box-shadow 0.16s;
+}
+.ya-run[data-editing] .ya-mine > .ya-bubble {
+	box-shadow: 0 0 0 2px var(--fo-primary);
+}
+/* What will be in another version. */
+.ya-run {
+	transition: opacity 0.2s;
+}
+[data-goes] {
+	opacity: 0.4;
+}
+.ya-change,
+.ya-persists {
+	flex: none;
+	color: var(--fo-text-2);
+}
+.ya-persists {
+	display: flex;
+	margin-inline-end: 4px;
+	color: var(--fo-primary);
+}
+.ya-change svg,
+.ya-persists svg {
+	width: 17px;
+	height: 17px;
+}
+@media (hover: hover) {
+	.ya-change {
+		opacity: 0;
+		transition: opacity 0.12s;
+	}
+	.ya-told:is(:hover, :focus-within) .ya-change {
+		opacity: 1;
+	}
+}
+/* With a finger it is always there: then only for what was said last. */
+@media (hover: none) {
+	.ya-run:not([data-last]) .ya-change {
+		display: none;
+	}
+}
+.ya-versions {
+	display: flex;
+	align-items: center;
+	margin: -4px -4px -6px 0;
+	color: var(--fo-text-2);
+	font-size: 0.75rem;
+	font-variant-numeric: tabular-nums;
+}
+.ya-versions svg {
+	width: 14px;
+	height: 14px;
+}
+.ya-version-no {
+	min-width: 2.6em;
+	text-align: center;
+}
 /* On a card it is not a conversation yet. */
 .ya-run[data-where="card"] > .ya-told {
 	align-items: flex-start;
 }
-.ya-run[data-where="card"] > .ya-told > .ya-bubble {
+.ya-run[data-where="card"] > .ya-told > .ya-mine {
+	flex-direction: row;
+}
+.ya-run[data-where="card"] > .ya-told > .ya-mine > .ya-bubble {
 	align-self: auto;
 	max-width: none;
 	margin-inline-start: 0;
@@ -295,39 +366,280 @@
 	border-radius: 50%;
 	background: var(--fo-text-3);
 }
-.ya-waits {
+/* What sort of thing it did. */
+.ya-sign {
+	display: flex;
+	flex: none;
+	color: var(--fo-text-2);
+}
+.ya-sign svg {
+	width: 15px;
+	height: 15px;
+}
+.ya-step[data-state="doing"] .ya-sign {
+	color: var(--fo-primary);
+}
+.ya-step[data-state="failed"] .ya-sign {
+	color: var(--fo-danger);
+}
+.ya-took {
+	flex: none;
+	color: var(--fo-text-3);
+	font-size: 0.75rem;
+}
+.ya-took:empty {
+	display: none;
+}
+/* What it is at, for as long as it is at work. */
+.ya-live {
 	display: flex;
 	align-items: center;
-	gap: 7px;
-	min-height: 24px;
+	gap: 8px;
+	min-height: 28px;
 	color: var(--fo-text-2);
 	font-size: 0.8125rem;
+	font-variant-numeric: tabular-nums;
 }
-[data-live] > .ya-thought .ya-fold-text::after {
-	content: "";
-	display: inline-block;
-	width: 5px;
-	height: 5px;
-	margin-inline-start: 7px;
-	border-radius: 50%;
-	background: var(--fo-primary);
-	vertical-align: middle;
+.ya-live-text {
+	flex: none;
+	color: var(--fo-text);
 }
-.ya-waits .ya-dot,
+.ya-live-more {
+	overflow: hidden;
+	flex: 1;
+	min-width: 0;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.ya-live-stop {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 2px;
+	min-height: 28px;
+	margin: 0;
+	padding: 0 10px 0 5px;
+	border: 0;
+	border-radius: 14px;
+	background: var(--fo-hover);
+	color: var(--fo-text);
+	font: inherit;
+	cursor: pointer;
+}
+.ya-live-stop svg {
+	width: 18px;
+	height: 18px;
+}
+.ya-live-stop:active {
+	background: var(--fo-active);
+}
+.ya-live-stop:focus-visible {
+	outline: 2px solid var(--fo-primary);
+	outline-offset: 1px;
+}
+.ya-live > .ya-dot,
 .ya-step[data-state="doing"] .ya-dot {
 	background: var(--fo-primary);
 }
-.ya-waits .ya-dot,
+.ya-live > .ya-dot,
 .ya-step[data-state="doing"] .ya-dot,
+.ya-step[data-state="doing"] .ya-sign,
 [data-live] > .ya-thought .ya-fold-text::after {
 	animation: ya-breathe 1.8s ease-in-out infinite;
 }
-.ya-run[data-state="waiting"] .ya-waits .ya-dot {
+.ya-live:is([data-state="waiting"], [data-asks]) > .ya-dot {
 	background: var(--fo-text-3);
 	animation: none;
 }
 .ya-step[data-state="failed"] .ya-dot {
 	background: var(--fo-danger);
+}
+/* The call as it was made. */
+.ya-raw-button {
+	display: block;
+	margin: 6px 0 0;
+	padding: 2px 0;
+	border: 0;
+	background: none;
+	color: var(--fo-primary);
+	font: inherit;
+	font-size: 0.75rem;
+	cursor: pointer;
+}
+.ya-detail-words[hidden] + .ya-raw-button {
+	margin-top: 0;
+}
+.ya-raw {
+	margin-top: 4px;
+	white-space: normal;
+}
+.ya-raw-name {
+	display: block;
+	margin-top: 6px;
+	color: var(--fo-text-3);
+	font-size: 0.6875rem;
+}
+.ya-call,
+.ya-given {
+	margin: 0;
+	font-family: var(--fo-font-mono);
+	font-size: 0.75rem;
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+/* What there is to do. */
+.ya-plan {
+	padding: 6px 12px 8px;
+	border: 1px solid var(--fo-border);
+	border-radius: 14px;
+}
+.ya-plan-head {
+	width: 100%;
+	min-height: 28px;
+}
+.ya-plan-name {
+	color: var(--fo-text);
+	font-weight: 500;
+}
+.ya-plan-bar {
+	overflow: hidden;
+	flex: 1;
+	height: 4px;
+	border-radius: 2px;
+	background: var(--fo-active);
+}
+.ya-plan-bar > span {
+	display: block;
+	height: 100%;
+	border-radius: 2px;
+	background: var(--fo-primary);
+	transform-origin: left;
+	transition: transform 0.4s cubic-bezier(0.3, 0, 0.1, 1);
+}
+.ya-plan-list,
+.ya-gaps {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin: 0;
+	padding: 4px 0 2px;
+	list-style: none;
+	font-size: 0.8125rem;
+	line-height: 1.45;
+}
+.ya-plan-list[hidden],
+.ya-gaps[hidden] {
+	display: none;
+}
+.ya-plan-task {
+	display: flex;
+	gap: 9px;
+}
+.ya-plan-sign {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	width: 16px;
+	height: 16px;
+	margin-top: 1px;
+	border: 1.5px solid var(--fo-text-3);
+	border-radius: 50%;
+	color: var(--fo-primary-text);
+	transition:
+		background-color 0.2s,
+		border-color 0.2s;
+}
+.ya-plan-sign svg {
+	width: 12px;
+	height: 12px;
+	opacity: 0;
+	transform: scale(0.5);
+	transition:
+		opacity 0.16s,
+		transform 0.24s cubic-bezier(0.3, 1.4, 0.6, 1);
+}
+.ya-plan-task[data-state="doing"] > .ya-plan-sign {
+	border-color: var(--fo-primary);
+	box-shadow: inset 0 0 0 3px var(--fo-elev);
+	background: var(--fo-primary);
+	animation: ya-breathe 1.8s ease-in-out infinite;
+}
+.ya-plan-task[data-state="done"] > .ya-plan-sign {
+	border-color: var(--fo-primary);
+	background: var(--fo-primary);
+}
+.ya-plan-task[data-state="done"] > .ya-plan-sign svg {
+	opacity: 1;
+	transform: none;
+}
+.ya-plan-task[data-state="todo"],
+.ya-plan-task[data-state="dropped"] {
+	color: var(--fo-text-2);
+}
+.ya-plan-task[data-state="dropped"] .ya-plan-text {
+	text-decoration: line-through;
+}
+.ya-plan-note {
+	display: block;
+	color: var(--fo-text-2);
+	font-size: 0.75rem;
+}
+.ya-plan-note[hidden] {
+	display: none;
+}
+.ya-checked-sign {
+	display: flex;
+	flex: none;
+	color: var(--fo-primary);
+}
+.ya-checked-sign svg {
+	width: 15px;
+	height: 15px;
+}
+.ya-checked[data-state="met"] .ya-fold-text {
+	color: var(--fo-text);
+}
+.ya-gaps {
+	margin-inline-start: 7px;
+	padding-inline-start: 14px;
+	border-inline-start: 2px solid var(--fo-border);
+	color: var(--fo-text);
+}
+
+/* Many steps that are behind it: a line, and them below when it is opened. */
+.ya-work-room {
+	display: grid;
+	grid-template-rows: 0fr;
+	visibility: hidden;
+	opacity: 0;
+	transition:
+		grid-template-rows 0.26s cubic-bezier(0.3, 0, 0.1, 1),
+		visibility 0.26s,
+		opacity 0.18s;
+}
+.ya-work[data-open] > .ya-work-room {
+	grid-template-rows: 1fr;
+	visibility: visible;
+	opacity: 1;
+}
+.ya-work-inside {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	min-height: 0;
+	margin-inline-start: 2px;
+	padding-inline-start: 11px;
+	border-inline-start: 2px solid var(--fo-border);
+	overflow: hidden;
+}
+/* A margin would be there when it is closed as well. */
+.ya-work-inside::before {
+	content: "";
+	margin-bottom: -4px;
 }
 .ya-detail {
 	max-height: 220px;
@@ -389,6 +701,18 @@
 	flex-wrap: wrap;
 	gap: 8px;
 }
+/* Several can be the answer: those that are chosen, and what sends them. */
+.ya-options > [aria-pressed="true"],
+.ya-options > .ya-options-send {
+	background: var(--fo-primary);
+	color: var(--fo-primary-text);
+}
+.ya-options > .ya-options-send[aria-disabled="true"] {
+	background: var(--fo-active);
+	color: var(--fo-text-2);
+	cursor: default;
+	transform: none;
+}
 
 /* ------------------------------ what came of it --------------------------- */
 
@@ -443,9 +767,18 @@
 	height: 18px;
 }
 .ya-model {
-	overflow: hidden;
+	display: flex;
 	min-width: 0;
+	min-height: 28px;
+	align-items: center;
+	margin: 0;
 	margin-inline-start: auto;
+	border: 0;
+	border-radius: 14px;
+	background: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
 	padding-inline: 12px 5px;
 	font-size: 0.75rem;
 	font-variant-numeric: tabular-nums;
@@ -508,129 +841,10 @@
 	height: 14px;
 }
 
-/* --------------------------------- words --------------------------------- */
-
-.ya-prose {
-	line-height: 1.62;
-	overflow-wrap: anywhere;
-	-webkit-user-select: text;
-	user-select: text;
-}
-/* Twice, to count more than the plain paragraphs of a card. */
-.ya-prose.ya-prose > * + *,
-.ya-prose.ya-prose blockquote > * + *,
-.ya-prose.ya-prose li > * + * {
-	margin-top: 0.6em;
-}
-.ya-prose.ya-prose li > :is(ul, ol),
-.ya-prose.ya-prose li + li {
-	margin-top: 0.25em;
-}
-.ya-prose .ya-heading {
-	font-weight: var(--ui-strong, 600);
-}
-.ya-prose.ya-prose > * + .ya-heading {
-	margin-top: 1em;
-}
-.ya-prose strong {
-	font-weight: var(--ui-strong, 600);
-}
-.ya-prose :is(ul, ol) {
-	padding-inline-start: 1.5em;
-}
-.ya-prose.ya-prose > * + :is(ul, ol) {
-	margin-top: 0.4em;
-}
-.ya-prose ul {
-	list-style: disc;
-}
-.ya-prose ol {
-	list-style: decimal;
-}
-.ya-prose li::marker {
-	color: var(--fo-text-2);
-}
-.ya-prose .ya-task {
-	display: flex;
-	gap: 0.5em;
-	margin-inline-start: -1.5em;
-	list-style: none;
-}
-.ya-box {
-	flex: none;
-	width: 0.95em;
-	height: 0.95em;
-	margin-top: 0.33em;
-	border: 1.5px solid var(--fo-text-3);
-	border-radius: 50%;
-}
-.ya-box[data-on] {
-	border-color: var(--fo-primary);
-	background: var(--fo-primary);
-	box-shadow: inset 0 0 0 2px var(--fo-bg);
-}
-.ya-prose blockquote {
-	padding-inline-start: 0.8em;
-	border-inline-start: 2px solid var(--fo-border);
-	color: var(--fo-text-2);
-}
-.ya-prose code {
-	padding: 0.1em 0.35em;
-	border-radius: 5px;
-	background: var(--fo-hover);
-	font-family: var(--fo-font-mono);
-	font-size: 0.875em;
-}
-.ya-prose .ya-code {
-	overflow-x: auto;
-	padding: 10px 13px;
-	border-radius: 12px;
-	background: var(--fo-hover);
-	line-height: 1.55;
-	overflow-wrap: normal;
-	scrollbar-width: thin;
-	white-space: pre;
-}
-.ya-prose .ya-code > code {
-	padding: 0;
-	background: none;
-}
-.ya-table {
-	overflow-x: auto;
-	scrollbar-width: thin;
-}
-.ya-table table {
-	border-collapse: collapse;
-	font-size: 0.875rem;
-	line-height: 1.45;
-}
-.ya-table :is(th, td) {
-	min-width: 4em;
-	padding: 6px 12px 6px 0;
-	border-bottom: 1px solid var(--fo-border);
-	text-align: start;
-	vertical-align: top;
-}
-.ya-table th {
-	color: var(--fo-text-2);
-	font-weight: 500;
-}
-.ya-prose hr,
 .ya-menu-rule {
 	height: 1px;
 	border: 0;
 	background: var(--fo-border);
-}
-.ya-prose.ya-prose hr {
-	margin: 1em 0;
-}
-.ya-link {
-	color: var(--fo-primary);
-	overflow-wrap: anywhere;
-	text-decoration: underline;
-	text-decoration-thickness: 1px;
-	text-underline-offset: 2px;
-	border-radius: 3px;
 }
 
 /* ------------------------------- the field ------------------------------- */
@@ -667,6 +881,7 @@
 }
 /* Nine lines, then it is scrolled. */
 .ya-ask-words.ya-say::after,
+.ya-ask-words > .ya-behind,
 .ya-ask-words > .ya-field {
 	max-height: 13.05em;
 }
@@ -701,6 +916,114 @@
 	.ya-send:is([data-look="send"], [data-look="handle"]):hover {
 		background: var(--fo-primary-hover);
 	}
+}
+
+.ya-model-text {
+	overflow: hidden;
+	min-width: 0;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+@media (hover: hover) {
+	.ya-model:not([aria-disabled="true"]):hover {
+		background: var(--fo-hover);
+	}
+}
+.ya-model[aria-disabled="true"] {
+	cursor: default;
+}
+.ya-model:focus-visible {
+	outline: 2px solid var(--fo-primary);
+	outline-offset: 1px;
+}
+
+/* What is typed, in colours: the field is over it, and its own words are clear. */
+.ya-behind {
+	display: none;
+	overflow: hidden;
+	color: var(--fo-text);
+	pointer-events: none;
+}
+[data-typed] > .ya-behind {
+	display: block;
+}
+[data-typed] > .ya-field {
+	-webkit-text-fill-color: transparent;
+}
+
+/* To go on until all is done. */
+.ya-lasting {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	min-width: 32px;
+	height: 32px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	border-radius: 16px;
+	background: none;
+	color: var(--fo-text-2);
+	font: inherit;
+	font-size: 0.8125rem;
+	white-space: nowrap;
+	cursor: pointer;
+}
+.ya-lasting > span:last-child {
+	display: none;
+}
+.ya-lasting svg {
+	width: 19px;
+	height: 19px;
+}
+.ya-lasting[aria-pressed="true"] {
+	padding: 0 11px 0 7px;
+	background: var(--fo-accent-soft);
+	color: var(--fo-primary);
+}
+.ya-lasting[aria-pressed="true"] > span:last-child {
+	display: inline;
+}
+.ya-lasting:focus-visible {
+	outline: 2px solid var(--fo-primary);
+	outline-offset: 1px;
+}
+@media (hover: hover) {
+	.ya-lasting:not([aria-pressed="true"]):hover {
+		background: var(--fo-active);
+	}
+}
+.ya-lasting[hidden],
+.ya-editing[hidden],
+.ya-live[hidden],
+.ya-versions[hidden] {
+	display: none;
+}
+.ya-lasting + .ya-ask-words.ya-say {
+	padding-inline-start: 4px;
+}
+.ya-lasting[hidden] + .ya-ask-words.ya-say {
+	padding-inline-start: 11px;
+}
+/* What was said is written anew. */
+.ya-editing {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 14px 0 16px;
+	color: var(--fo-text-2);
+	font-size: 0.8125rem;
+	animation: ya-fade 0.16s ease-out;
+}
+.ya-editing > span:nth-child(2) {
+	flex: 1;
+	min-width: 0;
+}
+.ya-editing svg {
+	width: 15px;
+	height: 15px;
 }
 
 /* Marks that go along. */
@@ -935,6 +1258,11 @@
 	width: 100%;
 	color: var(--fo-primary);
 }
+.ya-menu > .ya-menu-use {
+	justify-content: space-between;
+	padding-inline: 10px;
+	color: var(--fo-text);
+}
 .ya-menu-row > .ya-icon {
 	flex: none;
 	width: 18px;
@@ -1034,6 +1362,45 @@
 }
 .ya-row[aria-current] {
 	background: var(--fo-accent-soft);
+}
+.ya-past {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+}
+.ya-past[data-gone] {
+	min-height: 40px;
+	padding-inline: 10px;
+	color: var(--fo-text-2);
+	animation: ya-fade 0.2s ease-out;
+}
+.ya-past > .ya-row {
+	flex: 1;
+	min-width: 0;
+}
+.ya-past > .ya-tool {
+	flex: none;
+	color: var(--fo-text-2);
+}
+@media (hover: hover) {
+	.ya-past > .ya-tool {
+		opacity: 0;
+		transition: opacity 0.12s;
+	}
+	.ya-past:is(:hover, :focus-within) > .ya-tool {
+		opacity: 1;
+	}
+}
+.ya-found {
+	display: block;
+	overflow: hidden;
+	color: var(--fo-text-2);
+	font-size: 0.8125rem;
+	text-overflow: ellipsis;
+}
+.ya-find {
+	flex: none;
+	margin-block: 4px 8px;
 }
 .ya-none {
 	padding: 12px 0;
@@ -1196,6 +1563,7 @@
 	transform: translateX(18px);
 }
 .ya-form > .ya-connect-button {
+	justify-content: center;
 	min-height: 40px;
 	border-radius: 20px;
 	font-size: 0.9375rem;
@@ -1208,6 +1576,278 @@
 }
 .ya-form > .ya-remove {
 	align-self: center;
+}
+
+/* -------------------------------- settings ------------------------------- */
+
+.ya-page-set {
+	overflow-wrap: anywhere;
+}
+.ya-page-set > .ya-soft {
+	margin-top: 4px;
+	max-width: 560px;
+}
+.ya-set {
+	max-width: 560px;
+	margin-top: 18px;
+}
+.ya-set-name {
+	padding: 0 12px 6px;
+	color: var(--fo-text-2);
+	font-size: 0.8125rem;
+}
+.ya-set-source {
+	padding-top: 18px;
+}
+.ya-set-rows {
+	overflow: hidden;
+	border-radius: 14px;
+	background: var(--fo-hover);
+}
+.ya-set-row {
+	-webkit-appearance: none;
+	appearance: none;
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	min-height: 44px;
+	margin: 0;
+	padding: 8px 12px;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	line-height: 1.35;
+	text-align: start;
+	overflow-wrap: anywhere;
+	-webkit-tap-highlight-color: transparent;
+}
+button.ya-set-row,
+label.ya-set-row,
+.ya-memory-text {
+	cursor: pointer;
+	touch-action: manipulation;
+}
+.ya-set-row + .ya-set-row::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	right: 0;
+	left: 12px;
+	height: 1px;
+	background: var(--fo-border);
+}
+button.ya-set-row:active {
+	background: var(--fo-active);
+}
+button.ya-set-row:focus-visible {
+	outline: 2px solid var(--fo-primary);
+	outline-offset: -2px;
+	border-radius: 14px;
+}
+@media (hover: hover) {
+	button.ya-set-row:hover {
+		background: var(--fo-hover);
+	}
+}
+.ya-set-row > .ya-icon {
+	flex: none;
+	color: var(--fo-text-2);
+}
+.ya-set-row > .ya-icon svg {
+	width: 16px;
+	height: 16px;
+}
+.ya-set-label {
+	flex: none;
+	overflow: hidden;
+	max-width: 70%;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.ya-set-value {
+	flex: 1;
+	overflow: hidden;
+	min-width: 0;
+	color: var(--fo-text-2);
+	font-size: 0.875rem;
+	text-align: end;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.ya-set-words {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+.ya-set-note {
+	color: var(--fo-text-2);
+	font-size: 0.8125rem;
+	line-height: 1.4;
+}
+.ya-set-two {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+}
+.ya-set-end {
+	padding: 10px 12px 0;
+}
+.ya-set-there {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	max-width: 420px;
+}
+.ya-set-there > .ya-set {
+	margin-top: 0;
+}
+.ya-set-there.ya-set-wide,
+.ya-set-wide {
+	max-width: 560px;
+}
+.ya-page-set > .ya-set-wide {
+	margin-top: 18px;
+}
+.ya-set-wide:empty,
+.ya-set-wide[hidden] {
+	display: none;
+}
+.ya-form:not([hidden]) + .ya-set-there {
+	margin-top: 18px;
+}
+.ya-set-add {
+	max-width: 560px;
+	margin-top: 14px;
+}
+.ya-page-set .ya-remove {
+	display: block;
+	margin: 18px auto 0;
+}
+.ya-buttons {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 14px;
+}
+.ya-form-notice {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	max-width: 560px;
+}
+.ya-form-notice:not(:empty) {
+	margin-top: 10px;
+}
+.ya-form > .ya-form-notice {
+	margin-top: 0;
+}
+/* It is there before it says something: or that is not read aloud. */
+.ya-form > .ya-form-notice:empty {
+	margin-top: -14px;
+}
+.ya-area {
+	height: auto;
+	min-height: 72px;
+	max-width: 560px;
+	padding: 9px 12px;
+	line-height: 1.5;
+	resize: vertical;
+	white-space: pre-wrap;
+}
+.ya-area-tall {
+	min-height: 240px;
+	margin-top: 14px;
+}
+.ya-set-source + .ya-area {
+	margin-top: 0;
+}
+.ya-area-code {
+	font-family: var(--fo-font-mono, ui-monospace, monospace);
+	font-size: 0.8125rem;
+}
+.ya-memory {
+	padding: 4px 4px 4px 12px;
+}
+.ya-memory-text {
+	flex: 1;
+	min-width: 0;
+	padding: 5px 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	line-height: 1.4;
+	text-align: start;
+	overflow-wrap: anywhere;
+}
+.ya-memory-text > .ya-set-note {
+	display: block;
+}
+.ya-memory-text:focus-visible {
+	outline: 2px solid var(--fo-primary);
+	border-radius: 6px;
+}
+.ya-memory-main {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
+}
+.ya-memory-more:not([hidden]) {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 4px;
+	padding: 4px 0 6px;
+}
+.ya-memory-more > .ya-soft-button {
+	margin-top: 4px;
+}
+.ya-decide {
+	display: flex;
+	flex: none;
+	gap: 2px;
+}
+.ya-suggested {
+	align-items: flex-start;
+}
+.ya-was-old,
+.ya-was-new {
+	max-height: 40vh;
+	padding: 2px 6px;
+	overflow-y: auto;
+	border-radius: 6px;
+	white-space: pre-wrap;
+	text-decoration: none;
+}
+.ya-was-old {
+	background: var(--fo-tk-deleted-bg);
+	color: var(--fo-tk-deleted);
+	text-decoration: line-through;
+}
+.ya-was-new {
+	background: var(--fo-tk-inserted-bg);
+	color: var(--fo-tk-inserted);
+}
+.ya-memory .ya-tool .ya-icon {
+	color: var(--fo-text-2);
+}
+.ya-drop {
+	margin-top: 14px;
+	padding: 24px 12px;
+	border: 1.5px dashed var(--fo-primary);
+	border-radius: 14px;
+	color: var(--fo-primary);
+	text-align: center;
+}
+.ya-form > .ya-unfold {
+	align-self: flex-start;
 }
 
 /* ------------------------------- on a card ------------------------------- */
@@ -1253,13 +1893,13 @@
 .ya-at .ya-run {
 	gap: 7px;
 }
-.ya-at .ya-steps {
+.ya-at :is(.ya-steps, .ya-work-inside) {
 	gap: 3px;
 }
 .ya-at .ya-steps > .ya-prose {
 	margin-block: 3px;
 }
-.ya-at :is(.ya-fold, .ya-waits, .ya-trouble-text, .ya-detail) {
+.ya-at :is(.ya-fold, .ya-live, .ya-trouble-text, .ya-detail) {
 	font-size: 0.75rem;
 }
 .ya-at .ya-thinking-inside.ya-prose {
@@ -1328,6 +1968,15 @@
 	display: flex;
 	flex-direction: column;
 	gap: 4px;
+	overflow-y: auto;
+	max-height: 220px;
+	overscroll-behavior: contain;
+}
+/* All of it can be read: it is what would be sent away. */
+.ya-quotes > .ya-quote {
+	flex: none;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
 }
 
 /* -------------------------------- a finger ------------------------------- */
@@ -1346,7 +1995,7 @@
 	.ya-at .ya-run {
 		font-size: 0.9375rem;
 	}
-	.ya-at :is(.ya-fold, .ya-waits, .ya-trouble-text, .ya-changed) {
+	.ya-at :is(.ya-fold, .ya-live, .ya-trouble-text, .ya-changed) {
 		font-size: 0.8125rem;
 	}
 	.ya-card .ya-choice {
@@ -1406,7 +2055,9 @@
 	.ya-top .ya-tool,
 	.ya-page-top > .ya-tool,
 	.ya-menu-line .ya-tool,
-	.ya-after > .ya-tool {
+	.ya-after > .ya-tool,
+	.ya-mine > .ya-tool,
+	.ya-versions > .ya-tool {
 		width: 44px;
 		height: 44px;
 		border-radius: 22px;
@@ -1418,7 +2069,16 @@
 		margin-inline-start: -12px;
 	}
 	.ya-model {
+		min-height: 44px;
 		padding-inline-end: 12px;
+	}
+	.ya-versions {
+		margin: -12px -12px -14px 0;
+	}
+	.ya-live-stop {
+		min-height: 36px;
+		padding-inline: 8px 14px;
+		border-radius: 18px;
 	}
 	.ya-model-button {
 		height: 44px;

@@ -13,7 +13,7 @@ function emitStyle(): Plugin {
 			this.emitFile({
 				type: "asset",
 				fileName: "style.css",
-				source: ["style.css", "chat.css"]
+				source: ["style.css", "chat.css", "markdown.css", "usage.css"]
 					.map((file) => readFileSync(src(file), "utf8"))
 					.join("\n"),
 			});
@@ -23,13 +23,24 @@ function emitStyle(): Plugin {
 
 export default defineConfig({
 	plugins: [emitStyle()],
+	resolve: {
+		alias: {
+			// Only the rules for dates and lists; they go into the bundle.
+			"@yumg/yuetodo/tasks": src("../../todo/src/tasks.ts"),
+			// So does what a page can use of this one: its own entry also starts
+			// programs, and cannot be bundled for a browser.
+			"@yumg/pi-mcp": src("../../../node_modules/@earendil-works/pi-mcp/dist"),
+		},
+	},
 	build: {
 		outDir: "dist",
 		lib: {
-			entry: { index: src("index.ts") },
+			entry: { index: src("index.ts"), library: src("run/library.ts") },
 			formats: ["es"],
 		},
 		// The editor is there already, with the blocks that plugins gave it.
-		rollupOptions: { external: [/^@yumg\/yueditor/, /^@earendil-works\//] },
+		rollupOptions: {
+			external: [/^@yumg\/yueditor/, /^@earendil-works\/pi-a/, "fflate"],
+		},
 	},
 });

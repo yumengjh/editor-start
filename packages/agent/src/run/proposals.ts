@@ -21,6 +21,8 @@ interface Set_ {
 	marks: Map<string, Set<string>>;
 	/** Blocks of which it was taken back. */
 	withdrawn: Set<string>;
+	/** By the id of a change: the run that proposed something else there. */
+	over: Map<string, string>;
 }
 
 interface Draft {
@@ -55,6 +57,10 @@ export class Proposals {
 	private readonly fresh = new Set<string>();
 	private turn = 0;
 	private readonly drafts = new Map<string, Draft>();
+	/** Runs of a version of the conversation that is not the open one. */
+	private aside: ReadonlySet<string> = new Set();
+	/** The page goes to what comes. */
+	private follows = false;
 
 	constructor(
 		private readonly editor: AgentEditor,
@@ -84,8 +90,41 @@ export class Proposals {
 		);
 	}
 
-	private left = ({ changes, decided }: Set_) =>
-		changes.filter(({ id }) => !decided.has(id));
+	/** What it proposed, but for what another one has there now. */
+	private own = ({ changes, over }: Set_) =>
+		changes.filter(({ id }) => {
+			const by = over.get(id);
+			return by === undefined || this.aside.has(by);
+		});
+
+	private left = (set: Set_) =>
+		this.aside.has(set.id)
+			? []
+			: this.own(set).filter(({ id }) => !set.decided.has(id));
+
+	/** Of one that is aside only what the document has, or was refused. */
+	private shown = (set: Set_) =>
+		this.own(set).filter(
+			({ id }) => !this.aside.has(set.id) || set.decided.has(id),
+		);
+
+	/**
+	 * What these proposed is out of the text while another version of the
+	 * conversation is open, and comes back with them. What was accepted stays.
+	 */
+	setAside(runs: ReadonlySet<string>) {
+		const same =
+			runs.size === this.aside.size &&
+			[...runs].every((id) => this.aside.has(id));
+		if (same) return;
+		const touched = this.sets.some(
+			({ id }) => runs.has(id) !== this.aside.has(id),
+		);
+		this.aside = new Set(runs);
+		// These were there before: nobody wants to be taken to all of them.
+		this.follows = false;
+		if (touched) void this.show(true);
+	}
 
 	/** `stay`: the page is not to go to what is shown of it. */
 	propose(
@@ -139,6 +178,12 @@ export class Proposals {
 		if (done.length) this.publish(run, draft, new Set(done), stay);
 	}
 
+	/** Shows what it was at last, though it may come back to it. */
+	settle(run: string) {
+		const draft = this.drafts.get(run);
+		if (draft?.open.size) this.publish(run, draft, new Set(draft.open), false);
+	}
+
 	/** Shows what is left of it. What it says of it, unless there is nothing. */
 	finish(run: string, stay = false): Proposed | null {
 		const draft = this.drafts.get(run);
@@ -148,7 +193,7 @@ export class Proposals {
 			if (draft.open.size) this.publish(run, draft, new Set(draft.open), stay);
 		}
 		const set = this.sets.find(({ id }) => id === run);
-		if (!set?.changes.length) return null;
+		if (!set || !this.own(set).length) return null;
 		const whys = [...new Set(set.changes.flatMap(({ why }) => why ?? []))];
 		const about = whys.join("；");
 		return {
@@ -203,8 +248,12 @@ export class Proposals {
 			withdrawn: new Set(
 				[...(old?.withdrawn ?? [])].filter((id) => !ready.has(id)),
 			),
+			over: old?.over ?? new Map(),
 		};
-		for (const { id } of draft.changes.filter(mine)) set.decided.delete(id);
+		for (const { id } of draft.changes.filter(mine)) {
+			set.decided.delete(id);
+			set.over.delete(id);
+		}
 		// What stood there was for these marks, and what comes in its stead is, too.
 		for (const other of this.sets)
 			if (other.id !== run)
@@ -214,22 +263,34 @@ export class Proposals {
 			...this.sets
 				.filter(({ id }) => id !== run)
 				// What it has changed anew is no longer proposed as it was before.
-				.map((each) => ({
-					...each,
-					changes: each.changes.filter(
-						(change) => each.decided.has(change.id) || !mine(change),
-					),
-				})),
+				.map((each) => {
+					const gone = this.left(each).filter(mine);
+					if (!gone.length) return each;
+					const over = new Map(each.over);
+					for (const { id } of gone) over.set(id, run);
+					return { ...each, over };
+				}),
 			set,
 		];
 		this.fresh.add(run);
 		void this.show(stay);
 	}
 
+	/**
+	 * Whether the page goes to what is proposed from now on. Said once for each
+	 * answer: who has scrolled away from the last one is taken along again.
+	 */
+	follow(on: boolean) {
+		if (!on && !this.follows) return;
+		this.follows = false;
+		if (this.sets.some((set) => this.left(set).length)) void this.show(true);
+		this.follows = on;
+	}
+
 	/** While these are done once more, what was proposed for them only stands there. */
 	hold(blocks: readonly string[]) {
 		this.busy = blocks;
-		if (this.busyNow().join() !== this.shownBusy) void this.show(true);
+		if (this.busyNow().join() !== this.shownBusy) void this.show(!this.follows);
 	}
 
 	private busyNow() {
@@ -250,6 +311,7 @@ export class Proposals {
 		await this.editor.review.show(sets, {
 			source: SOURCE,
 			stay,
+			follow: this.follows,
 			busy,
 			onDecide: (decision) => this.decide(decision),
 		});
@@ -277,12 +339,12 @@ export class Proposals {
 			// Of a block only what was proposed last counts.
 			const last = new Map<string, Set_>();
 			for (const each of this.sets)
-				for (const change of each.changes) {
+				for (const change of this.shown(each)) {
 					const id = blockIdOf(change);
 					if (each.marks.get(mark)?.has(id)) last.set(id, each);
 				}
 			const all = [...last].map(([id, each]) => {
-				const changes = each.changes.filter(
+				const changes = this.own(each).filter(
 					(change) => blockIdOf(change) === id,
 				);
 				const yes = ({ id }: ReviewChange) => each.decided.get(id) === true;
@@ -322,7 +384,7 @@ export class Proposals {
 	all(): { run: string; change: ReviewChange; state: Asked["state"] }[] {
 		const anew = this.replaced();
 		const shown = this.sets.flatMap((set) =>
-			set.changes.flatMap((change) => {
+			this.shown(set).flatMap((change) => {
 				const is = set.decided.get(change.id);
 				if (is === undefined && anew.has(blockIdOf(change))) return [];
 				const state =
@@ -381,7 +443,8 @@ export class Proposals {
 			const withdrawn = new Set([...set.withdrawn, ...taken]);
 			return { ...set, changes, withdrawn };
 		});
-		void this.show(true);
+		// To stay would be to stop there, with others that are not seen yet.
+		void this.show(!this.follows);
 		return [...gone];
 	}
 
@@ -400,7 +463,7 @@ export class Proposals {
 		if (!set) return tally;
 		tally.withdrawn = set.withdrawn.size;
 		const blocks = new Map<string, "left" | "accepted" | "rejected">();
-		for (const change of set.changes) {
+		for (const change of this.own(set)) {
 			const id = blockIdOf(change);
 			const is = set.decided.get(change.id);
 			const now = is === undefined ? "left" : is ? "accepted" : "rejected";
@@ -415,7 +478,7 @@ export class Proposals {
 	/** The first block of it that waits, or the first. */
 	firstOf(run: string): string | undefined {
 		const set = this.sets.find(({ id }) => id === run);
-		const first = set && (this.left(set)[0] ?? set.changes[0]);
+		const first = set && (this.left(set)[0] ?? this.own(set)[0]);
 		return first && blockIdOf(first);
 	}
 

@@ -39,8 +39,39 @@ export const icons = {
 	history: icon(
 		'<path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5L4.5 8.7"/><path d="M4.5 4.7v4h4M12 8v4.2l2.8 1.7"/>',
 	),
+	/** The same again, another way: two paths out of one. */
+	fork: icon(
+		'<circle cx="7" cy="5.5" r="2.2"/><circle cx="7" cy="18.5" r="2.2"/><circle cx="17" cy="8.5" r="2.2"/><path d="M7 7.7v8.6M17 10.7c0 3.6-4.5 3-8 5.4"/>',
+	),
+	/** Round and round until it is right. */
+	persist: icon(
+		'<path d="M4.6 10.4a7.6 7.6 0 0 1 13.2-3.6l1.7 1.9M19.4 13.6a7.6 7.6 0 0 1-13.2 3.6l-1.7-1.9"/><path d="M19.5 4.7v4h-4M4.5 19.3v-4h4"/><path d="m9.6 12.2 1.8 1.8 3.2-3.6"/>',
+	),
+	read: icon(
+		'<path d="M12 7c-1.8-1.3-4.3-1.8-7.5-1.7v12.2c3.2-.1 5.7.4 7.5 1.7 1.8-1.3 4.3-1.8 7.5-1.7V5.3C16.3 5.2 13.8 5.7 12 7zM12 7v12"/>',
+	),
+	find: icon('<circle cx="11" cy="11" r="6"/><path d="m15.5 15.5 4 4"/>'),
+	web: icon(
+		'<circle cx="12" cy="12" r="7.8"/><path d="M4.5 12h15M12 4.2c2.2 2.2 3.2 4.9 3.2 7.8s-1 5.6-3.2 7.8c-2.2-2.2-3.2-4.9-3.2-7.8s1-5.6 3.2-7.8z"/>',
+	),
+	memory: icon('<path d="M7 4.5h10v15l-5-3.7-5 3.7z"/>'),
+	ask: icon(
+		'<path d="M9 9.2a3 3 0 1 1 4.6 2.5c-1 .7-1.6 1.3-1.6 2.5M12 17.7v.1"/>',
+	),
+	paint: icon(
+		'<rect x="4" y="5" width="16" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="m5 17 4.5-4 3 2.5 3-3 4 3.5"/>',
+	),
+	tool: icon(
+		'<path d="M14.5 6.2a4 4 0 0 0-5 5L4.7 16a2.3 2.3 0 0 0 3.3 3.3l4.8-4.8a4 4 0 0 0 5-5L15.3 12 12 8.7z"/>',
+	),
+	another: icon(
+		'<path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5l2.4 2.2"/><path d="M19.5 4.7v4h-4"/>',
+	),
 	newChat: icon(
 		'<path d="M12.5 5H7a2.5 2.5 0 0 0-2.5 2.5V17A2.5 2.5 0 0 0 7 19.5h9.5A2.5 2.5 0 0 0 19 17v-5.5"/><path d="m18 4.2 1.8 1.8-7.3 7.3-2.5.7.7-2.5z"/>',
+	),
+	settings: icon(
+		'<path d="M4.5 8h7.2M16.3 8h3.2M4.5 16h3.2M12.3 16h7.2"/><circle cx="14" cy="8" r="2.3"/><circle cx="10" cy="16" r="2.3"/>',
 	),
 	edit: icon('<path d="M14.8 5.2 18.8 9.2 9 19l-5 1 1-5z"/>'),
 	show: icon(

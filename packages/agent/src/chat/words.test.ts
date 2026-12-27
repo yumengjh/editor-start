@@ -9,6 +9,8 @@ import {
 	promptOf,
 	shortCount,
 	slashOf,
+	stretchesOf,
+	workOf,
 } from "./words";
 
 const commands: Command[] = [
@@ -100,6 +102,28 @@ test("in one line, how far it is", () => {
 			t,
 		),
 	).toBe(label);
+});
+
+test("many steps that are behind it are one line", () => {
+	const thought = { kind: "thought", text: "", ms: 1400, done: true } as const;
+	const did = (state: "done" | "failed" = "done") =>
+		({ kind: "did", id: "1", tool: "x", label: "read", state }) as const;
+	const said = { kind: "said", text: "Hello", done: false } as const;
+	const work = [thought, did(), thought, did("failed")];
+	const at = (state: Run["state"], steps: Run["steps"]) =>
+		stretchesOf(run("a", { state, steps }));
+
+	// While it is at work one sees each of them.
+	expect(at("running", work)).toEqual([]);
+	expect(at("running", [...work, said])).toEqual([{ from: 0, to: 4 }]);
+	expect(at("stopped", work)).toEqual([{ from: 0, to: 4 }]);
+	// A few say it themselves, and what is said stays between them.
+	expect(at("done", [...work.slice(1), said])).toEqual([]);
+	expect(at("done", [did(), said, ...work, said])).toEqual([
+		{ from: 2, to: 6 },
+	]);
+	expect(workOf(work, t)).toBe("did 2dotdidSome 1dotthought 3");
+	expect(workOf([did(), did()], t)).toBe("did 2");
 });
 
 test("counts of tokens", () => {

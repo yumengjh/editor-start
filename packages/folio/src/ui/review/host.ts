@@ -14,6 +14,7 @@ import {
 } from "../../review/types";
 import type { EditorStore } from "../../store/store";
 import { retryableImport } from "../lazyImport";
+import type { Following } from "./following";
 import type { ReviewSession, ReviewView } from "./session";
 
 /** How changes are found and drawn: a chunk of its own, fetched when there are some. */
@@ -53,6 +54,8 @@ export interface ShownReview {
 	layer: ReviewLayer;
 	session: ReviewSession;
 	view: ReviewView;
+	/** Takes the user to what is new, while a source asks for that. */
+	guide: Following | null;
 }
 
 /** `editor.review`: the light part, in the editor's first download. */
@@ -72,6 +75,9 @@ export class ReviewHost implements ReviewAPI {
 	private readonly owners = new Map<string, string>();
 	/** Given, but not drawn yet. */
 	private readonly given = new Map<string, readonly ReviewSet[]>();
+	private guide: Following | null = null;
+	/** Sources that ask to be followed, and did not until then. */
+	private anew = new Set<string>();
 	/** Why, by the set. */
 	private readonly reasons = new Map<string, string>();
 
@@ -97,8 +103,9 @@ export class ReviewHost implements ReviewAPI {
 
 	async show(sets: readonly ReviewSet[], options: ReviewOptions = {}) {
 		const asked = ++this.asked;
-		const { source = "", temporary } = options;
+		const { source = "", temporary, follow = false, stay = false } = options;
 		if (temporary) this.forget();
+		if (follow && !this.sources.get(source)?.follow) this.anew.add(source);
 		this.sources.set(source, options);
 		this.given.set(source, sets);
 		for (const { id, why } of sets) {
@@ -112,6 +119,8 @@ export class ReviewHost implements ReviewAPI {
 		const { sources } = this;
 		this.shown?.session.dispose(Boolean(previous));
 		const { own = false } = this.settings() ?? {};
+		this.lead(layer, previous);
+		if (follow) this.guide?.hold(stay);
 		const session: ReviewSession = new layer.ReviewSession(
 			this.store,
 			all.map(withReason),
@@ -128,8 +137,10 @@ export class ReviewHost implements ReviewAPI {
 			},
 			() => {
 				if (this.shown?.session !== session) return;
-				this.shown = { layer, session, view: session.view };
+				const { guide } = this;
+				this.shown = { layer, session, view: session.view, guide };
 				this.publish();
+				guide?.update(session.stops);
 			},
 			(change) => this.glide(change, true),
 			(run) => layer.whenStill(this.root, run),
@@ -137,10 +148,40 @@ export class ReviewHost implements ReviewAPI {
 			(run) => layer.whenScrolled(this.root(), run),
 			own === true ? {} : own,
 			previous,
+			this.guide ?? undefined,
 		);
-		this.shown = { layer, session, view: session.view };
+		const { guide } = this;
+		this.shown = { layer, session, view: session.view, guide };
 		this.publish();
-		if (!previous && !options.stay) session.begin();
+		guide?.update(session.stops);
+		// Who is taken along goes on from where they are.
+		if (!previous && !stay && !follow) session.begin();
+	}
+
+	/** Someone who takes the user along, for as long as a source wants that. */
+	private lead(layer: ReviewLayer, previous?: ReviewSession) {
+		const { anew } = this;
+		this.anew = new Set();
+		const wanted = [...this.sources.values()].some(({ follow }) => follow);
+		if (!wanted || !previous) this.dismiss();
+		if (!wanted) return;
+		this.guide ??= new layer.Following(
+			this.store,
+			this.root,
+			() => this.shown?.session,
+			(set) => Boolean(this.sources.get(this.owners.get(set) ?? "")?.follow),
+		);
+		if (!anew.size) return;
+		// Only what comes from now on; what others are followed to stays.
+		const known = previous?.stops.filter(({ item }) =>
+			anew.has(this.owners.get(item.set.id) ?? ""),
+		);
+		this.guide.begin(known ?? []);
+	}
+
+	private dismiss() {
+		this.guide?.stop();
+		this.guide = null;
 	}
 
 	/** Those just given, and what is left of the others. */
@@ -179,6 +220,7 @@ export class ReviewHost implements ReviewAPI {
 		}
 		this.asked++;
 		const session = this.shown?.session;
+		this.dismiss();
 		this.shown = null;
 		// What the user wrote in is told to whom it was from.
 		session?.dispose();
@@ -260,12 +302,12 @@ export class ReviewHost implements ReviewAPI {
 		this.shown?.session.step(-1);
 	}
 
-	goTo(blockId: string) {
+	goTo(blockId: string, scroll = false) {
 		const { session, view } = this.shown ?? {};
 		for (const { key, items } of view?.groups ?? []) {
 			const item = items.find(({ change }) => blockOf(change) === blockId);
 			if (!item) continue;
-			session?.goTo(key, false, { key: item.key, leaves: false });
+			session?.goTo(key, scroll, { key: item.key, leaves: false });
 			return true;
 		}
 		return false;

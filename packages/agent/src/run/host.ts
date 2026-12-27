@@ -1,9 +1,13 @@
 /** What tools and models have to do with each other, and with the document. */
+import type { Cut } from "@yumg/yueditor/edit";
 import type { ReviewChange } from "@yumg/yueditor/review";
+import type { EditorVersion } from "../editor";
 import type { DocBlock, Mark, Place } from "../types";
 import type { Failure } from "./fetch";
 import type { Message } from "./log";
-import type { Connection, Thinking } from "./types";
+import type { Shape } from "./pictures";
+import type { Stickers } from "./stickers";
+import type { Connection, Thinking, Usage } from "./types";
 
 /** What a tool works on: the document as it is now, and as far as this run may go. */
 export interface Desk {
@@ -43,12 +47,39 @@ export interface Desk {
 	 */
 	propose(next: DocBlock[], about: Proposal): void;
 	/** Shows a question and waits. Rejects when the run is stopped. */
-	ask(text: string, options?: string[]): Promise<string>;
+	ask(text: string, choices?: string[], many?: boolean): Promise<string>;
 	/** Asks whether these blocks may be changed as well; then they are of `places`. */
 	askFor(
 		text: string,
 		blocks: string[],
 	): Promise<{ answer: string; allowed: boolean }>;
+	/** Earlier versions of the document, where the editor keeps some. */
+	versions?: Versions;
+	/** Whether the model can look at pictures. */
+	sees: boolean;
+	/** A part of a picture; or what is wrong. Only where the editor can do it. */
+	crop?(src: string, cut: Cut, signal: AbortSignal): Promise<Picture | string>;
+	/** Those of the user, where the application has some. */
+	stickers?: Stickers;
+	/** Has a picture made; only where the user has a model for that. */
+	paint?(
+		what: { prompt: string; shape: Shape; from?: Picture },
+		signal: AbortSignal,
+	): Promise<Made | string>;
+	/** The day where the user is, "2026-12-26". */
+	today(): string;
+}
+
+/** A picture, or where it is: the page may show that one, and not read it. */
+export type Made = Picture | { url: string };
+
+export interface Versions {
+	/** The newest first. */
+	list(): Promise<EditorVersion[]>;
+	/** What it was then; null: there is no such version. */
+	blocks(id: string): Promise<DocBlock[] | null>;
+	/** The document without what is only proposed. Says its id. */
+	save(name: string, note?: string): Promise<string>;
 }
 
 /** A change on its way to the user, or past them. */
@@ -81,6 +112,12 @@ export interface Said {
 	detail?: string;
 }
 
+/** For the model to look at. */
+export interface Picture {
+	mime: string;
+	base64: string;
+}
+
 export interface Tool {
 	name: string;
 	description: string;
@@ -92,7 +129,14 @@ export interface Tool {
 	run(
 		args: Record<string, unknown>,
 		signal: AbortSignal,
-	): Promise<{ text: string; said: Said; wrong?: boolean }>;
+	): Promise<{
+		text: string;
+		said: Said;
+		wrong?: boolean;
+		pictures?: Picture[];
+		/** That was all: the model is not asked again. */
+		ends?: boolean;
+	}>;
 }
 
 export type Event =
@@ -102,11 +146,18 @@ export type Event =
 	| { kind: "says"; delta: string }
 	/** This piece of text is complete. */
 	| { kind: "said" }
-	| { kind: "does"; id: string; tool: string; said: Said }
-	| { kind: "did"; id: string; said: Said; wrong: boolean }
+	/** It writes a call, which can take long: so many letters of it are there. */
+	| { kind: "writes"; tool: string; letters: number }
+	/** `input`: what it was called with, as it was given. */
+	| { kind: "does"; id: string; tool: string; said: Said; input?: string }
+	/** `output`: what the model was told. */
+	| { kind: "did"; id: string; said: Said; wrong: boolean; output?: string }
+	/** The connection broke off, or it is too busy: it is asked the same once more. */
+	| { kind: "again" }
 	/** What was added is with the model now. */
 	| { kind: "heard"; text: string }
-	| { kind: "used"; read: number; wrote: number };
+	/** Of one request. Without `cost`. */
+	| { kind: "used"; usage: Usage };
 
 export interface Job {
 	connection: Connection;
@@ -117,6 +168,10 @@ export interface Job {
 	tools: Tool[];
 	signal: AbortSignal;
 	onEvent(event: Event): void;
+	/** Requests at most. Default 40. */
+	turns?: number;
+	/** It would stop here. Says what it is told to go on with, or null. */
+	goesOn?(): Promise<string | null>;
 }
 
 /** One run of a model with tools, until it has nothing more to do. */

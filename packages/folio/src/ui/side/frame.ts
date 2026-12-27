@@ -16,6 +16,13 @@ import {
 } from "./geometry";
 import { holdView } from "./holdView";
 
+/** What has the keyboard open while it has the focus. */
+const WRITES =
+	"input, textarea, select, [contenteditable]:not([contenteditable='false'])";
+
+/** With less than that above a sheet nothing of the text is to be seen, below the header. */
+const COVERS_ALL = 120;
+
 /** On this device, under the name of the panel. */
 interface Kept {
 	docked: boolean;
@@ -160,6 +167,7 @@ export class SideFrame {
 			this.room(0);
 			delete root.dataset.side;
 			root.style.removeProperty("--fo-side-high");
+			root.removeAttribute("data-side-covers");
 		};
 	}
 
@@ -346,8 +354,13 @@ export class SideFrame {
 		const touch = coarse();
 		const view = touch ? keyboardViewport.read() : null;
 		const high = view ? keyboardViewport.full : window.innerHeight;
-		// One writes in the text: two things at the bottom are too many.
-		element.toggleAttribute("data-away", Boolean(view?.open) && !this.focused);
+		// One writes in the text: two things at the bottom are too many. With the
+		// focus nowhere the keyboard is on its way out, and this one stays.
+		const away =
+			Boolean(view?.open) &&
+			!this.focused &&
+			Boolean(document.activeElement?.matches(WRITES));
+		element.toggleAttribute("data-away", away);
 		element.toggleAttribute("data-keyboard", Boolean(view?.open));
 		const seen = view?.height ?? window.innerHeight;
 		const height = Math.round(
@@ -356,7 +369,14 @@ export class SideFrame {
 		this.percent = Math.round(kept.height);
 		element.style.height = `${height}px`;
 		element.style.top = `${Math.round((view?.top ?? 0) + seen - height)}px`;
-		root.style.setProperty("--fo-side-high", `${height}px`);
+		// With the keyboard below it, where that lies over the page.
+		const top = (view?.top ?? 0) + seen - height;
+		const covers = Math.max(height, Math.round(window.innerHeight - top));
+		root.style.setProperty("--fo-side-high", away ? "0px" : `${covers}px`);
+		root.toggleAttribute(
+			"data-side-covers",
+			!away && top - root.getBoundingClientRect().top < COVERS_ALL,
+		);
 		// iOS moves the page up to show the field, which is in view already.
 		const page = document.documentElement;
 		if (

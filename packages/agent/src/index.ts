@@ -19,6 +19,7 @@ export {
 	type Lines,
 } from "./plugin";
 export type { Tool } from "./run/host";
+export type { Item, SettingStore } from "./run/settings";
 export type { RunStore } from "./run/talk";
 export type { Command, Connection, KeyStore, Run } from "./run/types";
 export type { Mark, MarkPart, MarkStore, Place } from "./types";

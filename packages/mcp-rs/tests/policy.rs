@@ -14,7 +14,7 @@ const OWN: &[OwnAction] = &[
 const TODOS_ADD: Action = Own("todos.add");
 const TODOS_CHANGE: Action = Own("todos.change");
 const TODOS_ERASE: Action = Own("todos.erase");
-/// Only for those who name them.
+/// Only for those who name them, for some documents or for all.
 const LOCKED: [(Action, &str); 3] =
     [(ItemsErase, "items.erase"), (HistoryDelete, "history.delete"), (TODOS_ERASE, "todos.erase")];
 
@@ -24,7 +24,7 @@ const NOW: i64 = 1_798_221_600_000;
 /// Written again on purpose. An action that is new must be `No` in all three:
 /// the keys that exist must not be able to do more after an update.
 #[rustfmt::skip]
-const EXPECTED: [(Action, &str, [Decision; 3]); 19] = [
+const EXPECTED: [(Action, &str, [Decision; 3]); 22] = [
     (Read,             "read",              [Auto, Auto,   Auto]),
     (HistoryRead,      "history.read",      [Auto, Auto,   Auto]),
     (FilesRead,        "files.read",        [Auto, Auto,   Auto]),
@@ -44,8 +44,16 @@ const EXPECTED: [(Action, &str, [Decision; 3]); 19] = [
     (HistoryDelete,    "history.delete",    [No,   No,     No]),
     (ItemsErase,       "items.erase",       [No,   No,     No]),
     (TODOS_ERASE,      "todos.erase",       [No,   No,     No]),
+    (ContextRead,      "context.read",      [No,   No,     No]),
+    (MemoryWrite,      "memory.write",      [No,   No,     No]),
+    (ContextWrite,     "context.write",     [No,   No,     No]),
 ];
 const NAMES: [&str; 3] = ["read", "ask", "free"];
+
+/// No preset allows it, so a `*` does not open it.
+fn is_locked(name: &str) -> bool {
+    EXPECTED.iter().any(|row| row.1 == name && row.2 == [No; 3])
+}
 
 fn grant(json: Json) -> Grant {
     Grant::parse_with(&json.to_string(), OWN).unwrap_or_else(|why| panic!("{why}: {json}"))
@@ -96,8 +104,7 @@ fn star_is_every_action_that_a_preset_allows() {
         for preset in NAMES {
             let grant = grant(json!({ "preset": preset, "rules": [{ "set": { "*": value.as_str() } }] }));
             for (action, name, _) in EXPECTED {
-                let locked = LOCKED.iter().any(|it| it.0 == action);
-                let expected = if locked { No } else { value };
+                let expected = if is_locked(name) { No } else { value };
                 assert_eq!(grant.decide(action, &at("i", "f"), NOW), expected, "{name}");
             }
         }
@@ -295,6 +302,43 @@ fn asking_for_more() {
     assert_eq!(asks(json!([{ "in": { "items": ["i"] }, "set": { "*": "no" } }])), Ask);
 }
 
+/* ------------------------- what is about no document --------------------- */
+
+#[test]
+fn what_is_kept_for_all_documents() {
+    let all = |grant: &Grant| [ContextRead, MemoryWrite, ContextWrite].map(|it| grant.decide_context(it, NOW));
+    let set = |set: Json| all(&grant(json!({ "preset": "read", "rules": [{ "set": set }] })));
+    assert_eq!(set(json!({ "context.read": "auto" })), [Auto, No, No]);
+    assert_eq!(set(json!({ "context.read": "auto", "memory.write": "ask" })), [Auto, Ask, No]);
+    // A person always sees it first.
+    assert_eq!(set(json!({ "context.read": "auto", "context.write": "auto" })), [Auto, No, Review]);
+    assert_eq!(set(json!({ "context.read": "auto", "context.write": "ask" })), [Auto, No, Ask]);
+    // Nothing without reading, and there is nobody to ask for that.
+    for read in ["review", "ask", "no"] {
+        assert_eq!(set(json!({ "context.read": read, "memory.write": "auto", "context.write": "auto" })), [No; 3]);
+    }
+    assert_eq!(set(json!({ "*": "auto", "memory.write": "auto" })), [No; 3]);
+
+    // The stricter of two, and one that is over says nothing.
+    let rules = |more: Json| {
+        let named = json!({ "set": { "context.read": "auto", "memory.write": "auto" } });
+        all(&grant(json!({ "preset": "free", "where": {}, "rules": [named, more] })))
+    };
+    assert_eq!(rules(json!({ "set": { "memory.write": "ask" } })), [Auto, Ask, No]);
+    assert_eq!(rules(json!({ "set": { "memory.write": "no" }, "until": "2026-12-25" })), [Auto, Auto, No]);
+    assert_eq!(rules(json!({ "in": { "items": ["i"] }, "set": { "context.read": "no" } })), [Auto, Auto, No]);
+
+    // Whichever way one asks.
+    let named = grant(json!({ "preset": "read", "where": {}, "rules": [Preset::Free.context_rule()] }));
+    assert_eq!(named.decide(MemoryWrite, &at("i", "f"), NOW), Auto);
+    assert!(named.might(ContextWrite, NOW) && !named.might(BlocksEdit, NOW));
+    assert_eq!(named.decide_context(Read, NOW), No, "that is about documents");
+    let said = json!({ "context.read": "auto", "memory.write": "auto", "context.write": "review" });
+    assert_eq!((named.context(NOW), Grant::none().context(NOW)), (Some(said), None));
+    let over = json!({ "preset": "free", "expires": "2026-12-25", "rules": [Preset::Free.context_rule()] });
+    assert_eq!(all(&grant(over)), [No; 3]);
+}
+
 /* -------------------------------- compared ------------------------------- */
 
 /// SplitMix64: the same numbers every time.
@@ -422,7 +466,7 @@ impl Model {
             for action in [action, "read"] {
                 worst = worst.max(self.naive_in(action, item, folder, true));
                 // As if nobody had written a `*`.
-                if LOCKED.iter().any(|it| it.1 == action) {
+                if is_locked(action) {
                     worst = worst.max(self.naive_in(action, item, folder, false));
                 }
             }
@@ -1051,7 +1095,7 @@ fn every_action_is_in_the_table() {
         match action {
             Read | HistoryRead | FilesRead | ItemsCreate | ItemsFlags | ItemsMove | ItemsTrash | ItemsErase
             | FoldersManage | BlocksAppend | BlocksEdit | BlocksReplaceAll | FilesAdd | HistorySave
-            | HistoryRestore | HistoryDelete | Own(_) => {}
+            | HistoryRestore | HistoryDelete | ContextRead | MemoryWrite | ContextWrite | Own(_) => {}
         }
     }
     let names: BTreeSet<&str> = EXPECTED.iter().map(|row| row.1).collect();

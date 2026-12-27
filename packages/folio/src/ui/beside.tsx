@@ -158,7 +158,10 @@ export function useFollow(list: () => HTMLElement | null, measure: () => void) {
 		follow();
 		const observer = new ResizeObserver(follow);
 		const element = latest.current.list();
-		if (element) observer.observe(element);
+		// With a panel beside it the text goes elsewhere, as wide as it was.
+		const around = element?.closest<HTMLElement>("[data-scroller]");
+		for (const each of [element, element?.parentElement, around])
+			if (each) observer.observe(each);
 		document.addEventListener("scroll", now, true);
 		window.addEventListener("resize", follow);
 		window.visualViewport?.addEventListener("resize", follow);

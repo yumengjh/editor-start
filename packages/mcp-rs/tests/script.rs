@@ -122,10 +122,13 @@ fn files_are_addresses() {
     ];
     let script = script();
     let pieces = script.markdown(&document).unwrap();
-    assert_eq!(pieces[0].markdown, "![合影 \\[1\\]](yueditor:file/p1)\n\n");
+    assert_eq!(pieces[0].markdown, "<img src=\"yueditor:file/p1\" alt=\"合影 [1]\" width=\"50%\">\n\n");
     assert_eq!(pieces[1].markdown, "![报告.pdf](yueditor:file/a%2F1%29)\n\n");
     assert_eq!(pieces[1].kind, "attachment");
-    assert_eq!(pieces[2].markdown, "![鱼](yueditor:file/s1)\n\n");
+    assert_eq!(
+        pieces[2].markdown,
+        "<img src=\"yueditor:file/s1\" alt=\"鱼\" width=\"40%\" data-sticker=\"line\">\n\n"
+    );
     assert!(pieces[3].markdown.contains(r#""src": "yueditor:file/b1""#));
     assert!(pieces[3].markdown.contains("data:,words"));
     assert_eq!(pieces[4].markdown, "![](yueditor:file/p2)\n\n");

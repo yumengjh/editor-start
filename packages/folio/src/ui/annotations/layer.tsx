@@ -13,6 +13,7 @@ import {
 import { type Runtime, useRuntime } from "../context";
 import { Frame } from "../review/Frame";
 import { moves } from "../review/session";
+import { seenOf } from "../review/sight";
 import type { OwnedAnnotation, ShownAnnotations } from "./host";
 import type { JoinedReview } from "./index";
 import { AnnotationPainter } from "./painter";
@@ -63,7 +64,8 @@ function boxesAt(
 			drawn.frames.push(...each.frames);
 		} else if (!drawn.ranges.length && !drawn.frames.length) {
 			// Shown as a proposed change: the number stays beside that.
-			const row = rowAt(root, place.block);
+			const at = rowAt(root, place.block);
+			const row = at && seenOf(at);
 			if (row) drawn.frames.push(row);
 		}
 	}
@@ -121,7 +123,7 @@ function CardBody({
 	/** What there is to decide on because of it. */
 	children: ReactNode;
 }) {
-	const { api, store } = useRuntime();
+	const { api, store, root } = useRuntime();
 	const ref = useRef<HTMLDivElement>(null);
 	const drawn = useRef<{ update?(): void; destroy?(): void } | undefined>(
 		undefined,
@@ -159,6 +161,43 @@ function CardBody({
 			element.replaceChildren();
 		};
 	}, [api, store, where]);
+	// One that is written in and grows beyond the bottom, or behind the bars
+	// there, comes up; its beginning stays in sight.
+	useEffect(() => {
+		const card = ref.current?.closest<HTMLElement>(".fo-review-card");
+		const scroller = card?.closest<HTMLElement>("[data-scroller]");
+		if (where !== "beside" || !card || !scroller) return;
+		let was = card.offsetHeight;
+		let later = 0;
+		const show = () => {
+			const { current: element } = root;
+			if (!element || !card.contains(document.activeElement)) return;
+			const box = card.getBoundingClientRect();
+			const port = scroller.getBoundingClientRect();
+			const bottom =
+				Math.min(port.bottom, window.innerHeight) -
+				barsAt(element, box.left, box.right) -
+				12;
+			const by = Math.min(box.bottom - bottom, box.top - port.top - 72);
+			if (by > 1)
+				scroller.scrollBy({ top: by, behavior: moves() ? "smooth" : "auto" });
+		};
+		const observer = new ResizeObserver(() => {
+			const now = card.offsetHeight;
+			const grew = now > was + 1;
+			was = now;
+			if (!grew) return;
+			clearTimeout(later);
+			later = window.setTimeout(show, 120);
+		});
+		observer.observe(card);
+		// It opens: before it may have been a line.
+		later = window.setTimeout(show, 120);
+		return () => {
+			clearTimeout(later);
+			observer.disconnect();
+		};
+	}, [root, where]);
 	useLayoutEffect(() => {
 		if (latest.current === annotation) return;
 		latest.current = annotation;
@@ -192,7 +231,8 @@ export function annotationCards(
 		places,
 		locate(list) {
 			const spots = spotsIn(runtime, list, all);
-			const via = list.getBoundingClientRect().right + 2;
+			const text = list.getBoundingClientRect();
+			const via = text.right + 2;
 			const rows = new Map(
 				all.map(({ key, annotation }) => [key, annotation.joins?.[0]]),
 			);
@@ -203,7 +243,8 @@ export function annotationCards(
 				const block = rows.get(key);
 				return {
 					row: (block && rowAt(list, block)) || undefined,
-					top: top + Math.min(height, 30) / 2 - 14,
+					// A sticker may reach out of the text, to under the buttons.
+					top: Math.max(top + Math.min(height, 30) / 2 - 14, text.top - 14),
 					from: { ...lineFrom(spot), via },
 				};
 			};
@@ -252,9 +293,8 @@ export function Marks({ shown }: { shown: ShownAnnotations }) {
 			".fo-annotation-busy",
 		)) {
 			const id = frame.dataset.block ?? "";
-			const box = (
-				blockElement(list, id) ?? rowAt(list, id)
-			)?.getBoundingClientRect();
+			const at = blockElement(list, id) ?? rowAt(list, id);
+			const box = at && seenOf(at).getBoundingClientRect();
 			frame.style.visibility = box ? "" : "hidden";
 			if (!box) continue;
 			frame.style.transform = `translate(${Math.round(box.left - origin.left)}px, ${Math.round(box.top - origin.top)}px)`;
@@ -367,8 +407,8 @@ export function Marks({ shown }: { shown: ShownAnnotations }) {
 	);
 }
 
-/** How much of the bottom, in the middle, is taken by bars. */
-function barsAt(root: HTMLElement): number {
+/** How much of the bottom, in the middle or from `left` to `right`, is taken by bars. */
+function barsAt(root: HTMLElement, left?: number, right?: number): number {
 	const all = root.getBoundingClientRect();
 	const middle = all.left + all.width / 2;
 	let top = all.bottom;
@@ -379,8 +419,8 @@ function barsAt(root: HTMLElement): number {
 		if (
 			box.height &&
 			box.top > all.top + all.height / 2 &&
-			box.left < middle &&
-			box.right > middle &&
+			box.left < (right ?? middle) &&
+			box.right > (left ?? middle) &&
 			getComputedStyle(bar).visibility !== "hidden"
 		)
 			top = Math.min(top, box.top);
@@ -480,8 +520,9 @@ function LowPlace({
 	const runtime = useRuntime();
 	const { root, annotations } = runtime;
 	const { key, annotation } = now;
-	const latest = useRef({ key, all });
-	latest.current = { key, all };
+	const { places } = annotation;
+	const latest = useRef({ key, all, places });
+	latest.current = { key, all, places };
 
 	useLayoutEffect(() => {
 		const { current: element } = root;
@@ -499,10 +540,24 @@ function LowPlace({
 			);
 			if (!list || !scroller || !card) return;
 			const { key, all } = latest.current;
-			const words = spotsIn(runtime, list, all).get(key)?.words;
+			let words: DOMRect | undefined = spotsIn(runtime, list, all).get(
+				key,
+			)?.words;
 			if (!words) return;
 			const top = scroller.getBoundingClientRect().top + 60;
 			const bottom = card.getBoundingClientRect().top - 16;
+			// All of the paragraph, where there is room for it: that is where a
+			// change will be shown.
+			const blocks = latest.current.places.flatMap(({ block }) => {
+				const box = (
+					rowAt(list, block) ?? blockElement(list, block)
+				)?.getBoundingClientRect();
+				return box?.height ? [box] : [];
+			});
+			const from = Math.min(words.top, ...blocks.map((box) => box.top));
+			const to = Math.max(words.bottom, ...blocks.map((box) => box.bottom));
+			if (to - from <= bottom - top)
+				words = new DOMRect(words.x, from, words.width, to - from);
 			const by =
 				words.bottom > bottom
 					? Math.min(words.bottom - bottom, words.top - top)
@@ -519,9 +574,27 @@ function LowPlace({
 			later = window.setTimeout(show, 120);
 		};
 		window.visualViewport?.addEventListener("resize", resized);
+		// It grows with what is said and proposed: what one saw above it is not
+		// to be covered by that. Where one went to read elsewhere, one stays.
+		const card = root.current?.querySelector(
+			".fo-annotation-controls [data-card]",
+		);
+		let was = card?.getBoundingClientRect().top ?? 0;
+		const grown = new ResizeObserver(() => {
+			const top = card?.getBoundingClientRect().top ?? 0;
+			const before = was;
+			was = top;
+			const list = listIn(root.current);
+			if (top > before - 1 || !list) return;
+			const { key, all } = latest.current;
+			const words = spotsIn(runtime, list, all).get(key)?.words;
+			if (words && words.bottom > top - 8 && words.top < before) resized();
+		});
+		if (card) grown.observe(card);
 		return () => {
 			clearTimeout(timer);
 			clearTimeout(later);
+			grown.disconnect();
 			window.visualViewport?.removeEventListener("resize", resized);
 		};
 	}, [runtime, root]);

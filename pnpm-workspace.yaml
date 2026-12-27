@@ -7,3 +7,8 @@ allowBuilds:
   protobufjs: false
 nodeLinker: hoisted
 packageImportMethod: copy
+# It reads event streams with Node's `Buffer`, which no web page has (1.12.0
+# still does): any server that answers with a stream failed there. Without this
+# patch nothing can be searched. See "联网" in docs/design/2026-12-26-agent.md.
+patchedDependencies:
+  "@earendil-works/pi-mcp@1.11.0": patches/@earendil-works__pi-mcp@1.11.0.patch

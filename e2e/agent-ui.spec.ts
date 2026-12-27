@@ -1,4 +1,4 @@
-import { devices, expect, type Page, test } from "@playwright/test";
+import { devices, expect, type Locator, type Page, test } from "@playwright/test";
 
 // What is around the conversation: its button, the page's own menu, the lists
 // one chooses from, and the keys.
@@ -146,7 +146,7 @@ test("the keys: from mark to mark, and to stop it", async ({ page }) => {
 	await field.fill("改短一点");
 	await field.press("Enter");
 	await expect(
-		side(page).getByRole("button", { name: "停下", exact: true }),
+		side(page).locator(".ya-live-stop"),
 	).toBeVisible();
 	await page.keyboard.press("ControlOrMeta+.");
 	await expect(side(page)).toContainText("停下了");
@@ -242,7 +242,17 @@ test.describe("on a phone", () => {
 				.getByRole("button", { name: "去掉" })
 				.first()
 				.tap();
-			await expect(page.locator(".ya-notice")).toContainText("撤回");
+			const notice = page.locator(".ya-notice");
+			await expect(notice).toContainText("撤回");
 			await fits();
+			// One line, as high as the bar it takes the place of.
+			const middle = async (of: Locator) => {
+				const box = await of.boundingBox();
+				return box ? box.y + box.height / 2 : Number.NaN;
+			};
+			expect((await notice.boundingBox())?.height).toBe(44);
+			const at = await middle(notice);
+			expect(await middle(notice.locator(".ya-bar-text"))).toBeCloseTo(at, 0);
+			expect(await middle(notice.getByRole("button"))).toBeCloseTo(at, 0);
 		});
 });

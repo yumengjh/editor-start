@@ -1,12 +1,13 @@
 import { make, makeIcon, pressable, setText } from "../editor";
 import { icons } from "../icons";
 import type { Run } from "../run/types";
-import { type Asked, drawAsk } from "./ask";
+import { type Asked, beginDraft, drawAsk } from "./ask";
 import { drawConnect } from "./connect";
 import { drawFollowing } from "./follow";
 import { drawHistory } from "./history";
 import { plainOf } from "./markdown";
 import { drawRun } from "./run";
+import { drawSettings } from "./settings";
 import { type ViewContext, viewOf } from "./view";
 import {
 	answerOf,
@@ -47,7 +48,7 @@ export function drawChat(element: HTMLElement, context: ViewContext) {
 		const { page: wanted } = view;
 		const at = !connection && wanted.at === "chat" ? "connect" : wanted.at;
 		const edit = wanted.at === "connect" ? wanted.edit : undefined;
-		const key = at === "connect" ? `${at} ${edit?.id ?? ""}` : at;
+		const key = JSON.stringify({ ...wanted, at, edit: edit?.id, from: 0 });
 		if (key === drawn) return;
 		const had = root.contains(document.activeElement);
 		const isFirst = !drawn;
@@ -57,8 +58,18 @@ export function drawChat(element: HTMLElement, context: ViewContext) {
 			at === "history"
 				? drawHistory(root, context)
 				: at === "connect"
-					? drawConnect(root, context, edit)
-					: drawTalk(root, context);
+					? drawConnect(
+							root,
+							context,
+							wanted.at === "connect" ? wanted : { at },
+						)
+					: wanted.at === "chat"
+						? drawTalk(root, context)
+						: drawSettings(
+								root,
+								context,
+								wanted as Parameters<typeof drawSettings>[2],
+							);
 		if (had && !isFirst) page.focus();
 	};
 	draw();
@@ -116,10 +127,48 @@ function drawTalk(root: HTMLElement, context: ViewContext): PageView {
 		if (matchMedia("(pointer: coarse)").matches) active.blur();
 		else ask.focus();
 	};
+	/** What was said, while it is written anew; what came after it goes with it. */
+	let editing: Run | null = null;
+	const notice = make(
+		"div",
+		"ya-editing",
+		makeIcon(icons.edit),
+		make("span", "", t("agent.chat.editing")),
+		pressable(make("button", "ya-text-button", t("agent.chat.editNo")), () => {
+			editNo();
+			ask.update();
+			ask.focus();
+		}),
+	);
+	notice.hidden = true;
+	const markEdited = () => {
+		notice.hidden = !editing;
+		let after = false;
+		for (const { id } of groupRuns(talk.runs())) {
+			const element = rows.get(id)?.element;
+			element?.toggleAttribute("data-editing", id === editing?.id);
+			element?.toggleAttribute("data-goes", after);
+			after ||= id === editing?.id;
+		}
+	};
+	function editNo() {
+		if (!editing) return;
+		editing = null;
+		markEdited();
+	}
+	const edit = (run: Run) => {
+		editing = run;
+		beginDraft(`instead of ${run.id}`, run.ask, run.persists);
+		markEdited();
+		ask.update();
+		ask.focus();
+	};
+	page.append(notice);
 	const ask = drawAsk(page, {
 		...context,
 		where: "side",
-		draft: () => `side ${talk.chat()}`,
+		persists: true,
+		draft: () => (editing ? `instead of ${editing.id}` : `side ${talk.chat()}`),
 		within: page,
 		busy: () => Boolean(atWork()),
 		placeholder: () =>
@@ -138,8 +187,11 @@ function drawTalk(root: HTMLElement, context: ViewContext): PageView {
 		onSend(said: Asked) {
 			latest.toEnd();
 			leaveText();
+			const instead = editing?.id;
+			editNo();
 			const waits = asked();
-			if (waits) talk.answer(waits.run.id, waits.question.id, said.text);
+			if (instead) talk.send({ ...said, instead });
+			else if (waits) talk.answer(waits.run.id, waits.question.id, said.text);
 			else talk.send(said);
 		},
 		onStop: () => talk.stop(atWork()?.id),
@@ -169,6 +221,7 @@ function drawTalk(root: HTMLElement, context: ViewContext): PageView {
 			latest.toEnd();
 		}
 		const runs = talk.runs();
+		if (editing && !runs.includes(editing)) editing = null;
 		const groups = groupRuns(runs);
 		const ids = new Set(groups.map(({ id }) => id));
 		for (const [id, row] of rows)
@@ -183,15 +236,23 @@ function drawTalk(root: HTMLElement, context: ViewContext): PageView {
 			if (!row) {
 				row =
 					group.kind === "side"
-						? drawSide(inside, group.run, context)
+						? drawSide(inside, group.run, context, edit)
 						: drawCards(inside, group.id, context);
 				rows.set(group.id, row);
 			} else row.update();
 			if (before.nextElementSibling !== row.element) before.after(row.element);
 			before = row.element;
 		}
+		markEdited();
 		runs.forEach(listen);
 	};
+	page.addEventListener("keydown", (event) => {
+		if (event.key !== "Escape" || !editing || event.isComposing) return;
+		event.preventDefault();
+		event.stopPropagation();
+		editNo();
+		ask.update();
+	});
 	drawAll();
 
 	return {
@@ -217,8 +278,13 @@ function drawTalk(root: HTMLElement, context: ViewContext): PageView {
 	};
 }
 
-function drawSide(parent: HTMLElement, run: Run, context: ViewContext): Row {
-	const drawn = drawRun(parent, run, context);
+function drawSide(
+	parent: HTMLElement,
+	run: Run,
+	context: ViewContext,
+	edit: (run: Run) => void,
+): Row {
+	const drawn = drawRun(parent, run, context, { edit });
 	return {
 		element: parent.lastElementChild as HTMLElement,
 		update(only) {

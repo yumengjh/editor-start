@@ -2,6 +2,7 @@ import type { ViewContext } from "./chat";
 import { type AgentEditor, make, type SidePanel } from "./editor";
 import type { Session } from "./plugin";
 import type { Tool } from "./run/host";
+import type { SettingStore } from "./run/settings";
 import type { RunStore, TalkHost } from "./run/talk";
 import type { Command, KeyStore, Run, Talk } from "./run/types";
 
@@ -10,6 +11,11 @@ export interface ChatOptions {
 	keys?: KeyStore;
 	/** Where conversations are kept. Without one they are only in memory. */
 	runs?: RunStore;
+	/**
+	 * Where instructions, memory, skills and outside tools are kept, for all
+	 * documents. Default: in this browser.
+	 */
+	settings?: SettingStore;
 	/** More for the "/" menu. */
 	commands?: Command[];
 	/** More that the model can do. */
@@ -306,6 +312,7 @@ export class Conversation {
 			doc: session.list.doc,
 			keys: options.keys ?? browserKeys(),
 			runs: options.runs,
+			settings: options.settings,
 			commands: options.commands,
 			tools: options.tools,
 			engine,

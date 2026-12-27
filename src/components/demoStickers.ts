@@ -27,5 +27,9 @@ export function demoStickers(t: (key: string) => string): StickerOptions {
 				})),
 			);
 		},
+		rename(id, name) {
+			const found = pack.stickers.find((each) => each.id === id);
+			if (found) found.name = name;
+		},
 	};
 }

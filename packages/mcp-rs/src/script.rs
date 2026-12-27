@@ -26,6 +26,7 @@ use serde::Deserialize;
 use serde_json::{json, Map};
 use yueditor_server::{Error, ErrorCode, Result};
 
+use crate::picture::Cut;
 use crate::vault::Step;
 use crate::Json;
 
@@ -207,6 +208,33 @@ impl Script {
         Ok(items.into_iter().map(heading).collect())
     }
 
+    /// The headings an agent can take in at once: `headings`, and `next` where
+    /// to go on. Only those beneath `section`; `None` where there is no such heading.
+    pub fn headings(&self, blocks: &[Json], section: Option<&str>, from: Option<&str>) -> Result<Option<Json>> {
+        let mut options = json!({});
+        for (name, value) in [("section", section), ("from", from)] {
+            if let Some(value) = value {
+                options[name] = value.into();
+            }
+        }
+        self.call("headings", json!([without_files(blocks)?, options]))
+    }
+
+    /// How often the words of a rule are there, with examples. The inner `Err`
+    /// is for the agent, as with [`edit`](Self::edit).
+    pub fn words(&self, blocks: &[Json], rule: &Json) -> Result<std::result::Result<Json, String>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "lowercase")]
+        enum Answer {
+            Found(Json),
+            Wrong(String),
+        }
+        Ok(match self.call("words", json!([without_files(blocks)?, rule]))? {
+            Answer::Found(found) => Ok(found),
+            Answer::Wrong(wrong) => Err(wrong),
+        })
+    }
+
     /// The to-dos in it that say something. Only with [`TODOS`].
     pub fn tasks(&self, blocks: &[Json]) -> Result<Vec<Json>> {
         self.call("tasks", without_files(blocks)?)
@@ -258,6 +286,39 @@ impl Script {
             }
         }
         Ok(changes)
+    }
+
+    /// Which part of a picture of this size is meant, or what has to be put right.
+    pub fn cut(
+        &self,
+        (width, height): (u32, u32),
+        wish: &Map<String, Json>,
+    ) -> Result<std::result::Result<Cut, String>> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Answer {
+            Wrong { wrong: String },
+            Done(Cut),
+        }
+        Ok(match self.call("cut", json!([{ "width": width, "height": height }, wish]))? {
+            Answer::Wrong { wrong } => Err(wrong),
+            Answer::Done(cut) => Ok(cut),
+        })
+    }
+
+    /// Of these names of stickers, which say nothing: `IMG_2034`.
+    pub fn nameless(&self, names: &[&str]) -> Result<Vec<bool>> {
+        let said: Vec<bool> = self.call("nameless", json!(names))?;
+        if said.len() == names.len() {
+            Ok(said)
+        } else {
+            Err(unexpected())
+        }
+    }
+
+    /// What a sticker is in a document, with all numbers in their range.
+    pub fn sticker(&self, props: &Json) -> Result<Json> {
+        self.call("sticker", props.clone())
     }
 
     /// Does edits, as the `edit` of the editor has them. The inner `Err` is for the agent:

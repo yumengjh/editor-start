@@ -30,19 +30,33 @@ export function findCommands(
 	);
 }
 
+const SLASH = /^[/／](\S+)\s*([\s\S]*)$/;
+
+/** The command that a text begins with, if that is one for the model. */
+export function commandOf(
+	commands: readonly Command[],
+	text: string,
+): Command | undefined {
+	const name = SLASH.exec(text)?.[1];
+	return name
+		? commands.find(
+				(each) =>
+					each.prompt &&
+					[each.name, ...(each.also ?? [])].some(
+						(one) => fold(one) === fold(name),
+					),
+			)
+		: undefined;
+}
+
 /** "/shorter, but keep the date" as the model is told it. */
 export function promptOf(
 	commands: readonly Command[],
 	text: string,
 ): string | undefined {
-	const [, name, more] = /^[/／](\S+)\s*([\s\S]*)$/.exec(text) ?? [];
-	if (!name) return undefined;
-	const command = commands.find(
-		(each) =>
-			each.prompt &&
-			[each.name, ...(each.also ?? [])].some((one) => fold(one) === fold(name)),
-	);
+	const command = commandOf(commands, text);
 	if (!command?.prompt) return undefined;
+	const more = SLASH.exec(text)?.[2] ?? "";
 	return more.trim() ? `${command.prompt}\n${more.trim()}` : command.prompt;
 }
 
@@ -101,6 +115,122 @@ export function answerOf(run: Run): string {
 	return "";
 }
 
+export type ToolKind =
+	| "read"
+	| "find"
+	| "edit"
+	| "web"
+	| "mark"
+	| "memory"
+	| "ask"
+	| "check"
+	| "paint"
+	| "other";
+
+const KINDS: [ToolKind, RegExp][] = [
+	["web", /^(search_web|read_page|web_)/],
+	["check", /^report_/],
+	["mark", /_marks?$/],
+	["memory", /memor|^remember|^forget|instructions/],
+	["ask", /^ask_/],
+	["paint", /^(make|crop)_picture$/],
+	["find", /^(search|count)_/],
+	["read", /^(read|get|list|look|compare|use_skill)/],
+	[
+		"edit",
+		/^(edit|update|format|append|replace|offer|add|name|delete|withdraw|restore|work)_/,
+	],
+];
+/** What sort of thing a tool does; one from outside is none of these. */
+export const kindOf = (tool: string): ToolKind =>
+	KINDS.find(([, names]) => names.test(tool))?.[0] ?? "other";
+
+export type Work = Extract<Step, { kind: "thought" | "did" }>;
+/** To ask something is no work: the question stands there by itself. */
+const isWork = (step: Step): step is Work =>
+	step.kind === "thought" ||
+	(step.kind === "did" &&
+		(step.tool !== "ask_user" || step.state === "failed"));
+
+/** So few lines say it themselves. */
+const FEW = 3;
+
+/**
+ * The steps as they are drawn: each by itself, or as one of a stretch of work
+ * that is behind it, by where that begins. One that goes on is not.
+ */
+export function stretchesOf(run: Run): { from: number; to: number }[] {
+	const { steps } = run;
+	const found: { from: number; to: number }[] = [];
+	let from = 0;
+	while (from < steps.length) {
+		let to = from;
+		while (to < steps.length && isWork(steps[to])) to++;
+		// What comes after it says that it is over; else the end does.
+		if (to - from > FEW && (to < steps.length || isOver(run)))
+			found.push({ from, to });
+		from = Math.max(to, from + 1);
+	}
+	return found;
+}
+
+/** "4 steps, 1 did not work, thought for 5 s": what is in such a stretch. */
+export function workOf(steps: readonly Step[], t: T): string {
+	const work = steps.filter(isWork);
+	const did = work.filter((step) => step.kind === "did").length;
+	const ms = work.reduce(
+		(sum, step) => sum + (step.kind === "thought" ? step.ms : 0),
+		0,
+	);
+	const failed = work.filter(
+		(step) => step.kind === "did" && step.state === "failed",
+	).length;
+	const said: string[] = [];
+	const kinds = new Map<ToolKind, number>();
+	for (const step of work)
+		if (step.kind === "did" && step.state !== "failed") {
+			const kind = kindOf(step.tool);
+			kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
+		}
+	// More than three of them say less than how many there are.
+	if (kinds.size && kinds.size <= 3 && !kinds.has("other"))
+		for (const [kind, count] of kinds)
+			said.push(t(`agent.chat.didKind.${kind}`, { count }));
+	else if (did) said.push(t("agent.chat.did", { count: did }));
+	if (failed) said.push(t("agent.chat.didSome", { count: failed }));
+	if (work.length > did)
+		said.push(
+			t("agent.chat.thought", { count: Math.max(1, Math.round(ms / 1000)) }),
+		);
+	return said.join(t("agent.chat.dot"));
+}
+
+/** How far it is: of the parts of a long note, or of a plan. */
+export function tasksOf(run: Run): { done: number; all: number } | null {
+	const last = run.steps.filter((step) => step.kind === "parts").pop();
+	if (last?.parts.some(({ state }) => state === "doing"))
+		return {
+			done: last.parts.filter(({ state }) => state === "done").length,
+			all: last.parts.length,
+		};
+	const plan = run.steps.find((step) => step.kind === "plan");
+	if (plan?.kind !== "plan") return null;
+	const done = plan.tasks.filter(
+		({ state }) => state === "done" || state === "dropped",
+	);
+	return { done: done.length, all: plan.tasks.length };
+}
+
+/** 0:08, 1:05, 1:00:09 */
+export function clockOf(ms: number): string {
+	const all = Math.max(0, Math.round(ms / 1000));
+	const two = (count: number) => String(count).padStart(2, "0");
+	const [hours, minutes] = [Math.floor(all / 3600), Math.floor(all / 60) % 60];
+	return hours
+		? `${hours}:${two(minutes)}:${two(all % 60)}`
+		: `${minutes}:${two(all % 60)}`;
+}
+
 /** What waits for the user. */
 export function questionOf(run: Run) {
 	if (isOver(run)) return null;
@@ -138,6 +268,7 @@ export function lineOf(run: Run, tally: Tally, t: T): string {
 		const last = run.steps[run.steps.length - 1];
 		if (last?.kind === "did") return last.label;
 		if (last?.kind === "said") return t("agent.chat.speaks");
+		if (last?.kind === "checked") return t("agent.chat.checks");
 		return t("agent.chat.thinks");
 	}
 	if (run.changes.length)

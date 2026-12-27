@@ -2,7 +2,7 @@ use std::cmp::Reverse;
 
 use serde_json::json;
 
-use super::{cut, date, described, flag, folders, number, text, tool, Args, Names};
+use super::{common, cut, date, described, flag, folders, number, text, tool, Args, Names};
 use crate::http::{Answer, Tool};
 use crate::policy::Action;
 use crate::view::{Passage, Reader, Told, View};
@@ -21,18 +21,18 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
         "search_{documents}",
         "Search {documents}",
         "Finds {documents} by their words: all words have to be in it, in any order and case; with `exact`, the whole phrase. Those with the words in the title come first, then the last changed. Shows the blocks where they are, with their ids, and what is before and after. This is a search for words, not for meaning: try other words when nothing is found.",
-        json!({ "properties": {
-            "query": { "type": "string", "maxLength": 500 },
-            "exact": { "type": "boolean", "default": false, "description": "As one phrase." },
-            "id": { "type": "string", "maxLength": 128, "description": "Only in this {document}, and then all places in it." },
-            "folder": { "type": "string", "maxLength": 128, "description": "Only in the {folder} with this id." },
-            "has": { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 64 }, "description": "Only with blocks of all these kinds, such as todo, image, table, code, attachment, board." },
-            "trashed": { "type": "boolean", "description": "In the trash instead." },
-            "updated_after": { "type": "string", "description": "A date or time in UTC, 2026-12-25 or 2026-12-25T08:00:00Z." },
-            "updated_before": { "type": "string", "description": "The same." },
-            "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 20 },
-            "offset": { "type": "integer", "minimum": 0, "default": 0 },
-        } }),
+        common(
+            "search_{document}",
+            &[],
+            json!({
+                "id": { "type": "string", "maxLength": 128, "description": "Only in this {document}, and then all places in it." },
+                "folder": { "type": "string", "maxLength": 128, "description": "Only in the {folder} with this id." },
+                "trashed": { "type": "boolean", "description": "In the trash instead." },
+                "updated_after": { "type": "string", "description": "A date or time in UTC, 2026-12-25 or 2026-12-25T08:00:00Z." },
+                "updated_before": { "type": "string", "description": "The same." },
+            }),
+        )
+        .schema,
         search,
     )]
 }

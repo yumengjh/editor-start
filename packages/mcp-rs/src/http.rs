@@ -421,15 +421,95 @@ fn get_status<T: Send + Sync + 'static>() -> Tool<T> {
         annotations: Annotations::READ,
         run: Arc::new(|context, _| {
             let options = &context.shared.options;
-            Ok(Answer::data(json!({
+            let mut said = json!({
                 "agent": context.agent().name,
                 "may": context.agent().grant.preset().map(|preset| preset.as_str()),
                 "expires": context.agent().grant.expires().map(format_date),
                 "server": { "name": options.name, "version": options.version },
                 "requestsLeft": context.left(),
                 "tools": context.tools(),
-            })))
+            });
+            if let Some(may) = context.agent().grant.context(context.shared.host.now()) {
+                said["context"] = may;
+            }
+            Ok(Answer::data(said))
         }),
+    }
+}
+
+// ---------------------------------------------------------------- skills
+
+/// A skill, as the extension `io.modelcontextprotocol/skills` has it: a folder
+/// with a SKILL.md, that clients read as resources.
+pub struct Package {
+    /// Of small letters, digits and single hyphens: it is part of an address.
+    pub name: String,
+    pub description: String,
+    /// What the head of SKILL.md says besides these two.
+    pub more: Map<String, Json>,
+    /// Paths and texts, SKILL.md among them. No path twice, and none that leads
+    /// out of the folder.
+    pub files: Vec<(String, String)>,
+}
+
+/// The skills of an [`Endpoint`].
+pub struct Skills<T> {
+    /// Whether this agent may read skills now. If not, it hears nothing of them.
+    pub may: Arc<MayRead>,
+    /// All of them, on a thread that may block.
+    pub all: Arc<Packages<T>>,
+}
+
+/// Whether an agent may, at this time in milliseconds since 1970.
+pub type MayRead = dyn Fn(&Agent, i64) -> bool + Send + Sync;
+
+/// The work of [`Skills`].
+pub type Packages<T> = dyn Fn(&Context<T>) -> std::result::Result<Vec<Package>, String> + Send + Sync;
+
+impl Package {
+    fn uri(&self, path: &str) -> String {
+        let mut uri = format!("skill://{}/", self.name);
+        for byte in path.bytes() {
+            if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'-' | b'.' | b'_' | b'~') {
+                uri.push(char::from(byte));
+            } else {
+                uri += &format!("%{byte:02X}");
+            }
+        }
+        uri
+    }
+
+    /// With the digest of every file: clients compare it with what they read.
+    fn entry(&self) -> mcp::Skill {
+        let mut head = mcp::SkillFrontmatter::new(&self.name, &self.description);
+        head.extra = self.more.clone();
+        let file = |(path, text): &(String, String)| {
+            let digest: String = Sha256::digest(text).iter().map(|byte| format!("{byte:02x}")).collect();
+            mcp::SkillResource::new(self.uri(path), format!("sha256:{digest}"), text.len() as u64)
+        };
+        let files = self.files.iter().map(file).collect();
+        mcp::Skill::new(self.uri(mcp::SKILL_MD), head, mcp::SkillResources::Files(files))
+    }
+
+    fn resource(&self, (path, text): &(String, String)) -> mcp::Resource {
+        let (name, about) = if path == mcp::SKILL_MD {
+            (self.name.clone(), self.description.clone())
+        } else {
+            (path.clone(), format!("Belongs to the skill {}.", self.name))
+        };
+        mcp::Resource::new(self.uri(path), name)
+            .with_description(about)
+            .with_mime_type(mime(path))
+            .with_size(text.len() as u64)
+    }
+}
+
+/// Of a file of a skill; all of them are text.
+fn mime(path: &str) -> &'static str {
+    match path.rsplit_once('.').map(|(_, end)| end) {
+        Some("md") => "text/markdown",
+        Some("json") => "application/json",
+        _ => "text/plain",
     }
 }
 
@@ -652,6 +732,7 @@ pub struct Endpoint<T> {
     gate: Arc<dyn Gate>,
     open: Arc<Open<T>>,
     tools: Vec<(Tool<T>, mcp::Tool)>,
+    skills: Option<Skills<T>>,
     options: Options,
 }
 
@@ -661,6 +742,7 @@ struct Shared<T> {
     open: Arc<Open<T>>,
     /// In the order they were added, which is the order of `tools/list`.
     tools: Vec<(Tool<T>, mcp::Tool)>,
+    skills: Option<Skills<T>>,
     options: Options,
     /// Normalized, see [`origin`].
     origins: HashSet<String>,
@@ -685,6 +767,7 @@ impl<T: Send + Sync + 'static> Endpoint<T> {
             gate: Arc::new(PerMinute::new(60)),
             open: Arc::new(open),
             tools: vec![(status, shown)],
+            skills: None,
             options: Options::default(),
         }
     }
@@ -696,6 +779,12 @@ impl<T: Send + Sync + 'static> Endpoint<T> {
 
     pub fn options(mut self, options: Options) -> Self {
         self.options = options;
+        self
+    }
+
+    /// Offers skills as resources, to those agents that may read them.
+    pub fn skills(mut self, skills: Skills<T>) -> Self {
+        self.skills = Some(skills);
         self
     }
 
@@ -737,6 +826,7 @@ impl<T: Send + Sync + 'static> Endpoint<T> {
             gate: self.gate,
             open: self.open,
             tools: self.tools,
+            skills: self.skills,
             origins: self.options.origins.iter().filter_map(|listed| origin(listed)).collect(),
             options: self.options,
             sessions: sessions.clone(),
@@ -1080,6 +1170,48 @@ impl<T: Send + Sync + 'static> Service<T> {
         let _ = spawn_blocking(record).await;
     }
 
+    /// The skills, if there are any and this agent may read them.
+    fn skills(&self) -> Option<&Skills<T>> {
+        let may = |skills: &&Skills<T>| (skills.may)(&self.caller.agent, self.shared.host.now());
+        self.shared.skills.as_ref().filter(may)
+    }
+
+    /// All skills, for this method; to be looked at as a tool would. Without the
+    /// permission there is no such method, as `get_info` says.
+    async fn packages(&self, method: &'static str) -> std::result::Result<Vec<Package>, ErrorData> {
+        let Some(all) = self.skills().map(|skills| skills.all.clone()) else {
+            return Err(ErrorData::new(mcp::ErrorCode::METHOD_NOT_FOUND, method, None));
+        };
+        let context = Arc::new(Context {
+            caller: self.caller.clone(),
+            shared: self.shared.clone(),
+            stopped: AtomicBool::new(false),
+            items: Mutex::default(),
+            kept: Arc::default(),
+        });
+        let (asks, running) = (context.clone(), self.shared.running.clone());
+        let work = async move {
+            let permit = running.acquire_owned().await;
+            spawn_blocking(move || {
+                let _permit = permit;
+                if asks.stopped() {
+                    return Err(String::new());
+                }
+                all(&asks)
+            })
+            .await
+        };
+        let (result, outcome) = match timeout(self.shared.options.tool_time, work).await {
+            Ok(Ok(Ok(packages))) => (Ok(packages), "ok"),
+            Ok(Ok(Err(text))) => (Err(text), "error"),
+            Ok(Err(_)) => (Err("The skills could not be read.".to_owned()), "failed"),
+            Err(_) => (Err("This took too long. Try again later.".to_owned()), "slow"),
+        };
+        context.stopped.store(true, Ordering::Relaxed);
+        self.called(method.into(), Vec::new(), outcome).await;
+        result.map_err(|text| ErrorData::internal_error(text, None))
+    }
+
     async fn run(
         &self,
         tool: &Tool<T>,
@@ -1157,8 +1289,12 @@ impl<T: Send + Sync + 'static> Service<T> {
 
 impl<T: Send + Sync + 'static> ServerHandler for Service<T> {
     fn get_info(&self) -> mcp::ServerConfig {
-        let info = mcp::ServerConfig::new(mcp::ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(self.server());
+        let can = mcp::ServerCapabilities::builder().enable_tools();
+        let can = match self.skills() {
+            Some(_) => can.enable_resources().enable_skills().build(),
+            None => can.build(),
+        };
+        let info = mcp::ServerConfig::new(can).with_server_info(self.server());
         match &self.shared.options.instructions {
             Some(instructions) => info.with_instructions(instructions),
             None => info,
@@ -1177,10 +1313,7 @@ impl<T: Send + Sync + 'static> ServerHandler for Service<T> {
         request: Option<mcp::PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> std::result::Result<mcp::ListToolsResult, ErrorData> {
-        // All of them are on the first page, so nobody got a cursor from us.
-        if request.is_some_and(|request| request.cursor.is_some()) {
-            return Err(ErrorData::invalid_params("Unknown cursor", None));
-        }
+        one_page(request)?;
         let tools =
             self.shared.tools.iter().filter(|(tool, _)| self.may(&tool.name)).map(|(_, shown)| shown.clone());
         let mut result = mcp::ListToolsResult::with_all_items(tools.collect());
@@ -1222,6 +1355,67 @@ impl<T: Send + Sync + 'static> ServerHandler for Service<T> {
         Ok(result.into())
     }
 
+    async fn list_resources(
+        &self,
+        request: Option<mcp::PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> std::result::Result<mcp::ListResourcesResult, ErrorData> {
+        let packages = self.packages("resources/list").await?;
+        one_page(request)?;
+        let files = packages.iter().flat_map(|it| it.files.iter().map(move |file| it.resource(file)));
+        let mut result = mcp::ListResourcesResult::with_all_items(files.collect());
+        result.ttl_ms = Some(0);
+        result.cache_scope = Some(mcp::CacheScope::Private);
+        result.meta = Some(self.meta());
+        Ok(result)
+    }
+
+    async fn read_resource(
+        &self,
+        request: mcp::ReadResourceRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> std::result::Result<mcp::ReadResourceResponse, ErrorData> {
+        let packages = self.packages("resources/read").await?;
+        let mut files = packages.iter().flat_map(|it| it.files.iter().map(move |file| (it, file)));
+        let found = files.find(|(it, (path, _))| it.uri(path) == request.uri);
+        let Some((_, (path, text))) = found else {
+            return Err(ErrorData::resource_not_found("Unknown resource", None));
+        };
+        let contents = mcp::ResourceContents::text(text, &request.uri).with_mime_type(mime(path));
+        let mut result =
+            mcp::ReadResourceResult::new(vec![contents]).with_ttl_ms(0).with_cache_scope(mcp::CacheScope::Private);
+        result.meta = Some(self.meta());
+        Ok(result.into())
+    }
+
+    async fn list_skills(
+        &self,
+        request: Option<mcp::PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> std::result::Result<mcp::ListSkillsResult, ErrorData> {
+        let packages = self.packages("skills/list").await?;
+        one_page(request)?;
+        let mut result = mcp::ListSkillsResult::with_all_items(packages.iter().map(Package::entry).collect());
+        result.ttl_ms = Some(0);
+        result.cache_scope = Some(mcp::CacheScope::Private);
+        result.meta = Some(self.meta());
+        Ok(result)
+    }
+
+    async fn get_skill(
+        &self,
+        request: mcp::GetSkillRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> std::result::Result<mcp::GetSkillResult, ErrorData> {
+        let packages = self.packages("skills/get").await?;
+        let found = packages.iter().find(|it| it.uri(mcp::SKILL_MD) == request.uri);
+        let skill = found.ok_or_else(|| ErrorData::invalid_params("Unknown skill", None))?.entry();
+        Ok(mcp::GetSkillResult::new(skill)
+            .with_ttl_ms(0)
+            .with_cache_scope(mcp::CacheScope::Private)
+            .with_meta(self.meta()))
+    }
+
     /// Everything `rmcp` could not read as a request it knows, so also those
     /// that it knows with parameters of another shape.
     async fn on_custom_request(
@@ -1233,8 +1427,19 @@ impl<T: Send + Sync + 'static> ServerHandler for Service<T> {
             "initialize" | "ping" | "server/discover" | "tools/call" | "tools/list" => {
                 ErrorData::invalid_params("The parameters do not have the right shape", None)
             }
+            "resources/list" | "resources/read" | "skills/list" | "skills/get" if self.skills().is_some() => {
+                ErrorData::invalid_params("The parameters do not have the right shape", None)
+            }
             _ => ErrorData::new(mcp::ErrorCode::METHOD_NOT_FOUND, "Method not found", None),
         })
+    }
+}
+
+/// Every list is on its first page, so nobody got a cursor from us.
+fn one_page(request: Option<mcp::PaginatedRequestParams>) -> std::result::Result<(), ErrorData> {
+    match request.and_then(|request| request.cursor) {
+        Some(_) => Err(ErrorData::invalid_params("Unknown cursor", None)),
+        None => Ok(()),
     }
 }
 

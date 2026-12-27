@@ -72,6 +72,18 @@ impl Preset {
             Self::Free => "free",
         }
     }
+
+    /// What a new key with this preset gets among its `rules`, so that it may
+    /// use what is kept for all documents; none for `read`. Keys that are there
+    /// already stay without it until their user wants it.
+    pub fn context_rule(self) -> Option<Json> {
+        let memory = match self {
+            Self::Read => return None,
+            Self::Ask => "ask",
+            Self::Free => "auto",
+        };
+        Some(json!({ "set": { "context.read": "auto", "memory.write": memory, "context.write": "review" } }))
+    }
 }
 
 /// A kind of thing an agent does.
@@ -102,6 +114,12 @@ pub enum Action {
     HistorySave,
     HistoryRestore,
     HistoryDelete,
+    /// The instructions of the user, what is remembered of them, and skills.
+    /// This and the next two are about no document: [`Grant::decide_context`].
+    ContextRead,
+    MemoryWrite,
+    /// The instructions and skills.
+    ContextWrite,
     /// One of the application, by its name: see [`OwnAction`].
     Own(&'static str),
 }
@@ -122,7 +140,7 @@ pub struct OwnAction {
 /// see [`Grant::ruled`]. One that is added later has to be like that, as a key
 /// made before must not be able to do more after an update.
 #[rustfmt::skip]
-const PRESETS: [(Action, &str, [Decision; 3]); 16] = {
+const PRESETS: [(Action, &str, [Decision; 3]); 19] = {
     use Action::*;
     use Decision::{Ask, Auto, No, Review};
     [
@@ -143,6 +161,9 @@ const PRESETS: [(Action, &str, [Decision; 3]); 16] = {
         (ItemsTrash,       "items.trash",       [ No,   Ask,    Ask    ]),
         (HistoryDelete,    "history.delete",    [ No,   No,     No     ]),
         (ItemsErase,       "items.erase",       [ No,   No,     No     ]),
+        (ContextRead,      "context.read",      [ No,   No,     No     ]),
+        (MemoryWrite,      "memory.write",      [ No,   No,     No     ]),
+        (ContextWrite,     "context.write",     [ No,   No,     No     ]),
     ]
 };
 
@@ -155,6 +176,11 @@ impl Action {
             Self::Own(name) => name,
             known => PRESETS.iter().find(|row| row.0 == known).map_or("", |row| row.1),
         }
+    }
+
+    /// It is about no document: see [`Grant::decide_context`].
+    pub fn is_context(self) -> bool {
+        matches!(self, Self::ContextRead | Self::MemoryWrite | Self::ContextWrite)
     }
 
     fn find(name: &str, own: &'static [OwnAction]) -> Option<Self> {
@@ -325,10 +351,51 @@ impl Grant {
     /// Nothing is freer than to read it: what may not be read may not be
     /// changed either, or the answer would tell that it is there.
     pub fn decide(&self, action: Action, place: &Place<'_>, now: i64) -> Decision {
+        if action.is_context() {
+            return self.decide_context(action, now);
+        }
         if self.expired(now) || !self.shows(place) {
             return Decision::No;
         }
         self.ruled(action, place, now).max(self.ruled(Action::Read, place, now))
+    }
+
+    /// For what is about no document: `context.read`, `memory.write` and
+    /// `context.write`. Only a rule without `in` that names the action says
+    /// something about it; `where`, `*` and rules for some places do not.
+    ///
+    /// What may not be read may not be written either. And what is written into
+    /// the instructions or a skill is followed by every agent from then on, so
+    /// a person always sees it first, whatever a rule says.
+    pub fn decide_context(&self, action: Action, now: i64) -> Decision {
+        let named = |action| self.everywhere(Rule::names, action, now).unwrap_or(Decision::No);
+        if self.expired(now) || !action.is_context() || named(Action::ContextRead) != Decision::Auto {
+            return Decision::No;
+        }
+        match action {
+            Action::ContextWrite => named(action).max(Decision::Review),
+            _ => named(action),
+        }
+    }
+
+    /// For one of the application's own that is about no document, such as its
+    /// stickers. Only a rule without `in` that names it says something about it,
+    /// and else the preset.
+    pub fn decide_own(&self, action: Action, now: i64) -> Decision {
+        if self.expired(now) || !matches!(action, Action::Own(_)) {
+            return Decision::No;
+        }
+        self.everywhere(Rule::names, action, now).unwrap_or_else(|| self.preset_for(action))
+    }
+
+    /// The three about the context, by their names, to be told to the agent. `None`:
+    /// it may do nothing of that.
+    pub fn context(&self, now: i64) -> Option<Json> {
+        let all = [Action::ContextRead, Action::MemoryWrite, Action::ContextWrite];
+        let say =
+            |action: Action| (action.as_str().to_owned(), Json::from(self.decide_context(action, now).as_str()));
+        (self.decide_context(Action::ContextRead, now) == Decision::Auto)
+            .then(|| Json::Object(all.into_iter().map(say).collect()))
     }
 
     /// Whether it is there at all for this agent. What it would have to ask to
@@ -359,6 +426,9 @@ impl Grant {
     /// Whether there may be a place where this is not refused: for which tools
     /// to offer. That a tool is offered allows nothing.
     pub fn might(&self, action: Action, now: i64) -> bool {
+        if action.is_context() {
+            return self.decide_context(action, now) != Decision::No;
+        }
         let refused = |says: Says, action| self.everywhere(says, action, now) == Some(Decision::No);
         if self.expired(now) || refused(Rule::says, Action::Read) || refused(Rule::says, action) {
             return false;

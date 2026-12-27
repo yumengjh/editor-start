@@ -17,6 +17,8 @@ import { useTranslation } from "react-i18next";
 import { parseBenchParams } from "../../packages/folio/bench/params";
 import "../../packages/agent/src/style.css";
 import "../../packages/agent/src/chat.css";
+import "../../packages/agent/src/markdown.css";
+import "../../packages/agent/src/usage.css";
 import "../../packages/board/src/style.css";
 import "../../packages/emoji/style.css";
 import "../../packages/todo/src/style.css";

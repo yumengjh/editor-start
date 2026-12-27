@@ -184,6 +184,7 @@ createEditor(el, {
 	stickers: {
 		packs: () => Promise<StickerPack[]> | StickerPack[],
 		add?: (files: File[], packId?: string) => Promise<void> | void, // 有它才显示“添加”
+		rename?: (id: string, name: string) => Promise<void> | void, // 给 AI 助手把没有名字的填上
 		edit?: boolean, // 添加前先裁剪、抠图、压缩，默认 true
 		cutout?: (image: Blob, { signal }) => Promise<Blob | null>, // 有它才显示“自动抠图”
 		onOpen?: (close: () => Promise<boolean>) => void, // 制作页打开了，接返回键用
@@ -196,6 +197,7 @@ createEditor(el, {
 - 给了 `stickers`，表情面板上方就有“表情 | 贴纸”，记住上次用的那一边。不给时和以前一样。
 - `add` 和 `manage` 做完后，面板重新读一次 `packs`。
 - 名字放在文件名里，不另外定义类型：`add` 收到的就是普通的 `File`，直接能上传。
+- **名字也是给 AI 看的**：它按名字挑贴纸，不看图。没有名字的由看得懂图的模型看一次，用 `rename` 填回来，见[助手的设计](2026-12-26-agent.md#贴纸从贴纸包里加)。
 - 编辑 Markdown 源码时不显示贴纸。
 - 制作页开着时，手机上的键盘工具栏和面板留在原处（`keyboard.held`），关闭后接着用。`manage` 不这样：宿主常常是换一个页面，面板会盖在那个页面上。
 

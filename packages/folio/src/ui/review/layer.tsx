@@ -7,8 +7,9 @@ import {
 	useState,
 } from "react";
 import { flushSync } from "react-dom";
-import { NO_ROOM, scrollRoom } from "../../dom/scrollRoom";
+import { KEPT } from "../../dom/kept";
 import { offsetFromPoint, rangeForOffsets } from "../../dom/selection";
+import { floats } from "../../model/sticker";
 import type { Block, FocusPosition } from "../../model/types";
 import { blockIdOf } from "../../review/changes";
 import { OWN } from "../../review/types";
@@ -28,23 +29,17 @@ import {
 	type ReviewItem,
 	type ReviewView,
 } from "./session";
+import { arrives, bringIn, EDITABLE, scrolledIn, seenOf } from "./sight";
 
 export { SideColumn } from "../beside";
 export { Below, Joined, reviewCards, Together } from "./card";
+export { Following, FollowOn } from "./following";
 export { ReviewSession } from "./session";
+export { inSight, whenScrolled, whenStill } from "./sight";
 export { Over, Under } from "./writing";
 
 /** Holding the button that long means all of them. */
 const HOLD_MS = 500;
-const EDITABLE =
-	"input, textarea, select, [contenteditable]:not([contenteditable=false])";
-
-/** The nearest box the row can be scrolled in. */
-function scrolledIn(element: HTMLElement) {
-	const own = element.closest<HTMLElement>("[data-scroller]");
-	if (own) return own.getBoundingClientRect();
-	return { top: 0, bottom: window.innerHeight };
-}
 
 /** Where a row is drawn: in place of its block, where the block leaves, or between blocks. */
 export type RowPlace = "own" | "leaves" | "between";
@@ -155,15 +150,9 @@ export const Row = memo(function Row({
 		const { activeElement } = document;
 		if (!activeElement?.matches(EDITABLE))
 			element.focus({ preventScroll: true });
-		const box = element.getBoundingClientRect();
-		const port = scrolledIn(element);
-		// The bar is at the bottom, and what is said about it may be above that.
-		const bar = runtime.root.current
-			?.querySelector(".fo-review-controls")
-			?.getBoundingClientRect();
-		const end = bar?.height ? Math.min(bar.top, port.bottom) : port.bottom;
-		if (box.top < port.top + 60 || box.bottom > end - 12)
-			element.scrollIntoView({ block: "center", behavior: "instant" });
+		const list = element.closest<HTMLElement>(".fo-blocks");
+		if (runtime.root.current && list)
+			bringIn(runtime.root.current, list, element);
 	}, [current, lead, go]);
 
 	const plain = (block: Block | undefined) =>
@@ -186,6 +175,17 @@ export const Row = memo(function Row({
 			/>
 		);
 	else body = plain(fit.after ?? fit.before);
+
+	/** Over the text: the row has no height, and the frame is around the sticker. */
+	const hovers =
+		Boolean(body) &&
+		!(fit.state === "conflict" && !change.after) &&
+		(place === "leaves"
+			? [fit.before]
+			: kind === "modified" && fit.before && fit.after
+				? [fit.before, fit.after]
+				: [fit.after ?? fit.before]
+		).every(floats);
 
 	const own = set.id === OWN;
 	const { taken } = item;
@@ -249,6 +249,7 @@ export const Row = memo(function Row({
 			data-ticks={tick ? "" : undefined}
 			data-writes={(current && goOn && "") ?? undefined}
 			data-review-held={held}
+			data-floats={hovers ? "" : undefined}
 			data-part={place === "leaves" ? undefined : part}
 			tabIndex={-1}
 			onPointerDown={(e) => e.stopPropagation()}
@@ -386,95 +387,10 @@ export function ApartRow({ item, at }: { item: ReviewItem; at: string }) {
 const DRAWN =
 	".fo-blk[data-block-id], [data-review-at]:not([data-review-place=between])";
 
-/** Scrolling that has stopped that long is over. */
-const SCROLLED_MS = 140;
-/** What the empty place for something new takes. */
-const SLOT = 40;
-
 /** As long as things move to their place, and how: quick at first. */
 const GLIDE = { duration: 340, easing: "cubic-bezier(0.22, 0.8, 0.3, 1)" };
 /** When changes appear by themselves: to be followed with the eyes. */
 const PART = { duration: 620, easing: "cubic-bezier(0.3, 0.9, 0.3, 1)" };
-
-/** Run it when the text has stopped moving, as after a page slid in; soon in any case. */
-export function whenStill(root: () => HTMLElement | null, run: () => void) {
-	let frame = 0;
-	let same = 0;
-	let was = "";
-	let since = 0;
-	const look = (now: number) => {
-		since ||= now;
-		const list = root()?.querySelector(".fo-blocks");
-		const box = list?.getBoundingClientRect();
-		const place = box ? `${Math.round(box.left)} ${Math.round(box.top)}` : "";
-		same = place && place === was ? same + 1 : 0;
-		was = place;
-		if (same >= 6 || now - since > 1500) run();
-		else frame = requestAnimationFrame(look);
-	};
-	frame = requestAnimationFrame(look);
-	return () => cancelAnimationFrame(frame);
-}
-
-/** Run it each time the text was scrolled and stopped, or its box changed. */
-export function whenScrolled(root: HTMLElement | null, run: () => void) {
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	const soon = () => {
-		clearTimeout(timer);
-		timer = setTimeout(run, SCROLLED_MS);
-	};
-	// The page may be what scrolls.
-	const targets = root ? [root, document] : [document];
-	for (const target of targets) target.addEventListener("scroll", soon, true);
-	window.addEventListener("resize", soon);
-	return () => {
-		clearTimeout(timer);
-		for (const target of targets)
-			target.removeEventListener("scroll", soon, true);
-		window.removeEventListener("resize", soon);
-	};
-}
-
-/** Tells of a block, or of the gap next to it, whether one can see it: not behind the buttons. */
-export function inSight(root: HTMLElement | null) {
-	const list = root?.querySelector<HTMLElement>(".fo-blocks");
-	if (!root || !list) return () => false;
-	const scroller = list.closest<HTMLElement>("[data-scroller]");
-	const port = scrolledIn(list);
-	const room = scroller ? scrollRoom(scroller) : NO_ROOM;
-	const top = Math.max(port.top, 0) + room.top;
-	let bottom = Math.min(port.bottom, window.innerHeight);
-	const page = scroller ?? document.documentElement;
-	const bar = root
-		.querySelector(".fo-review-controls")
-		?.getBoundingClientRect();
-	// At the end there is nothing to wait for.
-	if (page.scrollHeight - page.scrollTop - page.clientHeight > 2)
-		bottom = Math.min(bottom - room.bottom, bar?.height ? bar.top : bottom);
-	return (id: string, how: string) => {
-		// Where it has a change of its own, that is drawn in its place.
-		const at = CSS.escape(id);
-		const drawn = [
-			...list.querySelectorAll(
-				`.fo-blk[data-block-id="${at}"], .fo-review-row[data-review-at="${at}"]`,
-			),
-		];
-		const box = (
-			how === "after"
-				? drawn[drawn.length - 1]
-				: how === "before"
-					? drawn[0]
-					: (drawn.find(
-							(each) => !each.matches("[data-review-place=between]"),
-						) ?? drawn[0])
-		)?.getBoundingClientRect();
-		if (!box) return false;
-		if (how === "before") return box.top >= top - 8 && box.top < bottom;
-		if (how === "after") return box.bottom > top && box.bottom + SLOT < bottom;
-		const seen = Math.min(box.bottom, bottom) - Math.max(box.top, top);
-		return seen >= Math.min(60, box.height * 0.6);
-	};
-}
 
 /** The empty place one is about to take: it is new, or moves there. */
 export function Slot({
@@ -543,7 +459,7 @@ export function MoveLine({ view }: { view: ReviewView }) {
 			const all = list.getBoundingClientRect();
 			const y = (row: HTMLElement | undefined, below: boolean) =>
 				(row
-					? row.getBoundingClientRect().top + 15
+					? seenOf(row).getBoundingClientRect().top + 15
 					: below
 						? all.bottom
 						: all.top) - origin.top;
@@ -593,31 +509,6 @@ export function MoveLine({ view }: { view: ReviewView }) {
 				</>
 			) : null}
 		</svg>
-	);
-}
-
-/** It takes its place: it springs up, and a ring goes out from it. */
-function arrives(row: HTMLElement) {
-	const kind = row.className.match(/ is-(added|removed|modified|moved)/)?.[1];
-	const name = { added: "add", removed: "del", modified: "mod", moved: "move" }[
-		kind ?? "modified"
-	];
-	const color = getComputedStyle(row).getPropertyValue(`--fo-ver-${name}`);
-	row.animate(
-		[
-			{ boxShadow: `0 0 0 2px ${color}` },
-			{ boxShadow: `0 0 0 3px ${color}`, offset: 0.3 },
-			{ boxShadow: "0 0 0 14px transparent" },
-		],
-		{ duration: 800, easing: "ease-out" },
-	);
-	row.querySelector(".fo-versions-row-body")?.animate(
-		[
-			{ opacity: 0, filter: "blur(10px)", transform: "scale(0.94)" },
-			{ opacity: 1, filter: "blur(0)", transform: "scale(1.02)", offset: 0.6 },
-			{ opacity: 1, filter: "blur(0)", transform: "none" },
-		],
-		{ duration: 760, easing: "ease-out" },
 	);
 }
 
@@ -720,6 +611,7 @@ export function keepPlace(within: HTMLElement, change: () => void) {
 		const scroller = list.closest<HTMLElement>("[data-scroller]");
 		if (scroller) scroller.scrollTop += moved;
 		else window.scrollBy(0, moved);
+		list.dispatchEvent(new Event(KEPT));
 		return;
 	}
 }

@@ -14,7 +14,10 @@
       "@yumg/yueditor/core": ["./packages/folio/src/core.ts"],
       "@yumg/yueditor/edit": ["./packages/folio/src/edit.ts"],
       "@yumg/yueditor/review": ["./packages/folio/src/review.ts"],
+      "@yumg/yueditor/sync": ["./packages/folio/src/sync.ts"],
       "@yumg/yueditor/versions": ["./packages/folio/src/versions.ts"],
+      "@yumg/yuetodo/tasks": ["./packages/todo/src/tasks.ts"],
+      "@yumg/pi-mcp/*": ["./node_modules/@earendil-works/pi-mcp/dist/*"],
       "@yumg/float-glass": ["./packages/float-glass/src/index.ts"],
       "@yumg/float-glass/react": ["./packages/float-glass/src/react.tsx"]
     },

@@ -23,8 +23,13 @@ use yueditor_mcp::view::Source;
 use yueditor_server::storage::{DocStore, MemoryStore};
 use yueditor_server::{Error, ErrorCode};
 
-const NAMES: Names =
-    Names { document: "note", documents: "notes", folder: Some(("notebook", "notebooks")), todos: None };
+const NAMES: Names = Names {
+    document: "note",
+    documents: "notes",
+    folder: Some(("notebook", "notebooks")),
+    todos: None,
+    stickers: false,
+};
 /// The same for what is hidden and for what never was.
 const NONE: &str = "There is nothing with this id, or this key may not see it.";
 
@@ -227,8 +232,12 @@ async fn reads_block_by_block() {
     assert_eq!(ids(&section, "blocks")[0], "h");
 
     let outline = server.ok("get_outline", json!({ "id": "n1" })).await;
-    assert_eq!(outline["headings"], json!([{ "id": "h", "level": 1, "text": "旅行计划 🧳" }]));
+    assert_eq!(outline["headings"], json!([{ "id": "h", "level": 1, "text": "旅行计划 🧳", "blocks": 9 }]));
     assert_eq!(outline["blocks"], 9);
+    assert_eq!(outline["next"], Value::Null);
+    let under = server.ok("get_outline", json!({ "id": "n1", "section": "h" })).await;
+    assert_eq!(under["headings"], json!([]));
+    assert!(server.error("get_outline", json!({ "id": "n1", "section": "p1" })).await.contains("no heading"));
 
     // Nothing was ever written in it.
     let empty = server.ok("read_note", json!({ "id": "n3" })).await;

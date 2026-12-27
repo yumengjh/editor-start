@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use super::write::{deed, restore};
-use super::{flag, id_schema, text, texts, the, token_schema, tool, why_schema, writing, Args, Names};
+use super::{common, flag, id_schema, text, texts, the, token_schema, tool, why_schema, writing, Args, Names};
 use crate::http::{Answer, Tool};
 use crate::manage::{Act, Deed};
 use crate::policy::Action;
@@ -13,6 +13,8 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
     let title = json!({ "type": "string", "minLength": 1, "maxLength": 100 });
     let folder =
         json!({ "type": "string", "minLength": 1, "maxLength": 128, "description": "The id of the {folder}." });
+    let saves = common("save_version", &["id"], json!({ "id": id_schema() }));
+    let restores = common("restore_version", &["id"], json!({ "id": id_schema(), "request_id": token_schema() }));
     vec![
         writing(
             false,
@@ -126,12 +128,8 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
                 Action::HistorySave,
                 "save_version",
                 "Save a version",
-                "Keep a {document} as it is now as a version with a name, before something larger.",
-                json!({ "required": ["id", "name"], "properties": {
-                    "id": id_schema(),
-                    "name": { "type": "string", "minLength": 1, "maxLength": 100 },
-                    "note": { "type": "string", "maxLength": 500 },
-                } }),
+                &saves.about,
+                saves.schema,
                 |view, args| {
                     let doc = the(view, args)?;
                     let id = view.save_version(&doc, text(args, "name").unwrap_or_default(), text(args, "note"))?;
@@ -146,13 +144,8 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
                 Action::HistoryRestore,
                 "restore_version",
                 "Restore a version",
-                "Make a {document} what it was in an earlier version, or only some of its blocks. The user sees what would be different.",
-                json!({ "required": ["id", "version", "why"], "properties": {
-                    "id": id_schema(),
-                    "version": { "type": "string", "minLength": 1, "maxLength": 128, "description": "The id of the version." },
-                    "blocks": { "type": "array", "minItems": 1, "maxItems": 500, "items": { "type": "string", "maxLength": 128 }, "description": "Only these blocks of it. Without it: all." },
-                    "why": why_schema(), "request_id": token_schema(),
-                } }),
+                &restores.about,
+                restores.schema,
                 restore,
             ),
         ),

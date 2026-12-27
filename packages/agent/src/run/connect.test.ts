@@ -4,6 +4,7 @@ import {
 	connectionBase,
 	listModels,
 	newConnection,
+	shortModel,
 } from "./connect";
 import type { Service } from "./services";
 import type { Connection } from "./types";
@@ -64,6 +65,12 @@ describe("connectionBase", () => {
 	});
 });
 
+it("leaves out whose a model is where there is little room", () => {
+	expect(shortModel("Pro/deepseek-ai/DeepSeek-V4")).toBe("DeepSeek-V4");
+	expect(shortModel("qwen3:8b")).toBe("qwen3:8b");
+	expect(shortModel("odd/")).toBe("odd/");
+});
+
 describe("listModels", () => {
 	it("asks SiliconFlow only for those one can talk to", async () => {
 		const fetch = vi
@@ -71,6 +78,51 @@ describe("listModels", () => {
 			.mockResolvedValue(json({ data: [{ id: "a/chat" }] }));
 		await listModels({ ...connection, service: "siliconflow" }, { fetch });
 		expect(String(fetch.mock.calls[0][0])).toMatch(/\/models\?sub_type=chat$/);
+	});
+
+	it.each([
+		["siliconflow", "?sub_type=text-to-image"],
+		["openrouter", "?output_modalities=image"],
+		["openai", ""],
+	])("asks %s for those that make pictures", async (service, query) => {
+		const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+			json({
+				data: [
+					{ id: "gpt-5" },
+					{ id: "gpt-image-1" },
+					{ id: "black-forest-labs/FLUX.1-schnell" },
+					{ id: "doubao-seedream-4-0" },
+					{ id: "text-embedding-3-small" },
+				],
+			}),
+		);
+		const found = await listModels(
+			{ ...connection, service, use: "pictures" },
+			{ fetch },
+		);
+		expect(fetch.mock.calls[0][0]).toBe(
+			`https://example.test/gateway/v1/models${query}`,
+		);
+		expect([...found].sort()).toEqual([
+			"black-forest-labs/FLUX.1-schnell",
+			"doubao-seedream-4-0",
+			"gpt-image-1",
+		]);
+	});
+
+	it("offers all models for pictures where no name says that it makes some", async () => {
+		const fetch = vi
+			.fn<typeof globalThis.fetch>()
+			.mockImplementation(async () =>
+				json({ data: [{ id: "house-model" }, { id: "tts-1" }] }),
+			);
+		const found = await listModels(
+			{ ...connection, use: "pictures" },
+			{ fetch },
+		);
+		expect([...found].sort()).toEqual(["house-model", "tts-1"]);
+		// To talk to, one that only speaks is still left out.
+		expect(await listModels(connection, { fetch })).toEqual(["house-model"]);
 	});
 
 	it.each([

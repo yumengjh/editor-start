@@ -1,0 +1,304 @@
+/* How much was used, and what it came to. One hue: the names stand beside it. */
+.ya-use {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-width: 0;
+	color: var(--fo-text);
+	font-size: 0.8125rem;
+	line-height: 1.45;
+	font-variant-numeric: tabular-nums;
+}
+.ya-use :where(p, dl, dd, ul) {
+	margin: 0;
+	padding: 0;
+}
+.ya-use-part {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+}
+.ya-use-row {
+	display: flex;
+	align-items: baseline;
+	gap: 10px;
+	min-width: 0;
+	color: var(--fo-text-2);
+}
+.ya-use-head {
+	color: var(--fo-text);
+}
+.ya-use-name {
+	flex: 1;
+	overflow: hidden;
+	min-width: 0;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.ya-use-count,
+.ya-use-cost {
+	flex: none;
+	min-width: 4.5em;
+	text-align: end;
+	white-space: nowrap;
+}
+/* As wide in each row: the numbers before it stand below each other. */
+.ya-use-cost {
+	min-width: 6em;
+}
+.ya-use-bar {
+	display: flex;
+	gap: 2px;
+	overflow: hidden;
+	height: 6px;
+	margin-block: 2px 3px;
+	border-radius: 3px;
+}
+.ya-use-bar > span {
+	flex: 1 1 0;
+	min-width: 2px;
+	background: var(--fo-primary);
+}
+.ya-use-dot {
+	display: inline-block;
+	width: 8px;
+	height: 8px;
+	margin-inline-end: 7px;
+	border-radius: 2px;
+	background: var(--fo-primary);
+}
+/* What is read from the cache costs least, and is the faintest. */
+:is(.ya-use-bar > span, .ya-use-dot):is(
+		[data-of="stored"],
+		[data-of="thought"]
+	) {
+	opacity: 0.6;
+}
+:is(.ya-use-bar > span, .ya-use-dot)[data-of="cached"] {
+	opacity: 0.3;
+}
+.ya-use-facts {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	padding-top: 10px;
+	border-top: 1px solid var(--fo-border);
+}
+.ya-use-facts > div {
+	display: flex;
+	justify-content: space-between;
+	gap: 10px;
+}
+.ya-use-facts dt {
+	color: var(--fo-text-2);
+}
+.ya-use-total {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 4px;
+	padding-top: 10px;
+	border-top: 1px solid var(--fo-border);
+}
+.ya-use-total:empty {
+	display: none;
+}
+.ya-use-sum {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 0 10px;
+	width: 100%;
+}
+.ya-use-sum > strong {
+	font-size: 0.9375rem;
+	font-weight: var(--ui-strong, 600);
+}
+.ya-use-note {
+	color: var(--fo-text-2);
+	font-size: 0.75rem;
+}
+.ya-use-total > .ya-soft-button {
+	margin-top: 4px;
+}
+.ya-use-title {
+	color: var(--fo-text-2);
+}
+.ya-use-runs {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	list-style: none;
+}
+.ya-use-runs .ya-use-row {
+	color: var(--fo-text);
+}
+.ya-use-runs .ya-use-cost {
+	color: var(--fo-text-2);
+}
+
+/* ------------------------------ the whole page ----------------------------- */
+
+.ya-share-bar {
+	overflow: hidden;
+	height: 4px;
+	margin-top: 4px;
+	border-radius: 2px;
+	background: var(--fo-hover);
+}
+.ya-share-bar > span {
+	display: block;
+	height: 100%;
+	border-radius: 2px;
+	background: var(--fo-primary);
+}
+.ya-levels.ya-ranges {
+	max-width: 560px;
+	margin: 14px 0 0;
+}
+.ya-ranges button {
+	min-width: 0;
+}
+.ya-usage {
+	max-width: 560px;
+	font-variant-numeric: tabular-nums;
+}
+.ya-totals {
+	margin-top: 18px;
+	padding-inline: 12px;
+}
+.ya-totals-sum {
+	font-size: 1.625rem;
+	font-weight: var(--ui-strong, 600);
+	line-height: 1.3;
+	overflow-wrap: anywhere;
+}
+.ya-totals > .ya-note-line {
+	margin-top: 6px;
+}
+.ya-days-frame {
+	margin-top: 18px;
+}
+.ya-days-said {
+	min-height: 1.45em;
+	padding-inline: 12px;
+	font-size: 0.8125rem;
+}
+.ya-days {
+	display: flex;
+	height: 96px;
+	margin: 8px 12px 0;
+	border-bottom: 1px solid var(--fo-border);
+	/* A finger that goes along them shows one after the other. */
+	touch-action: pan-y;
+}
+.ya-day {
+	-webkit-appearance: none;
+	appearance: none;
+	display: flex;
+	flex: 1 1 0;
+	align-items: flex-end;
+	justify-content: center;
+	min-width: 0;
+	height: 100%;
+	margin: 0;
+	padding: 0 1px;
+	border: 0;
+	border-radius: 4px 4px 0 0;
+	background: none;
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+}
+.ya-day > span {
+	width: 100%;
+	max-width: 28px;
+	border-radius: 3px 3px 0 0;
+	background: var(--fo-primary);
+	opacity: 0.45;
+	transition: opacity 0.18s;
+}
+.ya-day > span[data-some] {
+	min-height: 2px;
+}
+.ya-day[data-on] {
+	background: var(--fo-hover);
+}
+.ya-day[data-on] > span {
+	opacity: 1;
+}
+.ya-day:focus-visible {
+	outline: 2px solid var(--fo-primary);
+	outline-offset: 1px;
+}
+.ya-days-ends {
+	display: flex;
+	justify-content: space-between;
+	padding: 4px 12px 0;
+	color: var(--fo-text-2);
+	font-size: 0.75rem;
+}
+.ya-set-row.ya-share {
+	display: block;
+}
+.ya-share-line {
+	display: flex;
+	align-items: baseline;
+	gap: 10px;
+}
+.ya-share-name {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.ya-share-name > small {
+	color: var(--fo-text-2);
+	font-size: 0.8125rem;
+}
+.ya-share-part {
+	flex: none;
+	color: var(--fo-text-2);
+	font-size: 0.875rem;
+}
+.ya-share > .ya-share-bar {
+	margin-block: 5px 4px;
+	background: var(--fo-active);
+}
+/* It is a block there, which counts as much as being hidden. */
+.ya-page-set .ya-remove[hidden] {
+	display: none;
+}
+
+/* ------------------------- the price of a connection ------------------------ */
+
+.ya-prices {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+@media (pointer: coarse) {
+	.ya-use {
+		font-size: 0.875rem;
+	}
+	.ya-use-note {
+		font-size: 0.8125rem;
+	}
+	.ya-days {
+		height: 120px;
+	}
+	.ya-levels.ya-ranges button {
+		height: 44px;
+	}
+}
+@media (forced-colors: active) {
+	.ya-use-bar > span,
+	.ya-use-dot,
+	.ya-day > span,
+	.ya-share-bar > span {
+		forced-color-adjust: none;
+	}
+}

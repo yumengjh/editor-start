@@ -3,25 +3,23 @@ use std::collections::HashMap;
 use serde_json::json;
 
 use super::read::told;
-use super::{cut, id_schema, number, text, the, tool, Args, Names, MOST};
+use super::{common, cut, id_schema, number, text, the, tool, Args, Names, MOST};
 use crate::http::{Answer, Tool};
 use crate::policy::{format_date, Action};
 use crate::view::{Reader, Told, View};
 use crate::Json;
 
 pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
+    let of_one = |name| common(name, &["id"], json!({ "id": id_schema() }));
+    let (listed, compared) = (of_one("list_versions"), of_one("compare_versions"));
     vec![
         tool(
             names,
             Action::HistoryRead,
             "list_versions",
             "Versions of a {document}",
-            "The earlier versions that were kept of a {document}, the newest first. To read one, read the {document} with its id as `version`.",
-            json!({ "required": ["id"], "properties": {
-                "id": id_schema(),
-                "limit": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 },
-                "offset": { "type": "integer", "minimum": 0, "default": 0 },
-            } }),
+            &listed.about,
+            listed.schema,
             versions,
         ),
         tool(
@@ -29,13 +27,8 @@ pub fn tools(names: Names) -> Vec<(Action, Tool<Reader>)> {
             Action::HistoryRead,
             "compare_versions",
             "Compare versions",
-            "What changed in a {document}, block by block: `added`, `removed`, `changed`, `moved`. From the version `before` to the version `after`, or without `after` to how it is now. A long answer comes in parts: `next` is the `offset` for the following one.",
-            json!({ "required": ["id", "before"], "properties": {
-                "id": id_schema(),
-                "before": { "type": "string", "minLength": 1, "maxLength": 128, "description": "The id of the earlier version." },
-                "after": { "type": "string", "maxLength": 128, "description": "The id of the later one. Without it: as it is now." },
-                "offset": { "type": "integer", "minimum": 0, "default": 0, "description": "Changes to leave out." },
-            } }),
+            &compared.about,
+            compared.schema,
             compare,
         ),
     ]

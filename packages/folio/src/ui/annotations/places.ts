@@ -4,6 +4,7 @@ import {
 	offsetFromPoint,
 	rangeForOffsets,
 } from "../../dom/selection";
+import { floats } from "../../model/sticker";
 import type { Block } from "../../model/types";
 import type { EditorStore } from "../../store/store";
 import { coveredPart, isTextBlock } from "../selection/model";
@@ -296,6 +297,9 @@ export function drawnAt(
 		else frames.push(rich);
 		return { ranges, frames };
 	}
+	// Over the text its block has no height.
+	const sticker = floats(block) && element.querySelector(".fo-sticker-box");
+	if (sticker) return { ranges, frames: [sticker] };
 	const body = element.querySelector(":scope > .fo-blk-body") ?? element;
 	const inner = body.firstElementChild ?? body;
 	return { ranges, frames: [inner] };

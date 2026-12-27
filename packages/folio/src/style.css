@@ -5307,6 +5307,130 @@ button.fo-code-lang[aria-expanded="true"] {
 	border-start-start-radius: 0;
 	border-start-end-radius: 0;
 }
+/* A sticker over the text: its row has no height, so that a frame around the row
+   is only a line. The frame is around the sticker, wherever that is, with what
+   happens to it in the corner. */
+:is(.fo-versions-row, .fo-versions-cell, .fo-review-after).is-added,
+.fo-blk[data-floats]:is([data-review="added"], [data-coming~="added"]) {
+	--fo-float: var(--fo-ver-add);
+	--fo-float-bg: var(--fo-ver-add-bg);
+	--fo-float-mark: "+";
+}
+:is(.fo-versions-row, .fo-versions-cell, .fo-review-after).is-modified,
+.fo-blk[data-floats]:is([data-review="modified"], [data-coming~="modified"]) {
+	--fo-float: var(--fo-ver-mod);
+	--fo-float-bg: var(--fo-ver-mod-bg);
+	--fo-float-mark: "~";
+}
+:is(.fo-versions-row, .fo-versions-cell, .fo-review-after).is-moved,
+.fo-blk[data-floats]:is([data-review="moved"], [data-coming~="moved"]) {
+	--fo-float: var(--fo-ver-move);
+	--fo-float-bg: var(--fo-ver-move-bg);
+	--fo-float-mark: "↕";
+}
+:is(.fo-versions-row, .fo-versions-cell, .fo-review-after).is-removed,
+.fo-blk[data-floats]:is([data-review="removed"], [data-coming~="removed"]) {
+	--fo-float: var(--fo-ver-del);
+	--fo-float-bg: var(--fo-ver-del-bg);
+	--fo-float-mark: "−";
+}
+:is(.fo-versions-row, .fo-versions-cell, .fo-review-after):is(
+		.is-added,
+		.is-modified,
+		.is-moved,
+		.is-removed
+	)
+	.fo-blk[data-floats]
+	.fo-sticker-box,
+.fo-blk[data-floats]:is(
+		[data-review="added"],
+		[data-review="modified"],
+		[data-review="moved"],
+		[data-review="removed"],
+		[data-coming~="added"],
+		[data-coming~="modified"],
+		[data-coming~="moved"],
+		[data-coming~="removed"]
+	)
+	.fo-sticker-box {
+	border-radius: 4px;
+	outline: 2px solid var(--fo-float-line, var(--fo-float));
+	outline-offset: 4px;
+	background: var(--fo-float-bg);
+	box-shadow: 0 0 0 4px var(--fo-float-bg);
+}
+:is(.fo-versions-row, .fo-versions-cell):is(
+		.is-added,
+		.is-modified,
+		.is-moved,
+		.is-removed
+	)
+	.fo-blk[data-floats]
+	.fo-sticker-box::before {
+	content: var(--fo-float-mark);
+	position: absolute;
+	top: -0.875rem;
+	left: -0.875rem;
+	z-index: 1;
+	width: 1.125rem;
+	border-radius: 50%;
+	background: var(--fo-float);
+	color: var(--fo-bg);
+	font: 700 0.8125rem / 1.125rem var(--fo-font-mono);
+	text-align: center;
+	transform: rotate(var(--fo-upright, 0deg));
+}
+.fo-versions-row.is-current {
+	--fo-float-line: var(--fo-primary);
+}
+/* How it was: behind what it becomes, and less so. */
+.fo-versions-floats > .is-removed {
+	--fo-float: var(--fo-ver-del);
+	--fo-float-line: var(--fo-ver-del);
+	--fo-float-bg: transparent;
+	--fo-float-mark: none;
+}
+.fo-versions-floats > .is-removed .fo-blk[data-floats] .fo-sticker-box {
+	outline-style: dashed;
+	outline-width: 1.5px;
+	opacity: 0.4;
+}
+.fo-versions-row.is-removed .fo-blk[data-floats] .fo-sticker-picture {
+	opacity: 0.5;
+}
+.fo-blk[data-floats][data-coming] .fo-sticker-box {
+	outline-style: dashed;
+}
+/* One changed what is proposed: it is there to be moved on. */
+.fo-blk[data-floats][data-review-writing] {
+	margin-block: 0;
+	padding-block: 0;
+}
+.fo-blk[data-floats] > .fo-review-on {
+	display: none;
+}
+.fo-blk[data-floats][data-review-writing] .fo-sticker-box {
+	outline: 2px solid var(--fo-primary);
+	outline-offset: 4px;
+}
+/* In a row it is only drawn; a press on it is one on the row. */
+.fo-review-row .fo-sticker[data-fixed] .fo-sticker-box {
+	pointer-events: auto;
+}
+.fo-versions-row[data-floats] {
+	margin-block: 0;
+	padding-block: 0;
+	outline: none;
+	background: none;
+	box-shadow: none;
+}
+.fo-versions-row[data-floats]::after {
+	content: none;
+}
+.fo-versions-row[data-floats] > .fo-versions-mark,
+[data-floats] > :is(.fo-review-frame, .fo-review-tells) {
+	display: none;
+}
 /* One writes in it: the block is there in place of the row, and looks like it.
    What is behind the text and over it lies in the block; the text itself is
    never drawn anew. */
@@ -6102,6 +6226,9 @@ button.fo-review-cell,
 	border-block: 10px solid transparent;
 	background-clip: padding-box;
 }
+.fo-blk[data-floats] {
+	border-block: 0;
+}
 .fo-review-frame {
 	--ring: var(--fo-ver-mod);
 	--ring-bg: var(--fo-ver-mod-bg);
@@ -6357,6 +6484,60 @@ button.fo-review-cell,
 		opacity: 0;
 	}
 }
+/* The changes went on without the user, who may be taken along again. */
+.fo-review-follow {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35rem;
+	height: 2rem;
+	margin: 0;
+	padding: 0 0.6rem 0 0.5rem;
+	border: 1px solid var(--fo-border);
+	border-radius: 999px;
+	background: var(--fo-elev);
+	box-shadow: var(--fo-shadow);
+	color: var(--fo-primary);
+	font: 600 0.8125rem / 1 var(--fo-font-sans);
+	white-space: nowrap;
+	cursor: pointer;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+	touch-action: manipulation;
+	animation: fo-review-in 0.18s ease-out both;
+}
+.fo-review-follow > b {
+	box-sizing: border-box;
+	min-width: 1.15rem;
+	padding: 0 0.3rem;
+	border-radius: 999px;
+	background: var(--fo-primary);
+	color: var(--fo-primary-text);
+	font: 700 0.75rem / 1.15rem var(--fo-font-sans);
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+}
+/* Room for a finger. */
+.fo-review-follow::after {
+	content: "";
+	position: absolute;
+	inset: -4px 0;
+}
+/* The other buttons make way for what is open at the bottom; this one is above it. */
+.folio[data-side="sheet"] > .fo-review-controls:not([data-typing])
+	> .fo-review-follow {
+	position: absolute;
+	bottom: calc(
+		var(--fo-side-high, 0px) -
+		0.5rem -
+		env(safe-area-inset-bottom, 0px)
+	);
+	visibility: visible;
+}
+.folio[data-side-covers] > .fo-review-controls > .fo-review-follow {
+	display: none;
+}
 /* What changes with the view is above, the switch stays where it is. */
 .fo-review-controls {
 	position: absolute;
@@ -6372,6 +6553,8 @@ button.fo-review-cell,
 /* Said for a moment, above all that is there. */
 .fo-review-controls > .fo-review-tip {
 	position: static;
+	/* It leaves with the next press: nothing may move below that finger. */
+	order: -1;
 	transform: none;
 }
 .fo-review-look {
@@ -6572,6 +6755,8 @@ button.fo-review-rest::after,
 	color: var(--fo-text-2);
 }
 .fo-review-choose {
+	/* Below what is in the corner, as wide as the card. */
+	clear: both;
 	display: flex;
 	align-items: baseline;
 	justify-content: space-between;
@@ -6703,6 +6888,11 @@ button.fo-review-rest::after,
 	}
 	.fo-review-controls[data-typing] {
 		visibility: hidden;
+	}
+	.fo-review-follow {
+		height: 36px;
+		padding: 0 12px 0 10px;
+		font-size: 14px;
 	}
 	.fo-review-switch button {
 		min-width: 68px;
@@ -7164,6 +7354,10 @@ button.fo-review-rest::after,
 }
 .folio[data-side="sheet"]:not([data-layout="compact"]) .fo-block-list {
 	padding-bottom: max(40vh, var(--fo-side-high, 0px) + 3rem);
+}
+/* The end of the text can be scrolled to above one that floats over it. */
+.folio[data-side="floating"]:not([data-layout="compact"]) .fo-block-list {
+	padding-bottom: 70vh;
 }
 
 .fo-side {

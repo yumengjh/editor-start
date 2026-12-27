@@ -18,9 +18,16 @@ export type Failure =
 	| "cors"
 	| "offline"
 	| "stopped"
+	| "timeout"
+	/** A picture was made, and could not be fetched. */
+	| "picture"
+	/** It took as many steps as it may, and was not done. */
+	| "long"
+	/** One answer was longer than it may be. */
+	| "cut"
 	| "other";
 
-class FetchFailure extends Error {
+export class FetchFailure extends Error {
 	constructor(readonly kind: Failure) {
 		super(kind);
 		this.name = kind === "stopped" ? "AbortError" : "FetchFailure";

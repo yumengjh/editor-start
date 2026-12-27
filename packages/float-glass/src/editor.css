@@ -472,12 +472,13 @@
 	font-family: var(--ui-font);
 }
 /* `toolbarPlacement: "top"`: in the row of the page's own buttons. What those
-   take at the sides is --ui-tools-left and --ui-tools-right. */
+   take at the sides is --ui-tools-left and --ui-tools-right. Those are 50px
+   high and 12px from the edge: this is in the middle of them. */
 .folio[data-skin="float-glass"][data-toolbar="top"]:not([data-layout="compact"])
 > .fo-format-toolbar {
 	--left: calc(var(--ui-tools-left, 12px) + var(--ui-safe-left));
 	--right: calc(var(--ui-tools-right, 12px) + var(--ui-safe-right));
-	top: calc(12px + var(--ui-safe-top));
+	top: calc(15px + var(--ui-safe-top));
 	right: var(--right);
 	bottom: auto;
 	left: var(--left);

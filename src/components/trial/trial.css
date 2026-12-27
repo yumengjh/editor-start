@@ -6,6 +6,7 @@
 	background: var(--ui-paper);
 	/* What the page's own buttons cover. */
 	--ui-room-top: calc(72px + var(--ui-safe-top));
+	--ui-tools-left: 72px;
 	--ui-tools-right: 72px;
 	--ui-side-top: calc(11px + var(--ui-safe-top));
 }

@@ -7,6 +7,10 @@ import { browserKeys } from "../../../packages/agent/src/run/connect";
 import type { Run } from "../../../packages/agent/src/run/types";
 import "../../../packages/agent/src/style.css";
 import "../../../packages/agent/src/chat.css";
+import "../../../packages/agent/src/markdown.css";
+import "../../../packages/agent/src/usage.css";
+import { todoPlugin } from "../../../packages/todo/src/index";
+import "../../../packages/todo/src/style.css";
 import {
 	floatGlass,
 	type IconName,
@@ -22,6 +26,8 @@ import type {
 	ReviewDecision,
 	ReviewRecord,
 } from "../../../packages/folio/src/review/types";
+import { zh } from "../../i18n/locales/zh";
+import { demoStickers } from "../demoStickers";
 import { nextAct } from "./acts";
 import { type Asked, editing, newId, propose } from "./asks";
 import { notes, type TrialNote, toMark } from "./notes";
@@ -203,6 +209,11 @@ export function startTrial(host: HTMLElement): () => void {
 	const without = (doc: string, ids: string[]) =>
 		(marked.get(doc) ?? []).filter(({ id }) => !ids.includes(id));
 	const stopPretending = pretend();
+	const { stickers: names } = zh.app;
+	const stickers = demoStickers(
+		(key) => names[key.replace("app.stickers.", "") as keyof typeof names],
+	);
+	const todo = todoPlugin();
 	const keys = browserKeys("trial-connections");
 	/** What was said, by the note. */
 	const said = new Map<string, Run[]>();
@@ -221,6 +232,12 @@ export function startTrial(host: HTMLElement): () => void {
 				load: (doc) => said.get(doc) ?? [],
 				put: (doc, run) => {
 					said.set(doc, [...(said.get(doc) ?? []), run]);
+				},
+				remove: (doc, ids) => {
+					said.set(
+						doc,
+						(said.get(doc) ?? []).filter(({ id }) => !ids.includes(id)),
+					);
 				},
 			},
 		},
@@ -377,8 +394,12 @@ export function startTrial(host: HTMLElement): () => void {
 			header: false,
 			statusbar: false,
 			toolbar: marking && wide,
-			plugins: marking ? [agent] : undefined,
-			versions: false,
+			// Between the page's own buttons: the bottom is for what is reviewed.
+			toolbarPlacement: "top",
+			// Everything that the AI has a tool for, as on the home page.
+			plugins: marking ? [todo, agent] : undefined,
+			stickers,
+			versions: marking,
 			touchZoom: false,
 			onSide(width) {
 				for (const each of [host, over])
