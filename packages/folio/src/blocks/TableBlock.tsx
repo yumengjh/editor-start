@@ -9,6 +9,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { copyText } from "../dom/copyText";
 import type { PastePayload } from "../dom/paste";
 import { caretOnFirstLine, caretOnLastLine } from "../dom/selection";
 import { lengthOf, textOf } from "../model/inline";
@@ -428,7 +429,7 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 					.join("\t"),
 			)
 			.join("\n");
-		navigator.clipboard?.writeText(text).catch(() => {});
+		void copyText(text);
 	};
 
 	/* --------------------------- pointer selection --------------------------- */

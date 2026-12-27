@@ -33,6 +33,7 @@ export const en = {
 			language: "Language",
 			languageName: "English",
 			copied: "Copied",
+			copyFailed: "Not copied: the browser does not allow it",
 			showChanges: "Show changes",
 			hideChanges: "Hide changes",
 			looksTitle: "Edit, compare, result",

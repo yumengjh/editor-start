@@ -1,0 +1,43 @@
+{
+  "name": "@yumg/yueclipboard",
+  "version": "0.1.0",
+  "description": "Better pasting and copying for @yumg/yueditor: web pages, AI chats, office apps, code editors, phones and HTML source keep their structure. No dependencies.",
+  "license": "MIT",
+  "type": "module",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
+  "scripts": {
+    "build": "vite build && tsc -p tsconfig.build.json"
+  },
+  "keywords": [
+    "clipboard",
+    "paste",
+    "copy",
+    "html",
+    "markdown",
+    "editor plugin"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yumengjh/editor-start.git",
+    "directory": "packages/clipboard"
+  },
+  "homepage": "https://yueditor.yumg.cn",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}

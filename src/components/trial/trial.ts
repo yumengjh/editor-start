@@ -9,6 +9,7 @@ import "../../../packages/agent/src/style.css";
 import "../../../packages/agent/src/chat.css";
 import "../../../packages/agent/src/markdown.css";
 import "../../../packages/agent/src/usage.css";
+import { clipboardPlugin } from "../../../packages/clipboard/src/index";
 import { todoPlugin } from "../../../packages/todo/src/index";
 import "../../../packages/todo/src/style.css";
 import {
@@ -190,6 +191,7 @@ export function startTrial(host: HTMLElement): () => void {
 		(key) => names[key.replace("app.stickers.", "") as keyof typeof names],
 	);
 	const todo = todoPlugin();
+	const clipboard = clipboardPlugin();
 	const keys = browserKeys("trial-connections");
 	/** What was said, by the note. */
 	const said = new Map<string, Run[]>();
@@ -373,7 +375,7 @@ export function startTrial(host: HTMLElement): () => void {
 			// Between the page's own buttons: the bottom is for what is reviewed.
 			toolbarPlacement: "top",
 			// Everything that the AI has a tool for, as on the home page.
-			plugins: marking ? [todo, agent] : undefined,
+			plugins: marking ? [todo, clipboard, agent] : [clipboard],
 			stickers,
 			versions: marking,
 			touchZoom: false,
@@ -493,6 +495,14 @@ export function startTrial(host: HTMLElement): () => void {
 				},
 			]);
 		items.push(["撤销", "restore", () => now.undo(), !now.store.state.canUndo]);
+		const copy = (format: "rich" | "markdown") => () =>
+			void now
+				.copy({ format })
+				.then((done) => toast(done ? "已经复制" : "没有复制成功"));
+		items.push(
+			["复制全文", "copy", copy("rich")],
+			["复制全文 Markdown", "copy", copy("markdown")],
+		);
 		if (hovers.matches)
 			items.push(["快捷键", "keyboard", () => now.openHelp()]);
 		items.push(null, ["模拟 AI 改一处", "bell", actOnce]);

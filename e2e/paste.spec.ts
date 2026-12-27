@@ -1,36 +1,44 @@
 /**
- * Pasting from web pages, AI chats, office apps and phones, on the package's
- * own build. The clipboard data copies the structure these sources write.
+ * Pasting from web pages, AI chats, office apps and phones with the plugin for
+ * it (packages/clipboard), and without it; on the packages' own builds. The
+ * clipboard data copies the structure these sources write.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 
 const dist = new URL("../packages/folio/dist/", import.meta.url);
+const PLUGIN = "clipboard.js";
+const fileOf = (name: string) =>
+	name === PLUGIN
+		? new URL("../packages/clipboard/dist/index.js", import.meta.url)
+		: new URL(name, dist);
 
 test.beforeEach(async ({ page }) => {
 	test.skip(
-		!existsSync(new URL("folio.standalone.js", dist)),
-		"run `pnpm --dir packages/folio build` first",
+		!existsSync(fileOf("folio.standalone.js")) || !existsSync(fileOf(PLUGIN)),
+		"run `pnpm --dir packages/folio build` and `pnpm --dir packages/clipboard build` first",
 	);
 	page.on("pageerror", (error) => {
 		throw error;
 	});
 	await page.route("http://folio.test/**", (route) => {
-		const name = new URL(route.request().url()).pathname.slice(1);
+		const { pathname, search } = new URL(route.request().url());
+		const name = pathname.slice(1);
 		if (name === "")
 			return route.fulfill({
 				contentType: "text/html",
 				body: `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/style.css"></head><body style="margin:0"><div id="a" style="height:700px"></div>
 <script type="module">
 import { createEditor } from "/folio.standalone.js";
-window.a = createEditor("#a", { locale: "zh", versions: false });
+import { clipboardPlugin } from "/clipboard.js";
+window.a = createEditor("#a", { locale: "zh", versions: false, plugins: ${search === "?plain" ? "[]" : "[clipboardPlugin()]"} });
 </script></body></html>`,
 			});
-		if (!existsSync(new URL(name, dist)))
+		if (!existsSync(fileOf(name)))
 			return route.fulfill({ status: 404, body: "" });
 		return route.fulfill({
 			contentType: name.endsWith(".css") ? "text/css" : "text/javascript",
-			body: readFileSync(new URL(name, dist)),
+			body: readFileSync(fileOf(name)),
 		});
 	});
 	await page.route("https://img.test/**", (route) => route.abort());
@@ -341,4 +349,148 @@ test("broken data in the editor's own format is ignored", async ({ page }) => {
 		[{ text: "文字", data: { "application/x-folio-blocks": '{"a":1}' } }, "文字"],
 		[{ text: "文字", data: { "application/x-folio-blocks": "[null]" } }, "文字"],
 	]);
+});
+
+test("HTML that arrives as text", async ({ page }) => {
+	const cell =
+		'<p><span data-type="code">vertx-web-client</span></p>&#10;  <p>HTTP 请求参数校验</p>&#10; <p>按需</p>&#10;';
+	const three = "`vertx-web-client`\n\nHTTP 请求参数校验\n\n按需";
+	await check(page, [
+		[{ text: cell }, three],
+		[{ text: cell.replaceAll("&#10;", "\n") }, three],
+		// The page it is copied from shows the source.
+		[
+			{ html: `<div>${cell.replaceAll("&", "&amp;").replaceAll("<", "&lt;")}</div>`, text: cell },
+			three,
+		],
+		[
+			{ text: '<h2>标题</h2>\n<ul>\n  <li><strong>甲</strong></li>\n  <li>乙 <a href="https://a.test/">链接</a></li>\n</ul>' },
+			"## 标题\n\n- **甲**\n- 乙 [链接](https://a.test/)",
+		],
+		[
+			{ text: "<table><tr><td>a</td><td>b</td></tr><tr><td>1</td><td>2</td></tr></table>" },
+			"| a | b |\n| --- | --- |\n| 1 | 2 |",
+		],
+		// In the cells of a Markdown table, in a list and in a line
+		[
+			{ text: `| 名称 | 说明 |\n| --- | --- |\n| ${cell} | 普通 |` },
+			"| 名称 | 说明 |\n| --- | --- |\n| `vertx-web-client`<br>HTTP 请求参数校验<br>按需 | 普通 |",
+		],
+		[
+			{ text: "## 依赖\n\n- <span data-type=\"code\">a</span> 和**重点**<em>斜</em>\n- 乙" },
+			"## 依赖\n\n- `a` 和**重点***斜*\n- 乙",
+		],
+		// SiYuan's own HTML
+		[
+			{ html: '<p><span data-type="strong code">x</span> <span data-type="a" data-href="https://a.test/">y</span></p>' },
+			"**`x`** [y](https://a.test/)",
+		],
+	]);
+	// One undo brings back what was there.
+	await start(page, "开头");
+	await dispatch(page, rich, { text: cell });
+	await expect.poll(() => markdown(page)).toBe(`开头${three}`);
+	await page.keyboard.press("ControlOrMeta+z");
+	await expect.poll(() => markdown(page)).toBe("开头");
+});
+
+test("text that is about HTML, or only looks like it, stays", async ({ page }) => {
+	const source = '<!doctype html>\n<html>\n<body><button class="a">x</button></body>\n</html>';
+	const component = '<div className="a">\n  <Card>x</Card>\n</div>';
+	await check(page, [
+		[{ text: source }, `\`\`\`html\n${source}\n\`\`\``],
+		[{ text: component }, `\`\`\`html\n${component}\n\`\`\``],
+		[{ text: "用`<b>粗</b>`写粗体" }, "用`<b>粗</b>`写粗体"],
+		[{ text: "<u>下划线</u>" }, "<u>下划线</u>"],
+	]);
+	for (const text of ["用 <b> 标签", "a < b 且 c > d", "List<String> 和 Map<K, V>", "x <- y -> z"]) {
+		await start(page);
+		await dispatch(page, rich, { text });
+		await expect(page.locator(rich).first()).toHaveText(text);
+	}
+	// Angle brackets of other kinds next to HTML
+	await start(page);
+	await dispatch(page, rich, { text: "<p>List<String> 和 <b>重点</b></p>" });
+	await expect(page.locator(rich).first()).toHaveText("List<String> 和 重点");
+});
+
+test("without the plugin: what the formats say, and nothing guessed", async ({ page }) => {
+	await page.goto("http://folio.test/?plain");
+	await expect(page.locator(".fo-blocks .fo-blk").first()).toBeVisible();
+	await check(page, [
+		[
+			{ html: '<h2>标题</h2><p>这是<strong>重点</strong>和<a href="https://a.test/">链接</a>，<a href="javascript:alert(1)">坏</a></p><ul><li>甲<ol><li>乙</li></ol></li><li><input type="checkbox" checked>丙</li></ul><blockquote><p>一</p><p>二</p></blockquote><pre><code class="language-js">a\n  b</code></pre><hr><table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td><p>2</p><p>3</p></td></tr></table>' },
+			"## 标题\n\n这是**重点**和[链接](https://a.test/)，坏\n\n- 甲\n  1. 乙\n- [x] 丙\n\n> 一\n> 二\n\n```js\na\n  b\n```\n\n---\n\n| a | b |\n| --- | --- |\n| 1 | 2<br>3 |",
+		],
+		[{ html: "<p>一<br><b>二</b></p>", text: "一\n二" }, "一\n**二**"],
+		[{ text: "## 标题\n\n- 甲\n- **乙**" }, "## 标题\n\n- 甲\n- **乙**"],
+		[{ text: "一\n二\n\n三" }, "一\n\n二\n\n三"],
+		// Left as they are
+		[{ text: "• 甲\n• 乙" }, "• 甲\n\n• 乙"],
+	]);
+	await start(page);
+	await dispatch(page, rich, { text: "<p>甲</p>" });
+	await expect(page.locator(rich).first()).toHaveText("<p>甲</p>");
+	await start(page);
+	await dispatch(page, rich, { html: "<img src=\"https://img.test/1.png\">", picture: true });
+	await expect.poll(() => markdown(page)).toContain("data:image/png");
+});
+
+/** What the browser is given to copy: it has no other clipboard on plain http. */
+const copied = async (page: Page, press: () => Promise<unknown>) => {
+	await page.evaluate(() => {
+		const w = window as Win;
+		w.got = null;
+		const set = DataTransfer.prototype.setData;
+		w.set ??= set;
+		DataTransfer.prototype.setData = function (type, value) {
+			w.got = { ...w.got, [type]: value };
+			return w.set.call(this, type, value);
+		};
+	});
+	await press();
+	await expect.poll(() => page.evaluate(() => (window as Win).got)).not.toBeNull();
+	return page.evaluate(() => (window as Win).got as Record<string, string>);
+};
+
+test("copying on a page without https: selected blocks, and all of it", async ({ page }) => {
+	const source = "# 一\n\n**二**\n\n- 三\n- 四\n\n| a | b |\n| --- | --- |\n| 1 | 2 |";
+	await start(page, source);
+	expect(await page.evaluate(() => typeof navigator.clipboard)).toBe("undefined");
+
+	// From the handle of any of the selected blocks, all of them
+	await page.evaluate(() => (window as Win).a.selectAll());
+	const block = page.locator(".fo-blocks > .fo-blk").nth(1);
+	await block.hover();
+	await block.locator(".fo-grip").click();
+	const all = await copied(page, () =>
+		page.getByRole("menuitem", { name: "复制为 Markdown" }).click(),
+	);
+	expect(all).toEqual({ "text/plain": source });
+
+	// Only the one whose handle it is
+	await page.evaluate(() => (window as Win).a.setSelection(null));
+	await block.hover();
+	await block.locator(".fo-grip").click();
+	const one = await copied(page, () =>
+		page.getByRole("menuitem", { name: "复制为 Markdown" }).click(),
+	);
+	expect(one).toEqual({ "text/plain": "**二**" });
+
+	const file = page.getByRole("button", { name: "文件" });
+	await file.click();
+	const md = await copied(page, () =>
+		page.getByRole("button", { name: "复制全文 Markdown" }).click(),
+	);
+	expect(md).toEqual({ "text/plain": source });
+
+	await file.click();
+	const rich = await copied(page, () =>
+		page.getByRole("button", { name: "复制全文", exact: true }).click(),
+	);
+	expect(rich["text/plain"]).toBe("一\n\n二\n\n• 三\n• 四\n\na\tb\n1\t2");
+	expect(rich["text/html"]).toContain("<strong>二</strong>");
+	// The plugin gives the table lines.
+	expect(rich["text/html"]).toMatch(/<td style="border: 1px solid/);
+	expect(JSON.parse(rich["application/x-folio-blocks"])).toHaveLength(5);
 });

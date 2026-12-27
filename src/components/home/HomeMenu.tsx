@@ -193,6 +193,15 @@ function Menu({ editor, close }: PanelContext) {
 		close();
 		action();
 	};
+	const copy = (format: "rich" | "markdown") =>
+		run(
+			() =>
+				void editor
+					.copy({ format })
+					.then((done) =>
+						toast(t(`app.home.${done ? "copied" : "copyFailed"}`)),
+					),
+		);
 	const wide = window.innerWidth >= ROOM_BESIDE;
 	const review = editor.review.getState();
 
@@ -225,16 +234,6 @@ function Menu({ editor, close }: PanelContext) {
 							icon={<Icons.Code size={17} />}
 							label={of("file.exportHtml")}
 							onClick={run(() => editor.download("html"))}
-						/>
-						<Row
-							icon={<Icons.Copy size={17} />}
-							label={of("file.copyMd")}
-							onClick={run(
-								() =>
-									void navigator.clipboard
-										?.writeText(editor.getMarkdown())
-										.then(() => toast(t("app.home.copied"))),
-							)}
 						/>
 					</>
 				);
@@ -382,6 +381,16 @@ function Menu({ editor, close }: PanelContext) {
 							label={of("file.title")}
 							page
 							onClick={() => setPage("file")}
+						/>
+						<Row
+							icon={<Icons.Copy size={17} />}
+							label={of("file.copyAll")}
+							onClick={copy("rich")}
+						/>
+						<Row
+							icon={<Icons.Markdown size={17} />}
+							label={of("file.copyMd")}
+							onClick={copy("markdown")}
 						/>
 						{editor.hasVersions ? (
 							<Row

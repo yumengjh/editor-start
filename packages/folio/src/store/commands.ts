@@ -508,14 +508,30 @@ export function textRange(runs: Run[] | undefined, from: number, to: number) {
 	return textOf(sliceRuns(runs ?? [], from, to));
 }
 
+/** Blocks in every format that is copied, by MIME type. */
+export function clipboardData(
+	store: EditorStore,
+	blocks: Block[],
+	plain = serializeMarkdown(blocks).trimEnd(),
+): Record<string, string> {
+	const { text, html } = store.forCopy(
+		{ text: plain, html: serializeHtml(store.forHtml(blocks)) },
+		blocks,
+	);
+	return {
+		"text/plain": text,
+		"text/html": html,
+		[BLOCKS_MIME]: JSON.stringify(blocks),
+	};
+}
+
 export function writeBlocksToClipboard(
 	store: EditorStore,
 	blocks: Block[],
 	data: DataTransfer,
 ) {
-	data.setData("text/plain", serializeMarkdown(blocks).trimEnd());
-	data.setData("text/html", serializeHtml(store.forHtml(blocks)));
-	data.setData(BLOCKS_MIME, JSON.stringify(blocks));
+	for (const [type, value] of Object.entries(clipboardData(store, blocks)))
+		data.setData(type, value);
 }
 
 export function selectedBlocks(store: EditorStore): Block[] {

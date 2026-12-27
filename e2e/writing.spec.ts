@@ -368,6 +368,95 @@ test("the handle glides from block to block, and can be pressed at once", async 
 	await page.keyboard.press("Escape");
 });
 
+test("several selected blocks have one handle, as high as the mouse is", async ({
+	page,
+}) => {
+	const long = "很长的一段。".repeat(60);
+	await open(page, `one\n\n${long}\n\n---\n\nfour\n\nfive\n`);
+	const blocks = page.locator(".fo-blocks > .fo-blk");
+	/** Which handles are seen, and how high their middle is. */
+	const seen = () =>
+		blocks.evaluateAll((all) =>
+			all.flatMap((el, i) => {
+				const gutter = el.querySelector(".fo-blk-gutter") as Element;
+				if (getComputedStyle(gutter).opacity === "0") return [];
+				const { top, height } = (
+					gutter.querySelector(".fo-grip") as Element
+				).getBoundingClientRect();
+				return [[i, Math.round(top + height / 2)]];
+			}),
+		);
+	const box = async (i: number) => {
+		const found = await blocks.nth(i).boundingBox();
+		if (!found) throw new Error("no block");
+		return found;
+	};
+	await blocks.nth(0).locator("[data-rich]").click();
+	await page.keyboard.press("ControlOrMeta+a");
+	await page.keyboard.press("ControlOrMeta+a");
+	await expect(page.locator(".fo-blk.selected")).toHaveCount(5);
+	// At once, without the mouse being moved.
+	await expect.poll(async () => (await seen()).map(([i]) => i)).toEqual([0]);
+
+	// Along a long paragraph, not only beside its first line.
+	const second = await box(1);
+	for (const part of [0.3, 0.8]) {
+		const y = Math.round(second.y + second.height * part);
+		await page.mouse.move(second.x + 200, y);
+		await expect.poll(seen).toEqual([[1, y]]);
+	}
+	// In the margin beside the text, and beside a block without text.
+	const third = await box(2);
+	const middle = Math.round(third.y + third.height / 2);
+	await page.mouse.move(third.x - 60, middle);
+	await expect.poll(seen).toEqual([[2, middle]]);
+
+	// Between two blocks.
+	const between = Math.round((second.y + second.height + third.y) / 2);
+	await page.mouse.move(third.x + 200, between);
+	await expect.poll(async () => (await seen()).map(([, y]) => y)).toEqual([
+		between,
+	]);
+
+	// Down over the handle itself: it does not hold on to its block.
+	const grip = await blocks.nth(2).locator(".fo-grip").boundingBox();
+	const x = (grip?.x ?? 0) + 8;
+	const fourth = await box(3);
+	const y = Math.round(fourth.y + fourth.height / 2);
+	await page.mouse.move(x, middle);
+	await page.mouse.move(x, y, { steps: 12 });
+	await expect.poll(seen).toEqual([[3, y]]);
+
+	// Pressed, it is for them all, and waits there while the menu is open.
+	await page.mouse.down();
+	await page.mouse.up();
+	await expect(page.locator(".fo-block-menu")).toBeVisible();
+	await expect(page.locator(".fo-blk.selected")).toHaveCount(5);
+	await page.mouse.move(second.x + 700, second.y + 20);
+	expect(await seen()).toEqual([[3, y]]);
+	await page.keyboard.press("Escape");
+
+	// A block that is not selected has its own, and only that is seen.
+	await blocks.nth(0).hover();
+	await blocks.nth(0).locator(".fo-grip").click();
+	await page.keyboard.press("Escape");
+	await blocks.nth(0).locator("[data-rich]").click();
+	await page.keyboard.press("Escape");
+	await page.keyboard.press("Shift+ArrowDown");
+	await expect(page.locator(".fo-blk.selected")).toHaveCount(2);
+	await blocks.nth(4).hover();
+	await expect.poll(async () => (await seen()).map(([i]) => i)).toEqual([4]);
+	await blocks.nth(1).hover();
+	await expect.poll(async () => (await seen()).map(([i]) => i)).toEqual([1]);
+	// One block again: beside its first line, as ever.
+	await blocks.nth(1).locator("[data-rich]").click();
+	await page.keyboard.press("Escape");
+	await expect(page.locator(".fo-blk.selected")).toHaveCount(1);
+	const [[at, height]] = await seen();
+	expect(at).toBe(1);
+	expect(height).toBeLessThan((await box(1)).y + 40);
+});
+
 test("the handle does not travel where less motion is asked for", async ({
 	page,
 }) => {

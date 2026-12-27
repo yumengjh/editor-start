@@ -29,6 +29,7 @@ import { BlockMenu } from "./BlockMenu";
 import { BlockView } from "./BlockView";
 import { startBlockDrag } from "./blockDrag";
 import { useEditor, useRuntime } from "./context";
+import { followPointer, stopFollowing } from "./handle";
 import { LoadNotice } from "./LazyPart";
 import { transformPasted } from "./plugins/extras";
 import { useReview } from "./review";
@@ -76,6 +77,8 @@ export function BlockList(props: Props) {
 	const blocks = useEditor((s) => s.blocks);
 	const selection = useEditor((s) => s.selection);
 	const blockSelection = selection?.kind === "blocks";
+	/** Several blocks are selected: they have one handle. */
+	const many = blockSelection && selection.anchor !== selection.focus;
 	const activeId = useEditor((s) => s.activeId);
 	const slashId = useEditor((s) => s.slash?.blockId);
 	const font = useEditor((s) => s.settings.font);
@@ -481,6 +484,63 @@ export function BlockList(props: Props) {
 		[store, virtual, textSelection],
 	);
 
+	// Where the mouse is, also before several blocks are selected.
+	const pointer = useRef<{ y: number; over: Element | null } | null>(null);
+	useEffect(() => {
+		const element = root.current;
+		const view = element?.ownerDocument.defaultView;
+		if (!element || !view || readOnly) return;
+		const move = (e: PointerEvent) => {
+			const over = e.target;
+			if (e.pointerType === "touch" || !(over instanceof Element)) return;
+			// Not on a menu, a bar or a panel: the handle waits where it is.
+			if (element.contains(over) || over.contains(element))
+				pointer.current = { y: e.clientY, over };
+		};
+		view.addEventListener("pointermove", move, true);
+		return () => view.removeEventListener("pointermove", move, true);
+	}, [readOnly]);
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a change of the blocks or of the selection moves what is under the pointer
+	useLayoutEffect(() => {
+		const element = root.current;
+		const list = element?.querySelector<HTMLElement>(".fo-blocks");
+		const view = element?.ownerDocument.defaultView;
+		if (!many || !element || !list || !view || readOnly) return;
+		const follow = () => {
+			const at = pointer.current;
+			if (!at || list.closest(".fo-dragging-blocks")) return;
+			// Beside the text: under the pointer may be the handle itself.
+			let id = blockAt(list.getBoundingClientRect().right - 4, at.y);
+			if (!id) return;
+			const outside = !store.isSelected(id);
+			if (outside) {
+				// Another block has its own handle.
+				if (at.over?.closest(".fo-blk:not(.selected)"))
+					return stopFollowing(list);
+				const ids = store.selectedIds();
+				const above = store.indexOf(id) < store.indexOf(ids[0]);
+				id = above ? ids[0] : ids[ids.length - 1];
+			}
+			const block = list.querySelector<HTMLElement>(
+				`.fo-blk[data-block-id="${CSS.escape(id)}"]`,
+			);
+			if (block) followPointer(block, at.y, outside);
+		};
+		const again = () => {
+			if (!menuOf.current) follow();
+		};
+		follow();
+		const scroller = findEditorScroller(element) ?? view;
+		view.addEventListener("pointermove", again);
+		scroller.addEventListener("scroll", again, { passive: true });
+		return () => {
+			view.removeEventListener("pointermove", again);
+			scroller.removeEventListener("scroll", again);
+			stopFollowing(list);
+		};
+	}, [many, selection, blocks, readOnly, blockAt, store]);
+
 	/* -------------------------- selection keyboard -------------------------- */
 
 	const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -653,7 +713,7 @@ export function BlockList(props: Props) {
 			if (e.defaultPrevented) return;
 			if (!owns() || !e.clipboardData || readOnly) return;
 			e.preventDefault();
-			const payload = paste(readClipboard(e.clipboardData));
+			const payload = paste(readClipboard(e.clipboardData, store.readPasted));
 			const range = store.blockRange();
 			if (!payload || !range) return;
 			const files = uploads.prepare(
@@ -1007,6 +1067,7 @@ export function BlockList(props: Props) {
 			ref={root}
 			className="fo-block-list"
 			data-text-selection={selection?.kind === "text" ? "" : undefined}
+			data-many={many ? "" : undefined}
 			tabIndex={-1}
 			onKeyDown={onKeyDown}
 			onPointerDown={onPointerDown}

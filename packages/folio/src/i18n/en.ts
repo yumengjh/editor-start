@@ -325,6 +325,7 @@ export const en = {
 		import: "Import Markdown…",
 		exportMd: "Export Markdown",
 		exportHtml: "Export HTML",
+		copyAll: "Copy all",
 		copyMd: "Copy all as Markdown",
 		drop: "Drop to import the Markdown file",
 		confirmReplace: "Importing replaces the current document. Continue?",

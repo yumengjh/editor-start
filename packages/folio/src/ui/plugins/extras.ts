@@ -4,14 +4,27 @@ import {
 	type SlashItem,
 } from "../../blocks/registry";
 import { installWithViews } from "../../define";
+import { blocksToRuns } from "../../dom/blockText";
 import type { PastePayload } from "../../dom/paste";
-import { deleteRange, insertText, marksAt, textOf } from "../../model/inline";
+import { looksLikeMarkdown } from "../../dom/pasteText";
+import { parseMarkdown } from "../../markdown";
+import {
+	deleteRange,
+	insertText,
+	marksAt,
+	parseStyleCss,
+	textOf,
+} from "../../model/inline";
+import { createBlock } from "../../model/schema";
 import type { Block, Run } from "../../model/types";
 import type { FolioAPI } from "../../options";
 import type {
 	FolioPlugin,
 	InputRule,
 	KeyCommand,
+	Pasted,
+	PastedData,
+	PasteTools,
 	PluginButton,
 	PluginPanel,
 	PluginTextStyle,
@@ -190,6 +203,27 @@ export function applyRules(
 		return true;
 	}
 	return false;
+}
+
+/** What the first plugin that knows it makes of what is pasted. */
+export function readPasted(
+	extras: Extras,
+	data: PastedData,
+	editor: FolioAPI,
+): Pasted | null {
+	const tools: PasteTools = {
+		editor,
+		createBlock,
+		parseMarkdown,
+		isMarkdown: looksLikeMarkdown,
+		toRuns: blocksToRuns,
+		marksOf: parseStyleCss,
+	};
+	for (const plugin of extras.plugins) {
+		const pasted = plugin.readPasted?.(data, tools);
+		if (pasted) return pasted;
+	}
+	return null;
 }
 
 /** What is about to be pasted, as the plugins want it. */

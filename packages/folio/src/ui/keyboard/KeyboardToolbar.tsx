@@ -17,9 +17,7 @@ import {
 	tableChanges,
 	tableCommands,
 } from "../../blocks/TableBlock";
-import { copyText } from "../../dom/copyText";
 import { caretRect, getAnchorFocus, setAnchorFocus } from "../../dom/selection";
-import { serializeMarkdown } from "../../markdown";
 import { hasContent } from "../../model/schema";
 import { TABLE_OPTION_NAMES, tableOption } from "../../model/table";
 import { markOf } from "../../model/textStyles";
@@ -717,11 +715,7 @@ export default function KeyboardToolbar({
 		format.insert(item.type, item.props, item.id);
 	};
 	const copyMarkdown = () => {
-		const ids = new Set(targetBlockIds(store));
-		const text = serializeMarkdown(
-			store.state.blocks.filter((b) => ids.has(b.id)),
-		).trimEnd();
-		void copyText(text);
+		void runtime.api.copy({ format: "markdown", ids: targetBlockIds(store) });
 	};
 	const hide = () => {
 		setPanel(null);

@@ -23,6 +23,7 @@
 - **`packages/mcp-rs/`**：让 AI agent 通过 MCP 读文档的 Rust 包 `yueditor-mcp`（尚未发布到 crates.io），和上面的服务核心一起嵌进后端，每把密钥有自己的权限，文档加密时也能用。能读、能提出改动等人接受，也能用你的说明、记忆和技能。见 [packages/mcp-rs/README.md](packages/mcp-rs/README.md) 和[设计](docs/design/2026-12-25-mcp.md)。
 - **`packages/board/`**：无限画布画板 `@yumg/yueboard`（尚未发布到 npm），风格类似 iOS 的无边记：手写、便笺、形状、连线、文本和图片。零依赖，可以单独使用（原生、React、Vue、CDN），也可以作为一个块放进编辑器。用法见 [packages/board/README.md](packages/board/README.md)。
 - **`packages/todo/`**：待办插件 `@yumg/yuetodo`（尚未发布到 npm），给编辑器的待办加上日期、重要、步骤进度和收起已完成，还能从文档里取出所有待办。零依赖，只用公开的插件接口。见 [packages/todo/README.md](packages/todo/README.md)。
+- **`packages/clipboard/`**：剪贴板插件 `@yumg/yueclipboard`（尚未发布到 npm），粘贴时认得网页、AI 对话、办公软件和手机各自的写法，把写成文字的 HTML 变成内容；复制出去的表格、代码带样式。零依赖，只用公开的插件接口，演示站已经装上。见 [packages/clipboard/README.md](packages/clipboard/README.md) 和[设计](docs/design/2026-12-27-clipboard.md)。
 - **`packages/document/`**：文档插件 `@yumg/yuedoc`（尚未发布到 npm），用来写长文档：标题自动编号、题注、跟着编号变的交叉引用、目录，改一处全文都变的样式，分页预览和 PDF，打开和存成 Word。零依赖，只用公开的插件接口；演示站还没有装，当前情况见[设计](docs/design/2026-12-26-document.md)。见 [packages/document/README.md](packages/document/README.md)。
 - **`packages/fonts/`**：`@yumg/yuedoc-fonts`（尚未发布到 npm），宋体、仿宋、楷体的开源网页字体，给没有这些字体的手机用，按用到的字下载。见 [packages/fonts/README.md](packages/fonts/README.md)。
 - **`packages/agent/`**：编辑器里的 AI `@yumg/yueagent`（尚未发布到 npm）。**标记**：在正文里指出哪里要改、附一句话，跟着正文走，不写进文档。**对话**：在正文右边问这一篇，或让它改，也可以在标记的卡片里直接叫它改、几处同时做；改动进审阅，由人接受；在网页里直接连自己的模型，不经过服务器。能加技能（SKILL.md）和说明（AGENTS.md），会记住你说过的事、自己整理，能上网搜、生图、连外部的 MCP 工具。只用公开的插件接口。见 [packages/agent/README.md](packages/agent/README.md)。
@@ -100,7 +101,8 @@ pnpm dev                 # http://localhost:3000
 | 贴纸（可选） | 接上自己的贴纸包（`stickers`）后，表情面板里多出“贴纸”：独占一行，或自由摆放在文字上面、下面，可缩放、旋转、翻转；添加时可以裁剪、抠图、压缩，GIF 保留动画；自动抠图可以接系统能力或自己的服务（`cutout`） |
 | 待办（可选） | 装上待办插件后，待办可以设日期、标重要、看步骤进度，收起已完成的；Markdown 用 Obsidian Tasks 的写法 |
 | 插件 | 一个对象里写好新的块、对已有块的改动、按钮、面板、`/` 菜单项、快捷键、输入规则和文案，交给 `plugins` 选项 |
-| 剪贴板 | 选中块复制为 Markdown + HTML；从网页、AI 对话（ChatGPT、Claude 等）、Word、Excel、VS Code 和手机 app 粘贴，标题、列表、代码块（含语言）、表格、引用、图片和行内格式都保留；手机上只有纯文本时也按行分段，识别 `•` 列表；表格粘进单元格会往右往下填；粘贴图片和其他文件；粘贴链接到选区即生成链接。细节见 [packages/folio/README.md](packages/folio/README.md) 的“粘贴”一节 |
+| 剪贴板 | 选中块复制为 Markdown + HTML，全文可以带格式复制或复制成 Markdown，`http` 页面也能用；粘贴 HTML、Markdown 和多行文字时变成对应的块；粘贴图片和其他文件；粘贴链接到选区即生成链接；表格粘进单元格会往右往下填 |
+| 剪贴板插件（可选） | 装上后，从网页、AI 对话（ChatGPT、Claude 等）、Word、Excel、VS Code 和手机 app 粘贴，各家的写法都认，代码块带语言，识别 `•` 列表和制表符表格；写成文字的 HTML（`<p>…</p>`）变成内容，网页源码变成代码块；复制到 Word、邮件里的表格有框线。见 [packages/clipboard/README.md](packages/clipboard/README.md) |
 | 审阅改动 | `editor.review.show()` 把提议的改动显示在正文里：文字和单元格红删绿加，代码按行，图片新旧并排；接受是一个撤销步骤，撤销后重新询问；原文后来改过时自动合并，合不了的单独处理 |
 | 按需加载 | 版本历史、审阅改动、虚拟滚动、源码与双栏视图、查找面板、表情面板、制作贴纸的页面第一次用到时才下载，键盘工具栏只在触屏设备上下载，首次下载约 195 KB（gzip，不含 React）；下载慢时显示提示，失败可以重试；服务端渲染时只输出占位 |
 | 其他 | 自动保存（IndexedDB，每个块一条记录，只写改动的块）、撤销 / 重做（连续输入合并为一步）、大纲、字数 / 字符 / 阅读时间统计、专注模式、打字机滚动、宽屏、衬线字体、导入 `.md`（支持拖入）、导出 Markdown / HTML |
@@ -124,7 +126,7 @@ packages/folio/src/
 ├── sync/           同步客户端（@yumg/yueditor/sync）：createHttpSync、离线基准、冲突处理、服务端版本；createLibrarySync：同步应用的全部文档；端到端加密、大文件、createVersionSync：同步版本历史
 ├── i18n/           内置中英文案、翻译函数
 ├── blocks/         内置块：schemas.ts（纯逻辑）+ 视图（TextBlock、CodeBlock、TableBlock…）+ 斜杠菜单项
-├── dom/            光标偏移、粘贴（paste.ts 选用剪贴板格式，pasteHtml.ts、pasteText.ts 转换成块）
+├── dom/            光标偏移、粘贴（paste.ts 选用剪贴板格式，pasteHtml.ts、pasteText.ts 转换成块，只有基础的）、复制（copyText.ts，http 页面也能用；blockText.ts 块变成文字）
 ├── ui/             RichText（contenteditable 核心）、BlockList、菜单、工具栏、各模式视图、实例上下文
 │   ├── virtual/    虚拟列表：高度估计、渲染窗口、滚动锚定、保留块
 │   ├── selection/  跨块选区：模型、输入接管、绘制
@@ -166,6 +168,13 @@ packages/todo/src/
 ├── finished.ts     哪些已完成的待办可以收起
 ├── panel.ts        日期面板
 └── style.css       全部样式（`yt-` 前缀）
+
+packages/clipboard/src/
+├── plugin.ts       clipboardPlugin()：插件对象
+├── read.ts         剪贴板里用哪一种格式；代码编辑器
+├── html.ts text.ts 网页、AI 对话、Word 的 HTML，和纯文字 → 块
+├── source.ts       写成文字的 HTML
+└── copy.ts         复制出去的样式
 
 packages/document/src/
 ├── plugin.ts       documentPlugin()：插件对象，块、按钮、面板都从这里接上
@@ -261,6 +270,7 @@ createEditor(el, { plugins: [todoPlugin()] });
 | `cd packages/server && pnpm build` | 构建服务核心包（ESM 与类型声明；先构建编辑器包，类型声明要用它的） |
 | `cd packages/board && pnpm build` | 构建画板包（ESM、CDN IIFE、样式和类型声明） |
 | `cd packages/todo && pnpm build` | 构建待办插件（ESM、样式和类型声明） |
+| `cd packages/clipboard && pnpm build` | 构建剪贴板插件（ESM 和类型声明） |
 | `cd packages/document && pnpm build` | 构建文档插件（ESM、样式和类型声明） |
 | `cd packages/agent && pnpm build` | 构建标记和对话的插件（ESM、样式和类型声明） |
 | `cd packages/float-glass && pnpm build` | 构建主题包（ESM、样式和类型声明） |

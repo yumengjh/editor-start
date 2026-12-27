@@ -7,7 +7,6 @@ import {
 	useState,
 } from "react";
 import { offeredSlashItems, type SlashItem } from "../blocks/registry";
-import { serializeMarkdown } from "../markdown";
 import {
 	convertibleIds,
 	deleteBlocks,
@@ -197,15 +196,7 @@ export function BlockMenu({ id, rect, at, onClose }: Props) {
 			<MenuButton
 				icon={<Icons.Markdown size={16} />}
 				label={t("menu.copyMarkdown")}
-				onClick={() =>
-					run(() => {
-						const set = new Set(ids);
-						const md = serializeMarkdown(
-							store.state.blocks.filter((b) => set.has(b.id)),
-						);
-						void navigator.clipboard?.writeText(md.trimEnd());
-					})
-				}
+				onClick={() => run(() => void api.copy({ format: "markdown", ids }))}
 			/>
 			<MenuButton
 				icon={<Icons.ArrowUp size={16} />}

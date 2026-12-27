@@ -15,6 +15,7 @@ import type {
 	FocusTarget,
 	ViewMode,
 } from "../model/types";
+import type { CopiedData, Pasted, PastedData } from "../plugin";
 import {
 	applyIndexedSourceEdit,
 	applySourceEdit,
@@ -231,6 +232,11 @@ export class EditorStore {
 	private projection: Projection | null = null;
 	/** What the plugins make of blocks that become HTML. */
 	forHtml: (blocks: Block[]) => Block[] = (blocks) => blocks;
+	/** What is copied, as the plugins want it. */
+	forCopy: (copied: CopiedData, blocks: Block[]) => CopiedData = (copied) =>
+		copied;
+	/** What the plugins make of what is pasted. */
+	readPasted: (data: PastedData) => Pasted | null = () => null;
 	private hiddenBy = new Map<string, ReadonlySet<string>>();
 	private sourceSync?: SourceSync;
 	private sourceDraftListeners = new Set<() => void>();

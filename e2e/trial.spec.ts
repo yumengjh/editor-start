@@ -164,3 +164,16 @@ test("what is typed before there is a card goes to the mark, not to the text", a
 	await expect(field).toHaveValue("early!");
 	expect(await first.innerText()).toBe(text);
 });
+
+test("the note is copied from the menu", async ({ page }) => {
+	await page.goto("/trial#mark");
+	await page.locator(".fo-blocks > .fo-blk").first().waitFor();
+	const more = page.getByRole("button", { name: "更多" });
+	for (const name of ["复制全文", "复制全文 Markdown"]) {
+		await more.click();
+		await page.getByRole("menuitem", { name, exact: true }).click();
+		await expect(page.locator('[data-part="toast"]')).toHaveText("已经复制");
+		// It fades out.
+		await expect(page.getByRole("menuitem")).toHaveCount(0);
+	}
+});

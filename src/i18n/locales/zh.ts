@@ -33,6 +33,7 @@ export const zh = {
 			language: "语言",
 			languageName: "中文",
 			copied: "已经复制",
+			copyFailed: "没有复制成功：浏览器不允许",
 			showChanges: "显示改动",
 			hideChanges: "收起改动",
 			looksTitle: "编辑、对照、改后是什么",

@@ -1,7 +1,22 @@
 import { describe, expect, it } from "vitest";
-import "../blocks/schemas";
-import { serializeMarkdown } from "../markdown";
-import { textToBlocks } from "./pasteText";
+import {
+	createBlock,
+	parseMarkdown,
+	serializeMarkdown,
+} from "../../folio/src/core";
+import { blocksToRuns } from "../../folio/src/dom/blockText";
+import { looksLikeMarkdown } from "../../folio/src/dom/pasteText";
+import type { PasteTools } from "./editor";
+import { textToBlocks as read } from "./text";
+
+const tools = {
+	createBlock,
+	parseMarkdown,
+	isMarkdown: looksLikeMarkdown,
+	toRuns: blocksToRuns,
+	marksOf: () => ({}),
+} as unknown as PasteTools;
+const textToBlocks = (text: string) => read(text, tools);
 
 const md = (text: string) => serializeMarkdown(textToBlocks(text)).trimEnd();
 

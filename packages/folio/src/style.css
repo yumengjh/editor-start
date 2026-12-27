@@ -902,6 +902,19 @@
 	opacity: 1;
 	transition-delay: 0s;
 }
+/* Several selected: one handle for them all, see followPointer(). */
+.fo-block-list[data-many] .fo-blk.selected
+	> .fo-blk-gutter:not([data-follows]) {
+	opacity: 0;
+	transition: none;
+}
+.fo-blk-gutter[data-follows] {
+	bottom: auto;
+	transition: none;
+}
+.fo-blk-gutter[data-follows] > .fo-grip {
+	position: static;
+}
 .fo-gutter-btn {
 	display: inline-flex;
 	align-items: center;

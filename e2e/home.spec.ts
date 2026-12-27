@@ -383,3 +383,26 @@ for (const [name, use] of [
 				.toBeGreaterThan(700);
 		});
 	});
+
+test("all of it is copied from the menu, and one is told", async ({ page }) => {
+	await open(page);
+	// As on a computer's address in the local network, which has no clipboard.
+	await page.evaluate(() => {
+		Object.defineProperty(navigator, "clipboard", { value: undefined });
+		const set = DataTransfer.prototype.setData;
+		DataTransfer.prototype.setData = function (type, value) {
+			(document.documentElement.dataset as Record<string, string>)[
+				type === "text/plain" ? "copied" : "other"
+			] = value;
+			set.call(this, type, value);
+		};
+	});
+	const copied = () => page.evaluate(() => document.documentElement.dataset.copied);
+	await more(page).click();
+	await item(page, "复制全文 Markdown").click();
+	await expect(toast(page)).toHaveText("已经复制");
+	expect(await copied()).toMatch(/^# .+\n\n[^]*\*\*/);
+	await more(page).click();
+	await item(page, /^复制全文$/).click();
+	await expect.poll(copied).not.toMatch(/^# |\*\*/);
+});

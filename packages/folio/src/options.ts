@@ -876,6 +876,18 @@ export interface OpenPanelOptions {
 }
 
 /** Imperative handle of an editor instance. */
+export interface CopyOptions {
+	/**
+	 * - `"rich"` (default): as it looks. An editor takes the same blocks, others
+	 *   the formatting, and those without any the text alone;
+	 * - `"markdown"`: Markdown source, as text;
+	 * - `"text"`: the text alone, without Markdown signs.
+	 */
+	format?: "rich" | "markdown" | "text";
+	/** Default: the whole document. */
+	ids?: readonly string[];
+}
+
 export interface FolioAPI extends AnnotateAPI, SideAPI {
 	readonly store: EditorStore;
 	/** The editor's root element (null before mount / after destroy). */
@@ -974,6 +986,12 @@ export interface FolioAPI extends AnnotateAPI, SideAPI {
 	 */
 	setSelection(selection: EditorSelection | null): void;
 
+	/**
+	 * Copy the document, or those of its blocks in `ids`; also on a plain http
+	 * page. Call it while a press is handled. Resolves to false when the browser
+	 * does not allow it.
+	 */
+	copy(options?: CopyOptions): Promise<boolean>;
 	/** Download the document as .md or .html. */
 	download(format: "md" | "html"): void;
 	/** The same file, for the host to share or save in its own way. */

@@ -28,6 +28,7 @@ import {
 	type BoardBlockProps,
 	boardBlock,
 } from "../../packages/board/src/block";
+import { clipboardPlugin } from "../../packages/clipboard/src/index";
 import type { BenchParams } from "../../packages/folio/bench/types";
 import { todoPlugin } from "../../packages/todo/src/index";
 import { localizePath } from "../i18n/routing";
@@ -52,6 +53,7 @@ defineBlock<BoardBlockProps>(boardBlock({ label: "blocks.board" }));
 
 // Dates, stars and steps for to-dos: a plugin, for this editor only.
 const TODO = todoPlugin();
+const CLIPBOARD = clipboardPlugin();
 
 const GLOBE = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>`;
 
@@ -221,6 +223,7 @@ export function EditorPage() {
 	const [full] = useState(readHeader);
 	const [plugins] = useState(() => [
 		TODO,
+		CLIPBOARD,
 		...(agent ? [agent] : []),
 		...(full ? [] : [homeMenu(agent)]),
 	]);

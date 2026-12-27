@@ -9,7 +9,7 @@ import {
 	type SchemaExtension,
 } from "./model/schema";
 import { addTextStyle, type TextStyle } from "./model/textStyles";
-import type { Block, BlockProps } from "./model/types";
+import type { Block, BlockProps, Marks, Run } from "./model/types";
 import type {
 	CustomItem,
 	FolioAPI,
@@ -283,6 +283,39 @@ export interface InputRule {
 	): { type?: string; props?: BlockProps; text?: string } | null;
 }
 
+/** What is on the clipboard, or was put in at once by a phone keyboard. */
+export interface PastedData {
+	/** "" where there is none, like `text`. */
+	html: string;
+	text: string;
+	files: readonly File[];
+	/** Another format, by its MIME type; "" when it is not there. */
+	getData(type: string): string;
+}
+
+/** What to paste: blocks, or text that goes into the line. */
+export type Pasted = { blocks: Block[] } | { text: string };
+
+/** What a plugin needs to make blocks, with the types that this editor has. */
+export interface PasteTools {
+	editor: FolioAPI;
+	createBlock(type: string, props?: BlockProps, content?: Run[]): Block;
+	parseMarkdown(markdown: string): Block[];
+	/** Whether text has Markdown other than list markers, which any text may have. */
+	isMarkdown(text: string): boolean;
+	/** The text of blocks for a place that holds only text, like a table cell. */
+	toRuns(blocks: readonly Block[]): Run[];
+	/** Colour, size and the like, from the `style` of a span that is the editor's own. */
+	marksOf(style: string): Marks;
+}
+
+/** What is put on the clipboard, besides the editor's own format. */
+export interface CopiedData {
+	/** Markdown; from `editor.copy()` without its signs. */
+	text: string;
+	html: string;
+}
+
 /** Return false to let the key do what it does otherwise. */
 export type KeyCommand = (
 	editor: FolioAPI,
@@ -347,6 +380,12 @@ export interface FolioPlugin {
 		title: string;
 		items?: { keys: string | string[]; label: string }[];
 	};
+	/**
+	 * Read what is pasted in a way of its own, before the editor does. Null
+	 * leaves it to the next plugin, and at last to the editor. Not asked for
+	 * blocks that were copied from an editor.
+	 */
+	readPasted?(data: PastedData, tools: PasteTools): Pasted | null | undefined;
 	/** Blocks about to be pasted. Return them, changed or not. */
 	transformPasted?(blocks: Block[], editor: FolioAPI): Block[];
 	/**
@@ -357,6 +396,15 @@ export interface FolioPlugin {
 	 * long preview only makes those anew that are not.
 	 */
 	forHtml?(blocks: readonly Block[], editor: FolioAPI): readonly Block[];
+	/**
+	 * What is copied, for other programs: return it, changed or not. `blocks` are
+	 * those it was made of. Markdown that was asked for by name stays as it is.
+	 */
+	transformCopied?(
+		copied: CopiedData,
+		blocks: readonly Block[],
+		editor: FolioAPI,
+	): CopiedData;
 	/** After every change of the document. */
 	onChange?(change: EditorChange, editor: FolioAPI): void;
 	/** Once for each editor, before it is first seen. Return how to clean up. */

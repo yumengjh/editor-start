@@ -699,8 +699,8 @@ function RichTextImpl(props: RichTextProps) {
 				case "insertFromPaste": {
 					// Only without a paste event: some phone keyboards and WebViews.
 					const payload = e.dataTransfer
-						? readClipboard(e.dataTransfer)
-						: textPayload(e.data ?? "");
+						? readClipboard(e.dataTransfer, runtime.store.readPasted)
+						: textPayload(e.data ?? "", runtime.store.readPasted);
 					if (!payload) return;
 					e.preventDefault();
 					pastePayload(payload);
@@ -710,7 +710,7 @@ function RichTextImpl(props: RichTextProps) {
 					if (e.isComposing || composing.current || !e.data) return;
 					// Phone keyboards insert from their own clipboard as typed text.
 					if (/\n[^\n]/.test(e.data)) {
-						const payload = textPayload(e.data);
+						const payload = textPayload(e.data, runtime.store.readPasted);
 						if (!payload) return;
 						e.preventDefault();
 						pastePayload(payload);
@@ -867,7 +867,7 @@ function RichTextImpl(props: RichTextProps) {
 
 	const onPaste = (e: ClipboardEvent<HTMLDivElement>) => {
 		if (props.readOnly) return;
-		const payload = readClipboard(e.clipboardData);
+		const payload = readClipboard(e.clipboardData, runtime.store.readPasted);
 		e.preventDefault();
 		if (payload) pastePayload(payload);
 	};

@@ -25,13 +25,16 @@ function firstLine(text: HTMLElement) {
 	return bottom ? { top, bottom } : null;
 }
 
+/** The one handle of several selected blocks, see followPointer(). */
+const FOLLOWS = "[data-follows]";
+
 /** Put the handle of a block with text beside the middle of its first line. */
 export function placeHandle(blk: HTMLElement) {
 	const gutter = blk.querySelector<HTMLElement>(":scope > .fo-blk-gutter");
 	const text = blk.querySelector<HTMLElement>(
 		":scope > .fo-blk-body > .fo-tb > [data-rich]",
 	);
-	if (!gutter || !text) return;
+	if (!gutter || !text || gutter.matches(FOLLOWS)) return;
 	const line = firstLine(text);
 	// Without a letter there is nothing to measure: as the style sheet has it.
 	gutter.style.top = line
@@ -93,4 +96,33 @@ export function glideHandle(blk: HTMLElement) {
 		options,
 	);
 	last.animate([{ opacity: 0 }, { opacity: 0 }], options);
+}
+
+/**
+ * Several blocks are selected: one handle for them all, as high as the pointer
+ * is. It is that of the block there, so pressing and dragging it are the same.
+ * Between two blocks it is that of the next one; `within` keeps it beside its
+ * block, for a pointer above or below all that is selected.
+ */
+export function followPointer(blk: HTMLElement, y: number, within: boolean) {
+	const gutter = blk.querySelector<HTMLElement>(":scope > .fo-blk-gutter");
+	const list = blk.closest(".fo-blocks");
+	if (!gutter || !list) return;
+	if (!gutter.matches(FOLLOWS)) {
+		stopFollowing(list);
+		gutter.dataset.follows = "";
+	}
+	shown.set(list, gutter);
+	const { top, bottom } = blk.getBoundingClientRect();
+	const at = (within ? Math.max(top, Math.min(bottom, y)) : y) - top;
+	gutter.style.top = `${at - gutter.offsetHeight / 2}px`;
+}
+
+/** Back to where the handle of a block is. */
+export function stopFollowing(list: Element) {
+	for (const gutter of list.querySelectorAll<HTMLElement>(FOLLOWS)) {
+		delete gutter.dataset.follows;
+		gutter.style.top = "";
+		if (gutter.parentElement) placeHandle(gutter.parentElement);
+	}
 }

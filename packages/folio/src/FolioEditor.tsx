@@ -13,6 +13,8 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { blocksToText } from "./dom/blockText";
+import { copyData, copyText } from "./dom/copyText";
 import { isMarkdownFile } from "./dom/paste";
 import { applyEmojiFont } from "./emojiFont";
 import { createTranslator, type Translate } from "./i18n";
@@ -39,6 +41,7 @@ import { type Skin, withSkin } from "./skin";
 import { readStats, watchStats } from "./stats";
 import { prepareStickers } from "./stickers";
 import {
+	clipboardData,
 	focusEnd,
 	insertBlock,
 	setBlocksType,
@@ -86,7 +89,7 @@ import { Icons, SkinIcons } from "./ui/icons";
 import { cropImage } from "./ui/images";
 import { useKeyboardToolbar } from "./ui/keyboard/useKeyboardToolbar";
 import { LazyBoundary } from "./ui/LazyPart";
-import { gather } from "./ui/plugins/extras";
+import { gather, readPasted } from "./ui/plugins/extras";
 import { PluginHost } from "./ui/plugins/PluginHost";
 import { PanelController } from "./ui/plugins/panels";
 import { placeItems } from "./ui/plugins/place";
@@ -589,6 +592,21 @@ function EditorRoot({
 					? store.load(blocks)
 					: store.commit(blocks, { focus: null, origin: "load" }),
 			getHTML: () => serializeHtml(store.forHtml(store.state.blocks)),
+			copy: async ({ format = "rich", ids } = {}) => {
+				const set = ids && new Set(ids);
+				const blocks = set
+					? store.state.blocks.filter(({ id }) => set.has(id))
+					: store.state.blocks;
+				if (!blocks.length) return false;
+				if (format === "markdown")
+					return copyText(
+						(set ? serializeMarkdown(blocks) : store.getMarkdown()).trimEnd(),
+					);
+				const text = blocksToText(store.forHtml(blocks));
+				return format === "text"
+					? copyText(text)
+					: copyData(clipboardData(store, blocks, text));
+			},
 			isUploading: () => uploads.pending,
 			getTitle: title,
 			getMode: () => store.state.mode,
@@ -742,6 +760,12 @@ function EditorRoot({
 			(all, plugin) => (plugin.forHtml?.(all, api) as Block[]) ?? all,
 			blocks,
 		);
+	store.forCopy = (copied, blocks) =>
+		extrasRef.current.plugins.reduce(
+			(all, plugin) => plugin.transformCopied?.(all, blocks, api) ?? all,
+			copied,
+		);
+	store.readPasted = (data) => readPasted(extrasRef.current, data, api);
 
 	/* -------------------------------- sync -------------------------------- */
 	const syncProvider = props.sync;
@@ -1470,10 +1494,17 @@ function FileMenu({
 						close,
 					)}
 					{entry(
+						"copyAll",
+						<Icons.Copy size={16} />,
+						"file.copyAll",
+						() => void api.copy(),
+						close,
+					)}
+					{entry(
 						"copy",
 						<Icons.Copy size={16} />,
 						"file.copyMd",
-						() => void navigator.clipboard?.writeText(api.getMarkdown()),
+						() => void api.copy({ format: "markdown" }),
 						close,
 					)}
 				</div>

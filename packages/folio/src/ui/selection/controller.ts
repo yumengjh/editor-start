@@ -746,10 +746,10 @@ export class TextSelectionController {
 				splitBlock(this.store, caret.blockId, caret.offset, caret.offset);
 			else if (type === "insertLineBreak") controller?.insertText("\n");
 			else if (transfer) {
-				const payload = readClipboard(transfer);
+				const payload = readClipboard(transfer, this.store.readPasted);
 				if (payload) controller?.paste(payload);
 			} else if (data && /\n[^\n]/.test(data)) {
-				const payload = textPayload(data);
+				const payload = textPayload(data, this.store.readPasted);
 				if (payload) controller?.paste(payload);
 			} else if (data) controller?.insertText(data);
 		});
@@ -790,7 +790,9 @@ export class TextSelectionController {
 		stop(e);
 		this.replaceWith(
 			"paste",
-			e.clipboardData ? readClipboard(e.clipboardData) : null,
+			e.clipboardData
+				? readClipboard(e.clipboardData, this.store.readPasted)
+				: null,
 		);
 	};
 
