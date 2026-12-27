@@ -1735,20 +1735,20 @@ button.ya-set-row:focus-visible {
 	gap: 8px;
 	margin-top: 14px;
 }
-.ya-notice {
+.ya-form-notice {
 	display: flex;
 	flex-direction: column;
 	gap: 4px;
 	max-width: 560px;
 }
-.ya-notice:not(:empty) {
+.ya-form-notice:not(:empty) {
 	margin-top: 10px;
 }
-.ya-form > .ya-notice {
+.ya-form > .ya-form-notice {
 	margin-top: 0;
 }
 /* It is there before it says something: or that is not read aloud. */
-.ya-form > .ya-notice:empty {
+.ya-form > .ya-form-notice:empty {
 	margin-top: -14px;
 }
 .ya-area {

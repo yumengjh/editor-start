@@ -57,13 +57,24 @@ test.describe("a conversation", () => {
 			return found;
 		};
 		const bar = await box(".fo-review-controls");
-		const tools = await box(".fo-format-toolbar");
-		expect(bar.y + bar.height).toBeLessThanOrEqual(tools.y);
 		const more = await box('[data-part="more"]');
 		const panel = await box(".fo-side");
 		const corner = await box(".fo-corner");
+		// The tools are between the page's own buttons, in the middle of the row.
+		const tools = await box(".fo-format-toolbar");
+		const back = await box('[data-part="back"]');
+		const middle = (one: typeof tools) => one.y + one.height / 2;
+		expect(middle(tools)).toBeCloseTo(middle(back), 0);
+		expect(middle(tools)).toBeCloseTo(middle(corner), 0);
+		expect(back.x + back.width).toBeLessThanOrEqual(tools.x);
+		expect(tools.x + tools.width).toBeLessThanOrEqual(corner.x);
+		expect(860 - bar.y - bar.height).toBeLessThan(30);
 		expect(more.x + more.width).toBeLessThanOrEqual(panel.x);
 		expect(corner.x + corner.width).toBeLessThanOrEqual(more.x);
+		// Where the tools are at the bottom, it is above them.
+		await page.locator(".folio").evaluate((el) => el.setAttribute("data-toolbar", "bottom"));
+		const above = await box(".fo-review-controls");
+		expect(above.y + above.height).toBeLessThanOrEqual((await box(".fo-format-toolbar")).y);
 		await page.locator('[data-part="more"]').click();
 		await expect(page.locator(".ui-menu")).toBeVisible();
 	});

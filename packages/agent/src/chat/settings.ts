@@ -165,7 +165,7 @@ export function saveFile(name: string, data: BlobPart, type: string) {
 
 /** What came of something, read aloud as it appears. */
 function drawNotice() {
-	const element = make("div", "ya-notice");
+	const element = make("div", "ya-form-notice");
 	element.setAttribute("role", "status");
 	return {
 		element,

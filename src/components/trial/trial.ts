@@ -394,6 +394,8 @@ export function startTrial(host: HTMLElement): () => void {
 			header: false,
 			statusbar: false,
 			toolbar: marking && wide,
+			// Between the page's own buttons: the bottom is for what is reviewed.
+			toolbarPlacement: "top",
 			// Everything that the AI has a tool for, as on the home page.
 			plugins: marking ? [todo, agent] : undefined,
 			stickers,

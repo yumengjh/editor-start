@@ -274,7 +274,7 @@ interface MarkStore {
 
 ## 外观与文案
 
-颜色来自编辑器的 `--fo-*` 变量，标记的紫色是 `--fo-mark`。卡片的外框、连线、编号、字下面的虚线由编辑器画。类名以 `ya-` 开头：`ya-card`（`data-look` 是 `open`、`small`、`read`，`data-where` 是 `beside`、`below`）、`ya-field`（输入框）、`ya-bar`（底部那条）、`ya-notice`（撤回的提示）。
+颜色来自编辑器的 `--fo-*` 变量，标记的紫色是 `--fo-mark`。卡片的外框、连线、编号、字下面的虚线由编辑器画。类名以 `ya-` 开头：`ya-card`（`data-look` 是 `open`、`small`、`read`，`data-where` 是 `beside`、`below`）、`ya-field`（输入框）、`ya-bar`（底部那条）、`ya-notice`（底部撤回的提示）、`ya-form-notice`（设置页里的提示）。
 
 触屏上按钮至少 44px，输入框的字 16px。跟随系统的“减少动态效果”。
 

@@ -109,8 +109,10 @@ test("marks: said in the list, gone when it starts again", async ({ page }) => {
 	await page.keyboard.press("ControlOrMeta+Shift+m");
 	await page.keyboard.type("换个说法");
 	await page.keyboard.press("Enter");
+	// This page has its tools at the top; where they are at the bottom, a card is above them.
+	await page.locator(".folio").evaluate((el) => el.setAttribute("data-toolbar", "bottom"));
 	const toolbar = await page.locator(".fo-format-toolbar").boundingBox();
-	// A narrow window: above the toolbar, which is at the bottom here.
+	// A narrow window.
 	await page.setViewportSize({ width: 900, height: 900 });
 	await page.locator(".fo-annotations > button").click();
 	const card = page.locator(".fo-annotation-card.is-below");

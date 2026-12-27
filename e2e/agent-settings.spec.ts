@@ -31,7 +31,7 @@ const toggle = (page: Page, name: string) =>
 const title = (page: Page, name: string) =>
 	side(page).getByRole("heading", { name, exact: true });
 /** Its role is "status"; empty, it is not shown, and has none. */
-const notice = (page: Page) => side(page).locator(".ya-notice");
+const notice = (page: Page) => side(page).locator(".ya-form-notice");
 const answers = (page: Page) => side(page).locator(".ya-run pre");
 const card = (page: Page) => side(page).locator(".ya-changed:visible").last();
 const SLOW = { timeout: 15_000 };
