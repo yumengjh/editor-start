@@ -138,7 +138,7 @@ const KINDS: [ToolKind, RegExp][] = [
 	["read", /^(read|get|list|look|compare|use_skill)/],
 	[
 		"edit",
-		/^(edit|update|format|append|replace|offer|add|name|delete|withdraw|restore)_/,
+		/^(edit|update|format|append|replace|offer|add|name|delete|withdraw|restore|work)_/,
 	],
 ];
 /** What sort of thing a tool does; one from outside is none of these. */
@@ -205,8 +205,14 @@ export function workOf(steps: readonly Step[], t: T): string {
 	return said.join(t("agent.chat.dot"));
 }
 
-/** How far a plan is. */
+/** How far it is: of the parts of a long note, or of a plan. */
 export function tasksOf(run: Run): { done: number; all: number } | null {
+	const last = run.steps.filter((step) => step.kind === "parts").pop();
+	if (last?.parts.some(({ state }) => state === "doing"))
+		return {
+			done: last.parts.filter(({ state }) => state === "done").length,
+			all: last.parts.length,
+		};
 	const plan = run.steps.find((step) => step.kind === "plan");
 	if (plan?.kind !== "plan") return null;
 	const done = plan.tasks.filter(

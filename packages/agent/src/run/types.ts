@@ -89,6 +89,29 @@ export interface Task {
 	note?: string;
 }
 
+/** How a word is to be written, everywhere. */
+export interface Word {
+	from: string;
+	to: string;
+}
+
+/** A part of a long note, that is done by itself. */
+export interface Part {
+	/** Its first and its last block. */
+	from: string;
+	to: string;
+	/** The heading it is under. */
+	title: string;
+	tokens: number;
+	/** What its text was: a short print of it. */
+	was: string;
+	state: "todo" | "doing" | "done" | "failed";
+	/** So many changes came of it. */
+	changed?: number;
+	/** Why it did not work: a failure, "gone" or "long". */
+	why?: string;
+}
+
 /** Where connections are kept: never in a document, never synchronized. */
 export interface KeyStore {
 	read(): Connection[] | Promise<Connection[]>;
@@ -127,6 +150,15 @@ export type Step =
 			state: "doing" | "met" | "open" | "failed";
 			/** What is still wrong. */
 			gaps: string[];
+	  }
+	/** A long note, done part by part. There is one of them for each time. */
+	| {
+			kind: "parts";
+			/** Of the call. */
+			id: string;
+			task: string;
+			words: Word[];
+			parts: Part[];
 	  }
 	/** It waits for the user. */
 	| {

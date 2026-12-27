@@ -86,6 +86,8 @@ export const messages = {
 				marking: "Marking",
 				counting: "Counting",
 				planning: "Making a plan",
+				working: "Going through it part by part",
+				worked: "Went through it part by part: {{done}} of {{all}}",
 				checking: "Comparing",
 				looking: "Looking",
 				saving: "Saving a version",
@@ -607,6 +609,21 @@ export const messages = {
 					"Plans, changes part by part, reads it again, and has it compared with what you asked for. Takes longer and costs more",
 				placePersist: "What has to be true in the end?",
 				plan: "Plan",
+				parts: "Part by part",
+				part: "Part {{no}}",
+				partDone: "Changes: {{count}}",
+				partSame: "Nothing to change",
+				partWhy: {
+					gone: "It is not there any more",
+					long: "One block of it is too long",
+					other: "Did not work",
+				},
+				partsAsk:
+					"The first part is done; look at it in the text. {{count}} more to go: about {{tokens}} tokens and {{minutes}} min. Go on? Or write what should be different, and I will do this part again.",
+				partsAskCost:
+					"The first part is done; look at it in the text. {{count}} more to go: about {{tokens}} tokens, {{cost}} and {{minutes}} min. Go on? Or write what should be different, and I will do this part again.",
+				partsOn: "Do the other {{count}}",
+				partsEnough: "Leave it at that",
 				task: {
 					todo: "To do",
 					doing: "At it",
@@ -862,6 +879,8 @@ export const messages = {
 				marking: "正在标",
 				counting: "正在数",
 				planning: "正在列计划",
+				working: "正在一份一份地做",
+				worked: "一份一份地做，做好 {{done}} / {{all}} 份",
 				checking: "正在检查",
 				looking: "正在看",
 				saving: "正在存版本",
@@ -1364,6 +1383,21 @@ export const messages = {
 					"先列计划，一处一处改，改完回读，再对照你的要求检查。花的时间和 token 更多",
 				placePersist: "最后要做成什么样？写清楚要求",
 				plan: "计划",
+				parts: "分份处理",
+				part: "第 {{no}} 份",
+				partDone: "改了 {{count}} 处",
+				partSame: "不用改",
+				partWhy: {
+					gone: "这一份的正文已经不在了",
+					long: "有一段太长，没法处理",
+					other: "没有做成",
+				},
+				partsAsk:
+					"第一份改好了，可以先在正文里看看。还有 {{count}} 份，照这一份算约 {{tokens}} token、{{minutes}} 分钟。接着做吗？也可以写下哪里要不一样，我把这一份重做。",
+				partsAskCost:
+					"第一份改好了，可以先在正文里看看。还有 {{count}} 份，照这一份算约 {{tokens}} token、{{cost}}、{{minutes}} 分钟。接着做吗？也可以写下哪里要不一样，我把这一份重做。",
+				partsOn: "接着做完 {{count}} 份",
+				partsEnough: "先到这里",
 				task: {
 					todo: "还没做",
 					doing: "正在做",

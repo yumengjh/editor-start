@@ -1,12 +1,12 @@
 import { blockIdOf } from "@yumg/yueditor/review";
-import { promptOf } from "../chat/words";
+import { promptOf, shortCount } from "../chat/words";
 import type { AgentEditor } from "../editor";
 import { partsOf } from "../places";
 import { foundPlaces } from "../state";
 import { textOf } from "../text";
 import type { DocBlock, Mark, Place } from "../types";
 import { lineOfRuns, parentOf, versionsOf as siblingsOf } from "./branches";
-import { fitting, limitsOf, tokensOf } from "./budget";
+import { ANSWER, fitting, limitsOf, tokensOf } from "./budget";
 import { chatsOf } from "./chats";
 import { listModels, shortModel } from "./connect";
 import {
@@ -19,6 +19,7 @@ import {
 import type { Failure } from "./fetch";
 import { seesPictures } from "./files";
 import type {
+	Desk,
 	Event,
 	Job,
 	Proposal,
@@ -31,6 +32,7 @@ import { append, type Entry, type Log, toMessages } from "./log";
 import { holding, toTell } from "./memory";
 import { createMind } from "./mind";
 import { ownTools } from "./own";
+import { isLeft, leftOf, PART, PARTS, partsTool, type Work } from "./parts";
 import {
 	checkPrompt,
 	createGoal,
@@ -42,7 +44,7 @@ import {
 	type Verdict,
 } from "./persist";
 import { cropPicture, makePicture, smaller } from "./pictures";
-import { addUsage, costOf, priceOf } from "./prices";
+import { addUsage, costOf, money, priceOf } from "./prices";
 import { Proposals } from "./proposals";
 import { createSchedule } from "./schedule";
 import { browserSettings, createSettings, type SettingStore } from "./settings";
@@ -473,6 +475,7 @@ export function createTalk(options: TalkOptions) {
 		const used = price ? { ...usage, cost: costOf(usage, price) } : usage;
 		run.usage = addUsage(run.usage, used);
 		if (connection) spent.add({ connection, purpose, usage: used });
+		return used;
 	}
 
 	/** All that is left open is closed, and nothing more comes. */
@@ -502,6 +505,9 @@ export function createTalk(options: TalkOptions) {
 				step.state === "doing"
 			)
 				step.state = "failed";
+			else if (step.kind === "parts")
+				for (const part of step.parts)
+					if (part.state === "doing") part.state = "todo";
 		}
 		work.doing = null;
 		run.ended = Date.now();
@@ -739,6 +745,9 @@ export function createTalk(options: TalkOptions) {
 				others,
 			}),
 		});
+		const unfinished = at === undefined && !readOnly && workLeft(run.chat);
+		if (unfinished)
+			messages[messages.length - 1].content += `\n\n${leftOf(unfinished)}`;
 		untold.accepted.clear();
 		untold.rejected.clear();
 		messages[0] = {
@@ -746,7 +755,7 @@ export function createTalk(options: TalkOptions) {
 			content: `${text}${left ? `\n\n[${t("model.left", { count: left })}]` : ""}\n\n${messages[0].content}`,
 		};
 
-		const tools = makeTools({
+		const desk: Desk = {
 			blocks: () => proposals.blocks(),
 			get places() {
 				return work.places;
@@ -883,7 +892,10 @@ export function createTalk(options: TalkOptions) {
 				}
 				return { answer, allowed };
 			},
-		}).filter(({ name }) => !readOnly || !WRITES.has(name));
+		};
+		const tools = makeTools(desk).filter(
+			({ name }) => !readOnly || !WRITES.has(name),
+		);
 
 		let engine: Engine;
 		try {
@@ -942,6 +954,10 @@ export function createTalk(options: TalkOptions) {
 			goesOn: work.goal && (() => work.goal?.goesOn() ?? Promise.resolve(null)),
 			tools: [
 				...tools.map((tool) => told(work, tool)),
+				// Beside the text it is about one place.
+				...(at === undefined && !handles && !readOnly
+					? [told(work, inParts(work, desk, engine, signal))]
+					: []),
 				...(work.goal ? [work.goal.tool] : []),
 				...ownTools({
 					settings,
@@ -999,6 +1015,85 @@ export function createTalk(options: TalkOptions) {
 		work.working = working;
 		for (const text of work.early) working.add(text);
 		finish(work, await working.done);
+	}
+
+	/** What was cut into parts last in a conversation, if not all of it is done. */
+	function workLeft(id: string): Work | null {
+		const last = lineOf(id)
+			.flatMap(({ steps }) => steps)
+			.filter((step) => step.kind === "parts")
+			.pop();
+		return last && isLeft(last) ? last : null;
+	}
+
+	/** Has a long note done part by part, each by a model that sees only that. */
+	function inParts(
+		work: Active,
+		desk: Desk,
+		engine: Engine,
+		whole: AbortSignal,
+	): Tool {
+		const { run } = work;
+		const connection = work.connection as Connection;
+		const { context, maxTokens = ANSWER } = limitsOf(connection);
+		return partsTool({
+			desk,
+			language: editor.locale,
+			guide: () => settings.guide(),
+			size: Math.max(300, Math.min(PART, context * 0.15, maxTokens * 0.4)),
+			left: () => workLeft(run.chat),
+			onWork({ task, words, parts }) {
+				if (work.over) return;
+				const step = run.steps.find(
+					(each) => each.kind === "parts" && each.parts === parts,
+				);
+				if (step?.kind === "parts") Object.assign(step, { task, words });
+				else run.steps.push({ kind: "parts", id: newId(), task, words, parts });
+				tell(run.id);
+			},
+			async work({ system, message, tools, turns, signal, onUsed }) {
+				let answer = "";
+				const ended = await engine.work({
+					connection,
+					thinking,
+					system,
+					messages: [{ role: "user", content: message }],
+					tools,
+					turns,
+					signal: AbortSignal.any([signal, whole]),
+					onEvent(event) {
+						if (event.kind === "says") answer += event.delta;
+						// What it said before it did something is not the answer.
+						else if (event.kind === "does") answer = "";
+						else if (event.kind === "used")
+							onUsed(spend(work, event.usage, "chat"));
+					},
+				}).done;
+				return ended ? { failure: ended.failure } : { answer };
+			},
+			async ask({ left, tokens, cost, ms }) {
+				// It is asked about what is to be seen in the text.
+				proposals.settle(run.id);
+				const on = t("chat.partsOn", { count: left });
+				const enough = t("chat.partsEnough");
+				const answer = await question(work, {
+					text: t(cost ? "chat.partsAskCost" : "chat.partsAsk", {
+						count: left,
+						tokens: shortCount(Math.round(tokens)),
+						minutes: Math.max(1, Math.round(ms / 60_000)),
+						...(cost && {
+							cost: money(cost.total, cost.currency, editor.locale),
+						}),
+					}),
+					options: [on, enough],
+				});
+				return answer === on
+					? "on"
+					: answer === enough
+						? "enough"
+						: { different: answer };
+			},
+		});
 	}
 
 	/** Somebody who has not seen the work looks at what came of it. */
@@ -1685,6 +1780,7 @@ const stopped = { failure: "stopped" } as const;
 /** What a document that is only read has no use for. */
 const WRITES = new Set([
 	"edit_note",
+	"replace_words",
 	"update_blocks",
 	"format_blocks",
 	"append_to_note",
@@ -1699,6 +1795,7 @@ const WRITES = new Set([
 	"offer_versions",
 	"save_version",
 	"restore_version",
+	PARTS,
 	"list_changes",
 	"withdraw_changes",
 ]);
@@ -1706,6 +1803,7 @@ const WRITES = new Set([
 /** After these the note is another one, and is to be read again. */
 const CHANGES = new Set([
 	"edit_note",
+	"replace_words",
 	"update_blocks",
 	"format_blocks",
 	"append_to_note",

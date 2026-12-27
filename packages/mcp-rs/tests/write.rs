@@ -413,6 +413,31 @@ async fn decided_in_part() {
 }
 
 #[tokio::test]
+async fn words_by_a_rule() {
+    let server = Server::new(ask()).await;
+    let before = server.document("n1");
+    let rule = |preview: bool| json!({ "id": "n1", "why": "统一", "preview": preview, "words": [{ "from": "京都", "to": "大阪" }] });
+    let found = server.ok("replace_words", rule(true)).await;
+    let places = found["places"].as_u64().unwrap();
+    assert!(places >= 1, "{found}");
+    assert_eq!(found["words"], json!([{ "from": "京都", "times": places }]));
+    assert!(text(&found["examples"][0]["text"]).contains("[[京都]]"));
+    assert_eq!(server.document("n1").blocks, before.blocks);
+    assert!(server.ok("get_requests", json!({ "waiting": true })).await["requests"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+
+    let said = server.ok("replace_words", rule(false)).await;
+    assert_eq!(
+        (&said["status"], said["changes"].as_array().unwrap().len() as u64),
+        (&json!("pending"), found["blocks"].as_u64().unwrap())
+    );
+    let none = json!({ "id": "n1", "why": "x", "words": [{ "from": "没有这个词", "to": "x" }] });
+    assert!(server.error("replace_words", none).await.contains("None of these words"));
+}
+
+#[tokio::test]
 async fn asked_for_and_decided() {
     let server = Server::new(ask()).await;
     let before = server.document("n1");
@@ -883,7 +908,7 @@ async fn into_a_folder_that_is_not_there_yet() {
 async fn without_folders() {
     let server = Server::called(ask(), Names { folder: None, ..NAMES }).await;
     let tools = server.client.list_all_tools().await.unwrap();
-    assert_eq!(tools.len(), 34);
+    assert_eq!(tools.len(), 35);
     for tool in &tools {
         let said = serde_json::to_string(tool).unwrap();
         for word in ["folder", "notebook"] {
@@ -1036,7 +1061,7 @@ async fn who_may_not() {
         }
     }
     let all = names(tools);
-    assert!(all.len() == 39 && all.contains(&"edit_note".into()), "{all:?}");
+    assert!(all.len() == 40 && all.contains(&"edit_note".into()), "{all:?}");
 
     server.grant(json!({ "preset": "ask", "limits": { "pending": 1, "writesPerDay": 2 } }));
     let edit = |id: &str, old: &str| json!({ "id": id, "why": "x", "edits": [{ "old": old, "new": "x" }] });

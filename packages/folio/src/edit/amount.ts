@@ -26,17 +26,18 @@ export interface Amount {
 
 const isLetter = (char = "") => /[\p{Script=Latin}\p{N}]/u.test(char);
 
+/** "cat" is that in "category"; Chinese has nothing between its words. */
+export const isPartOfWord = (text: string, from: number, to: number) =>
+	(isLetter(text[from]) && isLetter(text[from - 1])) ||
+	(isLetter(text[to - 1]) && isLetter(text[to]));
+
 /** How often it is there, whatever its case; one does not begin within another. */
 function timesIn(text: string, phrase: string, whole: boolean): number {
 	let times = 0;
 	let at = text.indexOf(phrase);
 	while (at >= 0) {
 		const end = at + phrase.length;
-		// "cat" is not in "category" then; Chinese has nothing between its words.
-		const isPart =
-			whole &&
-			((isLetter(phrase[0]) && isLetter(text[at - 1])) ||
-				(isLetter(phrase[phrase.length - 1]) && isLetter(text[end])));
+		const isPart = whole && isPartOfWord(text, at, end);
 		if (!isPart) times++;
 		at = text.indexOf(phrase, isPart ? at + 1 : end);
 	}

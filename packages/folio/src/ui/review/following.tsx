@@ -78,6 +78,9 @@ const TEXT_KEYS = new Set([
 /** With Ctrl or Cmd these change the text, too. */
 const EDIT_KEYS = "vxyz";
 
+/** Pixels beyond which one need not look closely. */
+const AWAY = 3000;
+
 const eased = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2);
 
 const listOf = (root: HTMLElement | null) =>
@@ -271,6 +274,35 @@ export class Following implements ReviewGuide {
 		return { top: at, bottom: Math.min(at + LEAD, box.bottom) };
 	}
 
+	/**
+	 * Which way a change is that is screens away, without looking for it in the
+	 * page: of a long text there may be thousands. By heights that are only
+	 * reckoned, therefore with much room.
+	 */
+	private farIn(list: HTMLElement, top: number, bottom: number) {
+		if (!list.classList.contains("fo-blocks-virtual")) return () => null;
+		const from = list.getBoundingClientRect().top;
+		const room = AWAY + 2 * (bottom - top);
+		const tree = this.store.blockTree;
+		return (key: string): "above" | "below" | null => {
+			let way: "above" | "below" | null = null;
+			for (const [id] of this.stops.get(key)?.ends ?? []) {
+				const index = this.store.indexOf(id);
+				if (index < 0) return null;
+				const at = from + tree.offsetOf(index);
+				const now =
+					at > bottom + room
+						? "below"
+						: at + tree.heightOf(index) < top - room
+							? "above"
+							: null;
+				if (!now || (way && way !== now)) return null;
+				way = now;
+			}
+			return way;
+		};
+	}
+
 	private sight(): FollowSight {
 		const root = this.root();
 		const list = listOf(root);
@@ -278,12 +310,15 @@ export class Following implements ReviewGuide {
 			return { reads: () => false, sees: () => false, ahead: () => true };
 		const { top, bottom } = areaOf(root, list);
 		const noticed = inSight(root);
+		const far = this.farIn(list, top, bottom);
 		return {
 			reads: (key) => {
+				if (far(key)) return false;
 				const box = this.boxOf(list, key, bottom - top);
 				return Boolean(box && readable(box, top, bottom));
 			},
 			sees: (key) => {
+				if (far(key)) return false;
 				const row = this.rowOf(list, key);
 				const spots = row ? this.spotsOf(row, bottom - top) : [];
 				if (spots.length)
@@ -293,6 +328,8 @@ export class Following implements ReviewGuide {
 				);
 			},
 			ahead: (key) => {
+				const way = far(key);
+				if (way) return way === "below";
 				const box = this.boxOf(list, key, bottom - top);
 				return !box || box.top >= top - 8;
 			},

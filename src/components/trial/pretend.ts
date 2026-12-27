@@ -370,7 +370,7 @@ function next(all: Message[]): Part[] {
 	const since = messages.slice(at + 1);
 	const calls = since.filter(({ role }) => role === "tool").length;
 	const asked = textOf(messages[at] ?? { role: "user" });
-	const said = asked.includes("Note (block IDs")
+	const said = /\(block IDs in brackets\)|^This note is long/m.test(asked)
 		? (asked.split(/\n\n(?=[^\n[])/).pop() ?? asked)
 		: asked;
 	/** Without what is told by the way after it: "[...]". */
@@ -387,6 +387,24 @@ function next(all: Message[]): Part[] {
 	}));
 	if (/connection_check/.test(asked))
 		return calls ? [{ say: "OK" }] : [{ call: "connection_check", args: {} }];
+
+	// One part of a long note, by itself: it sees nothing else.
+	const [, part] =
+		/^Your part, [^\n]+\(block IDs in brackets\):\n([\s\S]*)$/m.exec(asked) ??
+		[];
+	if (part !== undefined) {
+		const edits = [
+			...part.matchAll(/^\[([^\]\n]+)\]\n([\s\S]*?)(?=\n\n\[|$(?![\s\S]))/gm),
+		].flatMap(([, id, text]) => {
+			const markdown = shorten(text);
+			return isProse({ id, text }) && markdown !== text
+				? [{ do: "set", block: id, markdown }]
+				: [];
+		});
+		return calls || !edits.length
+			? [{ say: "-", whole: true }]
+			: [{ call: "update_blocks", args: { why: "改短", edits } }];
+	}
 
 	// Any tool by its name, and what it answers: `工具 list_files {}`.
 	const [, tool, args] =

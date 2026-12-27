@@ -111,6 +111,45 @@ describe("model context", () => {
 		);
 	});
 
+	it("shows how a long note without headings goes when nothing was pointed at", () => {
+		const blocks = Array.from({ length: 5000 }, (_, i) =>
+			paragraph(`p${i}`, `第 ${i} 段，${"字".repeat(30)}`),
+		);
+		const message = documentMessage(blocks);
+		expect(message.length).toBeLessThan(8000);
+		for (const id of ["p0", "p1", "p9", "p4999"])
+			expect(message).toContain(`[${id}]\n`);
+		const ids = [...message.matchAll(/^\[p(\d+)\]$/gm)].map(([, id]) =>
+			Number(id),
+		);
+		expect(ids).toEqual([...ids].sort((a, b) => a - b));
+		// Some on the way as well.
+		expect(ids.filter((id) => id > 1000 && id < 4000).length).toBeGreaterThan(
+			5,
+		);
+		expect(message).toContain("5000 blocks");
+		expect(message).toContain("search_note");
+		expect(documentMessage(blocks, { limit: 1500 }).length).toBeLessThanOrEqual(
+			1500,
+		);
+	});
+
+	it("has the upper levels of an outline that is too long, from the whole note", () => {
+		const blocks = Array.from({ length: 30 }, (_, i) => [
+			heading(`c${i}`, `第 ${i} 章`),
+			...Array.from({ length: 200 }, (_, j) => ({
+				...heading(`c${i}s${j}`, `第 ${i}.${j} 节`),
+				props: { level: 2 },
+			})),
+		]).flat();
+		const message = documentMessage(blocks);
+		expect(message).toContain("# [c0] 第 0 章 (201 blocks, 200 more headings");
+		expect(message).toContain("# [c29]");
+		expect(message).not.toContain("[c0s0]");
+		expect(message).toContain("get_outline");
+		expect(message.length).toBeLessThan(12_000);
+	});
+
 	it("includes an outline and complete numbered Markdown for a short or empty note", () => {
 		const blocks = [
 			heading("h", "简介"),

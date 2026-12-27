@@ -314,14 +314,61 @@ describe("tools that agents outside have as well", () => {
 		).not.toContain('"version"');
 	});
 
+	it("puts other words everywhere, and only looks when asked to", async () => {
+		const { run, read, text } = open(
+			Array.from({ length: 100 }, (_, i) =>
+				paragraph(`p${i}`, i % 2 ? "缓存区" : "说说缓存"),
+			),
+		);
+		const rule = {
+			words: [{ from: "缓存", to: "快取" }],
+			except: ["缓存区"],
+			why: "统一",
+		};
+		const before = text();
+		const found = await read("replace_words", { ...rule, preview: true });
+		expect(found).toMatchObject({
+			places: 50,
+			blocks: 50,
+			words: [{ from: "缓存", times: 50 }],
+		});
+		expect(found.examples[0]).toEqual({ block: "p0", text: "说说[[缓存]]" });
+		expect(text()).toBe(before);
+
+		const done = await read("replace_words", rule);
+		expect(done.changes).toHaveLength(50);
+		expect(text()).toBe(before.replaceAll("说说缓存", "说说快取"));
+		const all = await read("replace_words", {
+			words: [
+				{ from: "快取", to: "缓存" },
+				{ from: "缓存", to: "快取" },
+			],
+			why: "x",
+		});
+		// Not every one is named, but how many more there are.
+		expect([all.changes.length, all.more]).toEqual([60, 40]);
+
+		const none = await run("replace_words", {
+			words: [{ from: "没有", to: "x" }],
+			why: "x",
+		});
+		expect(none.text).toContain("None of these words");
+		const same = await run("replace_words", {
+			words: [{ from: "快取", to: "快取" }],
+			why: "x",
+			preview: true,
+		});
+		expect(same.text).toContain("are the same");
+	});
+
 	it("looks at the outline, adds to a part of it, and writes all anew", async () => {
 		const { run, read, text } = open(
 			parsed("# 一\n\n甲\n\n# 二\n\n乙", ["a", "b", "c", "d"]),
 		);
 		expect(await read("get_outline")).toEqual({
 			headings: [
-				{ id: "a", level: 1, text: "一" },
-				{ id: "c", level: 1, text: "二" },
+				{ id: "a", level: 1, text: "一", blocks: 2 },
+				{ id: "c", level: 1, text: "二", blocks: 2 },
 			],
 			blocks: 4,
 			words: 4,

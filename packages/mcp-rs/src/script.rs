@@ -208,6 +208,33 @@ impl Script {
         Ok(items.into_iter().map(heading).collect())
     }
 
+    /// The headings an agent can take in at once: `headings`, and `next` where
+    /// to go on. Only those beneath `section`; `None` where there is no such heading.
+    pub fn headings(&self, blocks: &[Json], section: Option<&str>, from: Option<&str>) -> Result<Option<Json>> {
+        let mut options = json!({});
+        for (name, value) in [("section", section), ("from", from)] {
+            if let Some(value) = value {
+                options[name] = value.into();
+            }
+        }
+        self.call("headings", json!([without_files(blocks)?, options]))
+    }
+
+    /// How often the words of a rule are there, with examples. The inner `Err`
+    /// is for the agent, as with [`edit`](Self::edit).
+    pub fn words(&self, blocks: &[Json], rule: &Json) -> Result<std::result::Result<Json, String>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "lowercase")]
+        enum Answer {
+            Found(Json),
+            Wrong(String),
+        }
+        Ok(match self.call("words", json!([without_files(blocks)?, rule]))? {
+            Answer::Found(found) => Ok(found),
+            Answer::Wrong(wrong) => Err(wrong),
+        })
+    }
+
     /// The to-dos in it that say something. Only with [`TODOS`].
     pub fn tasks(&self, blocks: &[Json]) -> Result<Vec<Json>> {
         self.call("tasks", without_files(blocks)?)

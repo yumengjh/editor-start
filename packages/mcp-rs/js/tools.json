@@ -91,8 +91,18 @@
 		"required": []
 	},
 	"get_outline": {
-		"about": "The headings of a {document} with their ids, and how long it is. Good to begin with when a {document} is long.",
+		"about": "The headings of a {document} with their ids, and how long it is. Good to begin with when a {document} is long: `blocks` is how much is under a heading. Of very many only the upper levels are told; `more` is how many headings are left out beneath one, which its id as `section` shows. `next` is the heading to go on `from`.",
 		"fields": {
+			"section": {
+				"type": "string",
+				"maxLength": 128,
+				"description": "Only the headings beneath the one with this id."
+			},
+			"from": {
+				"type": "string",
+				"maxLength": 128,
+				"description": "The id of the heading to go on with."
+			},
 			"version": {
 				"type": "string",
 				"maxLength": 128,
@@ -153,6 +163,92 @@
 		},
 		"required": [
 			"edits",
+			"why"
+		]
+	},
+	"replace_words": {
+		"about": "Put other words in the place of some everywhere in a {document}, however long it is, without reading it: `words` are `{\"from\":…,\"to\":…}`. For a term, a name or a spelling that is to be the same in the whole text. Ask with `preview` first: it changes nothing, says how often they are there and shows examples, those with other letters beside them first. Say in `except` in which phrases they are to stay. They are words as one sees them, without Markdown, within one block; how they look stays. All of `words` are done at once, so that two can change places.",
+		"fields": {
+			"words": {
+				"type": "array",
+				"minItems": 1,
+				"maxItems": 50,
+				"items": {
+					"type": "object",
+					"required": [
+						"from",
+						"to"
+					],
+					"additionalProperties": false,
+					"properties": {
+						"from": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 500
+						},
+						"to": {
+							"type": "string",
+							"maxLength": 2000,
+							"description": "Empty: they are taken away."
+						}
+					}
+				}
+			},
+			"preview": {
+				"type": "boolean",
+				"default": false,
+				"description": "Only look, change nothing."
+			},
+			"any_case": {
+				"type": "boolean",
+				"default": false,
+				"description": "Also where the case is another one."
+			},
+			"whole_words": {
+				"type": "boolean",
+				"default": false,
+				"description": "`cat` is then not found in `category`. It makes no difference for Chinese."
+			},
+			"except": {
+				"type": "array",
+				"minItems": 0,
+				"maxItems": 100,
+				"items": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 500
+				},
+				"description": "Phrases in which they stay as they are, such as a longer word they are part of, or a quote."
+			},
+			"except_blocks": {
+				"type": "array",
+				"minItems": 0,
+				"maxItems": 500,
+				"items": {
+					"type": "string",
+					"maxLength": 128
+				},
+				"description": "Ids of blocks to leave alone."
+			},
+			"section": {
+				"type": "string",
+				"maxLength": 128,
+				"description": "Only under the heading with this id."
+			},
+			"code": {
+				"type": "boolean",
+				"default": false,
+				"description": "Also in code, which is left alone otherwise."
+			},
+			"why": {
+				"type": "string",
+				"minLength": 1,
+				"maxLength": 300,
+				"description": "What it is for, in one short sentence in the language of the user. They see it."
+			}
+		},
+		"required": [
+			"words",
 			"why"
 		]
 	},

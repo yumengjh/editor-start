@@ -15,7 +15,7 @@ import { drawMarkdown, drawOwn } from "./draw";
 import { drawFollowing } from "./follow";
 import { drawLive, iconOf } from "./live";
 import { showText } from "./menu";
-import { drawChecked, drawPlan } from "./plan";
+import { drawChecked, drawParts, drawPlan } from "./plan";
 import { drawUse } from "./usage";
 import { type ViewContext, viewOf } from "./view";
 import {
@@ -284,9 +284,11 @@ const partOf = (step: Step, run: Run, context: ViewContext): Part => {
 						? drawAsked(run, context)
 						: step.kind === "plan"
 							? drawPlan(context)
-							: step.kind === "checked"
-								? drawChecked(context)
-								: drawAdded(context);
+							: step.kind === "parts"
+								? drawParts(context)
+								: step.kind === "checked"
+									? drawChecked(context)
+									: drawAdded(context);
 	return part as Part;
 };
 

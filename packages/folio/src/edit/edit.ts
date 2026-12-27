@@ -4,9 +4,11 @@
  * keeps its id: people see what is different, and nothing else.
  */
 import { type Block, EditorStore, getSchema, parseMarkdown } from "../core";
+import { changedSpan } from "../markdown";
 import { stickerProps } from "../model/sticker";
-import { asPicture, FILE, FILES, forgiving, partsOf } from "./blocks";
+import { asPicture, FILE, FILES, forgiving, Parts } from "./blocks";
 import { type Look, looking, same, Wrong, wrong } from "./look";
+import { Replacing, type WordRule } from "./words";
 
 type Props = Block["props"];
 
@@ -27,6 +29,8 @@ export type Edit =
 	| { do: "deleteTodos"; todos: string[] }
 	/** Markdown that is there once, unless `all`. */
 	| { do: "replace"; old: string; new: string; all?: boolean }
+	/** Words as one sees them, wherever they are. */
+	| { do: "words"; rule: WordRule }
 	| { do: "write"; markdown: string }
 	/** How these blocks look, or words in them. */
 	| { do: "look"; look: string[]; as: Look }
@@ -68,10 +72,16 @@ class Editing {
 	blocks: Block[];
 	/** Where pictures and files come from. */
 	private readonly known: Map<string, Block>;
+	private readonly written = new Parts();
 
 	constructor(blocks: Block[]) {
 		this.blocks = blocks;
 		this.known = new Map(blocks.map((block) => [block.id, block]));
+	}
+
+	/** The Markdown of each block, as it stands now. */
+	private parts(): string[] {
+		return this.written.of(this.blocks);
 	}
 
 	at(id: string): number {
@@ -157,6 +167,12 @@ class Editing {
 
 	set({ block: id, markdown }: Of<"set">) {
 		const at = this.at(id);
+		const next = this.instead(at, markdown);
+		if (next) this.splice(at, 1, next);
+	}
+
+	/** What a block becomes; null: it stays as it is. */
+	private instead(at: number, markdown: string): Block[] | null {
 		const old = this.blocks[at];
 		const [first, ...more] = this.parse(markdown);
 		if (!first)
@@ -177,9 +193,12 @@ class Editing {
 			if (old.props.start !== undefined)
 				placed[0].props.start = old.props.start;
 		}
-		const next = this.keep(old, partsOf(this.blocks)[at], { ...placed[0], id });
-		if (same(old, next) && !more.length) return;
-		this.splice(at, 1, [same(old, next) ? old : next, ...placed.slice(1)]);
+		const next = this.keep(old, this.parts()[at], {
+			...placed[0],
+			id: old.id,
+		});
+		if (same(old, next) && !more.length) return null;
+		return [same(old, next) ? old : next, ...placed.slice(1)];
 	}
 
 	insert({ after, blocks, markdown }: Of<"insert">) {
@@ -376,7 +395,7 @@ class Editing {
 	/** Words that are there once, for others; all in one block, or across some. */
 	replace({ old, new: next, all }: Of<"replace">) {
 		if (old === next) wrong("`old` and `new` are the same.");
-		const parts = partsOf(this.blocks);
+		const parts = this.parts();
 		const whole = parts.join("");
 		const found: number[] = [];
 		for (
@@ -393,12 +412,74 @@ class Editing {
 			wrong(
 				`This is there ${found.length} times: ${quoted(old)}. Give more of the text around it, or the block with \`update_blocks\`.`,
 			);
+		if (this.replaceWithin(found, old, next)) return;
 		// From the end: what is before stays where it was.
 		for (const at of found.reverse()) this.replaceAt(at, old, next);
 	}
 
+	/** Whether a block can be read by itself, and what it says stays in it. */
+	private readable(index: number, text: string, changed: string) {
+		const [back, ...more] = this.parse(text);
+		return (
+			back?.type === this.blocks[index].type &&
+			!more.length &&
+			Boolean(changed.trim())
+		);
+	}
+
+	/** All of them in one go, unless one is not within a block; tells whether it did. */
+	private replaceWithin(found: number[], old: string, next: string) {
+		const parts = this.parts();
+		const texts = new Map<number, string>();
+		let index = 0;
+		let from = 0;
+		for (let i = 0; i < found.length; ) {
+			while (found[i] >= from + parts[index].length)
+				from += parts[index++].length;
+			const text = parts[index].trimEnd();
+			let changed = "";
+			let done = 0;
+			for (; i < found.length && found[i] < from + parts[index].length; i++) {
+				const at = found[i] - from;
+				if (at + old.length > text.length) return false;
+				changed += text.slice(done, at) + next;
+				done = at + old.length;
+			}
+			changed += text.slice(done);
+			if (!this.readable(index, text, changed)) return false;
+			texts.set(index, changed);
+		}
+		this.exchange(
+			new Map(
+				[...texts].map(([at, text]) => [
+					at,
+					this.instead(at, text) ?? [this.blocks[at]],
+				]),
+			),
+		);
+		return true;
+	}
+
+	/** Others in the place of these, by where they are. */
+	private exchange(made: ReadonlyMap<number, Block[]>) {
+		for (const blocks of made.values())
+			for (const block of blocks) this.known.set(block.id, block);
+		this.blocks = this.blocks.flatMap((block, at) => made.get(at) ?? block);
+	}
+
+	words({ rule }: Of<"words">) {
+		const replacing = new Replacing(this.blocks, rule);
+		if (!replacing.places.length)
+			wrong(
+				"None of these words are there. They are words as one sees them, without Markdown, and within one block.",
+			);
+		this.exchange(
+			new Map([...replacing.blocks()].map(([at, block]) => [at, [block]])),
+		);
+	}
+
 	replaceAt(at: number, old: string, next: string) {
-		const parts = partsOf(this.blocks);
+		const parts = this.parts();
 		let from = 0;
 		let index = 0;
 		while (at >= from + parts[index].length) from += parts[index++].length;
@@ -407,13 +488,7 @@ class Editing {
 		if (at + old.length <= from + text.length) {
 			const changed =
 				text.slice(0, at - from) + next + text.slice(at - from + old.length);
-			const [back, ...more] = this.parse(text);
-			// Only where the block can be read by itself.
-			if (
-				back?.type === this.blocks[index].type &&
-				!more.length &&
-				changed.trim()
-			)
+			if (this.readable(index, text, changed))
 				return this.set({ block: this.blocks[index].id, markdown: changed });
 		}
 		const whole = parts.join("");
@@ -432,7 +507,7 @@ class Editing {
 			return store.getState().blocks;
 		});
 		const parts = new Map(
-			partsOf(this.blocks).map((part, i): [string, [Block, string]] => [
+			this.parts().map((part, i): [string, [Block, string]] => [
 				this.blocks[i].id,
 				[this.blocks[i], part],
 			]),
@@ -462,9 +537,13 @@ class Editing {
 
 	/** Runs one edit, and remembers which blocks are different after it. */
 	run(edit: Edit, index: number) {
-		const before = new Map(this.blocks.map((block) => [block.id, block]));
+		const was = this.blocks;
 		(this[edit.do] as (edit: Edit) => void).call(this, edit);
-		for (const block of this.blocks) {
+		const { start, oldEnd, newEnd } = changedSpan(was, this.blocks);
+		const before = new Map(
+			was.slice(start, oldEnd).map((block) => [block.id, block]),
+		);
+		for (const block of this.blocks.slice(start, newEnd)) {
 			if (before.get(block.id) !== block) this.touched[block.id] = index;
 			before.delete(block.id);
 		}

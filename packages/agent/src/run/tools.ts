@@ -11,10 +11,14 @@ import {
 	isLimit,
 	isNameless,
 	type Look,
+	outlined,
 	partsOf,
 	passagesOf,
 	stickerProps,
 	type ToolSchema,
+	type WordRule,
+	Wrong,
+	wordsFound,
 } from "@yumg/yueditor/edit";
 import {
 	applyChanges,
@@ -688,6 +692,7 @@ const line = (text: string) => {
 function shown(changes: ReviewChange[]): string {
 	const said = (block?: DocBlock) => (block ? line(plainOf(block)) : "");
 	return changes
+		.slice(0, 200)
 		.map(({ before, after, option }) => {
 			const words = [said(before), said(after)].filter(Boolean);
 			return option
@@ -762,12 +767,28 @@ function forget(parameters: Record<string, unknown>, name: string) {
 	if (properties) delete properties[name];
 }
 
+/** A rule that makes no sense is something the model can put right. */
+function wrongRule<T>(run: () => T): T | Result {
+	try {
+		return run();
+	} catch (error) {
+		if (error instanceof Wrong) return wrong(error.message);
+		throw error;
+	}
+}
+
+/** So many changes are named; of a rule for the whole text there may be thousands. */
+const NAMED = 60;
+
 function brief(changes: ReviewChange[]) {
-	return changes.map((change) => ({
-		block: blockIdOf(change),
-		kind: kindOf(change),
-		...(change.option && { option: change.option }),
-	}));
+	return {
+		changes: changes.slice(0, NAMED).map((change) => ({
+			block: blockIdOf(change),
+			kind: kindOf(change),
+			...(change.option && { option: change.option }),
+		})),
+		...(changes.length > NAMED && { more: changes.length - NAMED }),
+	};
 }
 
 function markFailure(no: number) {
@@ -963,7 +984,7 @@ export function makeTools(desk: Desk): Tool[] {
 		}
 		desk.propose(next, about);
 		return done(
-			{ changes: brief(changes) },
+			brief(changes),
 			"tried",
 			{ count: changes.length },
 			shown(changes),
@@ -1064,6 +1085,32 @@ export function makeTools(desk: Desk): Tool[] {
 			{ more: { mark } },
 		),
 		common(
+			"replace_words",
+			"trying",
+			(args, signal) => {
+				const { why, mark, preview, ...rule } = args as unknown as WriteArgs &
+					WordRule & { preview?: boolean };
+				if (!preview)
+					return propose({ why, mark }, [{ do: "words", rule }], [], signal);
+				const looked = wrongRule(() => wordsFound(desk.blocks(), rule));
+				if (!("places" in looked)) return looked;
+				const { times, ...found } = looked;
+				return done(
+					{
+						...found,
+						words: rule.words.map(({ from }, i) => ({ from, times: times[i] })),
+					},
+					"find",
+					{
+						query: rule.words.map(({ from }) => from).join(" · "),
+						count: found.places,
+					},
+					found.examples.map(({ text }) => line(text)).join("\n"),
+				);
+			},
+			{ more: { mark } },
+		),
+		common(
 			"update_blocks",
 			"trying",
 			(args, signal) => {
@@ -1139,7 +1186,7 @@ export function makeTools(desk: Desk): Tool[] {
 				about.versions = options;
 				desk.propose(blocks, about);
 				return done(
-					{ changes: brief(options) },
+					brief(options),
 					"versions",
 					{ count: options.length },
 					shown(options),
@@ -1450,14 +1497,13 @@ export function makeTools(desk: Desk): Tool[] {
 			common("get_outline", "reading", async (args, signal) => {
 				const blocks = await blocksAt(args.version, signal);
 				if (!Array.isArray(blocks)) return blocks;
-				const headings = noteOutline(blocks).map(({ id, level, text }) => ({
-					id,
-					level,
-					text,
-				}));
+				const { section, from } = args as { section?: string; from?: string };
+				const told = outlined(blocks, noteOutline(blocks), { section, from });
+				if (!told) return notFound("There is no heading with this id here.");
+				const { headings } = told;
 				const { words, characters } = amountOf(passagesOf(blocks), []);
 				return done(
-					{ headings, blocks: blocks.length, words, characters },
+					{ ...told, blocks: blocks.length, words, characters },
 					"outlined",
 					{ count: headings.length },
 					headings.map(({ text }) => line(text)).join("\n"),

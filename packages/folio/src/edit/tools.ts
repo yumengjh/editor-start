@@ -207,8 +207,12 @@ export const DOCUMENT_TOOLS = {
 	},
 	get_outline: {
 		about:
-			"The headings of a {document} with their ids, and how long it is. Good to begin with when a {document} is long.",
-		fields: { version },
+			"The headings of a {document} with their ids, and how long it is. Good to begin with when a {document} is long: `blocks` is how much is under a heading. Of very many only the upper levels are told; `more` is how many headings are left out beneath one, which its id as `section` shows. `next` is the heading to go on `from`.",
+		fields: {
+			section: text(128, "Only the headings beneath the one with this id."),
+			from: text(128, "The id of the heading to go on with."),
+			version,
+		},
 		required: [],
 	},
 	"edit_{document}": {
@@ -229,6 +233,36 @@ export const DOCUMENT_TOOLS = {
 			why,
 		},
 		required: ["edits", "why"],
+	},
+	replace_words: {
+		about:
+			'Put other words in the place of some everywhere in a {document}, however long it is, without reading it: `words` are `{"from":…,"to":…}`. For a term, a name or a spelling that is to be the same in the whole text. Ask with `preview` first: it changes nothing, says how often they are there and shows examples, those with other letters beside them first. Say in `except` in which phrases they are to stay. They are words as one sees them, without Markdown, within one block; how they look stays. All of `words` are done at once, so that two can change places.',
+		fields: {
+			words: list(
+				each(["from", "to"], {
+					from: text(500, undefined, 1),
+					to: text(2000, "Empty: they are taken away."),
+				}),
+				1,
+				50,
+			),
+			preview: flag("Only look, change nothing."),
+			any_case: flag("Also where the case is another one."),
+			whole_words: flag(
+				"`cat` is then not found in `category`. It makes no difference for Chinese.",
+			),
+			except: list(
+				text(500, undefined, 1),
+				0,
+				100,
+				"Phrases in which they stay as they are, such as a longer word they are part of, or a quote.",
+			),
+			except_blocks: list(text(128), 0, 500, "Ids of blocks to leave alone."),
+			section: text(128, "Only under the heading with this id."),
+			code: flag("Also in code, which is left alone otherwise."),
+			why,
+		},
+		required: ["words", "why"],
 	},
 	update_blocks: {
 		about:

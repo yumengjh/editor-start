@@ -177,17 +177,23 @@ fn outline(view: &View<'_>, args: &Args) -> Told<Answer> {
     let doc = the(view, args)?;
     let content = view.content(&doc, text(args, "version"))?;
     let script = view.script();
-    let headings = script.outline(&content.blocks).map_err(|error| told(&error))?;
+    let headings = script
+        .headings(&content.blocks, text(args, "section"), text(args, "from"))
+        .map_err(|error| told(&error))?
+        .ok_or("There is no heading with this id here.")?;
     let count = script.count(&content.blocks).map_err(|error| told(&error))?;
-    let headings = headings.into_iter().map(|it| json!({ "id": it.id, "level": it.level, "text": it.text }));
-    Ok(Answer::data(json!({
+    let mut data = json!({
         "id": doc.id(),
         "title": view.title(&doc)?,
-        "headings": headings.collect::<Vec<_>>(),
+        "headings": headings["headings"],
         "blocks": content.blocks.len(),
         "words": count.words,
         "characters": count.characters,
-    })))
+    });
+    if !headings["next"].is_null() {
+        data["next"] = headings["next"].clone();
+    }
+    Ok(Answer::data(data))
 }
 
 fn export(view: &View<'_>, args: &Args) -> Told<Answer> {

@@ -112,7 +112,7 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 | `count_documents` | 统计，见[下面](#统计) | `read` |
 | `read_document` | 一块一块的 Markdown，带编号。`section` 只读一个标题下面的；`view: "proposed"` 是假设自己提的、还在等的都接受以后的样子 | `read` |
 | `read_documents` | 一次读 1～30 篇，不带块的编号，用来概括、比较。总共最多 40,000 字，每篇平分，短的省下的给后面的；没放下的写 `cut`（全文多长）。有一篇读不到，只在那一项里写 `error` | `read` |
-| `get_outline` | 标题和它们的编号，块数、词数、字数 | `read` |
+| `get_outline` | 标题和它们的编号、每个下面有多少块，全文的块数、词数、字数。很长的只列上面几级，`more` 是下面少列了几个标题，用 `section` 看那一节，`next` 用 `from` 接着要 | `read` |
 | `export_document` | 整篇的 Markdown、HTML 或纯文字，不带编号 | `read` |
 | `list_versions`、`compare_versions` | 历史版本；两个版本之间，或者和现在比，哪些块加了、删了、改了、移动了 | `history.read` |
 | `list_files`、`get_file` | 图片和附件。图片（PNG、JPEG、GIF、WebP，5 MB 以内）直接给模型看，文字文件给文字，别的只说是什么。**PDF 还读不了**，回答里说明正在做，并要它告诉人、不要猜 | `files.read` |
@@ -172,6 +172,7 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 | 工具 | 做什么 | 权限 |
 | --- | --- | --- |
 | `edit_document` | 把一段原文换成别的，可以几处。原文必须只出现一次，否则告诉它有几处；`all` 是全部换掉 | `blocks.edit` |
+| `replace_words` | 全文按规则换词，多长都行，不用先读：`words` 是几组 `from → to`，同时换。`preview` 只看有几处和例子，不改。可以只换整个词、不分大小写、只换一节，写出在哪些词句、哪些块里不换；代码默认不动。[细节](https://github.com/yumengjh/editor-start/blob/main/docs/design/2026-12-26-agent.md#按规则换词) | `blocks.edit` |
 | `update_blocks` | 按编号改（`set`）、插入、移动、删除。要带读到的 `rev` | `blocks.edit` |
 | `format_blocks` | 改样子，不动文字：字的颜色、背景、字号、粗斜体、链接；段落的对齐、行距、缩进；图片和贴纸的大小、位置；表格的底色、合并、列对齐、表头、边线；代码的语言、换行、行号、行底色。要带 `rev`。[全部对照](https://github.com/yumengjh/editor-start/blob/main/docs/design/2026-12-26-agent.md#人能改的样子工具能不能改) | `blocks.edit` |
 | `offer_versions` | 给一块提 2～6 个版本，各有名字，人在正文里看着选一个或都不要。**总是由人选**，权限是直接的也一样 | `blocks.edit` |

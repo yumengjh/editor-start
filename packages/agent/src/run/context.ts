@@ -1,10 +1,19 @@
 import { type Block, EditorStore } from "@yumg/yueditor/core";
-import { FILE, FILES, forgiving, partsOf } from "@yumg/yueditor/edit";
+import {
+	FILE,
+	FILES,
+	forgiving,
+	type OutlinedHeading,
+	outlined,
+	partsOf,
+} from "@yumg/yueditor/edit";
 import { blockIdOf, makeChanges } from "@yumg/yueditor/review";
 import { splitsPair } from "../text";
 import type { DocBlock, Mark } from "../types";
 
 export const NOTE_LIMIT = 40_000;
+/** Letters of a long text without headings, when nothing in it was pointed at. */
+const GLANCES = 6000;
 
 /** Keep file contents and addresses out of the model's Markdown. */
 export function noteBlocks<B extends Block>(blocks: B[]): B[] {
@@ -25,7 +34,7 @@ const PERSIST = `This work is to be done thoroughly, and not in one go. You have
 2. Read the part you are about to work on with read_note, also when it is above: it may have changed. Look for what belongs together elsewhere in the note, such as the same term, number, name or claim, with search_note and count_note. Look up what you are not sure of.
 3. Think about what is wrong with it and what is the best way to mend it. Then change this part, and only this part.
 4. Read it again as it stands now, with what is before and after it. Compare it with what was asked for. When something is not right, mend it at once. Only then is the task \`done\`; go on with the next one.
-5. When all is done, read the whole note once more from the beginning, as somebody who sees it for the first time: does it fit together, does it say anything twice, has anything been lost? Mend what you find.
+5. When all is done, read the whole note once more from the beginning, as somebody who sees it for the first time: does it fit together, does it say anything twice, has anything been lost? Mend what you find. Of a note too long for that read the outline and some places of each part instead, above all those that were changed, and say that it was not all of it.
 Between the steps say one short sentence at most: what you found, or what comes next, not both, and nothing where there is no news. The last answer is two or three sentences for somebody who has the changes before them: what is different now, and what they should look at or decide. Leave out what stayed as it was, what the changes show, and how you checked it; the numbers you worked out yourself are worth a word. Do not ask whether to go on. Ask with ask_user only what nobody but the user can decide. You will be told when something is still open, and somebody who has not seen your work compares the note with what was asked for.`;
 
 export const noteOutline = (blocks: Block[]) =>
@@ -97,7 +106,7 @@ export function systemPrompt({
 		...(readOnly
 			? []
 			: [
-					"Where more than a few places change, go through the note part by part, and before you say that it is done read what you changed again as it stands now.",
+					"Where more than a few places change, go through the note part by part, and before you say that it is done read what you changed again as it stands now. Where only certain words change, replace_words does it everywhere at once, without reading; where every paragraph of a long note has to be looked at, use work_through if you have it.",
 					"When the user wants other ways to say something, use offer_versions: the versions then stand in the note, in that place, to choose from. A mark or an answer does not show them there.",
 				]),
 		"A mark is a numbered place with a note about it. Add one only for a place that has none; one that is there you can change, answer or remove. Change or remove marks of the user only when they ask for it.",
@@ -175,20 +184,50 @@ export function documentMessage(
 			if (distance < (nearby.get(i) ?? Infinity)) nearby.set(i, distance);
 		}
 	}
-	const more = "\nUse read_note for the rest of this long note.\n";
-	const list: string[] = [];
-	let length = 0;
-	for (const line of headingLines) {
-		if (length + line.length > limit / 5) {
-			list.push(clip(line, Math.floor(limit / 5) - length), "…\n");
-			break;
-		}
-		list.push(line);
-		length += line.length;
-	}
-	const start = header + list.join("") + more + (nearby.size ? body : "");
+	const lineOf = ({ id, level, text, more, blocks: size }: OutlinedHeading) =>
+		`${"#".repeat(Math.max(1, Math.min(6, level)))} [${id}] ${text}${more ? ` (${size} blocks, ${more} more headings beneath)` : ""}\n`;
+	const share = Math.floor(limit / 5);
+	const told = outlined(blocks, outline, {
+		most: share,
+		size: (heading) => lineOf(heading).length,
+	}) ?? { headings: [] };
+	const list = told.headings.map(lineOf);
+	if (list.length === 1) list[0] = `${clip(list[0].trimEnd(), share)}\n`;
+	if (told.next) list.push("…\n");
+	const more = `\nThis note is long: ${blocks.length} blocks. Use search_note, ${outline.length ? "get_outline with `section`, " : ""}and read_note for the rest.\n`;
+	// Hardly any headings, and nothing the user pointed at: how it goes, at least.
+	const glances =
+		!nearby.size && outline.length * 100 < blocks.length
+			? "\nHow it begins, some places on the way, and how it ends (block IDs in brackets):\n"
+			: "";
+	const start = header + list.join("") + more + (nearby.size ? body : glances);
 	let left = limit - start.length;
 	const chosen: [number, string][] = [];
+	if (glances) {
+		const glance = (i: number, most: number) => {
+			const text = pieces[i].trimEnd();
+			const room = Math.min(most, left - blocks[i].id.length - 6);
+			if (!text || room < 20) return;
+			const piece = `[${blocks[i].id}]\n${text.length > room ? `${clip(text, room - 1)}…` : text}\n\n`;
+			chosen.push([i, piece]);
+			left -= piece.length;
+		};
+		// What one would look at with the thing in hand.
+		left = Math.min(left, GLANCES);
+		const last = blocks.length - 1;
+		const seen = new Set<number>();
+		for (const i of [
+			...Array.from({ length: 10 }, (_, i) => i),
+			...Array.from({ length: 5 }, (_, i) => last - i),
+			...Array.from({ length: 20 }, (_, i) =>
+				Math.round(((i + 1) * last) / 21),
+			),
+		]) {
+			if (i < 0 || i > last || seen.has(i)) continue;
+			seen.add(i);
+			glance(i, i < 10 ? 400 : 160);
+		}
+	}
 	for (const [i] of [...nearby].sort((a, b) => a[1] - b[1] || a[0] - b[0])) {
 		const piece = entry(i);
 		if (piece.length <= left) {

@@ -5,7 +5,7 @@
 import "./globals.js";
 import { EditorStore, plainTextOf } from "@yumg/yueditor/core";
 import { renderToHtml } from "@yumg/yueditor/render-server";
-import { amountOf, cutOf, edit as doEdits, forgiving, isLimit, isNameless, partsOf, stickerProps } from "@yumg/yueditor/edit";
+import { amountOf, cutOf, edit as doEdits, forgiving, isLimit, isNameless, outlined, partsOf, stickerProps, Wrong, wordsFound } from "@yumg/yueditor/edit";
 import { applyChanges, makeChanges } from "@yumg/yueditor/review";
 
 /** For plugins: `yueditor.installPlugin({ name, blocks, extend })`. */
@@ -36,6 +36,18 @@ export const text = (blocks) =>
 const whole = (write) => (blocks) => forgiving(blocks, write);
 
 export const outline = whole((blocks) => new EditorStore(blocks).getOutline());
+/** As much of that as one can take in: `null` where there is no such heading. */
+export const headings = ([blocks, options]) =>
+	outlined(blocks, outline(blocks), options);
+/** What a rule for words comes to, before anything is changed. */
+export function words([blocks, rule]) {
+	try {
+		return { found: wordsFound(blocks, rule) };
+	} catch (error) {
+		if (error instanceof Wrong) return { wrong: error.message };
+		throw error;
+	}
+}
 export const count = whole((blocks) => new EditorStore(blocks).getStats());
 /** Of passages: the words of the blocks are known already. */
 export const amount = ([passages, phrases, whole]) =>
