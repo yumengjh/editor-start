@@ -198,7 +198,7 @@ test("a 100,000-block document previews in sections", async ({ page, browserName
 	const targets = [Math.floor(outline.length * 0.85), Math.floor(outline.length * 0.1), outline.length - 1];
 	for (const index of targets) {
 		const heading = outline[index];
-		await page.locator(".fo-outline li button").nth(index).click();
+		await page.locator(".fo-outline .fo-heading").nth(index).click();
 		// The target, wherever its section was, ends up at the top and stays there.
 		const last = index === outline.length - 1;
 		await expect

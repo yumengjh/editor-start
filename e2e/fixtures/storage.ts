@@ -1,9 +1,12 @@
 import type { Page } from "@playwright/test";
 
-/** Forget everything the site stored, except the look the suite runs in. */
+/** Forget everything the site stored, except the look and the header the suite runs in. */
 export const clearStorage = (page: Page) =>
 	page.evaluate(() => {
-		const skin = window.localStorage.getItem("skin");
+		const kept = ["skin", "folio-header"].map(
+			(key) => [key, window.localStorage.getItem(key)] as const,
+		);
 		window.localStorage.clear();
-		if (skin) window.localStorage.setItem("skin", skin);
+		for (const [key, value] of kept)
+			if (value) window.localStorage.setItem(key, value);
 	});

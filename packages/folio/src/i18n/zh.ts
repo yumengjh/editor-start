@@ -292,6 +292,8 @@ export const zh: Messages = {
 		empty: "添加标题后会显示在这里",
 		untitled: "（空标题）",
 		toggle: "显示 / 隐藏大纲",
+		fold: "折叠",
+		unfold: "展开",
 	},
 	settings: {
 		title: "显示设置",

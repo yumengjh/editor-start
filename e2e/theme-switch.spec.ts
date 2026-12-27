@@ -1,4 +1,5 @@
 import { devices, expect, type Page, test } from "@playwright/test";
+import { WITH_HEADER } from "./header";
 
 /* The site's two looks: 浮岛 (float-glass) and the editor's own (default). */
 
@@ -6,7 +7,7 @@ const LIQUID_GLASS = 'link[href*="liquid-glass"]';
 const MOD = process.platform === "darwin" ? "Meta" : "Control";
 
 // A first visit: nothing is stored.
-test.use({ storageState: { cookies: [], origins: [] } });
+test.use({ storageState: WITH_HEADER });
 
 const html = (page: Page) => page.locator("html");
 const switchLook = (page: Page) =>
@@ -183,7 +184,9 @@ test("the benchmark measures the editor's own look", async ({ page }) => {
 	await page.goto("/?bench=50&skin=float-glass");
 	await expect(page.locator(".fo-blocks .fo-blk").first()).toBeVisible();
 	await expectLook(page, "default");
-	expect(await page.evaluate(() => window.localStorage.length)).toBe(0);
+	expect(await page.evaluate(() => Object.keys(window.localStorage))).toEqual([
+		"folio-header",
+	]);
 });
 
 test("the pages without an editor take the look's colors, light and dark", async ({

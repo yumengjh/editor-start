@@ -1157,6 +1157,7 @@ React 中通过 `ref` 获取，原生用法由 `createEditor` 返回（另有 `u
 | `getMode()` / `setMode()`（换过去还在原来的地方）、`getTheme()` / `setTheme()`、`getSettings()` / `setSettings()` | 视图状态 |
 | `focus("start" \| "end")`、`undo()`、`redo()` | 编辑 |
 | `insertBlock(type, props?)`、`setBlockType(type, props?)`、`toggleMark("bold")` | 和工具栏按钮相同的操作；`toggleMark` 接受 `bold` `italic` `underline` `strike` `code` |
+| `newDocument()` | 换成一篇空的，和“文件 → 新建文档”一样先问（走 `confirm`），撤销也从这里重新开始 |
 | `download("md" \| "html")`、`openImport()`、`openHelp()` | 文件与帮助 |
 | `getFile("md" \| "html")` | 和 `download` 相同的文件（`File`），交给宿主自己分享或保存。手机 app 的网页里不能下载，用这个 |
 | `getShortcuts()` | 帮助里列出的快捷键，自己画快捷键列表用：`[{ id, title, items: [{ keys, label }] }]`，按当前语言和系统，只列出有效的，包含插件的。没有打开编辑器时，用同样的选项调用 `listShortcuts(options)` |
@@ -1508,6 +1509,10 @@ createEditor(el, {
 });
 ```
 
+**不要顶栏、按钮放进自己的菜单**：`header: false`，用一个插件在角上放按钮（`in: { corner: true }` 或 `"start"`），面板写 `floats: true`。React 里可以把编辑器自己的几块放进面板的 `component`：`<ModeSwitch />`（视图切换）、`<SettingsPanel emojiFont={…} />`（显示设置）、`<OutlineList onGo={close} />`（目录，见下）。演示站的首页就是这样做的，见 `src/components/home/HomeMenu.tsx`。
+
+**大纲**：有下级的标题右边有箭头，点它折叠，点文字跳过去；折叠时箭头朝右，展开时朝下。正在看的一节被折叠进去时，标出包着它的那一条；它总在大纲看得见的地方。全部标题都在同一个大标题下面时，那个大标题不能折叠（折了就什么都不剩）。折叠只影响大纲，不影响正文，也不保存，刷新后全部展开；同一个编辑器的几处目录折叠状态相同。触屏上每行 44px，点标题只滚动、不放光标，免得键盘弹起来盖住正文。
+
 内置顶栏项：`logo` `title` `mode` `undo` `redo` `toolbar` `outline` `focus` `file` `history` `settings` `help` `theme`。
 
 内置工具栏项：`insert` `undo` `redo` `painter` `clearFormat` `blockType` `fontSize` `bold` `italic` `underline` `strike` `code` `color` `highlight` `align` `bulleted` `numbered` `indent` `outdent` `lineHeight` `todo` `link` `quote` `callout` `codeBlock` `table` `image` `attachment` `emoji` `divider`，`"|"` 为分隔线。
@@ -1740,7 +1745,7 @@ extendBlock("todo", {
 | `keyboard` | 手机键盘工具栏 | `true`，或 `{ before?, after?, contexts? }`。`contexts` 不写时是 `text`、`selection`、`list`、`block` |
 | `toolbar` | 格式工具栏 | `true`，或 `{ before?, after? }` |
 | `header` | 顶栏 | `true`，或 `{ before?, after? }` |
-| `corner` | 右上角，给打开[侧面板](#一直开着的侧面板)这类按钮。有顶栏时排在顶栏最后，编辑器不宽于 980px、按钮放不下时它留在原处，别的按钮在它左边滑，切掉的地方渐隐；没有顶栏时在格式工具栏的最右端；工具栏也没有、或工具栏在底部时，单独在右上角。手机这样窄的地方也一样，宿主不用自己再放一个；它不进键盘工具栏。页面在右上角有自己的按钮时，要给它让出位置 | `true` |
+| `corner` | 右上角，给打开[侧面板](#一直开着的侧面板)这类按钮。有顶栏时排在顶栏最后，编辑器不宽于 980px、按钮放不下时它留在原处，别的按钮在它左边滑，切掉的地方渐隐；没有顶栏时在格式工具栏的最右端；工具栏也没有、或工具栏在底部时，单独在右上角。手机这样窄的地方也一样，宿主不用自己再放一个；它不进键盘工具栏。页面在右上角有自己的按钮时，要给它让出位置。`"start"` 是左上角，规则一样，有顶栏时排在顶栏最前 | `true` 或 `"start"` |
 | `inline` | 选中文字时的浮动工具栏 | `true` |
 | `menu` | 手柄菜单 | `true`，菜单里显示 `label`，没有时显示 `title` |
 
@@ -1776,6 +1781,7 @@ createEditor(el, {
 编辑器决定它出现在哪里，插件不用管：
 
 - **手机键盘工具栏在的时候**，和“插入”“文字样式”一样是工具栏的面板：按 `keyboardPanels` 顶替键盘或浮在工具栏上方，从按钮处长出来，关闭后键盘回来。选中整块时没有键盘，同样可用。
+- **`floats: true` 的面板**总是浮在按钮旁边，手机上键盘先收起：给和光标所在的地方无关、关于整个页面的面板用，例如“更多”菜单和目录。
 - **其他时候**浮在按钮或 `anchor` 旁边。点外面、按 `Esc` 或再点按钮关闭；用键盘打开时，焦点进入面板，关闭后回到按钮。
 
 面板里的按钮不会让正文失去光标。面板里要放输入框的话，手机上只在 `keyboardPanels: "popover"` 时合适；顶替键盘的面板会被自己叫出来的键盘盖住，所以尽量只用按钮。样式写在自己的类名下，颜色用 `--fo-*` 变量，外层的 `.fo-plugin-panel[data-panel="名字"]` 可以用来定宽度。

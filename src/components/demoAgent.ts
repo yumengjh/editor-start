@@ -14,6 +14,36 @@ const KEYS = "folio-connections";
 /** So much of what was said is kept. */
 const LAST = 30;
 
+/** How much is shown beside the text: a choice of this browser. */
+export type Shown = "all" | "current";
+export function readShown(name: "cards" | "lines", first: Shown): Shown {
+	try {
+		const found = localStorage.getItem(`folio-${name}`);
+		return found === "all" || found === "current" ? found : first;
+	} catch {
+		return first;
+	}
+}
+export function keepShown(name: "cards" | "lines", shown: Shown) {
+	keep(name, shown);
+}
+/** Whether what the visitor writes is marked while changes are shown. */
+export function readOwn() {
+	try {
+		return localStorage.getItem("folio-own") !== "no";
+	} catch {
+		return true;
+	}
+}
+export const keepOwn = (own: boolean) => keep("own", own ? "yes" : "no");
+function keep(name: string, value: string) {
+	try {
+		localStorage.setItem(`folio-${name}`, value);
+	} catch {
+		// It holds until the page closes.
+	}
+}
+
 function load<T>(name: string): T[] {
 	try {
 		const found = JSON.parse(localStorage.getItem(name) ?? "[]");
@@ -60,6 +90,7 @@ export function demoAgent(locale: Locale) {
 	};
 	return createAgent({
 		doc: DOC,
+		lines: readShown("lines", "current"),
 		store: {
 			load: () => load<Mark>(MARKS),
 			put(_, marks) {

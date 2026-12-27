@@ -964,26 +964,55 @@
 	font-weight: 400;
 	letter-spacing: 0;
 }
-.folio[data-skin="float-glass"] .fo-outline button {
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-heading {
 	height: 34px;
+	min-height: 0;
 	padding: 0 12px;
 	border-radius: 13px;
 	color: var(--ui-ink);
 	transition: background-color 0.18s;
 }
-.folio[data-skin="float-glass"] .fo-outline button:hover {
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-heading:hover {
 	background: var(--ui-fill);
 	color: var(--ui-ink);
 }
-.folio[data-skin="float-glass"] .fo-outline button:active {
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-heading:active {
 	background: var(--ui-press);
 }
-.folio[data-skin="float-glass"] .fo-outline button.on {
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-heading.on {
 	background: var(--ui-tint);
 	color: var(--ui-accent);
 	font-weight: 400;
 }
-.folio[data-skin="float-glass"] .fo-outline-empty {
+/* The arrow is in the row, over its end. */
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-heading:not(:last-child) {
+	padding-right: 34px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-heading-fold {
+	width: 34px;
+	border-radius: 13px;
+	color: var(--ui-soft);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-heading-fold:hover {
+	color: var(--ui-ink);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-heading-fold svg {
+	transition: transform 0.4s var(--ui-glide);
+}
+@media (pointer: coarse) {
+	:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-heading {
+		height: 44px;
+	}
+	:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-heading-fold {
+		width: 44px;
+	}
+	:is(.folio, .folio-layer)[data-skin="float-glass"]
+		.fo-heading:not(:last-child) {
+		padding-right: 44px;
+	}
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-outline-empty {
 	padding: 0 12px 10px;
 	color: var(--ui-soft);
 }
@@ -3782,28 +3811,58 @@
 	-webkit-backdrop-filter: var(--ui-blur);
 	backdrop-filter: var(--ui-blur);
 }
+.folio[data-skin="float-glass"]:not([data-layout="compact"])
+	> .fo-corner[data-at="start"] {
+	right: auto;
+	left: calc(var(--ui-tools-left, 12px) + var(--ui-safe-left));
+}
+/* By themselves they still have the first row of the page. */
+.folio[data-skin="float-glass"][data-corner="alone"]:not(
+		[data-layout="compact"]
+	) {
+	--fg-top: var(--ui-room-top, calc(68px + var(--ui-safe-top)));
+}
 .folio[data-skin="float-glass"][data-skin] > .fo-corner .fo-icon-btn {
 	min-width: 44px;
 	height: 44px;
 	border-radius: 22px;
 }
+/* As large as those of the tools. */
+.folio[data-skin="float-glass"] > .fo-corner .fo-icon-btn svg {
+	width: 23px;
+	height: 23px;
+}
 /* The plain look keeps them apart by a padding, this one by where it ends. */
 .folio[data-skin="float-glass"][data-toolbar]:not(
 		[data-layout="compact"]
 	) > .fo-corner
-	+ .fo-format-toolbar {
+	~ .fo-format-toolbar {
 	padding-right: 0;
+	padding-left: 0;
 }
 .folio[data-skin="float-glass"][data-toolbar="top"]:not([data-layout="compact"])
 	> .fo-format-toolbar {
+	--tools-start: 0px;
 	--tools-side: var(--fo-side, 0px);
 	right: calc(var(--right) + var(--tools-side));
-	max-width: calc(100% - var(--left) - var(--right) - var(--tools-side));
+	left: calc(var(--left) + var(--tools-start));
+	max-width: calc(
+		100% -
+		var(--left) -
+		var(--right) -
+		var(--tools-start) -
+		var(--tools-side)
+	);
 }
 .folio[data-skin="float-glass"][data-toolbar="top"]:not([data-layout="compact"])
 	> .fo-corner
 	+ .fo-format-toolbar {
-	--tools-side: calc(var(--fo-side, 0px) + 14px + var(--fo-corner, 1) * 44px);
+	--tools-side: calc(var(--fo-side, 0px) + 14px + var(--fo-corner, 0) * 44px);
+}
+.folio[data-skin="float-glass"][data-toolbar="top"]:not([data-layout="compact"])
+	> .fo-corner[data-at="start"]
+	~ .fo-format-toolbar {
+	--tools-start: calc(14px + var(--fo-corner-start, 1) * 44px);
 }
 @media (prefers-reduced-motion: reduce) {
 	:is(.folio, .folio-layer)[data-skin="float-glass"][data-skin]

@@ -935,7 +935,7 @@ export interface FolioAPI extends AnnotateAPI, SideAPI {
 	 */
 	subscribeStats(listener: (stats: TextStats) => void): () => void;
 	isReadOnly(): boolean;
-	/** Open a panel of a plugin, by its name. */
+	/** Open a panel of a plugin, by its name; from its own `anchor`, close it. */
 	openPanel(name: string, options?: OpenPanelOptions): void;
 	/** Close whichever panel of a plugin is open. */
 	closePanel(): void;
@@ -972,6 +972,8 @@ export interface FolioAPI extends AnnotateAPI, SideAPI {
 	download(format: "md" | "html"): void;
 	/** The same file, for the host to share or save in its own way. */
 	getFile(format: "md" | "html"): File;
+	/** Start an empty document, once the user agreed: undo ends there. */
+	newDocument(): Promise<void>;
 	/** Open the file picker to import Markdown. */
 	openImport(): void;
 	openHelp(): void;

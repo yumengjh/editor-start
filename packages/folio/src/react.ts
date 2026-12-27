@@ -18,6 +18,7 @@ export { htmlToBlocks } from "./dom/pasteHtml";
 export { FolioEditor, type FolioEditorProps } from "./FolioEditor";
 export * from "./options";
 export { type PrepareStickersOptions, prepareStickers } from "./stickers";
+export { ModeSwitch, OutlineList, SettingsPanel } from "./ui/Chrome";
 export {
 	type Runtime,
 	useEditor,

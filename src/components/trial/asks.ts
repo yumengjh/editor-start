@@ -41,6 +41,23 @@ export interface Asked {
 	by: string;
 	changes: ReviewChange[];
 }
+/** One decision: a change, in the set it came with. */
+export const keyOf = (set: string, change: string) => `${set}/${change}`;
+/** What is still to be decided on. */
+export const dueOf = ({
+	asked,
+	decided,
+}: {
+	asked: Asked[];
+	decided: ReadonlyMap<string, boolean>;
+}): Asked[] =>
+	asked
+		.map((set) => ({
+			...set,
+			changes: set.changes.filter(({ id }) => !decided.has(keyOf(set.id, id))),
+		}))
+		.filter(({ changes }) => changes.length);
+
 let made = 0;
 export const newId = () => `ask-${++made}`;
 

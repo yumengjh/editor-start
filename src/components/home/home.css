@@ -1,0 +1,92 @@
+/* The home page's menu and outline: panels of the editor, in either look. */
+.home-menu {
+	box-sizing: border-box;
+	width: 17rem;
+	max-width: calc(100vw - 16px);
+	/* Under the button in the corner, down to the edge of the window. */
+	max-height: calc(var(--home-height, 100vh) - 84px);
+	padding: 6px;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: none;
+}
+@supports (height: 100dvh) {
+	.home-menu {
+		--home-height: 100dvh;
+	}
+}
+.home-menu::-webkit-scrollbar {
+	display: none;
+}
+.home-menu .fo-menu-label {
+	white-space: nowrap;
+}
+.home-menu .fo-menu-item:disabled {
+	opacity: 0.4;
+	pointer-events: none;
+}
+.home-icon {
+	display: inline-flex;
+}
+.home-next {
+	flex: none;
+	margin: 0 -4px 0 -6px;
+	color: var(--fo-text-3);
+}
+/* The views, over the whole width. */
+.home-menu .fo-segmented {
+	display: flex;
+	margin: 2px 2px 8px;
+}
+.home-menu .fo-segmented button {
+	flex: 1;
+	justify-content: center;
+}
+.home-menu .fo-seg-label {
+	display: none;
+}
+/* Under the row of buttons, so that none is covered. */
+.app-page .ui-toast-place {
+	top: calc(68px + var(--ui-safe-top, 0px));
+	right: 16px;
+	left: 16px;
+}
+/* The row back says it already. */
+.home-menu .fo-panel-title {
+	display: none;
+}
+.home-menu .fo-settings {
+	padding: 2px 8px 6px;
+}
+.home-looks {
+	padding: 2px 12px 10px;
+	color: var(--fo-text-2);
+	font-size: 0.875rem;
+	line-height: 1.6;
+}
+.home-looks dl {
+	margin: 0;
+}
+.home-looks dt {
+	margin-top: 8px;
+	color: var(--fo-text);
+	font-weight: 600;
+}
+.home-looks dd {
+	margin: 0;
+}
+.home-looks p {
+	margin: 12px 0 0;
+	color: var(--fo-text-3);
+	font-size: 0.8125rem;
+}
+@media (pointer: coarse) {
+	.home-menu .fo-menu-item,
+	.home-menu .fo-menu-back,
+	.home-menu .fo-toggle-row {
+		min-height: 44px;
+	}
+	.home-menu .fo-segmented button {
+		height: 40px;
+	}
+}

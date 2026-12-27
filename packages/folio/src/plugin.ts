@@ -177,8 +177,9 @@ export interface PluginButton extends CustomItem {
 		 * The top right corner, for what opens a panel beside the document: last in
 		 * the top bar; without one, at the right end of the formatting toolbar, or by
 		 * itself, also where it is narrow: nothing else opens it on a phone.
+		 * `"start"`: the top left corner instead, in the same way.
 		 */
-		corner?: boolean;
+		corner?: boolean | "start";
 		/** The floating toolbar over selected text. */
 		inline?: boolean;
 		/** The menu of the handle beside a block. */
@@ -218,6 +219,11 @@ export interface PanelContext {
 export interface PluginPanel {
 	/** For screen readers: a message key or literal text. */
 	title: string;
+	/**
+	 * Always next to its button, for what is about the page and not the text at
+	 * the caret: a phone's keyboard goes away for it. Default false.
+	 */
+	floats?: boolean;
 	/** Fill `el`… */
 	render?(
 		el: HTMLElement,

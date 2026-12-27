@@ -6,14 +6,14 @@
 
 | 路径 | 是什么 |
 | --- | --- |
-| [`/`](https://yueditor.yumg.cn/)、[`/en`](https://yueditor.yumg.cn/en) | 编辑器，中文和英文。装了 [`@yumg/yueagent`](packages/agent/README.md)：右上角的星光打开对话，选中文字点工具栏的“标记”在原处叫 AI 改。默认是在网页里自己回答的假模型，不花钱、不外发，可以换成自己的密钥。文档保存在浏览器里 |
+| [`/`](https://yueditor.yumg.cn/)、[`/en`](https://yueditor.yumg.cn/en) | 编辑器，中文和英文。装了 [`@yumg/yueagent`](packages/agent/README.md)：只有一排工具，左上角是大纲，右上角的星光打开对话、“⋯”里是其他所有的（视图、文件、版本历史、审阅和试用 AI、显示设置、主题、外观、语言）；选中文字点工具栏的“标记”在原处叫 AI 改。默认是在网页里自己回答的假模型，不花钱、不外发，可以换成自己的密钥。文档保存在浏览器里 |
 | [`/trial`](https://yueditor.yumg.cn/trial) | 给 AI 的标记和审阅它的改动，十一篇编的笔记，“⋯”里可以模拟 AI 接着改。只有中文，手机上也能试；笔记不保存，刷新就回到最初。首页没有链接过去 |
 | [`/trial#mark`](https://yueditor.yumg.cn/trial#mark) | 其中专门试标记和对话的一篇，同样默认是假模型。别的直接打开也是 `#` 加名字：`meeting`、`since`、`polish`、`trip`、`moves`、`house`、`rewrite`、`code`、`two`、`long` |
 | [`/board`](https://yueditor.yumg.cn/board) | 单独使用的画板；`?lang=en` 是英文 |
 | [`/render`](https://yueditor.yumg.cn/render) | 只读渲染器，没有编辑器的代码；参数写在 `src/routes/render.tsx` 开头 |
 | `/health` | 服务是否活着，返回 `{"status":"ok"}`，给测试和监控用 |
 
-首页的参数：`?bench=100000` 载入一篇 10 万块的生成文档，不读写自己的文档，也不装 AI；`?readOnly=1` 只读。`?skin=float-glass` 或 `?skin=default` 临时换外观，`/board`、`/render` 也认；`/trial` 固定用浮岛。
+首页的参数：`?bench=100000` 载入一篇 10 万块的生成文档，不读写自己的文档，也不装 AI；`?readOnly=1` 只读；`?header=1` 显示编辑器自带的顶栏，不用首页的“⋯”（测试用）。`?skin=float-glass` 或 `?skin=default` 临时换外观，`/board`、`/render` 也认；`/trial` 固定用浮岛。
 
 仓库分为这几部分：
 
@@ -26,7 +26,7 @@
 - **`packages/agent/`**：编辑器里的 AI `@yumg/yueagent`（尚未发布到 npm）。**标记**：在正文里指出哪里要改、附一句话，跟着正文走，不写进文档。**对话**：在正文右边问这一篇，或让它改，也可以在标记的卡片里直接叫它改、几处同时做；改动进审阅，由人接受；在网页里直接连自己的模型，不经过服务器。能加技能（SKILL.md）和说明（AGENTS.md），会记住你说过的事、自己整理，能上网搜、生图、连外部的 MCP 工具。只用公开的插件接口。见 [packages/agent/README.md](packages/agent/README.md)。
 - **`packages/float-glass/`**：主题包“浮岛” `@yumg/float-glass`（尚未发布到 npm），从笔记应用[鱼忘](https://github.com/yumengjh/yuwang)抽出来的整套界面：毛玻璃浮岛、细线条图标、从按钮里长出来的面板。给编辑器换外观，也能单独用来做应用界面（CSS、图标、React 组件）。见 [packages/float-glass/README.md](packages/float-glass/README.md)。
 - **`packages/emoji/`**：可选的安卓 emoji 字体 `@yumg/yueditor-emoji`（尚未发布到 npm），让各种设备上的 emoji 看起来一样，用到哪些才下载哪些。见 [packages/emoji/README.md](packages/emoji/README.md)。
-- **`src/`**：基于 TanStack Start 模板的演示站。它像普通项目一样通过 `@folio/editor/react` 引入编辑器（`src/components/EditorPage.tsx`；`@folio/editor` 是指向 `packages/folio/src` 的别名），并负责路由、SEO、页面主题和语言切换。中文站点在 `/`，英文站点在 `/en`；文档自动保存在浏览器的 IndexedDB。`/board` 是单独使用的画板（`src/routes/board.tsx`），编辑器的 `/` 菜单里也有画板。整站有两种外观：浮岛和编辑器自带的，顶栏右边的调色板按钮切换，选择记在浏览器里（`src/lib/skin.ts`，第一次打开用哪种是里面的 `FIRST_SKIN`）；网址加 `?skin=float-glass` 或 `?skin=default` 可以临时指定。
+- **`src/`**：基于 TanStack Start 模板的演示站。它像普通项目一样通过 `@folio/editor/react` 引入编辑器（`src/components/EditorPage.tsx`；`@folio/editor` 是指向 `packages/folio/src` 的别名），并负责路由、SEO、页面主题和语言切换。中文站点在 `/`，英文站点在 `/en`；文档自动保存在浏览器的 IndexedDB。`/board` 是单独使用的画板（`src/routes/board.tsx`），编辑器的 `/` 菜单里也有画板。整站有两种外观：浮岛和编辑器自带的，首页在右上角“⋯”里的“外观”切换，别的页面是调色板按钮，选择记在浏览器里（`src/lib/skin.ts`，第一次打开用哪种是里面的 `FIRST_SKIN`）；网址加 `?skin=float-glass` 或 `?skin=default` 可以临时指定。
 
 编辑器不使用组件库，图标全部为内联 SVG，样式完全隔离（类名带 `fo-` 前缀）。
 

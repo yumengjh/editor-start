@@ -68,3 +68,70 @@ export function watchOutline(
 		if (frame !== null) cancelAnimationFrame(frame);
 	};
 }
+
+/** A heading as a list shows it. */
+export interface OutlineRow extends OutlineItem {
+	/** Whether what is beneath it shows; undefined where nothing is. */
+	open?: boolean;
+	/** The text in view belongs to it, or to one that is folded into it. */
+	marked: boolean;
+}
+
+/**
+ * The headings without those beneath a folded one. A title that all the others
+ * are beneath cannot be folded: nothing would be left.
+ */
+export function outlineRows(
+	{ headings, current }: DocumentOutline,
+	folded: ReadonlySet<string>,
+): OutlineRow[] {
+	const title = headings[0];
+	const titled = headings.every(({ level }, i) => !i || level > title.level);
+	const rows: OutlineRow[] = [];
+	/** What is deeper than this is folded. */
+	let under = Number.POSITIVE_INFINITY;
+	headings.forEach((heading, i) => {
+		const { id, level } = heading;
+		if (level > under) {
+			if (id === current) rows[rows.length - 1].marked = true;
+			return;
+		}
+		const parent = headings[i + 1]?.level > level && !(titled && i === 0);
+		const open = parent ? !folded.has(id) : undefined;
+		rows.push({ ...heading, open, marked: id === current });
+		under = open === false ? level : Number.POSITIVE_INFINITY;
+	});
+	return rows;
+}
+
+/** Which headings are folded in the lists of one editor, until it is gone. */
+export interface Folds {
+	get(): ReadonlySet<string>;
+	toggle(id: string): void;
+	subscribe(listener: () => void): () => void;
+}
+const foldsByStore = new WeakMap<EditorStore, Folds>();
+
+export function foldsOf(store: EditorStore): Folds {
+	const known = foldsByStore.get(store);
+	if (known) return known;
+	let folded: ReadonlySet<string> = new Set();
+	const listeners = new Set<() => void>();
+	const folds: Folds = {
+		get: () => folded,
+		toggle(id) {
+			const next = new Set(folded);
+			if (!next.delete(id)) next.add(id);
+			folded = next;
+			for (const listener of listeners) listener();
+		},
+		subscribe(listener) {
+			listeners.add(listener);
+			return () => {
+				listeners.delete(listener);
+			};
+		},
+	};
+	foldsByStore.set(store, folds);
+	return folds;
+}

@@ -16,6 +16,7 @@ import {
 	type Anchor,
 	buttonAnchor,
 	floatingPortal,
+	setDockTop,
 	useDismiss,
 	useFloating,
 } from "../floating";
@@ -46,7 +47,10 @@ export class PanelController {
 	dock: PanelDock | null = null;
 	private listeners = new Set<() => void>();
 
-	constructor(private store: EditorStore) {}
+	constructor(
+		private store: EditorStore,
+		private panelOf: (name: string) => PluginPanel | undefined,
+	) {}
 
 	subscribe = (listener: () => void) => {
 		this.listeners.add(listener);
@@ -67,7 +71,13 @@ export class PanelController {
 		root?: HTMLElement | null,
 	) {
 		const request = { name, blockIds, data, focus };
-		if (this.dock?.open(request)) return this.float(null);
+		if (this.panelOf(name)?.floats) {
+			if (this.dock) {
+				(document.activeElement as HTMLElement | null)?.blur();
+				// It is placed at once, while the keyboard is still on its way out.
+				setDockTop(null);
+			}
+		} else if (this.dock?.open(request)) return this.float(null);
 		const { floating } = this;
 		// Its own button closes it.
 		if (floating?.name === name && anchor && floating.trigger === anchor)

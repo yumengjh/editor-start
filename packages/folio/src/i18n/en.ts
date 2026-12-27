@@ -291,6 +291,8 @@ export const en = {
 		empty: "Headings will show up here",
 		untitled: "(empty heading)",
 		toggle: "Show / hide outline",
+		fold: "Fold",
+		unfold: "Unfold",
 	},
 	settings: {
 		title: "Display",

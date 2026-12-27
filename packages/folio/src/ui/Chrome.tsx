@@ -2,14 +2,22 @@ import {
 	type ReactNode,
 	useCallback,
 	useEffect,
+	useMemo,
 	useRef,
 	useState,
+	useSyncExternalStore,
 } from "react";
 import { ANDROID_EMOJI, emojiFontName } from "../emojiFont";
 import { getSchema } from "../model/schema";
 import type { ViewMode } from "../model/types";
 import type { Theme } from "../options";
-import { type DocumentOutline, watchOutline } from "../outline";
+import {
+	type DocumentOutline,
+	foldsOf,
+	type OutlineRow,
+	outlineRows,
+	watchOutline,
+} from "../outline";
 import { type TextStats, watchStats } from "../stats";
 import type { EditorStore, Settings } from "../store/store";
 import type { SyncStatus } from "../sync/http";
@@ -142,7 +150,8 @@ export const MODES: Array<{
 	{ mode: "preview", Icon: Icons.Eye, key: "4" },
 ];
 
-export function ModeSwitch({ modes }: { modes: ViewMode[] }) {
+/** The views to choose from; without `modes`, all of them. */
+export function ModeSwitch({ modes }: { modes?: readonly ViewMode[] }) {
 	const { store, options } = useRuntime();
 	const mode = useEditor((s) => s.mode);
 	const t = useT();
@@ -163,7 +172,7 @@ export function ModeSwitch({ modes }: { modes: ViewMode[] }) {
 	};
 	return (
 		<div className="fo-segmented" role="tablist" aria-label={t("modes.label")}>
-			{MODES.filter((m) => modes.includes(m.mode)).map(
+			{MODES.filter((m) => modes?.includes(m.mode) ?? true).map(
 				({ mode: m, Icon, key }) => (
 					<button
 						key={m}
@@ -193,6 +202,7 @@ export function ModeSwitch({ modes }: { modes: ViewMode[] }) {
 const canSpace = () =>
 	typeof CSS !== "undefined" && CSS.supports("text-autospace", "normal");
 
+/** How the text is shown: the header's own panel, also for one of a plugin. */
 export function SettingsPanel({
 	toolbar = true,
 	emojiFont,
@@ -285,16 +295,38 @@ export function SettingsPanel({
 const readLineCount = (store: EditorStore) => store.getLineCount();
 const OUTLINE_GROUP_SIZE = 64;
 
-export function Outline() {
+/** Scrolls the list, and nothing around it, as far as the row needs. */
+function showRow(row: HTMLElement | null | undefined) {
+	let box = row?.parentElement;
+	while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY))
+		box = box.parentElement;
+	if (!row || !box) return;
+	const { top, bottom } = row.getBoundingClientRect();
+	const edge = box.getBoundingClientRect();
+	if (top < edge.top) box.scrollTop -= edge.top - top + 8;
+	else if (bottom > edge.bottom) box.scrollTop += bottom - edge.bottom + 8;
+}
+
+/**
+ * The headings, to go to one or fold what is beneath it: what the outline
+ * beside the text shows, also for a panel of a plugin where there is no room
+ * for that. `onGo` is called first, to close the panel. What is folded is the
+ * same in every list of one editor.
+ */
+export function OutlineList({ onGo }: { onGo?(): void }) {
 	const { store, root } = useRuntime();
 	const mode = useEditor((s) => s.mode);
 	const t = useT();
-	const [{ headings, current }, setOutline] = useState<DocumentOutline>(() => ({
+	const [outline, setOutline] = useState<DocumentOutline>(() => ({
 		headings: store.getOutline(),
 		current: null,
 	}));
+	const folds = foldsOf(store);
+	const folded = useSyncExternalStore(folds.subscribe, folds.get, folds.get);
+	const rows = useMemo(() => outlineRows(outline, folded), [outline, folded]);
+	const list = useRef<HTMLDivElement>(null);
 	let min = 6;
-	for (const h of headings) if (h.level < min) min = h.level;
+	for (const h of outline.headings) if (h.level < min) min = h.level;
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: another mode has another scroller
 	useEffect(
@@ -302,7 +334,15 @@ export function Outline() {
 		[store, root, mode],
 	);
 
+	// In a long outline, the one that is read stays in view.
+	const marked = rows.find((row) => row.marked)?.id;
+	useEffect(() => {
+		if (marked)
+			showRow(list.current?.querySelector<HTMLElement>("[aria-current]"));
+	}, [marked]);
+
 	const go = (id: string) => {
+		onGo?.();
 		const state = store.state;
 		if (state.mode === "source") {
 			const range = store.rangeOf(id);
@@ -334,20 +374,40 @@ export function Outline() {
 			el?.scrollIntoView({ behavior: "smooth", block: "start" });
 			return;
 		}
-		store.focus(id, "end");
+		// On a touch screen the caret would bring the keyboard over the text.
+		if (!window.matchMedia("(pointer: coarse)").matches) store.focus(id, "end");
 		store.scrollToBlock(id, "start");
 	};
 
-	function renderHeading(h: (typeof headings)[number]) {
+	function renderRow({ id, level, text, open, marked }: OutlineRow) {
+		const fold = t(open ? "outline.fold" : "outline.unfold");
 		return (
-			<li key={h.id} style={{ paddingLeft: `${(h.level - min) * 12}px` }}>
+			<li
+				key={id}
+				className="fo-heading-row"
+				style={{ paddingLeft: `${(level - min) * 12}px` }}
+			>
 				<button
 					type="button"
-					className={current === h.id ? "on" : ""}
-					onClick={() => go(h.id)}
+					className={`fo-heading${marked ? " on" : ""}`}
+					aria-current={marked || undefined}
+					title={text || undefined}
+					onClick={() => go(id)}
 				>
-					{h.text || t("outline.untitled")}
+					{text || t("outline.untitled")}
 				</button>
+				{open === undefined ? null : (
+					<button
+						type="button"
+						className="fo-heading-fold"
+						aria-expanded={open}
+						aria-label={`${fold}: ${text || t("outline.untitled")}`}
+						title={fold}
+						onClick={() => folds.toggle(id)}
+					>
+						<Icons.ChevronRight size={14} />
+					</button>
+				)}
 			</li>
 		);
 	}
@@ -355,30 +415,39 @@ export function Outline() {
 	// Contain batches instead of individual rows so the browser can skip
 	// entire offscreen subtrees while keeping all buttons in the tab order.
 	const groups: ReactNode[] = [];
-	if (headings.length > OUTLINE_GROUP_SIZE) {
-		for (let start = 0; start < headings.length; start += OUTLINE_GROUP_SIZE) {
-			const group = headings.slice(start, start + OUTLINE_GROUP_SIZE);
+	if (rows.length > OUTLINE_GROUP_SIZE) {
+		for (let start = 0; start < rows.length; start += OUTLINE_GROUP_SIZE) {
+			const group = rows.slice(start, start + OUTLINE_GROUP_SIZE);
 			groups.push(
 				<ul
-					key={group[0].id}
+					key={start}
 					style={{
 						contentVisibility: "auto",
 						containIntrinsicBlockSize: `auto ${group.length * 1.75}rem`,
 					}}
 				>
-					{group.map(renderHeading)}
+					{group.map(renderRow)}
 				</ul>,
 			);
 		}
 	}
 
 	return (
-		<nav className="fo-outline" aria-label={t("outline.title")}>
-			<div className="fo-outline-title">{t("outline.title")}</div>
-			{headings.length === 0 ? (
+		<div ref={list} className="fo-headings">
+			{rows.length === 0 ? (
 				<p className="fo-outline-empty">{t("outline.empty")}</p>
 			) : null}
-			{groups.length ? groups : <ul>{headings.map(renderHeading)}</ul>}
+			{groups.length ? groups : <ul>{rows.map(renderRow)}</ul>}
+		</div>
+	);
+}
+
+export function Outline() {
+	const t = useT();
+	return (
+		<nav className="fo-outline" aria-label={t("outline.title")}>
+			<div className="fo-outline-title">{t("outline.title")}</div>
+			<OutlineList />
 		</nav>
 	);
 }

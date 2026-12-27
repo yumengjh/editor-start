@@ -28,8 +28,8 @@ import type {
 } from "../../../packages/folio/src/review/types";
 import { zh } from "../../i18n/locales/zh";
 import { demoStickers } from "../demoStickers";
-import { nextAct } from "./acts";
-import { type Asked, editing, newId, propose } from "./asks";
+import { nextAct, OFTEN } from "./acts";
+import { type Asked, dueOf, editing, keyOf, newId, propose } from "./asks";
 import { notes, type TrialNote, toMark } from "./notes";
 import { PRETEND, pretend } from "./pretend";
 import "./trial.css";
@@ -81,15 +81,6 @@ function begin(note: TrialNote): Open {
 }
 
 const isToMark = ({ note }: Open) => note === toMark;
-
-const keyOf = (set: string, change: string) => `${set}/${change}`;
-const dueOf = ({ asked, decided }: Open): Asked[] =>
-	asked
-		.map((set) => ({
-			...set,
-			changes: set.changes.filter(({ id }) => !decided.has(keyOf(set.id, id))),
-		}))
-		.filter(({ changes }) => changes.length);
 
 /** By decision, not by block. */
 function countsOf({ asked, decided }: Open) {
@@ -148,22 +139,7 @@ const PAGE = `<div data-part="list" class="ui-screen trial-list">
 <div class="ui-toast-place" aria-live="polite"><div class="ui-toast" data-part="toast"></div></div>`;
 
 /** What the three ways to see changes are. */
-const LOOKS = [
-	[
-		"编辑",
-		"笔记现在的样子，不是改之前：AI 的改动还没进来，你自己写的已经存在里面。页边的彩条是还没决定的地方。在这里写字不标记。",
-	],
-	[
-		"对照",
-		"红绿黄蓝标出每一处改动，一处一处接受或拒绝；按住 ✓ 或 ✕ 处理全部。AI 写的也能改：选中后再点一下。自己写的字也会标出来，要看原来的字，看划掉的红字。",
-	],
-	[
-		"改后",
-		"预览全部接受以后的样子，笔记还没有变。点「全部接受」或「全部拒绝」才算数。",
-	],
-];
-const LOOKS_NOTE =
-	"切换只是换个看法，不会接受或拒绝任何一处。有的要你来选：提出之后那一段又被改过或删掉了，或者同一段有几种合不到一起的改法。这种不会自动接受，「改后」里先不变，下面用虚线框写明原因，点「去选」就到「对照」的那一处。";
+const LOOKS = zh.app.home.looks;
 
 function element<K extends keyof HTMLElementTagNameMap>(
 	tag: K,
@@ -430,14 +406,18 @@ export function startTrial(host: HTMLElement): () => void {
 
 	/* the AI, and the person */
 
-	function act(): string | null {
+	/** `step`: that part of the note; without it, what is on the screen. */
+	function act(step?: number): string | null {
 		if (!editor || !open) return null;
 		const due = dueOf(open).flatMap(({ changes }) => changes);
-		const next = nextAct(editor.getBlocks(), due, page);
+		const next = nextAct(editor.getBlocks(), due, page, { step });
 		if (!next) return null;
 		const by = open.note.asks[0]?.by ?? "另一个 AI";
+		// Who scrolled away the last time is taken along again: it begins anew.
+		if (!step && due.length)
+			void editor.review.show(dueOf(open), { onDecide: decide });
 		open.asked.push({ id: newId(), by, changes: next.changes });
-		editor.review.show(dueOf(open), { onDecide: decide });
+		void editor.review.show(dueOf(open), { onDecide: decide, follow: true });
 		return next.said;
 	}
 	const wait = (ms: number, run: () => void) => {
@@ -450,13 +430,13 @@ export function startTrial(host: HTMLElement): () => void {
 			toast(said ? `AI 想${said}` : "这一篇没有可以再改的了");
 		});
 	/** One after the other, as a real one would. */
-	function actOften(left = 7) {
-		wait(left === 7 ? 700 : 3200, function next() {
+	function actOften(step = 0) {
+		wait(step ? 3200 : 700, function next() {
 			// The one before is still being pointed out.
 			if (page.querySelector(".fo-review-frame")) return wait(300, next);
-			const said = left ? act() : null;
+			const said = step < OFTEN ? act(step) : null;
 			toast(said ? `AI 想${said}` : "改完了，等你决定");
-			if (said) actOften(left - 1);
+			if (said) actOften(step + 1);
 		});
 	}
 	/** After the ask: in front of one's eyes, not beforehand. */
@@ -602,12 +582,12 @@ export function startTrial(host: HTMLElement): () => void {
 		shut.innerHTML = iconSvg("close");
 		head.append(element("strong", "", "三种看法"), shut);
 		const list = element("dl", "review-help");
-		for (const [name, what] of LOOKS) {
+		for (const { name, what } of LOOKS.list) {
 			const each = element("div");
 			each.append(element("dt", "", name), element("dd", "", what));
 			list.append(each);
 		}
-		sheet.append(head, list, element("p", "review-help-note", LOOKS_NOTE));
+		sheet.append(head, list, element("p", "review-help-note", LOOKS.note));
 		place.append(sheet);
 		const backdrop = element("div", "ui-backdrop");
 		layer.append(backdrop, place);

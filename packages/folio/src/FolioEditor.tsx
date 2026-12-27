@@ -502,7 +502,10 @@ function EditorRoot({
 	);
 	useEffect(() => () => uploads.dispose(), [uploads]);
 
-	const [panels] = useState(() => new PanelController(store));
+	const [panels] = useState(
+		() =>
+			new PanelController(store, (name) => extrasRef.current.panels.get(name)),
+	);
 	const [review] = useState(
 		() =>
 			new ReviewHost(
@@ -669,6 +672,12 @@ function EditorRoot({
 				});
 			},
 			download: (format) => download(handle.getFile(format)),
+			newDocument: async () => {
+				if (!(await confirmAction(tRef.current("file.confirmNew")))) return;
+				const first = createBlock("heading", { level: 1 });
+				store.load([first]);
+				store.focus(first.id, "start");
+			},
 			openImport: () => fileInput.current?.click(),
 			openHelp: () => setHelp(true),
 			getShortcuts: () => {
@@ -863,13 +872,6 @@ function EditorRoot({
 		store.load(parseMarkdown(text));
 	};
 
-	const newDoc = async () => {
-		if (!(await confirmAction(t("file.confirmNew")))) return;
-		const first = createBlock("heading", { level: 1 });
-		store.load([first]);
-		store.focus(first.id, "start");
-	};
-
 	/* ------------------------------ shortcuts ------------------------------ */
 	const modes = props.modes?.length ? props.modes : ALL_MODES;
 	const onKeyDown = (e: React.KeyboardEvent) => {
@@ -993,7 +995,7 @@ function EditorRoot({
 						theme={theme}
 						onTheme={setTheme}
 						logo={props.logo}
-						onNew={newDoc}
+						onNew={api.newDocument}
 						onHelp={() => setHelp(true)}
 					/>
 				) : (
@@ -1213,11 +1215,14 @@ function Header(props: {
 		return store.getTitle() || t("untitled");
 	});
 	const mod = mac ? "⌘" : "Ctrl+";
+	const [start] = props.items;
+	const first = typeof start === "object" ? start.key : start;
 	const groups = splitGroups(
 		placeItems(
 			props.items,
 			useButtons(),
-			({ in: { header, corner } }) => header ?? corner,
+			({ in: { header, corner } }) =>
+				header ?? (corner === "start" ? { before: first } : corner),
 		),
 	);
 
@@ -1248,7 +1253,7 @@ function Header(props: {
 	/** Stays at the end when the others slide, where there is little room. */
 	const stays = (item?: HeaderItem) =>
 		typeof item === "object" &&
-		Boolean((item as Partial<PluginButton>).in?.corner);
+		(item as Partial<PluginButton>).in?.corner === true;
 
 	const render = (item: HeaderItem, i: number): ReactNode => {
 		if (typeof item === "object")

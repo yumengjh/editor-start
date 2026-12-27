@@ -5,11 +5,12 @@ import {
 	type Page,
 	test,
 } from "@playwright/test";
+import { WITH_HEADER } from "./header";
 
 /* The editor in 浮岛 (`@yumg/float-glass`): islands over a page that is all text. */
 
 // The look comes from the address, whatever the rest of the suite runs in.
-test.use({ storageState: { cookies: [], origins: [] } });
+test.use({ storageState: WITH_HEADER });
 
 const MOD = process.platform === "darwin" ? "Meta" : "Control";
 const header = (page: Page) => page.locator(".fo-topbar");
@@ -382,7 +383,7 @@ test.describe("on a desktop", () => {
 		expect(under).toBeGreaterThan(0);
 
 		// A heading that is jumped to stops below them.
-		await page.locator(".fo-outline button").nth(1).click();
+		await page.locator(".fo-outline .fo-heading").nth(1).click();
 		const heading = page.locator(".fo-blk-heading").nth(1);
 		await expect
 			.poll(async () => Math.round((await box(heading)).y))

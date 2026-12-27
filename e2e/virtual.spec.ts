@@ -286,7 +286,7 @@ test("an outline jump mounts and highlights a distant heading", async ({ page })
 		const index = headings.length - 4;
 		return { index, id: headings[index].id };
 	});
-	const button = page.locator(".fo-outline button").nth(target.index);
+	const button = page.locator(".fo-outline .fo-heading").nth(target.index);
 	const heading = block(page, target.id);
 	await expect(heading).toHaveCount(0);
 	await button.click();

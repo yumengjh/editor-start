@@ -1,9 +1,11 @@
 import {
 	type CustomItem,
 	DEFAULT_HEADER,
+	DEFAULT_TOOLBAR,
 	defineBlock,
 	type FolioAPI,
 	FolioEditor,
+	type ReviewRecord,
 	type Skin,
 	type Theme,
 	type VirtualOptions,
@@ -12,7 +14,7 @@ import {
 import "@folio/editor/style.css";
 import { floatGlass } from "@yumg/float-glass";
 import "@yumg/float-glass/style.css";
-import { type MouseEvent, useMemo, useState } from "react";
+import { type MouseEvent, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { parseBenchParams } from "../../packages/folio/bench/params";
 import "../../packages/agent/src/style.css";
@@ -31,8 +33,17 @@ import { todoPlugin } from "../../packages/todo/src/index";
 import { localizePath } from "../i18n/routing";
 import { changeSkin, otherSkin, SKIN_ICON, useSkin } from "../lib/skin";
 import { getResolvedTheme } from "../lib/theme";
-import { demoAgent } from "./demoAgent";
+import {
+	demoAgent,
+	keepOwn,
+	keepShown,
+	readOwn,
+	readShown,
+	type Shown,
+} from "./demoAgent";
 import { demoStickers } from "./demoStickers";
+import { type Home, HomeContext, homeMenu } from "./home/HomeMenu";
+import { createPretender } from "./home/pretender";
 import { useLocale } from "./LocaleProvider";
 import { sampleMarkdown } from "./sample";
 
@@ -162,6 +173,27 @@ function readEmojiFont(): string | undefined {
 		: "Folio Emoji";
 }
 
+/**
+ * `?header=1`, or `folio-header` in this browser: the editor's own bar above
+ * the text instead of the page's two corners. Most browser tests are about what
+ * is in that bar, and the benchmark measures the editor as it comes.
+ */
+function readHeader(): boolean {
+	if (typeof window === "undefined") return false;
+	const params = new URLSearchParams(window.location.search);
+	try {
+		return (
+			switchParam(params, "header") ??
+			(params.has("bench") || localStorage.getItem("folio-header") === "1")
+		);
+	} catch {
+		return params.has("bench");
+	}
+}
+
+/** How long something is said for. */
+const TOAST_MS = 2600;
+
 const LIQUID_GLASS = `${import.meta.env.BASE_URL}skins/liquid-glass/liquid-glass`;
 const FLOAT_GLASS: Skin = floatGlass;
 
@@ -185,13 +217,57 @@ export function EditorPage() {
 	const [emojiFont] = useState(readEmojiFont);
 	const [stickers] = useState(() => demoStickers(t));
 	// Marks and a conversation: a plugin as well. A benchmark is about the editor.
-	const [plugins] = useState(() =>
-		bench ? [TODO] : [TODO, demoAgent(locale)],
+	const [agent] = useState(() => (bench ? null : demoAgent(locale)));
+	const [full] = useState(readHeader);
+	const [plugins] = useState(() => [
+		TODO,
+		...(agent ? [agent] : []),
+		...(full ? [] : [homeMenu(agent)]),
+	]);
+	const [said, setSaid] = useState({ words: "", open: false });
+	const hiding = useRef(0);
+	const toast = (words: string) => {
+		setSaid({ words, open: true });
+		clearTimeout(hiding.current);
+		hiding.current = window.setTimeout(
+			() => setSaid({ words, open: false }),
+			TOAST_MS,
+		);
+	};
+	const [pretender] = useState(() =>
+		createPretender({
+			locale,
+			by: t("app.home.by"),
+			say: (what, values) => toast(t(`app.home.${what}`, values)),
+		}),
+	);
+	const [cards, setCards] = useState(() => readShown("cards", "all"));
+	const [own, setOwn] = useState(readOwn);
+	const records = useRef<ReviewRecord[]>([]);
+	const review = useMemo(
+		() => ({
+			cards,
+			own,
+			// Until the page is closed.
+			records: {
+				list: async () => records.current,
+				add: async (more: ReviewRecord[]) => {
+					records.current = [...records.current, ...more];
+				},
+				remove: async (ids: string[]) => {
+					records.current = records.current.filter(
+						({ id }) => !ids.includes(id),
+					);
+				},
+			},
+		}),
+		[cards, own],
 	);
 	const [{ virtualize, virtualSource, virtualPreview, readOnly }] =
 		useState(readEditorParams);
 
 	const header = useMemo(() => {
+		if (!full) return false;
 		const language: CustomItem = {
 			key: "language",
 			title: t("app.switchLocale"),
@@ -211,51 +287,84 @@ export function EditorPage() {
 		// A look may arrange the header its own way; the page's buttons follow.
 		const own = skin?.defaults?.header;
 		return [...(Array.isArray(own) ? own : DEFAULT_HEADER), palette, language];
-	}, [locale, t, look, skin]);
+	}, [full, locale, t, look, skin]);
+	// One row: undoing is in the tools where there is no bar for it.
+	const toolbar = useMemo(() => {
+		const own = skin?.defaults?.toolbar;
+		const items = Array.isArray(own) ? own : DEFAULT_TOOLBAR;
+		return full || items.includes("undo")
+			? undefined
+			: ["undo" as const, "redo" as const, "|" as const, ...items];
+	}, [full, skin]);
+	const home: Home = {
+		agent,
+		pretender,
+		cards,
+		setCards(next: Shown) {
+			setCards(next);
+			keepShown("cards", next);
+		},
+		own,
+		setOwn(next: boolean) {
+			setOwn(next);
+			keepOwn(next);
+		},
+		emojiFont: bench ? undefined : emojiFont,
+		toast,
+	};
 
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: only keeps the focus where it is
 		<div className="app-page" onMouseDown={keepCaret}>
-			{/* The default look's phone toolbar comes from outside the editor too:
+			<HomeContext.Provider value={home}>
+				{/* The default look's phone toolbar comes from outside the editor too:
 			    see public/skins. */}
-			{look === "default" ? (
-				<>
-					<link rel="stylesheet" href={`${LIQUID_GLASS}.css`} />
-					<script type="module" async src={`${LIQUID_GLASS}.js`} />
-				</>
-			) : null}
-			<FolioEditor
-				className="app-editor"
-				locale={locale}
-				translate={(key) =>
-					key === "blocks.board" ? t("app.board") : undefined
-				}
-				defaultValue={bench ? "" : sampleMarkdown(locale)}
-				virtualize={virtualize}
-				virtualSource={virtualSource}
-				virtualPreview={virtualPreview}
-				readOnly={readOnly}
-				emojiFont={bench ? undefined : emojiFont}
-				stickers={stickers}
-				plugins={plugins}
-				storageKey={bench ? undefined : "folio"}
-				header={header}
-				toolbarPlacement="top"
-				skin={skin}
-				theme={theme}
-				onThemeChange={(next) => {
-					setTheme(next);
-					applyPageTheme(next, !bench);
-				}}
-				onChange={(_, editor) => {
-					document.title = `${editor.getTitle()} · Folio`;
-				}}
-				onReady={(editor) => {
-					document.title = `${editor.getTitle()} · Folio`;
-					if (bench) void startBench(editor, bench);
-				}}
-				fallback={<output className="app-loading">{t("app.loading")}</output>}
-			/>
+				{look === "default" ? (
+					<>
+						<link rel="stylesheet" href={`${LIQUID_GLASS}.css`} />
+						<script type="module" async src={`${LIQUID_GLASS}.js`} />
+					</>
+				) : null}
+				<FolioEditor
+					className="app-editor"
+					locale={locale}
+					translate={(key) =>
+						key === "blocks.board" ? t("app.board") : undefined
+					}
+					defaultValue={bench ? "" : sampleMarkdown(locale)}
+					virtualize={virtualize}
+					virtualSource={virtualSource}
+					virtualPreview={virtualPreview}
+					readOnly={readOnly}
+					emojiFont={bench ? undefined : emojiFont}
+					stickers={stickers}
+					plugins={plugins}
+					storageKey={bench ? undefined : "folio"}
+					header={header}
+					toolbar={toolbar}
+					review={review}
+					toolbarPlacement="top"
+					skin={skin}
+					theme={theme}
+					onThemeChange={(next) => {
+						setTheme(next);
+						applyPageTheme(next, !bench);
+					}}
+					onChange={(_, editor) => {
+						document.title = `${editor.getTitle()} · Folio`;
+					}}
+					onReady={(editor) => {
+						document.title = `${editor.getTitle()} · Folio`;
+						if (bench) void startBench(editor, bench);
+					}}
+					fallback={<output className="app-loading">{t("app.loading")}</output>}
+				/>
+			</HomeContext.Provider>
+			<div className="ui-toast-place" aria-live="polite">
+				<div className="ui-toast" data-open={said.open}>
+					{said.words}
+				</div>
+			</div>
 		</div>
 	);
 }

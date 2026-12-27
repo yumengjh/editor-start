@@ -22,7 +22,14 @@ export default defineConfig({
 		storageState: {
 			cookies: [],
 			origins: [
-				{ origin: baseURL, localStorage: [{ name: "skin", value: skin }] },
+				{
+					origin: baseURL,
+					localStorage: [
+						{ name: "skin", value: skin },
+						// With the editor's own header; the home page has a spec of its own.
+						{ name: "folio-header", value: "1" },
+					],
+				},
 			],
 		},
 		trace: "on-first-retry",
