@@ -492,7 +492,8 @@ test("popover panels leave the keyboard, the caret and the toolbar alone", async
 	await expect(page.locator(".fo-dock-popover")).toHaveCount(0);
 	await button(page, "插入").tap();
 	await expect(popover).toBeVisible();
-	await page.touchscreen.tap(200, 30);
+	// Above it: all the way open it leaves 11px.
+	await page.touchscreen.tap(200, 4);
 	await expect(page.locator(".fo-dock-popover")).toHaveCount(0);
 
 	await expect(rich(page)).toBeFocused();
@@ -1290,6 +1291,115 @@ test("selected blocks are turned into another kind together", async ({
 	// Nothing to turn an image into.
 	await page.locator(".fo-image-frame img").tap();
 	await expect(button(page, "转换为")).toBeDisabled();
+});
+
+test("the text of selected blocks is formatted together", async ({ page }) => {
+	await open(page, "一\n\n![图](/a.svg)\n\n二\n\n三");
+	await caret(page, 0, 1);
+	await button(page, "选择块").tap();
+	await run(page, (w) => {
+		const ids = w.a.getBlocks().map((b: { id: string }) => b.id);
+		w.a.setSelection({ kind: "blocks", anchor: ids[0], focus: ids[2] });
+	});
+	await button(page, "粗体").tap();
+	expect(await markdown(page)).toBe("**一**\n\n![图](/a.svg)\n\n**二**\n\n三\n");
+	await expect(button(page, "粗体")).toHaveAttribute("aria-pressed", "true");
+	await expect(selected(page)).toHaveCount(3);
+	await button(page, "粗体").tap();
+
+	// The panel is there without a keyboard, and leaves the blocks selected.
+	await button(page, "文字样式").tap();
+	const panel = page.locator(".fo-dock-panel");
+	await panel.getByRole("button", { name: "斜体" }).tap();
+	expect(await markdown(page)).toBe("*一*\n\n![图](/a.svg)\n\n*二*\n\n三\n");
+	await expect(selected(page)).toHaveCount(3);
+	await button(page, "文字样式").tap();
+	await expect(panel).toHaveCount(0);
+
+	// An image alone has no text.
+	await page.locator(".fo-image-frame img").tap();
+	await expect(selected(page)).toHaveCount(1);
+	await expect(button(page, "粗体")).toHaveCount(0);
+	await expect(button(page, "文字样式")).toHaveCount(0);
+});
+
+test("a panel for selected blocks does not cover them", async ({ page }) => {
+	const rows = Array.from({ length: 30 }, (_, i) => `第 ${i} 段`);
+	for (const panels of ["dock", "popover"]) {
+		await open(page, rows.join("\n\n"), `{ keyboardPanels: "${panels}" }`);
+		await caret(page, 11, 1);
+		await button(page, "选择块").tap();
+		const chosen = selected(page);
+		await expect(chosen).toHaveCount(1);
+		const before = (await chosen.boundingBox())?.y ?? 0;
+		await button(page, "文字样式").tap();
+		const panel = page.locator(".fo-dock-panel, .fo-dock-popover[data-open]");
+		await expect(panel).toBeVisible();
+		const room = async () => {
+			const [block, over] = [await chosen.boundingBox(), await panel.boundingBox()];
+			return (over?.y ?? 0) - (block?.y ?? 0) - (block?.height ?? 0);
+		};
+		await expect.poll(room).toBeGreaterThanOrEqual(8);
+		expect((await chosen.boundingBox())?.y).toBeGreaterThan(0);
+		// Closed, the text is where it was.
+		await button(page, "文字样式").tap();
+		await expect(panel).toHaveCount(0);
+		await expect
+			.poll(async () => Math.abs(((await chosen.boundingBox())?.y ?? 0) - before))
+			.toBeLessThan(2);
+	}
+});
+
+test("the menus of a handle stay on the screen, above the toolbar", async ({
+	page,
+}) => {
+	const rows = Array.from({ length: 12 }, (_, i) => `第 ${i} 段`);
+	for (const [width, height] of [
+		[844, 390],
+		[740, 360],
+		// Next to each other they do not fit.
+		[390, 700],
+	]) {
+		await page.setViewportSize({ width, height });
+		await open(page, rows.join("\n\n"));
+		await page.addStyleTag({
+			content: ".folio .fo-blk .fo-blk-gutter { display: flex; }",
+		});
+		for (const i of [0, 4]) {
+			await run(page, (w) => w.a.setSelection(null));
+			await page.evaluate((i) => {
+				// biome-ignore lint/suspicious/noExplicitAny: the test page's handle
+				const { a } = window as any;
+				const [from, to] = a.getBlocks().slice(i, i + 2);
+				a.setSelection({ kind: "blocks", anchor: from.id, focus: to.id });
+			}, i);
+			// Over that of the first one is the grip of the selection.
+			await selected(page).last().locator(".fo-grip").tap();
+			const main = page.locator(".fo-block-menu:not(.fo-add-menu)");
+			const row = main.getByRole("menuitem", { name: "在下方添加" });
+			await row.tap();
+			const add = page.locator(".fo-add-menu");
+			const top = (await bar(page).boundingBox())?.y ?? 0;
+			const [one, two] = [await main.boundingBox(), await add.boundingBox()];
+			if (!one || !two) throw new Error("not open");
+			for (const box of [one, two]) {
+				expect(box.x).toBeGreaterThanOrEqual(8);
+				expect(box.x + box.width).toBeLessThanOrEqual(width - 8);
+				expect(box.y).toBeGreaterThanOrEqual(8);
+				expect(box.y + box.height).toBeLessThanOrEqual(top);
+			}
+			const line = await row.boundingBox();
+			if (width > 720) expect(two.x).toBeGreaterThanOrEqual(one.x + one.width);
+			else expect(two.y).toBeGreaterThan((line?.y ?? 0) + (line?.height ?? 0));
+			await row.tap();
+			await expect(add).toHaveCount(0);
+			await row.tap();
+			await add.getByRole("menuitem", { name: "引用" }).tap();
+			await expect(main).toHaveCount(0);
+			expect(await markdown(page)).toContain(`第 ${i + 1} 段\n\n>`);
+			await run(page, (w) => w.a.undo());
+		}
+	}
 });
 
 test("Enter and Backspace work without key events", async ({ page }) => {

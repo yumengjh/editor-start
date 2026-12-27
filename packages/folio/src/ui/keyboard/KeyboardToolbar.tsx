@@ -20,6 +20,7 @@ import {
 import { copyText } from "../../dom/copyText";
 import { caretRect, getAnchorFocus, setAnchorFocus } from "../../dom/selection";
 import { serializeMarkdown } from "../../markdown";
+import { hasContent } from "../../model/schema";
 import { TABLE_OPTION_NAMES, tableOption } from "../../model/table";
 import { markOf } from "../../model/textStyles";
 import {
@@ -37,6 +38,7 @@ import {
 	focusEnd,
 	isBlockOfType,
 	moveBy,
+	selectedBlocks,
 	setBlocksType,
 	targetBlockIds,
 } from "../../store/commands";
@@ -98,13 +100,15 @@ const isPlugin = (panel: Panel | null): panel is `plugin:${string}` =>
 	Boolean(panel?.startsWith("plugin:"));
 /** Panels that are also there for selected blocks, without a keyboard. */
 const forBlocks = (panel: Panel | null) =>
-	panel === "turnInto" || isPlugin(panel);
+	panel === "turnInto" || panel === "format" || isPlugin(panel);
 
 /** Fields the toolbar works on (not captions, addresses or searches). */
 const FIELD =
 	".fo-blocks [data-rich], .fo-blocks .fo-code-area-input, .fo-md-source :is(textarea, [contenteditable])";
 const LISTS = ["bulleted", "numbered", "todo"];
 const HIGHLIGHT = "#ffd00059";
+/** What changes text, next to MARKS. */
+const FORMATS = ["format", "highlight", "clearFormat", "painter", "link"];
 /** Where a plugin's button is that does not say so. */
 const WHILE_WRITING: KeyboardToolbarContext[] = [
 	"text",
@@ -216,6 +220,8 @@ export default function KeyboardToolbar({
 	if (floats && panel && !popovers.includes(panel))
 		setPopovers([...popovers, panel]);
 	const dock = useRef<HTMLDivElement>(null);
+	/** Where it goes; it may still be on its way there. */
+	const dockTop = useRef(0);
 	/** There is something to act on. */
 	const wanted = mode !== "preview" && (focused || blocksSelected);
 	const wantedRef = useRef(wanted);
@@ -459,6 +465,7 @@ export default function KeyboardToolbar({
 			const size = el.offsetHeight;
 			const top = view.top + height - size;
 			el.style.transform = `translateY(${top}px)`;
+			dockTop.current = top;
 			// Beside a list, say, it is as wide as the editor. A phone's margins
 			// are not worth a toolbar that ends before the screen does.
 			const box = editor.getBoundingClientRect();
@@ -586,13 +593,28 @@ export default function KeyboardToolbar({
 
 	// What changes the text at the caret leaves that line in view.
 	useEffect(() => {
-		if (!floats || !panel || panel === "insert") return;
-		const field = fieldOf(root.current);
-		const over = dock.current?.querySelector<HTMLElement>(
-			`.fo-dock-popover[data-panel="${panel}"]`,
-		);
-		if (field && over) return showAbove(field, over);
-	}, [floats, panel, root]);
+		if (!panel || panel === "insert" || panel === "keys") return;
+		const over = floats
+			? dock.current?.querySelector<HTMLElement>(
+					`.fo-dock-popover[data-panel="${panel}"]`,
+				)
+			: null;
+		const top = over
+			? dockTop.current -
+				(Number.parseFloat(getComputedStyle(over).marginBottom) || 0) -
+				over.offsetHeight
+			: dockTop.current;
+		if (blocksSelected) {
+			const all = root.current?.querySelectorAll(".fo-blk.selected");
+			if (!all?.length) return;
+			const { left, top: start } = all[0].getBoundingClientRect();
+			const end = all[all.length - 1].getBoundingClientRect().bottom;
+			return showAbove(all[0], new DOMRect(left, start, 0, end - start), top);
+		}
+		const field = over && fieldOf(root.current);
+		const line = field?.matches("[data-rich]") ? caretRect(field) : null;
+		if (field && line) return showAbove(field, line, top);
+	}, [floats, panel, root, blocksSelected]);
 
 	useEffect(() => {
 		if (!wanted) return;
@@ -717,7 +739,10 @@ export default function KeyboardToolbar({
 		run: () => void,
 		state?: { on?: boolean; expanded?: boolean; disabled?: boolean },
 	];
+	/** An image has no text to format. */
+	const noText = blocksSelected && !selectedBlocks(store).some(hasContent);
 	const action = (name: KeyboardToolbarItemName): Action | null | undefined => {
+		if (noText && (name in MARKS || FORMATS.includes(name))) return null;
 		if (name in MARKS) {
 			const { Icon, label } = MARKS[name as InlineMark];
 			return [
@@ -776,7 +801,7 @@ export default function KeyboardToolbar({
 				return [
 					Icons.TextStyle,
 					t("keyboard.format"),
-					() => (panel === "format" ? showKeys() : openPanel("format")),
+					() => toggleFor("format"),
 					{ expanded: panel === "format" },
 				];
 			case "heading": {
@@ -1426,13 +1451,13 @@ function TurnIntoPanel() {
  * at the top. At the end of a text there is nothing left to scroll: that room
  * is lent. When the popover closes, the text goes back to where it was.
  */
-function showAbove(field: HTMLElement, popover: HTMLElement) {
-	const scroller = field.closest<HTMLElement>("[data-scroller]");
-	const line = field.matches("[data-rich]") ? caretRect(field) : null;
-	const bar = popover.parentElement?.getBoundingClientRect();
-	if (!scroller || !line || !bar) return;
-	const gap = Number.parseFloat(getComputedStyle(popover).marginBottom) || 0;
-	const bottom = bar.top - gap - popover.offsetHeight;
+function showAbove(
+	of: Element,
+	line: Pick<DOMRect, "top" | "bottom">,
+	bottom: number,
+) {
+	const scroller = of.closest<HTMLElement>("[data-scroller]");
+	if (!scroller) return;
 	const top =
 		scroller.getBoundingClientRect().top +
 		(Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0);

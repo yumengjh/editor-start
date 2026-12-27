@@ -317,6 +317,73 @@ test("the handle is beside the first line, or the middle of what is no text", as
 	expect(Object.entries(off).filter(([, away]) => !(away <= 2))).toEqual([]);
 });
 
+test("the handle glides from block to block, and can be pressed at once", async ({
+	page,
+}) => {
+	await page.addInitScript(() => {
+		const moves: string[] = [];
+		Object.assign(window, { moves });
+		const animate = Element.prototype.animate;
+		Element.prototype.animate = function (frames, options) {
+			const [first] = frames as Keyframe[];
+			if (first?.transform && this.matches(".fo-grip > svg"))
+				moves.push(String(first.transform));
+			return animate.call(this, frames, options);
+		};
+	});
+	await open(page, "one\n\ntwo\n\nthree\n\n---\n\nfour\n");
+	const blocks = page.locator(".fo-blocks > .fo-blk");
+	const grip = (i: number) => blocks.nth(i).locator(".fo-grip");
+	const y = async (i: number) => (await grip(i).boundingBox())?.y ?? Number.NaN;
+	const moves = () => run(page, (w) => w.moves as string[]);
+	const shown = () =>
+		blocks.evaluateAll((all) =>
+			all.flatMap((el, i) =>
+				getComputedStyle(el.querySelector(".fo-blk-gutter") as Element)
+					.opacity === "0"
+					? []
+					: [i],
+			),
+		);
+	// The first one has nowhere to come from.
+	await blocks.nth(0).hover();
+	await expect.poll(shown).toEqual([0]);
+	expect(await moves()).toEqual([]);
+	await blocks.nth(1).hover();
+	const away = (await y(0)) - (await y(1));
+	expect(away).toBeLessThan(-10);
+	await expect.poll(moves).toHaveLength(1);
+	const [, down] = /, (.+)px\)/.exec((await moves())[0]) ?? [];
+	expect(Number(down)).toBeCloseTo(away, 0);
+	await expect.poll(shown).toEqual([1]);
+	// To a block without text and back.
+	await blocks.nth(3).hover();
+	await blocks.nth(2).hover();
+	await expect.poll(moves).toHaveLength(3);
+	await expect.poll(shown).toEqual([2]);
+
+	// Pressed, it is the block's own; those of selected blocks stay.
+	await grip(2).click();
+	await expect(blocks.nth(2)).toHaveClass(/selected/);
+	await page.keyboard.press("Escape");
+});
+
+test("the handle does not travel where less motion is asked for", async ({
+	page,
+}) => {
+	await page.emulateMedia({ reducedMotion: "reduce" });
+	await open(page, "one\n\ntwo\n");
+	const blocks = page.locator(".fo-blocks > .fo-blk");
+	await blocks.nth(0).hover();
+	await blocks.nth(1).hover();
+	expect(
+		await blocks
+			.nth(1)
+			.locator(".fo-grip > svg")
+			.evaluate((el) => el.getAnimations().length),
+	).toBe(0);
+});
+
 test("the handle of a block taller than the window stays in view", async ({
 	page,
 }) => {

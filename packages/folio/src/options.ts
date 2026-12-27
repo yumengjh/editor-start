@@ -428,7 +428,7 @@ export const DEFAULT_KEYBOARD_TOOLBAR: KeyboardToolbarItems = {
 		"duplicate",
 		"delete",
 	],
-	// The lists only for blocks with text, which can become one.
+	// The lists and the format only for blocks with text.
 	block: [
 		"bulleted",
 		"numbered",
@@ -436,6 +436,12 @@ export const DEFAULT_KEYBOARD_TOOLBAR: KeyboardToolbarItems = {
 		"moveDown",
 		"copy",
 		"delete",
+		"bold",
+		"italic",
+		"underline",
+		"strike",
+		"highlight",
+		"format",
 		"turnInto",
 		"selectAll",
 		"duplicate",
@@ -953,7 +959,7 @@ export interface FolioAPI extends AnnotateAPI, SideAPI {
 	insertBlock(type: string, props?: BlockProps): void;
 	/** Convert the current / selected blocks; toggles back to text. */
 	setBlockType(type: string, props?: BlockProps): void;
-	/** Toggle an inline mark on the current text selection. */
+	/** Toggle an inline mark on the selected text, or all text of the selected blocks. */
 	toggleMark(mark: "bold" | "italic" | "underline" | "strike" | "code"): void;
 	/**
 	 * The editor-managed selection: a text range across blocks or a block

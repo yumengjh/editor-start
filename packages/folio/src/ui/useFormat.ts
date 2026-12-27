@@ -23,6 +23,7 @@ import {
 import { owns, useEditor, useRuntime } from "./context";
 import { richControllers } from "./RichText";
 import type { Align } from "./StyleControls";
+import { blocksFormat } from "./selection/commands";
 import { getSourceEditor, onSourceSelection } from "./source/registry";
 import { sourceCommands } from "./sourceViewLoader";
 
@@ -90,7 +91,8 @@ export function useFormat() {
 		const bounds = store.selectionBounds();
 		return bounds ? (s.blocks[bounds.start]?.id ?? null) : null;
 	});
-	const crossText = useEditor((s) => s.selection?.kind === "text");
+	/** Several blocks, or whole ones: not a part of one block's text. */
+	const beyondText = useEditor((s) => s.selection !== null);
 	// The block the type / alignment controls reflect. Select only the fields
 	// shown, so typing in that block does not re-render the toolbar.
 	const targetId = firstSelected ?? activeId ?? store.lastActiveId;
@@ -142,7 +144,10 @@ export function useFormat() {
 		() => getSourceEditor(runtime.store),
 		[runtime],
 	);
+	/** What formats the selected text. */
 	const controller = useCallback(() => {
+		const whole = blocksFormat(runtime.store);
+		if (whole) return whole;
 		const rich = activeRich();
 		return rich && owns(runtime, rich) ? richControllers.get(rich) : undefined;
 	}, [runtime]);
@@ -158,9 +163,17 @@ export function useFormat() {
 				element instanceof HTMLElement && owns(runtime, element)
 					? element
 					: null;
-			const controller = active ? richControllers.get(active) : undefined;
-			const state = controller?.state();
-			const look = state && active ? getComputedStyle(active) : null;
+			const whole = blocksFormat(runtime.store);
+			const state = (
+				whole ?? (active ? richControllers.get(active) : undefined)
+			)?.state();
+			// Far from what is on screen, a selected block has no element.
+			const field = whole
+				? runtime.root.current?.querySelector(
+						`.fo-blk[data-block-id="${CSS.escape(whole.blockId)}"] [data-rich]`,
+					)
+				: active;
+			const look = state && field ? getComputedStyle(field) : null;
 			// Those that have a name need not be whole pixels.
 			const exact = runtime.extras.sizes ? 100 : 1;
 			const computedSize = look
@@ -259,17 +272,20 @@ export function useFormat() {
 		[refresh, runtime],
 	);
 
-	// A cross-block selection changes, and is formatted, without moving the
-	// native caret (it waits at the range start): refresh from the store.
+	// What the store has selected changes, and is formatted, without moving the
+	// native caret: refresh from the store.
 	useEffect(() => {
 		const off = store.subscribe((changed) => {
+			const edited = changed.has("blocks") && store.state.selection !== null;
 			if (
 				changed.has("selection") ||
 				// The style of the block may say another font or size.
 				changed.has("refreshes") ||
-				(changed.has("blocks") && store.state.selection?.kind === "text")
+				edited
 			)
 				refresh();
+			// The size it has as another kind of block shows once it is drawn.
+			if (edited) setTimeout(refresh, 0);
 		});
 		return () => {
 			off();
@@ -495,12 +511,12 @@ export function useFormat() {
 	const sourceReady = mode === "source" || mode === "split";
 	const marksEnabled =
 		!readOnly && (target === "source" ? sourceReady : richState.focused);
-	// The link field edits one block's selection: not offered across blocks.
+	// The link field edits a part of one block's text: not offered beyond that.
 	const linkEnabled =
 		!readOnly &&
 		(target === "source"
 			? sourceReady
-			: richState.focused && !richState.collapsed && !crossText);
+			: richState.focused && !richState.collapsed && !beyondText);
 	const typeEnabled = !readOnly && (target === "source" || Boolean(current));
 	const is = (type: string) => current?.type === type;
 
@@ -512,7 +528,6 @@ export function useFormat() {
 		computed,
 		focused: richState.focused,
 		collapsed: richState.collapsed,
-		crossText,
 		painter,
 		togglePainter,
 		current,

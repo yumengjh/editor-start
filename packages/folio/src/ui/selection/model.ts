@@ -271,15 +271,42 @@ export function applyRangeMarks(
 	});
 }
 
-/** Toolbar state of the range: marks every character has, style and link at the start. */
+/** The first block with a covered character. */
+export function firstCovered(
+	blocks: readonly Block[],
+	range: OrderedTextRange,
+): Block | null {
+	for (let i = range.startIndex; i <= range.endIndex; i++) {
+		if (!isTextBlock(blocks[i])) continue;
+		const [from, to] = coveredPart(blocks[i], i, range);
+		if (to > from) return blocks[i];
+	}
+	return null;
+}
+
+/**
+ * Toolbar state of the range: marks every character has, style and link at
+ * the start. Stops once nothing can change any more: the range may be all of
+ * a huge document.
+ */
 export function rangeState(blocks: readonly Block[], range: OrderedTextRange) {
-	const parts = coveredParts(blocks, range);
+	let first: { runs: Run[]; from: number; to: number } | null = null;
+	let several = false;
+	let shared: readonly ToggleMark[] = TOGGLE_KEYS;
+	for (let i = range.startIndex; i <= range.endIndex; i++) {
+		const block = blocks[i];
+		if (!isTextBlock(block)) continue;
+		const [from, to] = coveredPart(block, i, range);
+		if (to <= from) continue;
+		const runs = block.content ?? [];
+		if (first) several = true;
+		else first = { runs, from, to };
+		shared = shared.filter((key) => rangeHasMark(runs, from, to, key));
+		if (several && !shared.length) break;
+	}
 	const marks: Partial<Record<MarkKey, boolean>> = {};
 	for (const key of TOGGLE_KEYS)
-		marks[key] =
-			parts.length > 0 &&
-			parts.every(({ runs, from, to }) => rangeHasMark(runs, from, to, key));
-	const first = parts[0];
+		marks[key] = Boolean(first) && shared.includes(key);
 	const at = first
 		? (sliceRuns(first.runs, first.from, first.to)[0]?.marks ??
 			marksAt(first.runs, first.from) ??
@@ -291,8 +318,6 @@ export function rangeState(blocks: readonly Block[], range: OrderedTextRange) {
 		if (value) style[key] = value;
 	}
 	const link =
-		parts.length === 1
-			? linkAt(parts[0].runs, parts[0].from, parts[0].to)
-			: undefined;
+		first && !several ? linkAt(first.runs, first.from, first.to) : undefined;
 	return { marks, style, link, collapsed: false };
 }

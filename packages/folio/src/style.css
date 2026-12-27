@@ -881,7 +881,8 @@
 	display: flex;
 	gap: 1px;
 	opacity: 0;
-	transition: opacity 0.12s;
+	/* Not at once: the space between two blocks belongs to neither. */
+	transition: opacity 0.12s 0.08s;
 }
 /* A block without text: in the middle of it, or of what is in view of it. */
 .fo-blk-gutter[data-middle] {
@@ -899,6 +900,7 @@
 .fo-blk:hover > .fo-blk-gutter,
 .fo-blk.selected > .fo-blk-gutter {
 	opacity: 1;
+	transition-delay: 0s;
 }
 .fo-gutter-btn {
 	display: inline-flex;
@@ -921,6 +923,10 @@
 	width: 1.25rem;
 	cursor: grab;
 	touch-action: none;
+}
+/* It travels from block to block, see glideHandle(): not in the way. */
+.fo-grip > svg {
+	pointer-events: none;
 }
 body.fo-dragging-blocks,
 body.fo-dragging-blocks * {
@@ -3166,6 +3172,7 @@ button.fo-code-lang[aria-expanded="true"] {
 	cursor: pointer;
 }
 .fo-menu-item:hover,
+.fo-menu-item[aria-expanded="true"],
 .fo-menu-item.on {
 	background: var(--fo-hover);
 }

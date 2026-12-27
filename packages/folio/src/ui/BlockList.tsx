@@ -35,7 +35,9 @@ import { useReview } from "./review";
 import type { Held, RowPlace } from "./review/layer";
 import type { ReviewItem, ReviewOutcome, ReviewRows } from "./review/session";
 import type { WritingProps } from "./review/writing";
+import { toggleSelectionMark } from "./selection/commands";
 import { TextSelectionController } from "./selection/controller";
+import { markOfKey } from "./selection/keys";
 import { stickerBehind } from "./stickers";
 import { TouchSelection } from "./TouchSelection";
 import {
@@ -105,7 +107,11 @@ export function BlockList(props: Props) {
 	const [ordinals] = useState(() => new ListOrdinalCache());
 	const [dragIds, setDragIds] = useState<readonly string[]>([]);
 	const cancelDrag = useRef<(() => void) | undefined>(undefined);
-	const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null);
+	const [menu, setMenu] = useState<{
+		id: string;
+		rect: DOMRect;
+		at: number;
+	} | null>(null);
 	const menuOf = useRef<string | undefined>(undefined);
 	menuOf.current = menu?.id;
 	const overlay = useRef<HTMLDivElement>(null);
@@ -437,7 +443,7 @@ export function BlockList(props: Props) {
 				e.currentTarget as HTMLElement
 			).getBoundingClientRect();
 			cancelDrag.current?.();
-			const { shiftKey } = e;
+			const { shiftKey, clientY } = e;
 			// A second click closes it.
 			const wasOpen = menuOf.current === id;
 			cancelDrag.current = startBlockDrag({
@@ -468,7 +474,7 @@ export function BlockList(props: Props) {
 					if (text && at >= text.startIndex && at <= text.endIndex)
 						textSelection.toBlockSelection();
 					else if (!store.isSelected(id)) store.select([id]);
-					setMenu(wasOpen ? null : { id, rect: handleRect });
+					setMenu(wasOpen ? null : { id, rect: handleRect, at: clientY });
 				},
 			});
 		},
@@ -548,6 +554,12 @@ export function BlockList(props: Props) {
 		if (e.target !== root.current) return;
 		const range = store.blockRange();
 		if (!range) return;
+		const mark = markOfKey(e);
+		if (mark) {
+			e.preventDefault();
+			toggleSelectionMark(store, mark);
+			return;
+		}
 		const blocksNow = store.state.blocks;
 		const first = range.start;
 		const last = range.end;
@@ -1053,6 +1065,7 @@ export function BlockList(props: Props) {
 				<BlockMenu
 					id={menu.id}
 					rect={menu.rect}
+					at={menu.at}
 					onClose={() => setMenu(null)}
 				/>
 			) : null}

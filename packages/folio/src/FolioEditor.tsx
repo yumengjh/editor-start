@@ -96,6 +96,7 @@ import { RecordsOverlay, ReviewControls } from "./ui/review";
 import { ReviewHost } from "./ui/review/host";
 import { SlashMenu } from "./ui/SlashMenu";
 import { StickerToolbar } from "./ui/StickerToolbar";
+import { blocksFormat } from "./ui/selection/commands";
 import { isMac, shortcutGroups } from "./ui/shortcuts";
 import { Corner, SideControls } from "./ui/side";
 import { SideHost } from "./ui/side/host";
@@ -636,7 +637,8 @@ function EditorRoot({
 			insertBlock: (type, blockProps) => insertBlock(store, type, blockProps),
 			setBlockType: (type, blockProps) =>
 				setBlocksType(store, type, blockProps),
-			toggleMark: (mark) => activeController()?.toggle(mark),
+			toggleMark: (mark) =>
+				(blocksFormat(store) ?? activeController())?.toggle(mark),
 			getSelection: () => store.state.selection,
 			setSelection: (selection) => {
 				if (

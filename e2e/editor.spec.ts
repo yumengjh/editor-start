@@ -178,6 +178,99 @@ test("drag handle moves a list item with its children; menu adds a block below",
 	await expect(page.locator(".fo-blocks .fo-blk").last()).toHaveClass(/fo-blk-heading/);
 });
 
+test("what to add below opens beside the block menu, which stays", async ({ page }) => {
+	await newDoc(page);
+	await page.keyboard.type("one");
+	const block = page.locator(".fo-blocks .fo-blk").last();
+	await block.hover();
+	await block.locator(".fo-grip").click();
+	const add = page.locator(".fo-add-menu:not([data-leaving])");
+	const main = page.locator(".fo-block-menu:not(.fo-add-menu, [data-leaving])");
+	const row = main.getByRole("menuitem", { name: "在下方添加" });
+	const place = async (menu: typeof main) => {
+		await menu.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+		const box = await menu.boundingBox();
+		if (!box) throw new Error("not open");
+		return box;
+	};
+	// Resting on the row is enough; another row closes it again.
+	await row.hover();
+	await expect(add).toBeVisible();
+	await expect(row).toHaveAttribute("aria-expanded", "true");
+	const [left, right] = [await place(main), await place(add)];
+	expect(right.x).toBeGreaterThanOrEqual(left.x + left.width);
+	expect(right.x).toBeLessThan(left.x + left.width + 12);
+	expect(right.y + right.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+	await main.getByRole("menuitem", { name: "删除" }).hover();
+	await expect(add).toHaveCount(0);
+	await expect(main).toBeVisible();
+
+	// A kind of something is asked for in the same place.
+	await row.click();
+	await add.getByRole("menuitem", { name: "提示框" }).click();
+	await expect(main).toBeVisible();
+	await add.getByRole("menuitem", { name: "警告" }).click();
+	await expect(page.locator(".fo-block-menu:not([data-leaving])")).toHaveCount(0);
+	await expect(page.locator(".fo-blocks .fo-blk").last()).toHaveClass(/fo-blk-callout/);
+	await page.keyboard.type("careful");
+	await expect(page.locator(".fo-blocks .fo-blk").last()).toContainText("careful");
+
+	// The first row of either is as high as the pointer, also low on the screen:
+	// there they are only as far up as it takes to fit.
+	const middle = async (of: typeof main) => {
+		const box = await of.boundingBox();
+		return box ? box.y + box.height / 2 : Number.NaN;
+	};
+	const height = page.viewportSize()!.height;
+	for (const down of [0, height - 260]) {
+		await page.evaluate((px) => {
+			(document.querySelector(".fo-blocks") as HTMLElement).style.paddingTop = `${px}px`;
+		}, down);
+		await block.hover();
+		const pressed = await middle(block.locator(".fo-grip"));
+		await block.locator(".fo-grip").click();
+		await place(main);
+		const at = await middle(row);
+		await row.click();
+		const box = await place(add);
+		const first = await middle(add.getByRole("menuitem").first());
+		const low = (menu: { y: number; height: number }) => height - 8 - menu.y - menu.height;
+		for (const [there, wanted, menu] of [
+			[at, pressed, await place(main)],
+			[first, at, box],
+		] as const) {
+			expect(low(menu)).toBeGreaterThanOrEqual(-1);
+			if (Math.abs(there - wanted) > 2) expect(low(menu)).toBeLessThan(2);
+		}
+		if (!down) expect(Math.abs(first - at)).toBeLessThanOrEqual(2);
+		// Its kinds come to where it was picked.
+		const kind = add.getByRole("menuitem", { name: "提示框" });
+		await kind.scrollIntoViewIfNeeded();
+		const picked = await middle(kind);
+		await kind.click();
+		const kinds = await place(add);
+		const nearest = await middle(add.getByRole("menuitem").first());
+		if (Math.abs(nearest - picked) > 2) expect(low(kinds)).toBeLessThan(2);
+		await page.keyboard.press("Escape");
+		await expect(main).toHaveCount(0);
+	}
+	await page.evaluate(() => {
+		(document.querySelector(".fo-blocks") as HTMLElement).style.paddingTop = "";
+	});
+
+	// Without room on the right it is on the left; a press elsewhere closes both.
+	await page.evaluate(() => {
+		(document.querySelector(".fo-blocks") as HTMLElement).style.marginLeft = `${innerWidth - 560}px`;
+	});
+	await block.hover();
+	await block.locator(".fo-grip").click();
+	await row.click();
+	const [near, beside] = [await place(main), await place(add)];
+	expect(beside.x + beside.width).toBeLessThanOrEqual(near.x);
+	await page.mouse.click(5, page.viewportSize()!.height / 2);
+	await expect(page.locator(".fo-block-menu:not([data-leaving])")).toHaveCount(0);
+});
+
 test("table size grid grows past its initial 10 × 8", async ({ page }) => {
 	await newDoc(page);
 	await page.getByRole("button", { name: "表格", exact: true }).click();

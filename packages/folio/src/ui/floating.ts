@@ -16,6 +16,14 @@ export interface Anchor {
 	width?: number;
 	/** The button it opens from: what a skin may let it grow out of. */
 	button?: Pick<DOMRect, "left" | "top" | "width" | "height">;
+	/**
+	 * Where its right side goes when there is no room to the right of `left`.
+	 * Without room on either side it goes under the button, over the menu that
+	 * the button is in.
+	 */
+	before?: number;
+	/** How far down the pointer is: the first thing to pick in it goes there. */
+	at?: number;
 	/** Of what is in it: with another one it is placed anew. */
 	key?: string;
 }
@@ -73,11 +81,15 @@ export function useFloating(
 		// the caret and scrolls, so what is being typed stays in view.
 		if (el.classList.contains("fo-menu"))
 			el.style.maxHeight =
-				dockTop === null
+				dockTop === null || beside
 					? ""
 					: `min(22rem, ${Math.max(120, vh - 8 - anchor.bottom - offset, anchor.top - offset - from - 8)}px)`;
+		/** Lower than its style sheet has it, where the screen is. */
+		const fit = (room: number) => {
+			if (el.offsetHeight > room) el.style.maxHeight = `${room}px`;
+		};
+		if (beside) fit(vh - from - 16);
 		const w = el.offsetWidth;
-		const h = el.offsetHeight;
 		const vw = window.innerWidth;
 		const { button } = anchor;
 		const skin = getComputedStyle(el);
@@ -91,13 +103,33 @@ export function useFloating(
 			: align === "center"
 				? anchor.left + (anchor.width ?? 0) / 2 - w / 2
 				: anchor.left;
+		let start = anchor.bottom;
+		let { at } = anchor;
+		if (anchor.before !== undefined && left + w > vw - 8) {
+			if (anchor.before - w >= 8) left = anchor.before - w;
+			else if (button) {
+				left = button.left + 12;
+				start = button.top + button.height + 4;
+				at = undefined;
+				// Too little below the button: as high as it takes, over it.
+				if (vh - 8 - start >= 160) fit(vh - 8 - start);
+			}
+		}
+		const h = el.offsetHeight;
 		left = Math.max(8, Math.min(left, vw - w - 8));
 		let top: number;
-		const below = anchor.bottom + gap;
+		const below = start + gap;
 		const above = anchor.top - gap - h;
 		if (placement === "below")
 			top = below + h > vh - 8 && above >= from + 8 ? above : below;
 		else top = above < 8 ? below : above;
+		const first =
+			at === undefined
+				? null
+				: el.querySelector<HTMLElement>('[role="menuitem"]');
+		if (at !== undefined && first)
+			top = at - el.clientTop - first.offsetTop - first.offsetHeight / 2;
+		// No further from there than it takes to be on the screen.
 		top = Math.max(from + 8, Math.min(top, vh - h - 8));
 		const x = button
 			? button.left + button.width / 2

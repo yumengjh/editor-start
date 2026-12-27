@@ -7,6 +7,7 @@ import type { OrderedTextRange, TextPoint } from "../../store/selection";
 import {
 	applyRangeMarks,
 	deleteTextRange,
+	firstCovered,
 	holderOf,
 	rangeState,
 	rangeText,
@@ -131,5 +132,22 @@ describe("marks over a range", () => {
 		expect(next?.[1]).toBe(blocks[1]);
 		expect(serializeMarkdown(next ?? [])).toBe("ab cd\n\n---\n\nef gh\n");
 		expect(applyRangeMarks(next ?? [], r, null)).toBeNull();
+	});
+});
+
+describe("rangeState", () => {
+	it("tells what all of the text has, past blocks without any", () => {
+		const blocks = doc("**ab**\n\n---\n\n***cd***\n\n**e**f\n");
+		const over = (to: number, end: number) =>
+			rangeState(blocks, range(blocks, [0, 0], [to, end])).marks;
+		expect(over(2, 2)).toMatchObject({ bold: true, italic: false });
+		expect(over(3, 1)).toMatchObject({ bold: true });
+		expect(over(3, 2)).toMatchObject({ bold: false });
+	});
+
+	it("finds no text in a divider", () => {
+		const blocks = doc("---\n\nab\n");
+		expect(firstCovered(blocks, range(blocks, [0, 0], [0, 0]))).toBeNull();
+		expect(firstCovered(blocks, range(blocks, [0, 0], [1, 2]))).toBe(blocks[1]);
 	});
 });

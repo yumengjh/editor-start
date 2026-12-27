@@ -38,3 +38,59 @@ export function placeHandle(blk: HTMLElement) {
 		? `${(line.top + line.bottom) / 2 - blk.getBoundingClientRect().top - gutter.offsetHeight / 2}px`
 		: "";
 }
+
+const GLIDE = "fo-handle-glide";
+const GLIDE_MS = 200;
+const GLIDE_EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
+/** The handle that was shown last in each list. */
+const shown = new WeakMap<Element, HTMLElement>();
+
+/**
+ * The pointer is on another block: its handle comes from where the last one
+ * is, as if there were one for all. Only the icon travels. The button is in
+ * its place at once, to be pressed and to tell which block the pointer is on.
+ */
+export function glideHandle(blk: HTMLElement) {
+	const gutter = blk.querySelector<HTMLElement>(":scope > .fo-blk-gutter");
+	const list = blk.closest(".fo-blocks");
+	const view = blk.ownerDocument.defaultView;
+	if (!gutter || !list || !view) return;
+	const last = shown.get(list);
+	shown.set(list, gutter);
+	// It may have been hidden a moment ago, for the one the pointer comes from.
+	for (const each of gutter.getAnimations())
+		if (each.id === GLIDE) each.cancel();
+	if (
+		!last?.isConnected ||
+		last === gutter ||
+		// Those of selected blocks stay where they are.
+		blk.matches(".selected") ||
+		last.parentElement?.matches(".selected") ||
+		blk.ownerDocument.body.matches(".fo-dragging-blocks") ||
+		view.matchMedia("(prefers-reduced-motion: reduce)").matches
+	)
+		return;
+	const opacity = Number(view.getComputedStyle(last).opacity);
+	const icon = gutter.querySelector(".fo-grip > svg");
+	const from = last.querySelector(".fo-grip > svg")?.getBoundingClientRect();
+	const to = icon?.getBoundingClientRect();
+	// Faded out since, or not shown on this device.
+	if (!opacity || !icon || !from?.width || !to?.width) return;
+	const options = { id: GLIDE, duration: GLIDE_MS, easing: GLIDE_EASING };
+	icon.animate(
+		[
+			{
+				transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)`,
+			},
+			{ transform: "none" },
+		],
+		options,
+	);
+	gutter.animate([{ opacity }, { opacity: 1 }], options);
+	// What is behind it under the pointer waits for it to arrive.
+	icon.parentElement?.animate(
+		[{ backgroundColor: "transparent" }, {}],
+		options,
+	);
+	last.animate([{ opacity: 0 }, { opacity: 0 }], options);
+}

@@ -2,6 +2,7 @@
  * Key classification for a cross-block selection (docs/design/ime-spike.md,
  * recommendations 1 and 9).
  */
+import type { ToggleMark } from "../../model/types";
 
 /**
  * Keys an IME may report as keyCode 229 / "Process" without ever starting a
@@ -10,6 +11,23 @@
  */
 const NO_TEXT_CODE =
 	/^(Shift|Control|Alt|Meta|OS|CapsLock|Escape|Tab|Arrow|Home$|End$|Page|F\d+$|Lang\d)/;
+
+const MARK_KEYS: Record<string, ToggleMark> = {
+	b: "bold",
+	i: "italic",
+	u: "underline",
+	e: "code",
+};
+
+/** The mark that a format shortcut toggles. */
+export function markOfKey(
+	e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">,
+): ToggleMark | undefined {
+	if (!(e.metaKey || e.ctrlKey) || e.altKey) return undefined;
+	const key = e.key.toLowerCase();
+	if (e.shiftKey) return key === "x" || key === "s" ? "strike" : undefined;
+	return MARK_KEYS[key];
+}
 
 /** True for Cmd/Ctrl shortcuts; Ctrl+Alt is AltGr on Windows and types text. */
 export function isShortcut(e: KeyboardEvent) {

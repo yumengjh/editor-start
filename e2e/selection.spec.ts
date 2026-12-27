@@ -739,6 +739,73 @@ test.describe("commands over a cross-block selection", () => {
 	});
 });
 
+test.describe("formatting whole selected blocks", () => {
+	const markdown = (page: Page) =>
+		page.evaluate(() => window.__folioBench!.editor.getMarkdown());
+	const tool = (page: Page, name: RegExp) =>
+		page.locator(".fo-format-toolbar").getByRole("button", { name });
+
+	test("the toolbar formats all of their text, one undo each, and they stay selected", async ({
+		page,
+	}) => {
+		await open(page);
+		await select(page, at("b1", 4), at("b3", 3));
+		await page.keyboard.press("Escape");
+		await expect(page.locator(".fo-blk.selected")).toHaveCount(3);
+		const rest = "klmnopqrst\n\nKLMNOPQRST\n";
+		for (const [name, open, close] of [
+			[/粗体/, "**", "**"],
+			[/斜体/, "*", "*"],
+			[/下划线/, "<u>", "</u>"],
+			[/删除线/, "~~", "~~"],
+		] as const) {
+			await expect(tool(page, name)).toBeEnabled();
+			await tool(page, name).click();
+			const marked = [0, 1, 2].map((i) => `${open}${TEXTS[i]}${close}\n\n`);
+			await expect.poll(() => markdown(page)).toBe(marked.join("") + rest);
+			await expect(tool(page, name)).toHaveAttribute("aria-pressed", "true");
+			await expect(page.locator(".fo-blk.selected")).toHaveCount(3);
+			await undo(page);
+			await expect.poll(() => markdown(page)).toBe(`${TEXTS.join("\n\n")}\n`);
+			await expect(tool(page, name)).toHaveAttribute("aria-pressed", "false");
+		}
+		// A link is of a part of one text.
+		await expect(tool(page, /链接/)).toBeDisabled();
+	});
+
+	test("the shortcuts too, for one block; a second time takes it off", async ({
+		page,
+	}) => {
+		await open(page);
+		await rich(page, "b2").click();
+		await page.keyboard.press("Escape");
+		await expect(page.locator(".fo-blk.selected")).toHaveCount(1);
+		await page.keyboard.press("ControlOrMeta+b");
+		await expect.poll(() => markdown(page)).toContain("\n\n**abcdefghij**\n\n");
+		await page.keyboard.press("ControlOrMeta+b");
+		await page.keyboard.press("ControlOrMeta+Shift+x");
+		await expect.poll(() => markdown(page)).toContain("\n\n~~abcdefghij~~\n\n");
+	});
+
+	test("without text among them there is nothing to format", async ({ page }) => {
+		await open(page);
+		await page.evaluate(() => {
+			const { editor } = window.__folioBench!;
+			editor.setMarkdown("一\n\n---\n\n二\n");
+			const [, line] = editor.getBlocks();
+			editor.setSelection({ kind: "blocks", anchor: line.id, focus: line.id });
+		});
+		await expect(tool(page, /粗体/)).toBeDisabled();
+		await page.evaluate(() => {
+			const { editor } = window.__folioBench!;
+			const [first, , last] = editor.getBlocks();
+			editor.setSelection({ kind: "blocks", anchor: first.id, focus: last.id });
+		});
+		await tool(page, /粗体/).click();
+		await expect.poll(() => markdown(page)).toBe("**一**\n\n---\n\n**二**\n");
+	});
+});
+
 test.describe("IME over a cross-block selection", () => {
 	test("keydown(229) deletes before the composition starts; deletion and commit are one undo step", async ({
 		page,

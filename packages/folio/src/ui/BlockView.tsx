@@ -19,7 +19,7 @@ import {
 	useStore,
 } from "./context";
 import { useLooks } from "./domView";
-import { hasSizes, placeHandle } from "./handle";
+import { glideHandle, hasSizes, placeHandle } from "./handle";
 import { Icons } from "./icons";
 import { Coming } from "./review/Frame";
 
@@ -188,7 +188,12 @@ function BlockViewImpl({
 			data-floats={floats(block) ? "" : undefined}
 			style={style}
 			onPointerEnter={
-				handle && text ? (e) => placeHandle(e.currentTarget) : undefined
+				handle
+					? (e) => {
+							if (text) placeHandle(e.currentTarget);
+							glideHandle(e.currentTarget);
+						}
+					: undefined
 			}
 		>
 			{handle && (

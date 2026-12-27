@@ -58,6 +58,7 @@ import {
 	setSelectionMark,
 	toggleSelectionMark,
 } from "./selection/commands";
+import { markOfKey } from "./selection/keys";
 
 export interface RichApi {
 	el: HTMLDivElement;
@@ -840,25 +841,10 @@ function RichTextImpl(props: RichTextProps) {
 		const mod = e.metaKey || e.ctrlKey;
 		const key = e.key.toLowerCase();
 		if (mod && !e.altKey) {
-			if (key === "b" && !e.shiftKey) {
+			const mark = markOfKey(e);
+			if (mark) {
 				e.preventDefault();
-				return toggle("bold");
-			}
-			if (key === "i" && !e.shiftKey) {
-				e.preventDefault();
-				return toggle("italic");
-			}
-			if (key === "e" && !e.shiftKey) {
-				e.preventDefault();
-				return toggle("code");
-			}
-			if (key === "u" && !e.shiftKey) {
-				e.preventDefault();
-				return toggle("underline");
-			}
-			if ((key === "x" || key === "s") && e.shiftKey) {
-				e.preventDefault();
-				return toggle("strike");
+				return toggle(mark);
 			}
 			if (key === "k" && !e.shiftKey) {
 				e.preventDefault();

@@ -1095,7 +1095,7 @@
 	transition: background-color 0.12s;
 }
 :is(.folio, .folio-layer)[data-skin="float-glass"]
-	.fo-menu-item:is(:hover, .on, :focus-visible) {
+	.fo-menu-item:is(:hover, .on, :focus-visible, [aria-expanded="true"]) {
 	background: var(--ui-fill);
 }
 :is(.folio, .folio-layer)[data-skin="float-glass"] .fo-menu-item:active {
