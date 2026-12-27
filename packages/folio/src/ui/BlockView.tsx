@@ -209,7 +209,7 @@ function BlockViewImpl({
 						title={t("gutter.drag")}
 						onPointerDown={(e) => onHandleDown(e, block.id)}
 					>
-						<Icons.Grip size={16} />
+						<Icons.Grip size={20} />
 					</button>
 				</div>
 			)}

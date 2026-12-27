@@ -2337,14 +2337,12 @@
 .folio[data-skin="float-glass"] .fo-gutter-btn {
 	border-radius: 8px;
 	color: var(--ui-soft);
-	opacity: 0.8;
 	transition: background-color 0.18s;
 }
 .folio[data-skin="float-glass"]
 	.fo-gutter-btn:is(:hover, [aria-expanded="true"]) {
 	background: var(--ui-fill);
 	color: var(--ui-ink);
-	opacity: 1;
 }
 .folio[data-skin="float-glass"] .fo-blk.selected::after,
 .folio[data-skin="float-glass"] .fo-blk[data-text-selected]::after {
@@ -2402,11 +2400,20 @@
 	border-top-color: var(--ui-line);
 }
 .folio[data-skin="float-glass"]
-	:is(.fo-image-frame img, .fo-image-failed, .fo-sticker-picture[data-empty]) {
+	:is(
+		.fo-image-frame img,
+		.fo-image-frame[data-missing],
+		.fo-image-failed,
+		.fo-sticker-picture[data-empty]
+	) {
 	border-radius: 14px;
 }
 .folio[data-skin="float-glass"]
-	:is(.fo-image-failed, .fo-sticker-picture[data-empty]) {
+	:is(
+		.fo-image-frame[data-missing],
+		.fo-image-failed,
+		.fo-sticker-picture[data-empty]
+	) {
 	background: var(--fg-card);
 	color: var(--ui-soft);
 }

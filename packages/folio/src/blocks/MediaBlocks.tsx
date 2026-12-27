@@ -3,10 +3,12 @@ import {
 	type ReactNode,
 	useEffect,
 	useLayoutEffect,
+	useMemo,
 	useRef,
 	useState,
 	useSyncExternalStore,
 } from "react";
+import { lastPicture, rememberPicture } from "../dom/pictureSizes";
 import {
 	type AttachmentProps,
 	formatBytes,
@@ -200,6 +202,10 @@ function ImageImpl({ block, readOnly }: BlockViewProps<ImageProps>) {
 	const src = upload?.preview ?? safeImageSrc(block.props.src);
 	const [failedSrc, setFailedSrc] = useState<string | null>(null);
 	const failed = failedSrc === src;
+	const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+	/** Its room is kept until it is there: what is below it does not move. */
+	const last = useMemo(() => (src ? lastPicture(src) : undefined), [src]);
+	const room = failed || loadedSrc === src ? undefined : last;
 	const figure = useRef<HTMLElement>(null);
 	useSelectOnFocus(id);
 
@@ -268,7 +274,16 @@ function ImageImpl({ block, readOnly }: BlockViewProps<ImageProps>) {
 			src={src}
 			alt={alt}
 			draggable={false}
-			onError={() => setFailedSrc(src)}
+			width={room === "failed" ? undefined : room?.width}
+			height={room === "failed" ? undefined : room?.height}
+			onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) => {
+				setLoadedSrc(src);
+				rememberPicture(src, { width: naturalWidth, height: naturalHeight });
+			}}
+			onError={() => {
+				setFailedSrc(src);
+				rememberPicture(src, "failed");
+			}}
 			onClick={() => {
 				if (opens.current) view();
 				opens.current = false;
@@ -290,6 +305,7 @@ function ImageImpl({ block, readOnly }: BlockViewProps<ImageProps>) {
 			>
 				<div
 					className="fo-image-frame"
+					data-missing={room === "failed" ? "" : undefined}
 					data-select-on-click=""
 					onPointerDown={(e) => {
 						opens.current = !readOnly && alone && e.pointerType === "touch";

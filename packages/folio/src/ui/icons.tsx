@@ -294,8 +294,8 @@ export const Icons = {
 	Grip: make(
 		[6, 12, 18].map((y) => (
 			<g key={y}>
-				<circle cx="9" cy={y} r="1.1" fill="currentColor" stroke="none" />
-				<circle cx="15" cy={y} r="1.1" fill="currentColor" stroke="none" />
+				<circle cx="9" cy={y} r="1.5" fill="currentColor" stroke="none" />
+				<circle cx="15" cy={y} r="1.5" fill="currentColor" stroke="none" />
 			</g>
 		)),
 		"Grip",

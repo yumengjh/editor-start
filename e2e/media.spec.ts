@@ -540,3 +540,72 @@ test("sizes and places are in the toolbar; the same size again is its own", asyn
 	await bar.getByRole("button", { name: "返回" }).click();
 	await expect(bar.getByRole("button", { name: "查看大图" })).toBeVisible();
 });
+
+test("opened again, the text below pictures does not move while they load", async ({
+	page,
+}) => {
+	// The same for both visits: every height that the last line was at.
+	await page.addInitScript(() => {
+		const tops: number[] = [];
+		Object.assign(window, { tops });
+		const look = () => {
+			requestAnimationFrame(look);
+			const last = document.querySelector(".fo-blocks > .fo-blk:last-child");
+			const top = last && Math.round(last.getBoundingClientRect().top);
+			if (top && tops[tops.length - 1] !== top) tops.push(top);
+		};
+		look();
+	});
+	// Its own size, a part of the width, wider than the page, none at all, and
+	// an address that another page has made: it fails for ever.
+	const text =
+		'![](/a.svg)\n\n<img src="/b.svg" alt="" width="50%">\n\n![](/wide.svg)\n\n![gone](/gone.png)\n\n![ended](blob:http://folio.test/3b0f4d3c-7f5e-4f0e-9d0e-2f8a5b0c1d2e)\n\nlast';
+	const visit = async () => {
+		await open(page, JSON.stringify({ defaultValue: text }));
+		await expect(page.locator(".fo-image-failed")).toHaveCount(2);
+		await expect
+			.poll(() =>
+				page
+					.locator(".fo-image-frame img")
+					.evaluateAll((all) =>
+						all.map((img) => (img as HTMLImageElement).naturalWidth),
+					),
+			)
+			.toEqual([600, 600, 2000]);
+		await page.waitForTimeout(400);
+		return run(page, (w) => w.tops as number[]);
+	};
+	await page.route(/\.test\/(\w+\.svg|gone\.png)$/, async (route) => {
+		await new Promise((done) => setTimeout(done, 300));
+		const url = route.request().url();
+		if (url.endsWith(".png")) return route.fulfill({ status: 404, body: "" });
+		const [width, height] = url.includes("wide") ? [2000, 500] : [600, 300];
+		return route.fulfill({
+			contentType: "image/svg+xml",
+			headers: { "cache-control": "no-store" },
+			body: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="#48f"/></svg>`,
+		});
+	});
+	// open() has a route of its own, and the last one that is added comes first.
+	const slow = page.route.bind(page);
+	page.route = async (url, handler, options) =>
+		slow(
+			url,
+			(route, request) =>
+				/\.(svg|png)$/.test(request.url())
+					? route.fallback()
+					: handler(route, request),
+			options,
+		);
+	const first = await visit();
+	expect(first.length).toBeGreaterThan(1);
+	const again = await visit();
+	expect(again).toEqual([first[first.length - 1]]);
+
+	// Only the sizes are kept, by a short name and not by the address.
+	const kept = await page.evaluate(
+		() => localStorage.getItem("folio:pictures") ?? "",
+	);
+	expect(JSON.parse(kept)).toHaveLength(5);
+	expect(kept).not.toContain("svg");
+});
