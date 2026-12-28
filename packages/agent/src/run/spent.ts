@@ -2,6 +2,7 @@
  * What was used of each model, day by day, over all documents. Only numbers
  * and names of models: nothing of what was said.
  */
+import type { EditorStorage } from "@yumg/yueditor/storage";
 import { addUsage } from "./prices";
 import type { Settings } from "./settings";
 import type { Connection, Usage } from "./types";
@@ -47,15 +48,12 @@ export function daysBefore(day: string, count: number): string {
 }
 
 /** Each device counts for itself: of two that count in one place, one is lost. */
-function deviceId(): string {
+function deviceId(device?: EditorStorage["device"]): string {
+	const known = device?.get(DEVICE);
+	if (typeof known === "string" && /^[a-z0-9]{10}$/.test(known)) return known;
+	// Where it cannot be kept it is one for as long as the page is open.
 	const made = Math.random().toString(36).slice(2, 12).padEnd(10, "0");
-	try {
-		const known = localStorage.getItem(DEVICE);
-		if (known && /^[a-z0-9]{10}$/.test(known)) return known;
-		localStorage.setItem(DEVICE, made);
-	} catch {
-		// Then it is one for as long as the page is open.
-	}
+	device?.set(DEVICE, made);
 	return made;
 }
 
@@ -77,8 +75,12 @@ function shortOf(text: string): string {
 }
 
 /** `today`: the day where the user is. */
-export function createSpent(settings: Settings, today: () => string) {
-	const device = deviceId();
+export function createSpent(
+	settings: Settings,
+	today: () => string,
+	store?: EditorStorage["device"],
+) {
+	const device = deviceId(store);
 	/** Not kept yet, by the id it will have. */
 	const pending = new Map<string, Spent>();
 	const writing = new Set<string>();

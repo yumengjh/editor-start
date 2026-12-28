@@ -656,6 +656,11 @@ export const en = {
 		width: "Width",
 		height: "Height",
 	},
+	transfer: {
+		text: "Text of documents",
+		versions: "Version history",
+		settings: "Editor settings",
+	},
 	lazy: {
 		loading: "Loading {{part}}…",
 		slow: "Still loading {{part}}. The connection seems slow.",

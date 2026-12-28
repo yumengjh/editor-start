@@ -2,6 +2,7 @@
 import "../run/polyfill";
 
 export { browserKeys } from "../run/connect";
+export { storedKeys, storedSettings } from "../run/kept";
 export { createTalk } from "../run/talk";
 export { drawChat, drawChatHeader } from ".";
 export { drawAtMark, sayAt, suggestIn } from "./card";

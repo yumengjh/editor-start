@@ -4,15 +4,18 @@ import {
 	type Mark,
 	type Run,
 } from "../../packages/agent/src/index";
+import { storedMarks, storedRuns } from "../../packages/agent/src/kept";
+import { browserStorage } from "../../packages/folio/src/storage";
 import type { Locale } from "../i18n/routing";
 
-/** What is kept in this browser, beside the document (`storageKey`). */
+/** Which document it is: the `storageKey` of the editor. */
 const DOC = "folio";
-const MARKS = "folio-marks";
-const RUNS = "folio-talks";
-const KEYS = "folio-connections";
-/** So much of what was said is kept. */
-const LAST = 30;
+/** Where all of it was before the editor had a storage. */
+const OLD = {
+	marks: "folio-marks",
+	talks: "folio-talks",
+	keys: "folio-connections",
+};
 
 /** How much is shown beside the text: a choice of this browser. */
 export type Shown = "all" | "current";
@@ -44,7 +47,7 @@ function keep(name: string, value: string) {
 	}
 }
 
-function load<T>(name: string): T[] {
+function old<T>(name: string): T[] {
 	try {
 		const found = JSON.parse(localStorage.getItem(name) ?? "[]");
 		return Array.isArray(found) ? found : [];
@@ -52,11 +55,15 @@ function load<T>(name: string): T[] {
 		return [];
 	}
 }
-function save(name: string, all: unknown[]) {
+/** Once, and taken away there only when it is here. */
+async function move<T>(name: string, put: (all: T[]) => unknown) {
+	const all = old<T>(name);
+	if (!all.length) return;
 	try {
-		localStorage.setItem(name, JSON.stringify(all));
-	} catch {
-		// Without room, or not allowed: it stays until the page is closed.
+		await put(all);
+		localStorage.removeItem(name);
+	} catch (error) {
+		console.error("[demo]", error);
 	}
 }
 
@@ -65,16 +72,20 @@ function save(name: string, all: unknown[]) {
  * model that answers on this page: nothing costs anything or is sent.
  */
 export function demoAgent(locale: Locale) {
+	const storage = browserStorage();
+	const marks = storedMarks(storage);
+	const runs = storedRuns(storage);
 	let store: Promise<KeyStore> | undefined;
 	/** Only once the conversation is wanted. */
 	const keys = async (): Promise<KeyStore> => {
-		const [{ browserKeys }, { PRETEND, PRETEND_EN, pretend }] =
+		const [{ browserKeys }, { storedKeys }, { PRETEND, PRETEND_EN, pretend }] =
 			await Promise.all([
 				import("../../packages/agent/src/run/connect"),
+				import("../../packages/agent/src/run/kept"),
 				import("./trial/pretend"),
 			]);
 		pretend();
-		const own = browserKeys(KEYS);
+		const own = storedKeys(storage, browserKeys(OLD.keys));
 		const first = locale === "en" ? PRETEND_EN : PRETEND;
 		return {
 			read: async () => [
@@ -82,6 +93,7 @@ export function demoAgent(locale: Locale) {
 				...(await own.read()).filter(({ id }) => id !== first.id),
 			],
 			write: (all) => own.write(all.filter(({ id }) => id !== first.id)),
+			subscribe: own.subscribe,
 		};
 	};
 	const opened = () => {
@@ -89,37 +101,40 @@ export function demoAgent(locale: Locale) {
 		return store;
 	};
 	return createAgent({
-		doc: DOC,
 		lines: readShown("lines", "current"),
 		store: {
-			load: () => load<Mark>(MARKS),
-			put(_, marks) {
-				const ids = new Set(marks.map(({ id }) => id));
-				save(MARKS, [
-					...load<Mark>(MARKS).filter(({ id }) => !ids.has(id)),
-					...marks,
-				]);
-			},
-			remove(_, ids) {
-				save(
-					MARKS,
-					load<Mark>(MARKS).filter(({ id }) => !ids.includes(id)),
-				);
+			...marks,
+			async load(doc) {
+				if (doc === DOC)
+					await move<Mark>(OLD.marks, (all) => marks.put(doc, all));
+				return marks.load(doc);
 			},
 		},
 		chat: {
 			keys: {
 				read: async () => (await opened()).read(),
 				write: async (all) => (await opened()).write(all),
+				subscribe(listener) {
+					let stop: (() => void) | undefined;
+					let over = false;
+					void opened().then((all) => {
+						if (!over) stop = all.subscribe?.(listener);
+					});
+					return () => {
+						over = true;
+						stop?.();
+					};
+				},
 			},
 			runs: {
-				load: () => load<Run>(RUNS),
-				put: (_, run) => save(RUNS, [...load<Run>(RUNS), run].slice(-LAST)),
-				remove: (_, ids) =>
-					save(
-						RUNS,
-						load<Run>(RUNS).filter(({ id }) => !ids.includes(id)),
-					),
+				...runs,
+				async load(doc) {
+					if (doc === DOC)
+						await move<Run>(OLD.talks, (all) =>
+							Promise.all(all.map((run) => runs.put(doc, run))),
+						);
+					return runs.load(doc);
+				},
 			},
 		},
 	});

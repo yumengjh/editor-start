@@ -5,7 +5,7 @@ export default defineConfig({
 	resolve: {
 		alias: {
 			...Object.fromEntries(
-				["core", "edit", "review", "versions"].map((name) => [
+				["core", "edit", "review", "storage", "transfer", "versions"].map((name) => [
 					`@yumg/yueditor/${name}`,
 					fileURLToPath(
 						new URL(`./packages/folio/src/${name}.ts`, import.meta.url),

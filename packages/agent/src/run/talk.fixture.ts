@@ -9,8 +9,9 @@ import { messages } from "../locale";
 import { partsOf } from "../places";
 import type { DocBlock, Mark } from "../types";
 import type { Job } from "./host";
+import type { RunStore } from "./talk";
 import { createTalk } from "./talk";
-import type { Connection } from "./types";
+import type { Connection, KeyStore } from "./types";
 
 const textOf = (block?: DocBlock) =>
 	(block?.content ?? []).map(({ text }) => text).join("");
@@ -35,7 +36,17 @@ export const connection: Connection = {
 
 export function createEditorCore(
 	model: (job: Job) => Promise<void>,
-	{ connected = true, marked = [] as string[] } = {},
+	{
+		connected = true,
+		marked = [],
+		keys,
+		runs,
+	}: {
+		connected?: boolean;
+		marked?: string[];
+		keys?: KeyStore;
+		runs?: RunStore;
+	} = {},
 ) {
 	let blocks: DocBlock[] = [
 		["a", "The first one."],
@@ -86,7 +97,11 @@ export function createEditorCore(
 	const host = createTalk({
 		editor,
 		doc: "",
-		keys: { read: () => (connected ? [connection] : []), write() {} },
+		keys: keys ?? {
+			read: () => (connected ? [connection] : []),
+			write() {},
+		},
+		runs,
 		marks: {
 			all: () => marks,
 			add: () => null,

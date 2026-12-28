@@ -8,6 +8,7 @@ import {
 	useState,
 } from "react";
 import type { EmojiGroup, StickerItem, StickerOptions } from "../../options";
+import { device } from "../../storage/device";
 import { useRuntime } from "../context";
 import { keepFocus } from "../Dropdown";
 import { type Anchor, Leaving, useDismiss, useFloating } from "../floating";
@@ -22,23 +23,15 @@ const STICKER_COLUMNS = 4;
 const PICTURE = /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u;
 
 function readRecent(): string[] {
-	try {
-		const saved: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
-		return Array.isArray(saved)
-			? saved.filter((e) => typeof e === "string").slice(0, RECENT_MAX)
-			: [];
-	} catch {
-		return [];
-	}
+	const saved = device.get(RECENT_KEY);
+	return Array.isArray(saved)
+		? saved.filter((e) => typeof e === "string").slice(0, RECENT_MAX)
+		: [];
 }
 
 function saveRecent(emoji: string) {
-	try {
-		const next = [emoji, ...readRecent().filter((e) => e !== emoji)];
-		localStorage.setItem(RECENT_KEY, JSON.stringify(next.slice(0, RECENT_MAX)));
-	} catch {
-		// Storage is off or full: nothing to remember.
-	}
+	const next = [emoji, ...readRecent().filter((e) => e !== emoji)];
+	device.set(RECENT_KEY, next.slice(0, RECENT_MAX));
 }
 
 /** The part used last, for the next time the panel opens. */

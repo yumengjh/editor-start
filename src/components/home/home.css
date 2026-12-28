@@ -51,6 +51,11 @@
 	right: 16px;
 	left: 16px;
 }
+/* Its colours come with the other look. */
+html:not([data-skin="float-glass"]) .app-page .ui-toast {
+	background: rgb(44 44 46 / 0.92);
+	color: #fff;
+}
 /* The row back says it already. */
 .home-menu .fo-panel-title {
 	display: none;
@@ -88,5 +93,99 @@
 	}
 	.home-menu .fo-segmented button {
 		height: 40px;
+	}
+}
+/* What is kept here, into a file and back. */
+.home-data {
+	padding: 2px 6px 6px;
+	font-size: 0.875rem;
+}
+.folio .home-menu .home-data .fo-toggle-row,
+.folio-layer .home-menu .home-data .fo-toggle-row {
+	padding: 5px 6px;
+	font-size: 0.875rem;
+}
+.home-data small {
+	color: var(--fo-text-3);
+	font-size: 0.75rem;
+}
+.home-data :is(p, output) {
+	display: block;
+	margin: 8px 6px;
+	color: var(--fo-text-2);
+	font-size: 0.8125rem;
+	line-height: 1.5;
+}
+.home-data p[role="alert"],
+.home-would[data-loses="true"] {
+	color: var(--fo-callout-danger-fg);
+}
+.home-part {
+	display: grid;
+	grid-template-columns: 1fr auto;
+	align-items: center;
+	gap: 2px 8px;
+	padding: 5px 6px;
+}
+.home-would {
+	grid-column: 1 / -1;
+}
+.home-field,
+.home-part select {
+	box-sizing: border-box;
+	border: 1px solid var(--fo-border);
+	border-radius: 8px;
+	background: var(--fo-bg);
+	color: var(--fo-text);
+	font: inherit;
+}
+.home-field {
+	display: block;
+	width: calc(100% - 12px);
+	margin: 8px 6px 0;
+	padding: 7px 10px;
+}
+.home-field::placeholder {
+	color: var(--fo-text-3);
+}
+.home-part select {
+	max-width: 7.5rem;
+	padding: 3px 4px;
+	font-size: 0.8125rem;
+}
+.home-go,
+.home-other {
+	display: block;
+	width: calc(100% - 12px);
+	margin: 10px 6px 4px;
+	padding: 8px;
+	border: 0;
+	border-radius: 9px;
+	background: var(--fo-primary);
+	color: var(--fo-primary-text);
+	font: inherit;
+	cursor: pointer;
+}
+.home-other {
+	margin-top: 6px;
+	background: var(--fo-hover);
+	color: var(--fo-text);
+}
+.home-go:disabled,
+.home-other:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+@media (pointer: coarse) {
+	.home-part,
+	.home-go,
+	.home-other {
+		min-height: 44px;
+	}
+	/* Smaller ones make iOS zoom in on the page. */
+	.home-field,
+	.home-part select {
+		min-height: 40px;
+		font-size: 16px;
 	}
 }

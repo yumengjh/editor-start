@@ -11,6 +11,7 @@ import type { ReviewAPI, ReviewSettings } from "./review/types";
 import type { SideAPI } from "./side";
 import type { Skin } from "./skin";
 import type { TextStats } from "./stats";
+import type { EditorStorage } from "./storage/storage";
 import type { EditorSelection } from "./store/selection";
 import type {
 	CommitOptions,
@@ -761,6 +762,12 @@ export interface FolioOptions {
 	 */
 	storageKey?: string;
 	/**
+	 * Where the document, its versions and all that plugins keep go to; default:
+	 * this browser. Make one with `createEditorStorage` of
+	 * `@yumg/yueditor/storage`, for all editors of the page. Read at mount.
+	 */
+	storage?: EditorStorage;
+	/**
 	 * Version history (header button, Ctrl/⌘+Alt/⌥+Shift+H, `saveVersion()`…).
 	 * Versions are saved automatically after a pause in editing, every 30
 	 * minutes of editing, when the page is hidden, and before the document is
@@ -896,6 +903,10 @@ export interface FolioAPI extends AnnotateAPI, SideAPI {
 	readonly sync: SyncSession | null;
 	/** Changes someone proposes, shown in the text to accept or reject. */
 	readonly review: ReviewAPI;
+	/** Where a plugin keeps what is to last. */
+	readonly storage: EditorStorage;
+	/** The option: which document it is, for what belongs to that one. */
+	readonly storageKey: string | undefined;
 	readonly t: Translate;
 	/** The `locale` option, to write dates and numbers by. */
 	readonly locale: string;

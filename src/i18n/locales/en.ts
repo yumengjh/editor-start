@@ -56,6 +56,61 @@ export const en = {
 			elsewhereDone:
 				"The first two paragraphs changed: see if the marks are still there",
 			sampleDone: "This is the sample again; undo brings yours back",
+			data: {
+				exportTitle: "Export data",
+				importTitle: "Import data",
+				export: "Export",
+				import: "Import",
+				exported: "Exported to a file",
+				passwordMaybe: "Password (optional)",
+				passwordNeeded: "Password",
+				password: "Password",
+				again: "Once more",
+				differs: "They are not the same",
+				forgotten:
+					"The whole file is encrypted. Without the password nobody can open it, nor can we.",
+				plain: "Whoever has a file without a password can read it.",
+				secretWhy: "Keys are only exported with a password.",
+				importWhat:
+					"Open a file of exported data to see what is in it, then choose what to do with it.",
+				pick: "Choose a file",
+				another: "Another file",
+				locked: "This file has a password.",
+				unlock: "Open",
+				from: "Exported on {{date}}. ",
+				onlyFirst:
+					"It has several documents; only the first fits here: {{title}}. ",
+				skipped: "{{n}} broken entries are left out.",
+				modes: {
+					merge: "Merge",
+					add: "Only what is new",
+					replace: "Replace",
+					skip: "Leave out",
+				},
+				same: "Nothing new",
+				unknown: "Other: {{name}}",
+				added: "{{n}} added",
+				changed: "{{n}} changed",
+				removed: "{{n}} removed",
+				comma: ", ",
+				textGoes: "Replaces the text that is here",
+				tells:
+					"Instructions, skills and outside tools tell the assistant what to do. Think twice if somebody else gave you the file.",
+				imported: "Imported. After reloading the page it cannot be undone.",
+				undo: "Undo this import",
+				undone: "Undone",
+				errors: {
+					format: "This is not a file of exported data, or it is broken.",
+					newer:
+						"This was exported by a later version and cannot be read here.",
+					locked: "This file has a password.",
+					password: "The password is wrong, or the file was changed.",
+					unsealed: "Keys are only exported with a password.",
+					insecure:
+						"This page is not https, so the browser does not encrypt or decrypt.",
+					other: "That did not work. Your data is as it was.",
+				},
+			},
 			looks: {
 				list: [
 					{

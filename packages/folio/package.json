@@ -43,6 +43,14 @@
       "types": "./dist/types/sync.d.ts",
       "import": "./dist/sync.js"
     },
+    "./transfer": {
+      "types": "./dist/types/transfer.d.ts",
+      "import": "./dist/transfer.js"
+    },
+    "./storage": {
+      "types": "./dist/types/storage.d.ts",
+      "import": "./dist/storage.js"
+    },
     "./style.css": "./dist/style.css",
     "./render.css": "./dist/render.css",
     "./standalone": "./dist/folio.standalone.js",

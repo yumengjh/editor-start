@@ -1,5 +1,6 @@
 import type { ViewContext } from "./chat";
 import { type AgentEditor, make, type SidePanel } from "./editor";
+import { storedRuns } from "./kept";
 import type { Loading } from "./loading";
 import type { Session } from "./plugin";
 import type { Tool } from "./run/host";
@@ -8,13 +9,16 @@ import type { RunStore, TalkHost } from "./run/talk";
 import type { Command, KeyStore, Run, Talk } from "./run/types";
 
 export interface ChatOptions {
-	/** Where connections with their keys are kept. Default: in this browser. */
+	/** Where connections with their keys are kept. Default: the editor's `storage`. */
 	keys?: KeyStore;
-	/** Where conversations are kept. Without one they are only in memory. */
+	/**
+	 * Where conversations are kept. Default: the editor's `storage`, when it is
+	 * known which document it is; else only in memory.
+	 */
 	runs?: RunStore;
 	/**
 	 * Where instructions, memory, skills and outside tools are kept, for all
-	 * documents. Default: in this browser.
+	 * documents. Default: the editor's `storage`.
 	 */
 	settings?: SettingStore;
 	/** More for the "/" menu. */
@@ -384,16 +388,25 @@ export class Conversation {
 		};
 	}
 
-	private talkOf({ createTalk, browserKeys, engine }: Loaded): Talk {
+	private talkOf({
+		createTalk,
+		browserKeys,
+		storedKeys,
+		storedSettings,
+		engine,
+	}: Loaded): Talk {
 		if (this.host) return this.host.talk;
 		const { session, options } = this;
 		const { editor } = session;
+		const { doc } = session.list;
+		const { storage } = editor;
 		this.host = createTalk({
 			editor,
-			doc: session.list.doc,
-			keys: options.keys ?? browserKeys(),
-			runs: options.runs,
-			settings: options.settings,
+			doc,
+			keys: options.keys ?? (storage ? storedKeys(storage) : browserKeys()),
+			runs: options.runs ?? (storage && doc ? storedRuns(storage) : undefined),
+			settings: options.settings ?? (storage && storedSettings(storage)),
+			isLocal: !options.settings && storage?.isLocal !== false,
 			commands: options.commands,
 			tools: options.tools,
 			engine,

@@ -1,6 +1,8 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { Block } from "../../model/types";
 import type { FolioVersion } from "../../options";
+import { device } from "../../storage/device";
+import type { EditorStorage } from "../../storage/storage";
 import type { EditorStore } from "../../store/store";
 import type {
 	VersionChanges,
@@ -20,6 +22,8 @@ export interface VersionsSettings {
 	auto: boolean;
 	/** Keep versions in IndexedDB under this key; in memory without one. */
 	storageKey?: string;
+	/** Where that is. */
+	storage?: EditorStorage;
 	/** Keep versions in the host's own store instead, as those of `docId`. */
 	kv?: KVStore;
 	docId?: string;
@@ -47,18 +51,11 @@ const prefsKey = (storageKey?: string) =>
 	`${storageKey ?? "folio"}:versions:prefs`;
 
 function readPreferences(storageKey?: string): Preferences {
-	const fallback: Preferences = { layout: "split", onlyChanges: false };
-	try {
-		const raw = globalThis.localStorage?.getItem(prefsKey(storageKey));
-		if (!raw) return fallback;
-		const value = JSON.parse(raw) as Partial<Preferences>;
-		return {
-			layout: value.layout === "unified" ? "unified" : "split",
-			onlyChanges: value.onlyChanges === true,
-		};
-	} catch {
-		return fallback;
-	}
+	const value = device.get(prefsKey(storageKey)) as Partial<Preferences> | null;
+	return {
+		layout: value?.layout === "unified" ? "unified" : "split",
+		onlyChanges: value?.onlyChanges === true,
+	};
 }
 
 /** What the history overlay shows. */
@@ -261,14 +258,7 @@ export class VersionsHost {
 
 	private savePreferences() {
 		const { layout, onlyChanges } = this.view;
-		try {
-			globalThis.localStorage?.setItem(
-				prefsKey(this.storageKey),
-				JSON.stringify({ layout, onlyChanges }),
-			);
-		} catch {
-			// Private mode or quota: the preference lasts for this page only.
-		}
+		device.set(prefsKey(this.storageKey), { layout, onlyChanges });
 	}
 
 	/** Drop references to versions that no longer exist. */
@@ -328,7 +318,7 @@ export class VersionsHost {
 		const database =
 			backend || kv
 				? { kv, persistent: true, close() {} }
-				: openVersionDatabase(settings.storageKey);
+				: openVersionDatabase(settings.storageKey, settings.storage);
 		const controller = createVersionController({
 			store: this.store,
 			docId: backend
@@ -456,7 +446,7 @@ export function useVersionsHost(
 	// twice, so registering in the constructor could leave the discarded,
 	// never-connected host registered and the history button would do nothing.
 	hosts.set(store, host);
-	const { enabled, auto, storageKey, kv, docId, changes } = settings;
+	const { enabled, auto, storageKey, storage, kv, docId, changes } = settings;
 	const { backend, backendDocId } = settings;
 	useEffect(
 		() =>
@@ -464,6 +454,7 @@ export function useVersionsHost(
 				enabled,
 				auto,
 				storageKey,
+				storage,
 				kv,
 				docId,
 				changes,
@@ -475,6 +466,7 @@ export function useVersionsHost(
 			enabled,
 			auto,
 			storageKey,
+			storage,
 			kv,
 			docId,
 			changes,

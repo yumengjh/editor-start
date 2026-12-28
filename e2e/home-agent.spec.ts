@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { recordsOf } from "./fixtures/storage";
 
 // The assistant as a plugin of the editor on the home page, in both languages.
 
@@ -88,7 +89,7 @@ test("keeps the marks and what was said, and no key in the document", async ({
 	await say(page, "这是什么");
 	await expect(side(page)).toContainText("可以试试", { timeout: 15_000 });
 	await expect
-		.poll(() => page.evaluate(() => localStorage.getItem("folio-talks")))
+		.poll(async () => JSON.stringify(await recordsOf(page)))
 		.toContain("可以试试");
 	await page.waitForTimeout(1000);
 	await page.reload();

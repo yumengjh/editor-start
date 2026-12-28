@@ -32,8 +32,8 @@ createEditor("#editor", { plugins: [agent] });
 
 | 选项 | 说明 | 默认 |
 | --- | --- | --- |
-| `doc` | 这是哪一篇，交给 `store` 用：字符串，或 `(editor) => string`。写成函数时，编辑器每次载入文档都会再问一次，换了一篇就换成那一篇的标记 | `""` |
-| `store` | 标记存在哪里，见[保存](#保存) | 只在内存里 |
+| `doc` | 这是哪一篇，交给 `store` 用：字符串，或 `(editor) => string`。写成函数时，编辑器每次载入文档都会再问一次，换了一篇就换成那一篇的标记 | 编辑器的 `storageKey` |
+| `store` | 标记存在哪里，见[保存](#保存) | 编辑器的 `storage`；不知道是哪一篇时只在内存里 |
 | `lines` | 字到右边卡片的连线：`"current"` 只有点开的、和鼠标停着的那一处有，`"all"` 全部画出来 | `"current"` |
 | `buttons` | 放“标记”和“对话”的按钮 | `true` |
 | `chat` | 对话：`true`，或[它的选项](#对话)。不写就只有标记 | `false` |
@@ -141,11 +141,12 @@ const off = agent.subscribe((editor) => {}); // 标记变了、进入或离开�
 ```ts
 const agent = createAgent({
 	chat: {
-		keys, // 连接和密钥存在哪里。默认 localStorage，或只在这次打开期间
-		runs, // 说过的话存在哪里：{ load(doc), put(doc, run), remove?(doc, ids) }。不给就只在内存里；没有 remove 就不能删对话
+		// 下面三个都可以不写，默认在编辑器的 storage 里
+		keys, // 连接和密钥存在哪里
+		runs, // 说过的话存在哪里：{ load(doc), put(doc, run), remove?(doc, ids), subscribe?(doc, 听到变化) }。不知道是哪一篇时只在内存里；没有 remove 就不能删对话
 		commands: [{ name: "列提纲", hint: "几个要点", prompt: "给这篇列一个提纲" }],
 		tools: (editor) => [], // 模型还能做什么
-		settings, // 说明、记忆、技能、外部工具存在哪里，见下面的“设置”。默认 localStorage
+		settings, // 说明、记忆、技能、外部工具存在哪里，见下面的“设置”
 		loading: true, // 第一次打开、还在下载时的星光；false 只显示一句文字
 	},
 });
@@ -216,7 +217,7 @@ createAgent({ chat: { settings } });
 settings.end(); // 断开服务器时
 ```
 
-密钥仍然只在本机（`local`，默认 `localStorage`）。同时只能有一个标签页在用；已经在浏览器里的不会自己搬过去。
+密钥仍然只在本机（`local`，默认 `localStorage`，不在编辑器的 `storage` 里）。同时只能有一个标签页在用；已经在浏览器里的不会自己搬过去。
 
 **自己存**，就给 `settings` 一个 `SettingStore`（`Item`、`SettingStore` 两个类型从包里导出）：
 
@@ -275,6 +276,13 @@ createAgent({ chat: { settings } });
 
 ## 保存
 
+**设了 `storageKey` 就不用管**：标记、对话、说明、记忆、技能、模型连接都存进[编辑器的存储](../folio/README.md#存储)，刷新还在，几个标签页、导入和同步带来的变化马上看得到，不用刷新；别处来的对话只进列表，不换掉正开着的。以前在 `localStorage` 里的设置和密钥第一次打开时自动搬过去。应用要换地方，给编辑器一个 `storage` 就够了，不用逐项写下面的接口。
+
+导出和导入时分成七类：标记、对话、说明和记忆、技能、助手的设置和外部工具、用量和费用（默认不选）、模型连接和密钥（要设密码），见[导出和导入](../folio/README.md#导出和导入)。
+
+只想自己存标记，就给 `store`：
+
+
 ```ts
 interface MarkStore {
 	load(doc: string): Mark[] | Promise<Mark[]>;
@@ -290,7 +298,7 @@ interface MarkStore {
 - **读得慢没关系**：读回来之前加的标记不会丢。编号撞了，后加的那个改成下一个号，这是编号唯一会变的时候。
 - **别处改了**：收到通知就重新读一遍，按 `id` 合并。正在写的那张不被覆盖；只是位置跟着正文动过的，用别处的话、这里的位置。这里刚去掉的不会被带回来。
 - 标记记的是块的 `id`。保存文档时要连 `id` 一起存（`getBlocks()`）；只存 Markdown 的话，再打开时 `id` 都是新的，只能靠原文和前后的字去找，找到不止一处就算找不到。
-- 文档删了，它的标记由宿主删。
+- 文档删了，它的标记和对话由宿主删：默认的存法调 `storage.forgetDocument(id)`。
 
 ## 外观与文案
 

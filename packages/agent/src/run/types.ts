@@ -116,6 +116,8 @@ export interface Part {
 export interface KeyStore {
 	read(): Connection[] | Promise<Connection[]>;
 	write(connections: Connection[]): void | Promise<void>;
+	/** Told when they changed elsewhere, not of what is written here. */
+	subscribe?(listener: () => void): () => void;
 }
 
 /** In the order they came. */

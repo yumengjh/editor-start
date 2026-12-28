@@ -40,6 +40,7 @@ import { enhanceHtml } from "./render/enhance";
 import { type Skin, withSkin } from "./skin";
 import { readStats, watchStats } from "./stats";
 import { prepareStickers } from "./stickers";
+import { browserStorage } from "./storage/browser";
 import {
 	clipboardData,
 	focusEnd,
@@ -323,7 +324,9 @@ function StoredEditor({
 	storageKey,
 	...props
 }: EditorRootProps & { storageKey: string; loading: ReactNode }) {
-	const [storage] = useState(() => createStorage(storageKey));
+	const [storage] = useState(() =>
+		createStorage(storageKey, (props.storage ?? browserStorage()).database),
+	);
 	const [draft, setDraft] = useState<Draft | null>(null);
 	const load = useRef<Promise<Block[] | null> | null>(null);
 	useEffect(() => {
@@ -346,17 +349,17 @@ function StoredEditor({
 		<EditorRoot
 			{...props}
 			storageKey={storageKey}
-			storage={storage}
+			text={storage}
 			draft={draft}
 		/>
 	);
 }
 
 function EditorRoot({
-	storage = null,
+	text: storage = null,
 	draft,
 	...props
-}: EditorRootProps & { storage?: Storage | null; draft?: Draft }) {
+}: EditorRootProps & { text?: Storage | null; draft?: Draft }) {
 	const propsRef = useRef(props);
 	propsRef.current = props;
 	/* ------------------------------ plugins ------------------------------- */
@@ -368,6 +371,9 @@ function EditorRoot({
 	const extras = useMemo(() => gather(plugins), [plugins]);
 	const extrasRef = useRef(extras);
 	extrasRef.current = extras;
+
+	/** Of all that is kept; `storage` is about the document's text only. */
+	const [records] = useState(() => props.storage ?? browserStorage());
 
 	const instanceId = useId().replace(/[^\w-]/g, "");
 
@@ -399,6 +405,7 @@ function EditorRoot({
 		enabled: versionsOption !== false,
 		auto: versionsIn.auto !== false,
 		storageKey: props.storageKey,
+		storage: records,
 		kv: versionsIn.store,
 		docId: versionsIn.docId,
 		changes: versionsIn.changes,
@@ -608,6 +615,8 @@ function EditorRoot({
 				return syncRef.current;
 			},
 			review,
+			storage: records,
+			storageKey: props.storageKey,
 			get t() {
 				return tRef.current;
 			},
@@ -806,7 +815,10 @@ function EditorRoot({
 	const syncStorageKey = props.storageKey;
 	useEffect(() => {
 		if (!syncProvider) return;
-		const session = syncProvider.connect(store, { storageKey: syncStorageKey });
+		const session = syncProvider.connect(store, {
+			storageKey: syncStorageKey,
+			storage: records,
+		});
 		syncRef.current = session;
 		setSyncStatus(session.status);
 		const off = session.subscribe((status) => {
@@ -819,7 +831,7 @@ function EditorRoot({
 			syncRef.current = null;
 			setSyncStatus(null);
 		};
-	}, [syncProvider, syncStorageKey, store, api]);
+	}, [syncProvider, syncStorageKey, records, store, api]);
 
 	const [slash] = useState<Runtime["slash"]>(() => ({ current: null }));
 	const [emoji] = useState<Runtime["emoji"]>(() => ({ current: null }));

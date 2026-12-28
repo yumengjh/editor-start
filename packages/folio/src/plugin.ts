@@ -16,6 +16,7 @@ import type {
 	IconSource,
 	KeyboardToolbarContext,
 } from "./options";
+import type { RecordPart } from "./storage/parts";
 import type { EditorChange } from "./store/store";
 
 /* ------------------------------------------------------------------ */
@@ -427,6 +428,12 @@ export interface FolioPlugin {
 		element: HTMLElement,
 		context: { label: string },
 	): LoadingView | null | undefined;
+	/**
+	 * What it keeps in `editor.storage`, in parts that a user can tell apart: to
+	 * choose what goes into a file, and what is taken out of one. What it does
+	 * not list is offered as the rest of its data. See `createTransfer`.
+	 */
+	data?: RecordPart[];
 	/** After every change of the document. */
 	onChange?(change: EditorChange, editor: FolioAPI): void;
 	/** Once for each editor, before it is first seen. Return how to clean up. */

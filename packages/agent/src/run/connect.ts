@@ -126,7 +126,8 @@ export async function listModels(
 		.sort((a, b) => rank(a) - rank(b) || modelOrder.compare(b, a));
 }
 
-function isConnection(value: unknown): value is Connection {
+/** What is stored can be of another version, or broken. */
+export function isConnection(value: unknown): value is Connection {
 	if (!value || typeof value !== "object") return false;
 	const { id, service, name, format, url, key, model, forget, sees } =
 		value as Partial<Connection>;

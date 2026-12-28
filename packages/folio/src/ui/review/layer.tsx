@@ -13,6 +13,7 @@ import { floats } from "../../model/sticker";
 import type { Block, FocusPosition } from "../../model/types";
 import { blockIdOf } from "../../review/changes";
 import { OWN } from "../../review/types";
+import { device } from "../../storage/device";
 import { RuntimeContext, useEditor, useRuntime } from "../context";
 import { Dropdown, MenuItem } from "../Dropdown";
 import { keepCaret } from "../domView";
@@ -756,19 +757,12 @@ const TIP_MS = 6000;
 /** Says once that holding a button is for all of them: nothing else shows it. */
 function HoldTip() {
 	const { t } = useRuntime();
-	const [shown, setShown] = useState(() => {
-		try {
-			return !localStorage.getItem(TIP_KEY);
-		} catch {
-			// It cannot be remembered, and must not come each time.
-			return false;
-		}
-	});
-	useEffect(() => {
+	const [shown, setShown] = useState(() => !device.get(TIP_KEY));
+	useLayoutEffect(() => {
 		if (!shown) return;
-		try {
-			localStorage.setItem(TIP_KEY, "1");
-		} catch {}
+		device.set(TIP_KEY, 1);
+		// It cannot be remembered, and must not come each time.
+		if (!device.get(TIP_KEY)) return setShown(false);
 		const hide = () => setShown(false);
 		const timer = setTimeout(hide, TIP_MS);
 		document.addEventListener("pointerdown", hide, true);

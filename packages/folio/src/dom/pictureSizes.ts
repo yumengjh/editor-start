@@ -1,3 +1,5 @@
+import { device } from "../storage/device";
+
 /**
  * How large each picture was when it was shown last, on this device. A page
  * does not know it before the picture is there: without this, all that is
@@ -27,9 +29,7 @@ function nameOf(src: string) {
 function read(): Map<string, LastPicture> {
 	const found = new Map<string, LastPicture>();
 	try {
-		const kept: unknown = JSON.parse(
-			globalThis.localStorage?.getItem(KEY) ?? "[]",
-		);
+		const kept = device.get(KEY) ?? [];
 		for (const [name, width, height] of kept as [string, number, number][])
 			if (typeof name === "string")
 				found.set(name, width > 0 && height > 0 ? { width, height } : "failed");
@@ -41,14 +41,12 @@ function read(): Map<string, LastPicture> {
 
 function save() {
 	saving = undefined;
-	try {
-		const rows = Array.from(known ?? [], ([name, was]) =>
+	device.set(
+		KEY,
+		Array.from(known ?? [], ([name, was]) =>
 			was === "failed" ? [name, 0, 0] : [name, was.width, was.height],
-		);
-		globalThis.localStorage?.setItem(KEY, JSON.stringify(rows));
-	} catch {
-		/* only for as long as the page is open */
-	}
+		),
+	);
 }
 
 export function lastPicture(src: string): LastPicture | undefined {

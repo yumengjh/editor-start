@@ -5,7 +5,7 @@ import {
 	type Item,
 	type SettingStore,
 } from "./settings";
-import { createSpent, dayOf, daysBefore } from "./spent";
+import { createSpent as create, dayOf, daysBefore } from "./spent";
 import type { Connection, Cost, Usage } from "./types";
 
 const connection: Connection = {
@@ -32,6 +32,17 @@ const usage = (read: number, more: Partial<Usage> = {}): Usage => ({
 });
 const TODAY = "2026-12-27";
 const today = () => TODAY;
+/** As the editor's: see packages/folio/src/storage/device.ts. */
+const device = {
+	get: (key: string): unknown => data[key] ?? null,
+	set(key: string, value: unknown) {
+		data[key] = String(value);
+	},
+};
+const createSpent = (
+	settings: Parameters<typeof create>[0],
+	now: () => string,
+) => create(settings, now, device);
 
 let data: Record<string, string>;
 beforeEach(() => {

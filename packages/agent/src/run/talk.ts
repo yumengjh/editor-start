@@ -76,6 +76,13 @@ export interface RunStore {
 	put(doc: string, run: Run): void | Promise<void>;
 	/** Without it nobody can remove a conversation. */
 	remove?(doc: string, runs: string[]): void | Promise<void>;
+	/** Told of what came or went elsewhere, not of what is done here. */
+	subscribe?(doc: string, listener: (changes: RunChange[]) => void): () => void;
+}
+export interface RunChange {
+	id: string;
+	/** Null: it is gone. */
+	run: Run | null;
 }
 
 /** The marks, as far as a conversation has to do with them. */
@@ -108,6 +115,8 @@ export interface TalkOptions {
 	runs?: RunStore;
 	/** Default: in this browser. */
 	settings?: SettingStore;
+	/** They are in this browser, and nowhere else. Default: without `settings`. */
+	isLocal?: boolean;
 	commands?: Command[];
 	tools?(editor: AgentEditor): Tool[];
 	engine(): Promise<Engine>;
@@ -205,14 +214,11 @@ function versionsOf(editor: AgentEditor): Versions | undefined {
 	};
 }
 
-function chosen(): { id?: string; thinking?: Thinking } {
-	try {
-		const found = JSON.parse(localStorage.getItem(CHOICE) ?? "{}");
-		return found && typeof found === "object" ? found : {};
-	} catch {
-		return {};
-	}
-}
+/** A store may refuse: then it is there until the page closes. */
+const store = (write: () => unknown) =>
+	void (async () => write())().catch((error) =>
+		console.error("[yueagent]", error),
+	);
 
 export type TalkHost = ReturnType<typeof createTalk>;
 
@@ -224,8 +230,9 @@ export function createTalk(options: TalkOptions) {
 	const listeners = new Set<(run?: string) => void>();
 	const settings = createSettings(
 		options.settings ?? browserSettings(),
-		!options.settings,
+		options.isLocal ?? !options.settings,
 	);
+	const device = editor.storage?.device;
 	const schedule = createSchedule();
 	const active = new Map<string, Active>();
 	const asked = new Map<string, Ask>();
@@ -234,7 +241,7 @@ export function createTalk(options: TalkOptions) {
 	/** What was decided and the model was not told of. */
 	const untold = { accepted: new Set<string>(), rejected: new Set<string>() };
 
-	const spent = createSpent(settings, today);
+	const spent = createSpent(settings, today, device);
 	const runs: Run[] = [];
 	/** By conversation, and there by the one it comes after: the open version. */
 	const versions = new Map<string, Map<string, string>>();
@@ -250,7 +257,10 @@ export function createTalk(options: TalkOptions) {
 	/** Outside tools that may be used without being asked for, in a conversation. */
 	const allowed = new Set<string>();
 	let connections: Connection[] = [];
-	let { id: using, thinking = "some" } = chosen();
+	let { id: using, thinking = "some" } = (device?.get(CHOICE) ?? {}) as {
+		id?: string;
+		thinking?: Thinking;
+	};
 	/** What was said before there was a connection. */
 	let pending: Ask | null = null;
 	let ended = false;
@@ -553,7 +563,7 @@ export function createTalk(options: TalkOptions) {
 
 	const keep = (run: Run) => {
 		logs.set(run.chat, append(logs.get(run.chat) ?? [], entryOf(run)));
-		if (!ended) void options.runs?.put(doc, run);
+		if (!ended) store(() => options.runs?.put(doc, run));
 	};
 
 	/**
@@ -1365,14 +1375,9 @@ export function createTalk(options: TalkOptions) {
 		},
 	});
 
-	const remember = () => {
-		try {
-			localStorage.setItem(CHOICE, JSON.stringify({ id: using, thinking }));
-		} catch {
-			// Then it is asked again next time.
-		}
-	};
+	const remember = () => device?.set(CHOICE, { id: using, thinking });
 	function take(found: Connection[]) {
+		if (ended) return;
 		connections = found;
 		const ask = pending;
 		if (ask && current()) {
@@ -1393,7 +1398,53 @@ export function createTalk(options: TalkOptions) {
 			);
 	};
 
+	/** How often they were changed here. */
+	let writes = 0;
+	const keepAll = (all: Connection[]) => {
+		writes++;
+		store(() => keys.write(all));
+	};
+	/** Changed in another tab or by an import; what is done here meanwhile stays. */
+	const readAgain = async () => {
+		let before: number;
+		let found: Connection[];
+		do {
+			before = writes;
+			found = await keys.read();
+		} while (before !== writes);
+		take(found);
+	};
+
 	/* ---------------------------------- it --------------------------------- */
+
+	const logOf = (id: string) =>
+		runs
+			.filter((run) => run.chat === id && isOver(run))
+			.reduce<Log>((log, run) => append(log, entryOf(run)), []);
+	/** Another tab, another device or an import. The open conversation stays open. */
+	function hear(changes: RunChange[]) {
+		if (ended) return;
+		const touched = new Set<string>();
+		for (const { id, run } of changes) {
+			if (active.has(id)) continue;
+			const at = runs.findIndex((each) => each.id === id);
+			if (at >= 0) touched.add(runs[at].chat);
+			if (run) touched.add(run.chat);
+			const next = run
+				? [isOver(run) ? run : { ...run, state: "stopped" as const }]
+				: [];
+			if (at >= 0) runs.splice(at, 1, ...next);
+			else runs.push(...next);
+		}
+		if (!touched.size) return;
+		runs.sort((a, b) => a.at - b.at);
+		for (const id of touched) {
+			const log = logOf(id);
+			if (log.length) logs.set(id, log);
+			else logs.delete(id);
+		}
+		tell();
+	}
 
 	function takeRuns(found: Run[]) {
 		if (ended) return;
@@ -1520,7 +1571,7 @@ export function createTalk(options: TalkOptions) {
 				names.set(run.id, copy.id);
 				parent = copy.id;
 				runs.push(copy);
-				if (!ended) void options.runs?.put(doc, copy);
+				if (!ended) store(() => options.runs?.put(doc, copy));
 			}
 			runs.sort((a, b) => a.at - b.at);
 			logs.set(
@@ -1622,7 +1673,7 @@ export function createTalk(options: TalkOptions) {
 		},
 		forget(id) {
 			connections = connections.filter((each) => each.id !== id);
-			void keys.write(connections);
+			keepAll(connections);
 			tell();
 		},
 		models: (draft) => listModels(draft),
@@ -1645,7 +1696,7 @@ export function createTalk(options: TalkOptions) {
 			const rest = connections.some(({ id }) => id === draft.id)
 				? connections.map((each) => (each.id === draft.id ? draft : each))
 				: [...connections, draft];
-			void keys.write(rest);
+			keepAll(rest);
 			take(rest);
 			return null;
 		},
@@ -1670,9 +1721,11 @@ export function createTalk(options: TalkOptions) {
 			// Nothing is learned from it any more.
 			if (chat === id) chat = newId();
 			if (gone.length)
-				void options.runs?.remove?.(
-					doc,
-					gone.map((run) => run.id),
+				store(() =>
+					options.runs?.remove?.(
+						doc,
+						[...drop].map((run) => run.id),
+					),
 				);
 			tell();
 			return () => {
@@ -1680,7 +1733,7 @@ export function createTalk(options: TalkOptions) {
 				runs.push(...gone.splice(0));
 				runs.sort((a, b) => a.at - b.at);
 				if (log) logs.set(id, log);
-				for (const run of drop) void options.runs?.put(doc, run);
+				for (const run of drop) store(() => options.runs?.put(doc, run));
 				tell();
 			};
 		},
@@ -1751,6 +1804,10 @@ export function createTalk(options: TalkOptions) {
 		tell();
 	});
 	read();
+	const deaf = [
+		keys.subscribe?.(() => store(readAgain)),
+		options.runs?.subscribe?.(doc, hear),
+	];
 	const stored = options.runs?.load(doc);
 	if (Array.isArray(stored)) takeRuns(stored);
 	else if (stored)
@@ -1781,6 +1838,7 @@ export function createTalk(options: TalkOptions) {
 			cancelAnimationFrame(frame);
 			listeners.clear();
 			unlisten();
+			for (const stop of deaf) stop?.();
 			minding.end();
 			spent.end();
 			settings.end();

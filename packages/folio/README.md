@@ -1138,7 +1138,7 @@ const { html } = renderToHtml({ markdown }, { shell: true, scroller: "window" })
 
 - `theme` 是受控值，传了就要同时传 `onThemeChange`，否则顶栏的主题按钮点了不会变；只要初始值时用 `defaultTheme`。
 - `value` 是受控 Markdown，每次修改都要生成整篇文本。长文档用 `defaultValue`，在 `onChange` 里防抖后调用 `getMarkdown()`。
-- `storageKey` 在同一个域名下要每篇文档唯一，两个编辑器用同一个键会互相覆盖草稿和版本。数据只在当前浏览器里，不能代替服务端保存。
+- `storageKey` 在同一个域名下要每篇文档唯一，两个编辑器用同一个键会互相覆盖草稿和版本。数据只在当前浏览器里，不能代替服务端保存；要换地方存见[存储](#存储)。
 - 图片和附件默认转成 data URL 存进文档，图片虽然会先压缩，多了仍会让文档和版本变得很大。正式使用时提供 `uploadImage` 和 `uploadFile`，返回上传后的地址。
 - 上传完成前，图片和附件的地址是空的。发布前用 `editor.isUploading()` 确认已经传完。
 - `confirm` 默认用 `window.confirm`，在不允许弹窗的环境（如部分嵌入式 WebView）里要换成自己的对话框。
@@ -1175,6 +1175,7 @@ React 中通过 `ref` 获取，原生用法由 `createEditor` 返回（另有 `u
 | --- | --- |
 | `getMarkdown()` / `setMarkdown(md, { history? })` | 读写 Markdown。`getMarkdown()` 按需拼接全文，复用未改动且列表上下文相同的块文本。生成结果缓存到下次修改。`history: false` 同时清空撤销栈 |
 | `getBlocks()` / `setBlocks(blocks)` | 读写块数组 |
+| `storage`、`storageKey` | 插件存东西的地方，和这是哪一篇，见[存储](#存储) |
 | `getHTML()` / `getTitle()` | 导出 HTML / 文档标题（第一个标题或第一行） |
 | `isUploading()` | 是否还有图片或附件没存完；发布前检查 |
 | `getMode()` / `setMode()`（换过去还在原来的地方）、`getTheme()` / `setTheme()`、`getSettings()` / `setSettings()` | 视图状态 |
@@ -1715,6 +1716,7 @@ createEditor("#editor", { plugins: [review] });
 | `transformCopied(copied, blocks, editor)` | 改复制给别的程序的内容 | 见[输入规则与粘贴](#输入规则与粘贴) |
 | `forHtml(blocks, editor)` | 把块变成 HTML 之前 | 用在预览、导出的 HTML、`getHTML()` 和复制到别处的内容上，复制时只有文档的一部分。把编辑器里画出来而没有存的东西（如编号）写成真的字；文档本身不变。返回同样多的块，`id` 不变；没有变化的返回原来的对象，长文档的预览只重做变了的部分。第一次调用可能早于 `setup`。只读渲染器 `render` 不经过它 |
 | `loading(element, { label })` | 编辑器还没来时显示什么 | 见[加载时的画面](#加载时的画面) |
+| `data` | 它存了哪几类数据，给导出和导入用 | 见[导出和导入](#导出和导入)；要存东西用 `editor.storage`，见[存储](#存储) |
 | `onChange(change, editor)` | 每次修改文档后 | 参数和 `onChange` 选项相同 |
 | `setup(editor)` | 每个编辑器一次 | 在第一次显示之前执行，这时 `editor.root` 已经有了；返回的函数在卸载、插件被移除时执行。计时器、事件监听写在这里 |
 
@@ -1723,6 +1725,94 @@ createEditor("#editor", { plugins: [review] });
 页面上没有编辑器、只是转换或渲染文档时（服务端、只读页面），用 `installPlugin(plugin)` 登记它的块类型，从 `@yumg/yueditor/core` 引入，不依赖 DOM。
 
 一个插件对象可以给几个编辑器用。要给每个编辑器各存一份状态时，用 `WeakMap`，键用 `editor.store`：`createEditor` 返回给宿主的对象和插件收到的 `editor` 不是同一个，`store` 是同一个。
+
+### 存储
+
+插件要存的东西都放进 `editor.storage`，不要自己用 `localStorage` 或 IndexedDB：这样宿主能换地方、能同步、能导出，也能在删文档时一起删掉。
+
+```ts
+const notes = editor.storage.collection<Note>("review/notes", {
+	doc: editor.storageKey, // 属于这一篇；不写就是对所有文档的
+	read: (value) => (isNote(value) ? value : null), // 别的版本存的、坏了的：返回 null 跳过，不会删
+});
+await notes.put({ key: note.id, value: note }); // 几条一起给，要么全存要么全不存；存不下会 reject
+const all = await notes.all(); // [{ key, value, at }]
+await notes.remove(note.id);
+const stop = notes.subscribe((changes) => {}); // 别的编辑器、别的标签页改了；自己改的不通知
+```
+
+- **名字写成“插件/东西”**，两段都以字母开头，否则报错。
+- **一样东西一条**，不要把整个列表存成一条：两个标签页各改各的才不会互相盖掉。
+- 值是 JSON 能表示的内容。密钥和密码加 `secret: true`，默认不进导出、不给同步。
+- 没有 `storageKey` 的编辑器不知道是哪一篇，属于文档的东西就不要存，存了也找不回来。
+- **丢了也不要紧的小事**（面板多宽、上次选的标签）用 `editor.storage.device.get(键)` 和 `set(键, 值)`：马上读得到，只在这台设备上，写不进去也不报错。
+
+**宿主换地方存**：写一个驱动，交给 `storage` 选项。页面上的编辑器共用一个。
+
+```ts
+import { createEditorStorage, type StorageDriver } from "@yumg/yueditor/storage";
+
+const driver: StorageDriver = {
+	read: ({ name, doc, key }) => db.find({ name, doc, key }), // 没给的条件就是不限
+	write: (records) => db.transaction((tx) => {
+		for (const record of records) record.value === null ? tx.delete(record) : tx.put(record); // 键是 name + doc + key
+	}),
+	subscribe: (listener) => db.onRemoteChange(listener), // 可选：别处改了
+	database: (name) => db.openKV(name), // 可选：正文、版本、同步进度（KVStore）。不写就还在浏览器里
+};
+const storage = createEditorStorage(driver);
+createEditor("#editor", { storageKey: note.id, storage });
+await storage.forgetDocument(note.id); // 笔记删了：插件存的一起删。正文和版本由你删
+```
+
+`storage.records()` 列出全部（默认没有密钥），`storage.subscribe()` 听到每次改动，`storage.merge(records)` 收下别处来的，同一条以后改的为准：同步和备份用这三个。`memoryDriver()` 只放在内存里，适合测试。为什么分成这几层见[设计文档](../../docs/design/2026-12-28-storage.md)。
+
+### 导出和导入
+
+`@yumg/yueditor/transfer` 把数据写成一个文件、再读回来。它没有界面：有哪些数据、会改掉什么由它说，问用户由你来问。
+
+```ts
+import { copyId, createTransfer, documentsOf, readArchive, settingsOf } from "@yumg/yueditor/transfer";
+
+const transfer = createTransfer({
+	storage: editor.storage,
+	plugins, // 它们的 data 说明存了哪几类
+	documents: documentsOf(editor), // 一个编辑器自己存的那一篇。应用有很多篇时，自己写 DocumentSource
+	own: [settingsOf(editor)], // 编辑器的设置；应用自己的设置也放这里
+	t: editor.t,
+});
+
+// 导出
+const { parts } = await transfer.list(); // [{ id, title, count, secret, chosen }]
+const file = await transfer.pack({ parts: ["document/text", "agent/memory"], password }); // Blob；密码可以不给
+
+// 导入
+const archive = await readArchive(file, password); // 不对时抛 ArchiveError，看 code
+const found = await transfer.inspect(archive); // 每一类能怎么导入，各会加、改、留、去掉几条。不写任何东西
+const { undo } = await transfer.unpack(archive, {
+	parts: { "agent/memory": "merge", "document/text": "add" }, // 没写的不导入
+	documents: { [id]: copyId() }, // 可选：存成一篇新的（要自己写的 DocumentSource）；null 是不要这一篇
+});
+await undo(); // 整个撤回；加进来的版本留在历史里
+```
+
+- **三种方式**：`merge` 两边都留，同一条后改的算；`add` 只加这里没有的；`replace` 变成文件里的样子，只有这里有的会去掉。正文只有 `add` 和 `replace`，版本历史只有 `add`。`modes` 的第一项最稳妥。
+- **不写 `parts` 就导出 `chosen` 的那些**。密钥（`secret`）默认不选，没有密码时不让导出。
+- **`ArchiveError` 的 `code`**：`format` 不是这种文件，`newer` 是更新的版本做的，`locked` 要密码，`password` 密码不对或文件被改过，`unsealed` 有密钥却没给密码，`insecure` 页面不是 https、不能加密。
+- 坏掉的部分跳过，`archive.skipped` 说有几处。导入中途失败，已经写的会还原。
+- 导入说明、技能、外部工具会影响助手怎么做，**文件是别人给的就先提醒用户**。
+- `documentsOf` 只管一篇：文件里的那篇编号不同时，用 `documents: { [文件里的编号]: editor.storageKey }` 对上。正文通过编辑器改，也能用撤销退回。
+
+插件这样声明，读写和对比都不用自己做。`id` 写进文件里，定了就不要改：
+
+```ts
+data: [
+	{ id: "review/notes", title: "review.data.notes", records: [{ name: "review/notes" }] },
+	// keys：只要以这些开头的。secret：没有密码不能导出。optional：一开始不选
+],
+```
+
+没有声明的数据归成“其余”一类，用插件的名字，不会漏掉。
 
 ### 加载时的画面
 

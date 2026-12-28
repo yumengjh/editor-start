@@ -4,6 +4,7 @@
  */
 import type { Cut } from "@yumg/yueditor/edit";
 import type { ReviewChange } from "@yumg/yueditor/review";
+import type { EditorStorage } from "@yumg/yueditor/storage";
 import type { DocBlock, Place } from "./types";
 
 /** What was decided about changes that were shown. */
@@ -96,6 +97,10 @@ export interface AgentEditor {
 		setOpen(open: boolean): void;
 		close(source?: string): void;
 	};
+	/** Of an editor before it had one: undefined. */
+	readonly storage?: EditorStorage;
+	/** Which document it is; undefined: the editor does not keep it. */
+	readonly storageKey?: string;
 	getBlocks(): DocBlock[];
 	scrollToBlock(id: string, align?: "center" | "start"): void;
 	openSide(panel: SidePanel): Side;

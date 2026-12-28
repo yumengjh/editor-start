@@ -14,6 +14,8 @@
       "@yumg/yueditor/core": ["./packages/folio/src/core.ts"],
       "@yumg/yueditor/edit": ["./packages/folio/src/edit.ts"],
       "@yumg/yueditor/review": ["./packages/folio/src/review.ts"],
+      "@yumg/yueditor/storage": ["./packages/folio/src/storage.ts"],
+      "@yumg/yueditor/transfer": ["./packages/folio/src/transfer.ts"],
       "@yumg/yueditor/sync": ["./packages/folio/src/sync.ts"],
       "@yumg/yueditor/versions": ["./packages/folio/src/versions.ts"],
       "@yumg/yuetodo/tasks": ["./packages/todo/src/tasks.ts"],

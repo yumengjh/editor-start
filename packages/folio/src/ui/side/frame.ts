@@ -1,5 +1,6 @@
 import type { PointerEvent as PressEvent } from "react";
 import type { SideLook } from "../../side";
+import { device } from "../../storage/device";
 import { keyboardViewport } from "../keyboard/viewport";
 import {
 	type Box,
@@ -44,10 +45,8 @@ function load(name: string): Kept {
 		height: SHEET.first,
 	};
 	try {
-		const raw = window.localStorage.getItem(keyOf(name));
-		const { docked, width, height, box } = (
-			raw ? JSON.parse(raw) : {}
-		) as Partial<Kept>;
+		const { docked, width, height, box } = (device.get(keyOf(name)) ??
+			{}) as Partial<Kept>;
 		if (typeof docked === "boolean") kept.docked = docked;
 		if (isNumber(width)) kept.width = width;
 		if (isNumber(height))
@@ -59,7 +58,7 @@ function load(name: string): Kept {
 				height: Math.max(FLOATING.minHeight, box.height),
 			};
 	} catch {
-		// Not allowed here, or not ours: as if it was opened for the first time.
+		// Not ours: as if it was opened for the first time.
 	}
 	return kept;
 }
@@ -389,11 +388,7 @@ export class SideFrame {
 	}
 
 	private save() {
-		try {
-			window.localStorage.setItem(keyOf(this.name), JSON.stringify(this.kept));
-		} catch {
-			// Then it is forgotten when the page closes.
-		}
+		device.set(keyOf(this.name), this.kept);
 	}
 
 	/* ---------------------------- what one does ---------------------------- */

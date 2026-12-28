@@ -1,4 +1,5 @@
 import type { Block, ViewMode } from "../model/types";
+import { device } from "../storage/device";
 import {
 	IndexedDBKV,
 	type KVStore,
@@ -26,22 +27,7 @@ export interface Storage {
 	saveTheme(theme: Theme): void;
 }
 
-function read<T>(key: string): T | null {
-	try {
-		const raw = window.localStorage.getItem(key);
-		return raw ? (JSON.parse(raw) as T) : null;
-	} catch {
-		return null;
-	}
-}
-
-function write(key: string, value: unknown): void {
-	try {
-		window.localStorage.setItem(key, JSON.stringify(value));
-	} catch {
-		// Storage may be disabled or full.
-	}
-}
+const read = <T>(key: string) => device.get(key) as T | null;
 
 const MODES = ["wysiwyg", "split", "source", "preview"];
 const THEMES = ["light", "dark", "auto"];
@@ -229,16 +215,16 @@ export function createStorage(
 				return true;
 			}).catch(() => false),
 		loadSettings: () => read<Partial<Settings>>(k("settings")) ?? {},
-		saveSettings: (settings) => write(k("settings"), settings),
+		saveSettings: (settings) => device.set(k("settings"), settings),
 		loadMode() {
 			const mode = read<string>(k("mode"));
 			return mode && MODES.includes(mode) ? (mode as ViewMode) : null;
 		},
-		saveMode: (mode) => write(k("mode"), mode),
+		saveMode: (mode) => device.set(k("mode"), mode),
 		loadTheme() {
 			const theme = read<string>(k("theme"));
 			return theme && THEMES.includes(theme) ? (theme as Theme) : null;
 		},
-		saveTheme: (theme) => write(k("theme"), theme),
+		saveTheme: (theme) => device.set(k("theme"), theme),
 	};
 }

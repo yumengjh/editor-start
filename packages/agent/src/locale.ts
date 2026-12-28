@@ -4,6 +4,15 @@ export const messages = {
 		agent: {
 			mark: "Mark",
 			markBlock: "Mark this block",
+			data: {
+				marks: "Marks",
+				talks: "Conversations",
+				memory: "Instructions and memory",
+				skills: "Skills",
+				options: "Assistant settings and outside tools",
+				spent: "Usage and cost",
+				keys: "Model connections and keys",
+			},
 			title: "Mark {{no}}",
 			titleNote: "Mark {{no}}: {{note}}",
 			titleLost: "Mark {{no}}: its words have changed",
@@ -798,6 +807,15 @@ export const messages = {
 		agent: {
 			mark: "标记",
 			markBlock: "标记这一块",
+			data: {
+				marks: "标记",
+				talks: "对话",
+				memory: "说明和记忆",
+				skills: "技能",
+				options: "助手的设置和外部工具",
+				spent: "用量和费用",
+				keys: "模型连接和密钥",
+			},
 			title: "标记 {{no}}",
 			titleNote: "标记 {{no}}：{{note}}",
 			titleLost: "标记 {{no}}，原来的字改过了",

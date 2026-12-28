@@ -1,3 +1,4 @@
+import type { EditorStorage } from "../../storage/storage";
 import { IndexedDBKV, type KVStore, MemoryKV } from "../store/kv";
 
 export interface VersionDatabase {
@@ -16,11 +17,15 @@ export const versionDatabaseName = (storageKey: string) =>
  * no key, or where IndexedDB is unavailable, they live in memory. Usable at
  * once: transactions wait for the database to open.
  */
-export function openVersionDatabase(storageKey?: string): VersionDatabase {
-	if (!storageKey || typeof indexedDB === "undefined")
+export function openVersionDatabase(
+	storageKey?: string,
+	storage?: Pick<EditorStorage, "database">,
+): VersionDatabase {
+	if (!storageKey || (!storage && typeof indexedDB === "undefined"))
 		return { kv: new MemoryKV(), persistent: false, close() {} };
-	const ready: Promise<KVStore & { close?(): void }> = IndexedDBKV.open(
-		versionDatabaseName(storageKey),
+	const name = versionDatabaseName(storageKey);
+	const ready: Promise<KVStore & { close?(): void }> = (
+		storage ? storage.database(name) : IndexedDBKV.open(name)
 	).catch(() => new MemoryKV());
 	let closed = false;
 	return {

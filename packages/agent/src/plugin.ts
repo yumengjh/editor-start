@@ -7,6 +7,7 @@ import {
 } from "./editor";
 import { isLost } from "./follow";
 import { icons } from "./icons";
+import { storedMarks } from "./kept";
 import { messages } from "./locale";
 import { BUTTON, type ChatOptions, Conversation, NAME } from "./panel";
 import { Bottom, type Pointing, startPointing } from "./picking";
@@ -19,10 +20,13 @@ export type Lines = "current" | "all";
 export interface AgentOptions {
 	/**
 	 * Which document it is, for the store. A function is asked again whenever
-	 * another document is loaded into the editor. Default "".
+	 * another document is loaded into the editor. Default: its `storageKey`.
 	 */
 	doc?: string | ((editor: AgentEditor) => string);
-	/** Where marks are kept. Without one they are only in memory. */
+	/**
+	 * Where marks are kept. Default: the editor's `storage`, when it is known
+	 * which document it is; else only in memory.
+	 */
 	store?: MarkStore;
 	/**
 	 * Lines from the words to the cards beside the text: only that of the open
@@ -139,15 +143,18 @@ export class Session {
 	}
 
 	private docOf() {
-		const { doc = "" } = this.options;
+		const { doc = this.editor.storageKey ?? "" } = this.options;
 		return typeof doc === "string" ? doc : doc(this.editor);
 	}
 
 	private listOf(doc: string) {
+		const { storage } = this.editor;
 		return new MarkList({
 			doc,
 			blocks: this.editor.getBlocks(),
-			store: this.options.store,
+			store:
+				this.options.store ??
+				(storage && doc ? storedMarks(storage) : undefined),
 			onArrive: () => this.changed(),
 			isWriting: (id) => this.open?.id === id && this.open.touched,
 		});
@@ -749,6 +756,57 @@ export function createAgent(options: AgentOptions = {}) {
 	return {
 		name: NAME,
 		messages,
+		data: [
+			{
+				id: "agent/marks",
+				title: "agent.data.marks",
+				records: [{ name: "agent/marks" }],
+			},
+			{
+				id: "agent/talks",
+				title: "agent.data.talks",
+				records: [{ name: "agent/talks" }],
+			},
+			{
+				id: "agent/memory",
+				title: "agent.data.memory",
+				records: [
+					{
+						name: "agent/settings",
+						keys: [
+							"guide/",
+							"memory/",
+							"summary/",
+							"suggestion/",
+							"tidied/",
+							"learned/",
+						],
+					},
+				],
+			},
+			{
+				id: "agent/skills",
+				title: "agent.data.skills",
+				records: [{ name: "agent/settings", keys: ["skill/"] }],
+			},
+			{
+				id: "agent/options",
+				title: "agent.data.options",
+				records: [{ name: "agent/settings", keys: ["options/", "server/"] }],
+			},
+			{
+				id: "agent/spent",
+				title: "agent.data.spent",
+				optional: true,
+				records: [{ name: "agent/settings", keys: ["spent/"] }],
+			},
+			{
+				id: "agent/keys",
+				title: "agent.data.keys",
+				secret: true,
+				records: [{ name: "agent/connections" }, { name: "agent/secrets" }],
+			},
+		],
 		buttons: buttons
 			? [
 					{

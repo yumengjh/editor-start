@@ -1,4 +1,5 @@
 import type { SlashItem } from "../../blocks/registry";
+import { device } from "../../storage/device";
 
 /**
  * What the "+" panel remembers on this device, whichever document is open: the
@@ -23,26 +24,16 @@ let kept: Kept | null = null;
 function read(): Kept {
 	if (kept) return kept;
 	kept = { tab: "frequent", recent: [] };
-	try {
-		const saved = JSON.parse(
-			globalThis.localStorage?.getItem(KEY) ?? "null",
-		) as Partial<Kept> | null;
-		if (saved?.tab && INSERT_TABS.includes(saved.tab)) kept.tab = saved.tab;
-		if (Array.isArray(saved?.recent))
-			kept.recent = saved.recent.filter((id) => typeof id === "string");
-	} catch {
-		// Not readable: as if nothing had been kept.
-	}
+	const saved = device.get(KEY) as Partial<Kept> | null;
+	if (saved?.tab && INSERT_TABS.includes(saved.tab)) kept.tab = saved.tab;
+	if (Array.isArray(saved?.recent))
+		kept.recent = saved.recent.filter((id) => typeof id === "string");
 	return kept;
 }
 
 function write(next: Partial<Kept>) {
 	kept = { ...read(), ...next };
-	try {
-		globalThis.localStorage?.setItem(KEY, JSON.stringify(kept));
-	} catch {
-		// Storage may be off or full: it lasts until the page is closed.
-	}
+	device.set(KEY, kept);
 }
 
 export const insertTab = (): InsertTab => read().tab;

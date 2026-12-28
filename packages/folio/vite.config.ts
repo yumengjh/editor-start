@@ -117,6 +117,8 @@ export default defineConfig(({ mode }) => {
 							versions: src("versions.ts"),
 							review: src("review.ts"),
 							edit: src("edit.ts"),
+							storage: src("storage.ts"),
+							transfer: src("transfer.ts"),
 							sync: src("sync.ts"),
 							modular: src("modular.ts"),
 							extensions: src("extensions.ts"),

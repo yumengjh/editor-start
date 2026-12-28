@@ -649,6 +649,11 @@ export const zh: Messages = {
 		width: "宽度",
 		height: "高度",
 	},
+	transfer: {
+		text: "文档正文",
+		versions: "版本历史",
+		settings: "编辑器设置",
+	},
 	lazy: {
 		loading: "正在加载{{part}}…",
 		slow: "{{part}}还在加载，网络似乎较慢。",

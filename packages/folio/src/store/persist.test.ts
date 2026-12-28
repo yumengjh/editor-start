@@ -52,11 +52,9 @@ const legacy = new Map<string, string>();
 
 beforeEach(() => {
 	legacy.clear();
-	vi.stubGlobal("window", {
-		localStorage: {
-			getItem: (key: string) => legacy.get(key) ?? null,
-			setItem: (key: string, value: string) => legacy.set(key, value),
-		},
+	vi.stubGlobal("localStorage", {
+		getItem: (key: string) => legacy.get(key) ?? null,
+		setItem: (key: string, value: string) => legacy.set(key, value),
 	});
 });
 

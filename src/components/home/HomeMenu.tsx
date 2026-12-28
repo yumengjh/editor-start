@@ -10,7 +10,14 @@ import {
 	useT,
 } from "@folio/editor/react";
 import { iconSvg } from "@yumg/float-glass";
-import { createContext, type ReactNode, useContext, useState } from "react";
+import {
+	createContext,
+	lazy,
+	type ReactNode,
+	Suspense,
+	useContext,
+	useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
 	type AgentPlugin,
@@ -39,6 +46,13 @@ export interface Home {
 	toast(words: string): void;
 }
 export const HomeContext = createContext<Home | null>(null);
+
+const ExportPage = lazy(() =>
+	import("./DataPage").then((all) => ({ default: all.ExportPage })),
+);
+const ImportPage = lazy(() =>
+	import("./DataPage").then((all) => ({ default: all.ImportPage })),
+);
 
 /** Beside the text there is only room for notes and lines on a wide screen. */
 const ROOM_BESIDE = 1000;
@@ -172,8 +186,12 @@ function Row({
 }
 const Line = () => <div className="fo-menu-sep" />;
 
-type Page = "all" | "file" | "try" | "looks" | "display";
-const BACK_TO: Partial<Record<Page, Page>> = { looks: "try" };
+type Page = "all" | "file" | "export" | "import" | "try" | "looks" | "display";
+const BACK_TO: Partial<Record<Page, Page>> = {
+	looks: "try",
+	export: "file",
+	import: "file",
+};
 
 function Menu({ editor, close }: PanelContext) {
 	const home = useContext(HomeContext);
@@ -235,8 +253,36 @@ function Menu({ editor, close }: PanelContext) {
 							label={of("file.exportHtml")}
 							onClick={run(() => editor.download("html"))}
 						/>
+						<Line />
+						<Row
+							icon={icon("share")}
+							label={t("app.home.data.exportTitle")}
+							page
+							onClick={() => setPage("export")}
+						/>
+						{readOnly ? null : (
+							<Row
+								icon={icon("import")}
+								label={t("app.home.data.importTitle")}
+								page
+								onClick={() => setPage("import")}
+							/>
+						)}
 					</>
 				);
+			case "export":
+			case "import": {
+				const props = { editor, agent: home.agent, say: toast };
+				return (
+					<Suspense fallback={null}>
+						{page === "export" ? (
+							<ExportPage {...props} done={close} />
+						) : (
+							<ImportPage {...props} />
+						)}
+					</Suspense>
+				);
+			}
 			case "try":
 				return (
 					<>
@@ -456,6 +502,8 @@ function Menu({ editor, close }: PanelContext) {
 	const titles: Record<Page, string> = {
 		all: "",
 		file: of("file.title"),
+		export: t("app.home.data.exportTitle"),
+		import: t("app.home.data.importTitle"),
 		try: t("app.home.tryAi"),
 		looks: t("app.home.looksTitle"),
 		display: of("settings.title"),

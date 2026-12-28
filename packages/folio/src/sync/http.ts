@@ -1,5 +1,6 @@
 import { newId } from "../model/schema";
 import type { Block } from "../model/types";
+import type { EditorStorage } from "../storage/storage";
 import type { RemoteBlockChange } from "../store/remote";
 import type { EditorChange, EditorStore } from "../store/store";
 import { hashBlock } from "../versions/canonical";
@@ -67,6 +68,8 @@ export interface SyncSession {
 export interface SyncEnvironment {
 	/** The editor's `storageKey`: the sync base is kept in IndexedDB under it. */
 	storageKey?: string;
+	/** Where that is, if not in this browser. */
+	storage?: Pick<EditorStorage, "database">;
 }
 
 /** What the editor's `sync` option takes. `createHttpSync` makes one. */
@@ -273,8 +276,11 @@ class HttpSyncSession implements SyncSession {
 	) {
 		this.kv = Promise.resolve(
 			options.kv ??
-				(environment.storageKey && typeof indexedDB !== "undefined"
-					? IndexedDBKV.open(`${environment.storageKey}:sync:${options.docId}`)
+				(environment.storageKey &&
+				(environment.storage || typeof indexedDB !== "undefined")
+					? (environment.storage?.database ?? IndexedDBKV.open)(
+							`${environment.storageKey}:sync:${options.docId}`,
+						)
 					: new MemoryKV()),
 		);
 		this.cleanups.push(

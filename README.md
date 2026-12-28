@@ -232,6 +232,7 @@ packages/folio/src/
 ├── model/          文档模型：Block / Run / Marks、行内运算、块 schema 注册表
 ├── markdown/       Markdown ⇄ 块（解析器由各块 schema 提供）、HTML 导出、源码行映射
 ├── core/           BlockTree：分块 B+ 树，维护块顺序、高度与偏移（虚拟滚动和大纲用）
+├── storage/        统一的存储：记录、驱动、设备上的小事，以及导出和导入
 ├── store/          EditorStore（状态、撤销栈、按块缓存的 Markdown、订阅）、编辑命令、IndexedDB 自动保存
 ├── source/         源码修改与块的对齐（保留未改动块的 id）
 ├── review/         提议的改动：算出、应用、和后来的文档合并（@yumg/yueditor/review，不碰页面）
@@ -450,6 +451,7 @@ pnpm dev                 # http://localhost:3000
 - [复盘：在正文里审阅改动](docs/design/2026-12-25-review-retro.md)：出过哪些问题、为什么、以后怎么避免
 - [编辑器里的 AI：标记和对话](docs/design/2026-12-26-agent.md)：标记和执行为什么分开、正文旁边的卡片和右侧的对话怎么共用一份上下文、几处同时怎么办、流式和思考、保存和同步、怎么接到审阅、哪些模型服务能从网页直接连、逐条验收的清单；能点的原型在 `prototypes/agent/index.html`
 - [文档系统：审计与方案](docs/design/2026-12-26-document.md)（第一版能用了，没有装到演示站）：标题编号、样式、题注、引用、分页、模板、DOCX 怎么用插件做；现在有什么、缺什么，数据模型、Markdown 写法、分阶段和验收
+- [存储，导出和导入](docs/design/2026-12-28-storage.md)：为什么由核心给统一的接口而不是插件各存各的、数据分哪三层、密钥怎么对待、导出分哪几类、导入时合并还是覆盖、还没有做的
 - [加载动画](docs/design/2026-12-27-loading.md)：编辑器的和 AI 助手的各放在哪个包、怎么赶在编辑器之前开始、怎么接到标题和输入框、量过的帧数、试过没用的版本
 - [浮岛主题包与外观接口](docs/design/2026-12-24-float-glass-theme.md)：为什么加 `skin` 选项、哪些没有采用、样式怎么组织
 - [浮岛毛玻璃（Float Glass）UI 设计规范](docs/design/float-glass-ui.md)：画板的界面风格，给其他项目和 agent 复用：令牌、组件、弹层、动效、图标、检查清单，以及画板全部功能与细节
