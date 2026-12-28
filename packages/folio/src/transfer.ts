@@ -30,6 +30,8 @@ export {
 	type ImportMode,
 	type OwnPart,
 	type PartInfo,
+	type RecordSource,
+	type SourceRecord,
 	TEXT,
 	type Transfer,
 	type TransferOptions,

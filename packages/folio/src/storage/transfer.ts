@@ -19,12 +19,7 @@ import {
 	writeArchive,
 } from "./archive";
 import type { RecordPart } from "./parts";
-import {
-	type EditorStorage,
-	idOf,
-	isLater,
-	type StoredRecord,
-} from "./storage";
+import { type EditorStorage, idOf, NAME, type StoredRecord } from "./storage";
 
 /**
  * - `add`: only what is not here; nothing here is changed
@@ -61,12 +56,48 @@ export interface OwnPart {
 	write(value: unknown): Promise<void>;
 }
 
+/** One thing of a `RecordSource`. */
+export interface SourceRecord {
+	/** The document it goes with. Default: all of them. */
+	doc?: string;
+	key: string;
+	/** When it was changed. Not known: with `merge` the one here stays. */
+	at?: number;
+	/** JSON. Null, only for `write`: it goes. */
+	value: unknown;
+}
+
+/**
+ * Things of the application's that are not in `storage`, such as stickers in a
+ * table of their own. Each is a record, so that they can be added, merged,
+ * replaced and taken back like those of a plugin.
+ */
+export interface RecordSource {
+	/** "app/stickers". Also the id of its part. It is in files, so it stays. */
+	name: string;
+	/** Message key or literal text. */
+	title: string;
+	/** Keys and passwords: only into a file with a password. */
+	secret?: boolean;
+	/** Few want it: not chosen at first. */
+	optional?: boolean;
+	read(): Promise<SourceRecord[]>;
+	/**
+	 * Only those that are to be others than now. Check them: they come from a
+	 * file. When it fails halfway, it is called again with how they were.
+	 */
+	write(records: SourceRecord[]): Promise<void>;
+}
+
 export interface TransferOptions {
 	storage: EditorStorage;
 	/** Those that say what they keep (`data`). */
 	plugins?: readonly FolioPlugin[];
 	documents?: DocumentSource;
+	/** What cannot be taken apart, such as settings. */
 	own?: readonly OwnPart[];
+	/** What the application keeps elsewhere than in `storage`, one by one. */
+	records?: readonly RecordSource[];
 	/** For the names of the parts, such as `editor.t`. */
 	t?(key: string): string;
 }
@@ -156,9 +187,38 @@ export function createTransfer({
 	plugins = [],
 	documents,
 	own = [],
+	records: sources = [],
 	t = (key) => key,
 }: TransferOptions) {
-	const declared = plugins.flatMap(({ data = [] }) => data);
+	for (const { name } of sources)
+		if (!NAME.test(name))
+			throw new Error(`Folio: "${name}" is no name like "app/things"`);
+	const declared: RecordPart[] = [
+		...sources.map(({ name, title, secret, optional }) => ({
+			id: name,
+			title,
+			secret,
+			optional,
+			records: [{ name }],
+		})),
+		...plugins.flatMap(({ data = [] }) => data),
+	];
+
+	/** All there are, of the plugins and of the application. */
+	async function readRecords(): Promise<StoredRecord[]> {
+		const found = await storage.records({ secrets: true });
+		for (const { name, secret, read } of sources)
+			for (const { doc = "", key, at = 0, value } of await read())
+				found.push({
+					name,
+					doc,
+					key,
+					at,
+					value,
+					...(secret ? { secret: true as const } : null),
+				});
+		return found;
+	}
 
 	/** By the plugins that are here, whatever a file says that it is. */
 	function partOf(record: StoredRecord): RecordPart | undefined {
@@ -294,7 +354,8 @@ export function createTransfer({
 			} else if (
 				mode === "add" ||
 				same(old.value, record.value) ||
-				(mode === "merge" && !isLater(record, old))
+				// Of the same time, or of none, nothing says that the other one counts.
+				(mode === "merge" && record.at <= old.at)
 			)
 				difference.kept++;
 			else {
@@ -318,7 +379,7 @@ export function createTransfer({
 
 	async function stateOf(archive: Archive) {
 		const groups = groupsOf(archive.records, archive.titles);
-		const here = groupsOf(await storage.records({ secrets: true }));
+		const here = groupsOf(await readRecords());
 		const byId = new Map(
 			[...here].map(([id, { records }]) => [
 				id,
@@ -391,12 +452,18 @@ export function createTransfer({
 	});
 
 	return {
-		/** What there is to export. */
-		async list(): Promise<{
+		/**
+		 * What there is to export. `documents`: as in `pack`; what belongs to
+		 * another is not counted.
+		 */
+		async list(choice: { documents?: readonly string[] } = {}): Promise<{
 			documents: { id: string; title: string }[];
 			parts: PartInfo[];
 		}> {
-			const all = (await documents?.list()) ?? [];
+			const wanted = choice.documents && new Set(choice.documents);
+			const all = ((await documents?.list()) ?? []).filter(
+				({ id }) => !wanted || wanted.has(id),
+			);
 			const parts: PartInfo[] = [];
 			if (all.length) parts.push(about(TEXT, "transfer.text", all.length));
 			let versions = 0;
@@ -407,7 +474,9 @@ export function createTransfer({
 			if (versions) parts.push(about(VERSIONS, "transfer.versions", versions));
 			for (const part of own)
 				if ((await part.read()) !== undefined) parts.push(ownInfo(part));
-			const records = await storage.records({ secrets: true });
+			const records = (await readRecords()).filter(
+				({ doc }) => !doc || !wanted || wanted.has(doc),
+			);
 			parts.push(...[...groupsOf(records).values()].map(infoOf));
 			return { documents: all, parts };
 		},
@@ -425,7 +494,7 @@ export function createTransfer({
 		): Promise<Blob> {
 			const { password } = choice;
 			const wanted = choice.documents && new Set(choice.documents);
-			const groups = groupsOf(await storage.records({ secrets: true }));
+			const groups = groupsOf(await readRecords());
 			const isChosen = (part: { id: string; chosen: boolean }) =>
 				choice.parts ? choice.parts.includes(part.id) : part.chosen;
 			const chosen = [...groups.values()].filter(isChosen);
@@ -553,6 +622,11 @@ export function createTransfer({
 			const undo = async () => {
 				for (const step of back.splice(0).reverse()) await step();
 			};
+			/** After something failed: one that cannot be put back does not keep the others. */
+			const putBack = async () => {
+				for (const step of back.splice(0).reverse())
+					await step().catch((error) => console.error("[folio]", error));
+			};
 			// Looked at before anything is written.
 			const { groups, plan } = await stateOf(archive);
 			const write: StoredRecord[] = [];
@@ -616,23 +690,34 @@ export function createTransfer({
 				if (write.length) {
 					const ids = new Set(write.map(idOf));
 					const before = new Map(
-						(await storage.records({ secrets: true }))
+						(await readRecords())
 							.map((record) => [idOf(record), record] as const)
 							.filter(([id]) => ids.has(id)),
 					);
-					await storage.merge(write);
-					back.push(() =>
-						storage.merge(
-							write.map((record) => ({
-								...record,
-								value: before.get(idOf(record))?.value ?? null,
-								at: Math.max(Date.now(), record.at + 1),
-							})),
-						),
-					);
+					const were = write.map((record) => ({
+						...record,
+						value: before.get(idOf(record))?.value ?? null,
+						at: Math.max(Date.now(), record.at + 1),
+					}));
+					const names = new Set(sources.map(({ name }) => name));
+					const isKept = ({ name }: StoredRecord) => !names.has(name);
+					if (write.some(isKept)) {
+						await storage.merge(write.filter(isKept));
+						back.push(() => storage.merge(were.filter(isKept)));
+					}
+					for (const source of sources) {
+						const of = (all: StoredRecord[]) =>
+							all
+								.filter(({ name }) => name === source.name)
+								.map(({ doc, key, at, value }) => ({ doc, key, at, value }));
+						if (!of(write).length) continue;
+						// First: it may fail with some of them written.
+						back.push(() => source.write(of(were)));
+						await source.write(of(write));
+					}
 				}
 			} catch (error) {
-				await undo();
+				await putBack();
 				throw error;
 			}
 			return { parts: done, undo };

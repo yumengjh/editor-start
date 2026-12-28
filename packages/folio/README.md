@@ -1779,6 +1779,7 @@ const transfer = createTransfer({
 	plugins, // 它们的 data 说明存了哪几类
 	documents: documentsOf(editor), // 一个编辑器自己存的那一篇。应用有很多篇时，自己写 DocumentSource
 	own: [settingsOf(editor)], // 编辑器的设置；应用自己的设置也放这里
+	records: [stickers], // 可选：应用存在别处的一条条的东西，见下
 	t: editor.t,
 });
 
@@ -1802,6 +1803,29 @@ await undo(); // 整个撤回；加进来的版本留在历史里
 - 坏掉的部分跳过，`archive.skipped` 说有几处。导入中途失败，已经写的会还原。
 - 导入说明、技能、外部工具会影响助手怎么做，**文件是别人给的就先提醒用户**。
 - `documentsOf` 只管一篇：文件里的那篇编号不同时，用 `documents: { [文件里的编号]: editor.storageKey }` 对上。正文通过编辑器改，也能用撤销退回。
+
+- `transfer.list({ documents })` 和 `pack` 一样可以只算某几篇，例如不算回收站里的。
+
+**应用自己的东西**，不在 `editor.storage` 里的，有两种给法：
+
+- **不能拆开的**（设置）放 `own`：只能整个换掉。
+- **一条一条的**（贴纸、提醒）放 `records`：和插件的数据一样能合并、只加没有的、覆盖、撤回，这些都不用自己写。
+
+```ts
+const stickers: RecordSource = {
+	name: "app/stickers", // 也是这一类的 id。写进文件里，定了就不要改
+	title: "贴纸",
+	read: async () => (await db.stickers()).map(({ id, ...value }) => ({ key: id, value })), // 可以带 doc、at
+	write: async (records) => {
+		// 只有要改的那几条；value 是 null 就是去掉。内容来自文件，要自己检查
+		for (const { key, value } of records) value === null ? await db.remove(key) : await db.put(key, readSticker(value));
+	},
+};
+```
+
+- 不知道什么时候改的就不给 `at`：合并时留下这里的那一份。
+- 写到一半失败，会再用原来的内容调一次 `write`，别的几类也退回。所以同一条写两次要没有问题。
+- `secret`、`optional` 和插件的一样。
 
 插件这样声明，读写和对比都不用自己做。`id` 写进文件里，定了就不要改：
 

@@ -9,6 +9,7 @@ import {
 	createTransfer,
 	type DocumentSource,
 	type OwnPart,
+	type RecordSource,
 	TEXT,
 	VERSIONS,
 } from "./transfer";
@@ -125,6 +126,12 @@ describe("a file", () => {
 			await transfer.pack({ parts: ["a/marks"], documents: ["two"] }),
 		);
 		expect(one.records.map(({ key }) => key)).toEqual(["m2"]);
+		const some = (await transfer.list({ documents: ["two"] })).parts;
+		expect(some.map(({ id, count }) => [id, count]).slice(0, 3)).toEqual([
+			[TEXT, 1],
+			["app/settings", 1],
+			["a/marks", 1],
+		]);
 		expect(one.documents).toEqual([{ id: "two", title: "Two" }]);
 	});
 
@@ -187,6 +194,87 @@ describe("a file", () => {
 			{ id: "b", title: "", blocks: [text("x")], versions: [] },
 		]);
 		expect(archive.skipped).toBe(7);
+	});
+});
+
+describe("things of the application's own", () => {
+	/** Stickers in a table of their own. `at` is not known for them. */
+	function table(rows: Record<string, unknown> = {}) {
+		const all = new Map(Object.entries(rows));
+		const failsAt = { key: "" };
+		const source: RecordSource = {
+			name: "app/stickers",
+			title: "Stickers",
+			read: async () => [...all].map(([key, value]) => ({ key, value })),
+			async write(records) {
+				for (const { key, value } of records) {
+					if (key === failsAt.key && value !== null) throw new Error("Full");
+					if (value === null) all.delete(key);
+					else all.set(key, value);
+				}
+			},
+		};
+		return { all, source, failsAt };
+	}
+	const transferOf = (
+		source: RecordSource,
+		storage = createEditorStorage(memoryDriver()),
+	) => createTransfer({ storage, records: [source] });
+	const fileOf = async (rows: Record<string, unknown>) =>
+		readArchive(await transferOf(table(rows).source).pack());
+
+	it("go out and in like those of a plugin", async () => {
+		const archive = await fileOf({ fish: 1, cat: 2 });
+		const ends = {
+			add: { fish: "mine", dog: 3, cat: 2 },
+			// Nobody knows which one is later: the one here.
+			merge: { fish: "mine", dog: 3, cat: 2 },
+			replace: { fish: 1, cat: 2 },
+		};
+		for (const mode of ["add", "merge", "replace"] as const) {
+			const { all, source } = table({ fish: "mine", dog: 3 });
+			const transfer = transferOf(source);
+			const [part] = (await transfer.inspect(archive)).parts;
+			expect(part).toMatchObject({ id: "app/stickers", count: 2, known: true });
+			const { parts, undo } = await transfer.unpack(archive, {
+				parts: { "app/stickers": mode },
+			});
+			expect(parts["app/stickers"]).toEqual(part.would[mode]);
+			expect(Object.fromEntries(all)).toEqual(ends[mode]);
+			await undo();
+			expect(Object.fromEntries(all)).toEqual({ fish: "mine", dog: 3 });
+		}
+	});
+
+	it("are put back when they fail halfway, with all the rest", async () => {
+		const from = createEditorStorage(memoryDriver());
+		await from.collection("a/marks").put({ key: "m", value: 1 });
+		const archive = await readArchive(
+			await transferOf(table({ cat: 1, dog: 2 }).source, from).pack(),
+		);
+		const { all, source, failsAt } = table({ fish: 1 });
+		const storage = createEditorStorage(memoryDriver());
+		failsAt.key = "dog";
+		await expect(
+			transferOf(source, storage).unpack(archive, {
+				parts: { "app/stickers": "merge", "a/other": "merge" },
+			}),
+		).rejects.toThrow("Full");
+		expect(Object.fromEntries(all)).toEqual({ fish: 1 });
+		expect(await storage.records()).toEqual([]);
+	});
+
+	it("may be keys, and need a name", async () => {
+		const secret = { ...table({ k: "sk-1" }).source, secret: true };
+		const transfer = transferOf(secret);
+		const parts = ["app/stickers"];
+		expect((await transfer.list()).parts).toMatchObject([
+			{ secret: true, chosen: false },
+		]);
+		await expect(transfer.pack({ parts })).rejects.toMatchObject({
+			code: "unsealed",
+		});
+		expect(() => transferOf({ ...secret, name: "stickers" })).toThrow();
 	});
 });
 
