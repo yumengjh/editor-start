@@ -201,6 +201,23 @@ describe("patchProps", () => {
 		expect(props()).toEqual({ src: "a.png", alt: "y" });
 	});
 
+	it("asks for each state, and leaves those alone that are another one", () => {
+		const { store, image } = setup();
+		store.patchProps(image.id, { src: "a.png" });
+		store.updateProps(image.id, { src: "b.png" });
+		const { revision } = store.state;
+		const moved = (from: string, to: string) =>
+			store.patchProps(image.id, ({ props }) =>
+				props.src === from ? { src: to } : null,
+			);
+		moved("a.png", "https://a");
+		expect(store.state.revision).toBe(revision);
+		moved("b.png", "https://b");
+		expect(store.get(image.id)?.props.src).toBe("https://b");
+		store.undo();
+		expect(store.get(image.id)?.props.src).toBe("https://a");
+	});
+
 	it("reaches a block that is only in the redo history", () => {
 		const { store, image } = setup();
 		store.undo();

@@ -24,6 +24,7 @@ import "../../packages/agent/src/markdown.css";
 import "../../packages/agent/src/usage.css";
 import "../../packages/board/src/style.css";
 import "../../packages/emoji/style.css";
+import "../../packages/images/src/style.css";
 import "../../packages/timetable/src/style.css";
 import "../../packages/todo/src/style.css";
 import {
@@ -32,6 +33,9 @@ import {
 } from "../../packages/board/src/block";
 import { clipboardPlugin } from "../../packages/clipboard/src/index";
 import type { BenchParams } from "../../packages/folio/bench/types";
+import { github } from "../../packages/images/src/github";
+import { imageHosting } from "../../packages/images/src/index";
+import { s3 } from "../../packages/images/src/s3";
 import { loadingPlugin } from "../../packages/loading/src/index";
 import { timetablePlugin } from "../../packages/timetable/src/index";
 import { todoPlugin } from "../../packages/todo/src/index";
@@ -57,6 +61,8 @@ defineBlock<BoardBlockProps>(boardBlock({ label: "blocks.board" }));
 
 // Dates, stars and steps for to-dos: a plugin, for this editor only.
 const TIMETABLE = timetablePlugin();
+// "/" → 图片存放: off until someone fills in a place of their own.
+const IMAGES = imageHosting({ providers: [github(), s3()] });
 const TODO = todoPlugin();
 const CLIPBOARD = clipboardPlugin();
 // A caret that writes, until the editor is there; begun by the script below.
@@ -232,6 +238,7 @@ export function EditorPage() {
 		TODO,
 		// "/" → timetable: a plugin with a block of its own. It finds the assistant itself.
 		TIMETABLE,
+		IMAGES,
 		CLIPBOARD,
 		LOADING,
 		...(agent ? [agent] : []),

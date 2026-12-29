@@ -1,0 +1,52 @@
+{
+  "name": "@yumg/yueimages",
+  "version": "0.1.0",
+  "description": "Pictures of @yumg/yueditor in a place of the user's own, GitHub or S3, with only their address in the document. No dependencies.",
+  "license": "MIT",
+  "type": "module",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./github": {
+      "types": "./dist/types/github.d.ts",
+      "import": "./dist/github.js"
+    },
+    "./s3": {
+      "types": "./dist/types/s3.d.ts",
+      "import": "./dist/s3.js"
+    },
+    "./style.css": "./dist/style.css",
+    "./package.json": "./package.json"
+  },
+  "sideEffects": [
+    "*.css"
+  ],
+  "scripts": {
+    "build": "vite build && tsc -p tsconfig.build.json"
+  },
+  "keywords": [
+    "image hosting",
+    "github",
+    "s3",
+    "editor plugin"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yumengjh/editor-start.git",
+    "directory": "packages/images"
+  },
+  "homepage": "https://yueditor.yumg.cn",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}

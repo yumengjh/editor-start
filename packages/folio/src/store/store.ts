@@ -626,9 +626,17 @@ export class EditorStore {
 	/**
 	 * Fill in props that arrive late, such as the address of an upload. Not an
 	 * undo step: the undo and redo snapshots get them too, so stepping through
-	 * history never brings back the block without them.
+	 * history never brings back the block without them. With a function: only
+	 * where it returns some, asked for each state the block was in.
 	 */
-	patchProps(id: string, props: Record<string, unknown>) {
+	patchProps(
+		id: string,
+		props:
+			| Record<string, unknown>
+			| ((block: Block) => Record<string, unknown> | null),
+	) {
+		const more = (block: Block) =>
+			typeof props === "function" ? props(block) : props;
 		// Snapshots share unchanged blocks; keep sharing the patched ones.
 		const patched = new Map<Block, Block>();
 		const patch = (blocks: Block[]): Block[] => {
@@ -637,9 +645,13 @@ export class EditorStore {
 			const block = blocks[index];
 			let next = patched.get(block);
 			if (!next) {
-				next = { ...block, props: { ...block.props, ...props } };
+				const added = more(block);
+				next = added
+					? { ...block, props: { ...block.props, ...added } }
+					: block;
 				patched.set(block, next);
 			}
+			if (next === block) return blocks;
 			const out = blocks.slice();
 			out[index] = next;
 			return out;
@@ -654,8 +666,10 @@ export class EditorStore {
 		this.flushSourceDraft();
 		const at = this.indexOf(id);
 		if (at < 0) return;
+		const blocks = patch(this.state.blocks);
+		if (blocks === this.state.blocks) return;
 		this.apply(
-			patch(this.state.blocks),
+			blocks,
 			{ history: false },
 			{ changed: [id], span: { start: at, oldEnd: at + 1, newEnd: at + 1 } },
 		);

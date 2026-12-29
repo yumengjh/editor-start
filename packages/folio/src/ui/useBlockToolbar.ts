@@ -72,6 +72,9 @@ export function useBlockToolbar(
 			`.fo-blk[data-block-id="${CSS.escape(id)}"]`,
 		);
 		if (element) observer.observe(element);
+		// A panel beside the document moves it without another size of its own.
+		const scroller = element?.closest(SCROLLER_SELECTOR);
+		if (scroller) observer.observe(scroller);
 		document.addEventListener("scroll", place, true);
 		window.addEventListener("resize", place);
 		return () => {
