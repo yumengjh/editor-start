@@ -24,7 +24,7 @@ const NOW: i64 = 1_798_221_600_000;
 /// Written again on purpose. An action that is new must be `No` in all three:
 /// the keys that exist must not be able to do more after an update.
 #[rustfmt::skip]
-const EXPECTED: [(Action, &str, [Decision; 3]); 22] = [
+const EXPECTED: [(Action, &str, [Decision; 3]); 23] = [
     (Read,             "read",              [Auto, Auto,   Auto]),
     (HistoryRead,      "history.read",      [Auto, Auto,   Auto]),
     (FilesRead,        "files.read",        [Auto, Auto,   Auto]),
@@ -47,6 +47,7 @@ const EXPECTED: [(Action, &str, [Decision; 3]); 22] = [
     (ContextRead,      "context.read",      [No,   No,     No]),
     (MemoryWrite,      "memory.write",      [No,   No,     No]),
     (ContextWrite,     "context.write",     [No,   No,     No]),
+    (ContextStart,     "context.start",     [No,   No,     No]),
 ];
 const NAMES: [&str; 3] = ["read", "ask", "free"];
 
@@ -1095,7 +1096,8 @@ fn every_action_is_in_the_table() {
         match action {
             Read | HistoryRead | FilesRead | ItemsCreate | ItemsFlags | ItemsMove | ItemsTrash | ItemsErase
             | FoldersManage | BlocksAppend | BlocksEdit | BlocksReplaceAll | FilesAdd | HistorySave
-            | HistoryRestore | HistoryDelete | ContextRead | MemoryWrite | ContextWrite | Own(_) => {}
+            | HistoryRestore | HistoryDelete | ContextRead | MemoryWrite | ContextWrite | ContextStart
+            | Own(_) => {}
         }
     }
     let names: BTreeSet<&str> = EXPECTED.iter().map(|row| row.1).collect();

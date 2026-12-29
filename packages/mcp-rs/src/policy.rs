@@ -120,6 +120,8 @@ pub enum Action {
     MemoryWrite,
     /// The instructions and skills.
     ContextWrite,
+    /// The instructions are told as soon as it connects, without being asked for.
+    ContextStart,
     /// One of the application, by its name: see [`OwnAction`].
     Own(&'static str),
 }
@@ -140,7 +142,7 @@ pub struct OwnAction {
 /// see [`Grant::ruled`]. One that is added later has to be like that, as a key
 /// made before must not be able to do more after an update.
 #[rustfmt::skip]
-const PRESETS: [(Action, &str, [Decision; 3]); 19] = {
+const PRESETS: [(Action, &str, [Decision; 3]); 20] = {
     use Action::*;
     use Decision::{Ask, Auto, No, Review};
     [
@@ -164,6 +166,8 @@ const PRESETS: [(Action, &str, [Decision; 3]); 19] = {
         (ContextRead,      "context.read",      [ No,   No,     No     ]),
         (MemoryWrite,      "memory.write",      [ No,   No,     No     ]),
         (ContextWrite,     "context.write",     [ No,   No,     No     ]),
+        // With `context.read` it is `Auto`, unless a rule names it.
+        (ContextStart,     "context.start",     [ No,   No,     No     ]),
     ]
 };
 
@@ -180,7 +184,7 @@ impl Action {
 
     /// It is about no document: see [`Grant::decide_context`].
     pub fn is_context(self) -> bool {
-        matches!(self, Self::ContextRead | Self::MemoryWrite | Self::ContextWrite)
+        matches!(self, Self::ContextRead | Self::MemoryWrite | Self::ContextWrite | Self::ContextStart)
     }
 
     fn find(name: &str, own: &'static [OwnAction]) -> Option<Self> {
@@ -367,6 +371,9 @@ impl Grant {
     /// What may not be read may not be written either. And what is written into
     /// the instructions or a skill is followed by every agent from then on, so
     /// a person always sees it first, whatever a rule says.
+    ///
+    /// Whoever may read it is told the instructions when it connects, unless a
+    /// rule says otherwise of `context.start`.
     pub fn decide_context(&self, action: Action, now: i64) -> Decision {
         let named = |action| self.everywhere(Rule::names, action, now).unwrap_or(Decision::No);
         if self.expired(now) || !action.is_context() || named(Action::ContextRead) != Decision::Auto {
@@ -374,6 +381,7 @@ impl Grant {
         }
         match action {
             Action::ContextWrite => named(action).max(Decision::Review),
+            Action::ContextStart => self.everywhere(Rule::names, action, now).unwrap_or(Decision::Auto),
             _ => named(action),
         }
     }

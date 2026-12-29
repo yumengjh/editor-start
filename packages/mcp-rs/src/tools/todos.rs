@@ -9,7 +9,7 @@ use super::{common, flag, id_schema, number, text, texts, the, token_schema, too
 use crate::change::Edit;
 use crate::http::{Answer, Tool};
 use crate::manage::Deed;
-use crate::policy::{format_date, parse_date, Action, Decision, OwnAction};
+use crate::policy::{parse_date, Action, Decision, OwnAction};
 use crate::view::{Reader, Told, View};
 use crate::Json;
 
@@ -30,7 +30,7 @@ pub fn tools(names: Names, inbox: &'static str, writes: bool) -> Vec<(Action, To
             "list_todos",
             &[],
             json!({
-                "today": { "type": "string", "maxLength": 10, "description": "The date where the user is, 2026-12-26. Without it: that in UTC, which may be another one." },
+                "today": { "type": "string", "maxLength": 10, "description": "The date where the user is, 2026-12-26. Not needed when `get_time` knows where the user is. Else, without it: that in UTC, which may be another one." },
                 "id": { "type": "string", "maxLength": 128, "description": "Only in this {document}." },
                 "folder": { "type": "string", "maxLength": 128, "description": "Only in the {folder} with this id." },
             }),
@@ -86,8 +86,8 @@ fn is_time(text: &str) -> bool {
 }
 
 fn list_todos(view: &View<'_>, args: &Args) -> Told<Answer> {
-    let now = format_date(view.now());
-    let today = text(args, "today").unwrap_or(&now[..10]);
+    let (now, known) = view.today();
+    let today = text(args, "today").unwrap_or(&now);
     if !is_day(today) {
         return Err("`today` has to be a date like 2026-12-26.".into());
     }
@@ -138,7 +138,7 @@ fn list_todos(view: &View<'_>, args: &Args) -> Told<Answer> {
     let (total, offset, limit) = (found.len(), number(args, "offset", 0), number(args, "limit", 100));
     let said: Vec<Json> = found.into_iter().skip(offset).take(limit).collect();
     let mut answer = json!({ "todos": said, "total": total, "today": today });
-    if text(args, "today").is_none() {
+    if !known && text(args, "today").is_none() {
         answer["note"] =
             "`today` is the date in UTC. Say it yourself if it is another one where the user is.".into();
     }

@@ -13,6 +13,8 @@ export const CONTEXT_LIMITS = {
 	memories: 200,
 	skill: 100_000,
 	skillFile: 200_000,
+	/** How many of what agents said of their tools: the oldest go. */
+	feedback: 200,
 } as const;
 
 /** What a memory is about. */
@@ -23,6 +25,16 @@ export const MEMORY_KINDS = [
 	"reference",
 ] as const;
 export type MemoryKind = (typeof MEMORY_KINDS)[number];
+
+/** How a tool was to work with, or what is missing. */
+export const FEEDBACK_KINDS = [
+	"unclear",
+	"failed",
+	"missing",
+	"slow",
+	"good",
+] as const;
+export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
 
 const text = (
 	maxLength: number,
@@ -46,6 +58,31 @@ const why = text(
 const skillName = text(64, "The name of the skill.");
 
 export const CONTEXT_TOOLS = {
+	get_time: {
+		about:
+			"What time it is where the user is: `now` with the distance to UTC, the `weekday`, and the time `zone`. Use it when the hour or the day matters, such as for `tomorrow`, a deadline or how long ago something was: do not guess. Times in other answers that end in `Z` are in UTC.",
+		fields: {},
+		required: [],
+	},
+	give_feedback: {
+		about:
+			"Tell those who make these tools how they are to work with, so that they get better: a description that misled you, an error that did not say what to do, something you needed and there is no tool for, or what worked well. Once your work is done, and only when there is something to say; one thing at a time. It is not an answer to the user, and changes nothing now. Say nothing of what the user has written, nor of the user.",
+		fields: {
+			kind: {
+				type: "string",
+				enum: [...FEEDBACK_KINDS],
+				description:
+					"`unclear`: it was not said how to do it. `failed`: it did not do what it says. `missing`: there is no way to do it. `slow`: it took too long, or too many calls. `good`: keep it like this.",
+			},
+			tool: text(64, "The name of the tool, if it is about one."),
+			text: text(
+				600,
+				"What you wanted to do and what happened instead, in one to three sentences.",
+			),
+			better: text(400, "What would have helped you, in one sentence."),
+		},
+		required: ["kind", "text"],
+	},
 	edit_instructions: {
 		about:
 			"Change the instructions that the user has written for all their documents (their AGENTS.md): `new` takes the place of `old`, or is added at the end without `old`; an empty `new` removes it. The user accepts it or not, always. Only for a rule that they want kept from now on: what you learned about them goes into `remember`.",

@@ -53,6 +53,11 @@ pub struct Call<'a> {
     pub tool: &'a str,
     pub items: &'a [String],
     pub outcome: &'a str,
+    /// How long it took, in milliseconds; also what it waited for others.
+    pub ms: u64,
+    /// What kind of thing went wrong, in words of ours; empty if nothing did.
+    /// What was quoted in them is left out, so nothing of a document is in it.
+    pub wrong: &'a str,
 }
 
 pub trait Host: Send + Sync + 'static {

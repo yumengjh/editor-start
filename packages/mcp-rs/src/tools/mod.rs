@@ -97,6 +97,7 @@ pub fn endpoint(
     };
     let mut endpoint =
         Endpoint::new(host, move |agent, key| Reader::open(of_all.clone(), agent, key)).skills(skills);
+    endpoint = endpoint.begins(Arc::new(|context| View::of(context, |view| view.begins())));
     for (action, tool) in all(names, source.keep.is_some()) {
         needs.push((tool.name.to_string(), Some(action)));
         endpoint = endpoint.tool(tool)?;

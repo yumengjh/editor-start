@@ -4,9 +4,53 @@
 		"memory": 500,
 		"memories": 200,
 		"skill": 100000,
-		"skillFile": 200000
+		"skillFile": 200000,
+		"feedback": 200
 	},
 	"tools": {
+		"get_time": {
+			"about": "What time it is where the user is: `now` with the distance to UTC, the `weekday`, and the time `zone`. Use it when the hour or the day matters, such as for `tomorrow`, a deadline or how long ago something was: do not guess. Times in other answers that end in `Z` are in UTC.",
+			"fields": {},
+			"required": []
+		},
+		"give_feedback": {
+			"about": "Tell those who make these tools how they are to work with, so that they get better: a description that misled you, an error that did not say what to do, something you needed and there is no tool for, or what worked well. Once your work is done, and only when there is something to say; one thing at a time. It is not an answer to the user, and changes nothing now. Say nothing of what the user has written, nor of the user.",
+			"fields": {
+				"kind": {
+					"type": "string",
+					"enum": [
+						"unclear",
+						"failed",
+						"missing",
+						"slow",
+						"good"
+					],
+					"description": "`unclear`: it was not said how to do it. `failed`: it did not do what it says. `missing`: there is no way to do it. `slow`: it took too long, or too many calls. `good`: keep it like this."
+				},
+				"tool": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 64,
+					"description": "The name of the tool, if it is about one."
+				},
+				"text": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 600,
+					"description": "What you wanted to do and what happened instead, in one to three sentences."
+				},
+				"better": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 400,
+					"description": "What would have helped you, in one sentence."
+				}
+			},
+			"required": [
+				"kind",
+				"text"
+			]
+		},
 		"edit_instructions": {
 			"about": "Change the instructions that the user has written for all their documents (their AGENTS.md): `new` takes the place of `old`, or is added at the end without `old`; an empty `new` removes it. The user accepts it or not, always. Only for a rule that they want kept from now on: what you learned about them goes into `remember`.",
 			"fields": {

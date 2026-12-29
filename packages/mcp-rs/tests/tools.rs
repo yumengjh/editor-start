@@ -169,7 +169,8 @@ async fn lists_what_there_is() {
             "list_versions",
             "compare_versions",
             "list_files",
-            "get_file"
+            "get_file",
+            "get_time"
         ]
     );
     let all = serde_json::to_string(&tools).unwrap();

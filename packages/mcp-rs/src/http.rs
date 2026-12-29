@@ -51,6 +51,8 @@ use crate::Json;
 pub(crate) const KEY_START: &str = "ym_";
 /// Longer ones are not ours: no need to hash them.
 const MAX_KEY: usize = 256;
+/// For what an agent is told as it connects: it waits, and can do without.
+const BEGIN_TIME: Duration = Duration::from_secs(10);
 /// To send a request. A client that stops halfway would hold it for ever.
 const BODY_TIME: Duration = Duration::from_secs(30);
 /// Of a request that is refused, so much is read and so long.
@@ -460,6 +462,11 @@ pub struct Skills<T> {
     pub all: Arc<Packages<T>>,
 }
 
+/// What an agent is told as it connects, after [`Options::instructions`], on a
+/// thread that may block. `None`: nothing more. An error is not told: it
+/// connects all the same.
+pub type Begins<T> = dyn Fn(&Context<T>) -> std::result::Result<Option<String>, String> + Send + Sync;
+
 /// Whether an agent may, at this time in milliseconds since 1970.
 pub type MayRead = dyn Fn(&Agent, i64) -> bool + Send + Sync;
 
@@ -733,6 +740,7 @@ pub struct Endpoint<T> {
     open: Arc<Open<T>>,
     tools: Vec<(Tool<T>, mcp::Tool)>,
     skills: Option<Skills<T>>,
+    begins: Option<Arc<Begins<T>>>,
     options: Options,
 }
 
@@ -743,6 +751,7 @@ struct Shared<T> {
     /// In the order they were added, which is the order of `tools/list`.
     tools: Vec<(Tool<T>, mcp::Tool)>,
     skills: Option<Skills<T>>,
+    begins: Option<Arc<Begins<T>>>,
     options: Options,
     /// Normalized, see [`origin`].
     origins: HashSet<String>,
@@ -768,6 +777,7 @@ impl<T: Send + Sync + 'static> Endpoint<T> {
             open: Arc::new(open),
             tools: vec![(status, shown)],
             skills: None,
+            begins: None,
             options: Options::default(),
         }
     }
@@ -785,6 +795,12 @@ impl<T: Send + Sync + 'static> Endpoint<T> {
     /// Offers skills as resources, to those agents that may read them.
     pub fn skills(mut self, skills: Skills<T>) -> Self {
         self.skills = Some(skills);
+        self
+    }
+
+    /// Tells each agent something of its own as it connects.
+    pub fn begins(mut self, begins: Arc<Begins<T>>) -> Self {
+        self.begins = Some(begins);
         self
     }
 
@@ -827,6 +843,7 @@ impl<T: Send + Sync + 'static> Endpoint<T> {
             open: self.open,
             tools: self.tools,
             skills: self.skills,
+            begins: self.begins,
             origins: self.options.origins.iter().filter_map(|listed| origin(listed)).collect(),
             options: self.options,
             sessions: sessions.clone(),
@@ -1134,6 +1151,55 @@ pub(crate) fn address(headers: &HeaderMap, peer: Option<IpAddr>, proxies: usize)
 
 // ---------------------------------------------------------------- MCP
 
+/// A call that is over, for the records.
+struct Done {
+    tool: String,
+    items: Vec<String>,
+    outcome: &'static str,
+    began: Instant,
+    wrong: String,
+}
+
+/// Longest text of that kind.
+const MAX_CAUSE: usize = 120;
+
+/// What kind of error this is: how it begins, as far as every one of its kind
+/// says the same. What a document says, or how something is called, stands in
+/// quotes, in brackets or after a colon, and so it is never in here.
+fn cause(outcome: &str, text: &str) -> String {
+    // These are made of the schema alone: which argument it was is what matters.
+    if outcome == "arguments" {
+        return text.chars().take(MAX_CAUSE).collect();
+    }
+    let mut said = String::new();
+    let mut quoted = None;
+    for c in text.chars() {
+        match quoted {
+            Some(end) if c == end => {
+                quoted = None;
+                said.push('…');
+            }
+            Some(_) => {}
+            None => match c {
+                '`' | '"' => quoted = Some(c),
+                '“' => quoted = Some('”'),
+                '.' | ':' | '(' | '\n' => break,
+                _ => said.push(c),
+            },
+        }
+    }
+    // The ids of blocks: each would be a kind of its own.
+    let words = said.split_whitespace().map(|word| {
+        let id = word.len() >= 8 && word.contains(|c: char| c.is_ascii_digit());
+        if id {
+            "…"
+        } else {
+            word
+        }
+    });
+    words.collect::<Vec<_>>().join(" ").chars().take(MAX_CAUSE).collect()
+}
+
 struct Service<T> {
     shared: Arc<Shared<T>>,
     caller: Arc<Caller<T>>,
@@ -1163,25 +1229,41 @@ impl<T: Send + Sync + 'static> Service<T> {
     }
 
     /// Tells the application, before the client has the answer.
-    async fn called(&self, tool: String, items: Vec<String>, outcome: &'static str) {
+    async fn called(&self, done: Done) {
         let Self { shared, caller } = self.clone();
-        let record =
-            move || shared.host.called(Call { agent: &caller.agent, tool: &tool, items: &items, outcome });
+        let Done { tool, items, outcome, began, wrong } = done;
+        let ms = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let record = move || {
+            let agent = &caller.agent;
+            shared.host.called(Call { agent, tool: &tool, items: &items, outcome, ms, wrong: &wrong });
+        };
         let _ = spawn_blocking(record).await;
     }
 
-    /// The skills, if there are any and this agent may read them.
-    fn skills(&self) -> Option<&Skills<T>> {
-        let may = |skills: &&Skills<T>| (skills.may)(&self.caller.agent, self.shared.host.now());
-        self.shared.skills.as_ref().filter(may)
+    /// What this agent is told as it connects: that of everybody, and its own.
+    async fn beginning(&self, method: &'static str) -> Option<String> {
+        let of_all = self.shared.options.instructions.clone();
+        let Some(begins) = self.shared.begins.clone() else { return of_all };
+        let began = Instant::now();
+        let patience = self.shared.options.tool_time.min(BEGIN_TIME);
+        let (result, outcome) = self.looked_up(patience, move |context| begins(context)).await;
+        let own = match result {
+            Ok(None) => return of_all,
+            Ok(own) => own,
+            Err(_) => None,
+        };
+        let wrong = if own.is_some() { "" } else { "The instructions could not be read." };
+        self.called(Done { tool: method.into(), items: Vec::new(), outcome, began, wrong: wrong.into() }).await;
+        let both: Vec<String> = of_all.into_iter().chain(own).collect();
+        (!both.is_empty()).then(|| both.join("\n\n"))
     }
 
-    /// All skills, for this method; to be looked at as a tool would. Without the
-    /// permission there is no such method, as `get_info` says.
-    async fn packages(&self, method: &'static str) -> std::result::Result<Vec<Package>, ErrorData> {
-        let Some(all) = self.skills().map(|skills| skills.all.clone()) else {
-            return Err(ErrorData::new(mcp::ErrorCode::METHOD_NOT_FOUND, method, None));
-        };
+    /// Something that no tool was asked for, done as a tool would.
+    async fn looked_up<R: Send + 'static>(
+        &self,
+        patience: Duration,
+        work: impl FnOnce(&Context<T>) -> std::result::Result<R, String> + Send + 'static,
+    ) -> (std::result::Result<R, String>, &'static str) {
         let context = Arc::new(Context {
             caller: self.caller.clone(),
             shared: self.shared.clone(),
@@ -1197,18 +1279,36 @@ impl<T: Send + Sync + 'static> Service<T> {
                 if asks.stopped() {
                     return Err(String::new());
                 }
-                all(&asks)
+                work(&asks)
             })
             .await
         };
-        let (result, outcome) = match timeout(self.shared.options.tool_time, work).await {
-            Ok(Ok(Ok(packages))) => (Ok(packages), "ok"),
+        let done = match timeout(patience, work).await {
+            Ok(Ok(Ok(found))) => (Ok(found), "ok"),
             Ok(Ok(Err(text))) => (Err(text), "error"),
-            Ok(Err(_)) => (Err("The skills could not be read.".to_owned()), "failed"),
+            Ok(Err(_)) => (Err("This could not be read.".to_owned()), "failed"),
             Err(_) => (Err("This took too long. Try again later.".to_owned()), "slow"),
         };
         context.stopped.store(true, Ordering::Relaxed);
-        self.called(method.into(), Vec::new(), outcome).await;
+        done
+    }
+
+    /// The skills, if there are any and this agent may read them.
+    fn skills(&self) -> Option<&Skills<T>> {
+        let may = |skills: &&Skills<T>| (skills.may)(&self.caller.agent, self.shared.host.now());
+        self.shared.skills.as_ref().filter(may)
+    }
+
+    /// All skills, for this method; to be looked at as a tool would. Without the
+    /// permission there is no such method, as `get_info` says.
+    async fn packages(&self, method: &'static str) -> std::result::Result<Vec<Package>, ErrorData> {
+        let Some(all) = self.skills().map(|skills| skills.all.clone()) else {
+            return Err(ErrorData::new(mcp::ErrorCode::METHOD_NOT_FOUND, method, None));
+        };
+        let began = Instant::now();
+        let (result, outcome) = self.looked_up(self.shared.options.tool_time, move |context| all(context)).await;
+        let wrong = result.as_ref().err().map_or_else(String::new, |text| cause(outcome, text));
+        self.called(Done { tool: method.into(), items: Vec::new(), outcome, began, wrong }).await;
         result.map_err(|text| ErrorData::internal_error(text, None))
     }
 
@@ -1301,6 +1401,27 @@ impl<T: Send + Sync + 'static> ServerHandler for Service<T> {
         }
     }
 
+    async fn initialize(
+        &self,
+        request: mcp::InitializeRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> std::result::Result<mcp::InitializeResult, ErrorData> {
+        let mut info = self.negotiate_initialize(&request)?;
+        info.instructions = self.beginning("initialize").await;
+        Ok(info)
+    }
+
+    /// It is each agent's own, and `rmcp` says so: private, and not to be kept.
+    async fn discover(
+        &self,
+        _context: RequestContext<RoleServer>,
+    ) -> std::result::Result<mcp::DiscoverResult, ErrorData> {
+        let versions = self.supported_protocol_versions().into_owned();
+        let mut found = mcp::DiscoverResult::from_server_info(versions, self.get_info());
+        found.instructions = self.beginning("server/discover").await;
+        Ok(found)
+    }
+
     /// `rmcp` compares headers with the schema, before a call. For a tool that
     /// this agent may not use there is none, as for one that does not exist.
     fn get_tool(&self, name: &str) -> Option<mcp::Tool> {
@@ -1335,12 +1456,14 @@ impl<T: Send + Sync + 'static> ServerHandler for Service<T> {
             // is not ours could be anything, so it is not recorded.
             let (name, outcome) =
                 found.map_or((String::new(), "unknown"), |tool| (tool.name.to_string(), "forbidden"));
-            self.called(name, Vec::new(), outcome).await;
+            let (items, wrong) = (Vec::new(), String::new());
+            self.called(Done { tool: name, items, outcome, began: Instant::now(), wrong }).await;
             return Err(ErrorData::invalid_params("Unknown tool", None));
         };
-        let gone = context.ct.cancelled();
+        let (gone, began) = (context.ct.cancelled(), Instant::now());
         let (result, items, outcome) = self.run(tool, request.arguments.unwrap_or_default(), gone).await;
-        self.called(tool.name.to_string(), items, outcome).await;
+        let wrong = result.as_ref().err().map_or_else(String::new, |text| cause(outcome, text));
+        self.called(Done { tool: tool.name.to_string(), items, outcome, began, wrong }).await;
         let mut result = match result {
             Ok(answer) => {
                 let pictures = answer.pictures.into_iter().map(|it| mcp::ContentBlock::image(it.base64, it.mime));
@@ -1566,6 +1689,27 @@ mod tests {
         ] {
             assert!(declared(&schema).is_err(), "{schema}");
         }
+    }
+
+    #[test]
+    fn what_went_wrong_without_what_it_was_about() {
+        let kind = |text: &str| cause("error", text);
+        assert_eq!(kind("There is no `SECRET` here."), "There is no … here");
+        assert_eq!(
+            kind("The version “SECRET” says the same as is there already."),
+            "The version … says the same as is there already"
+        );
+        assert_eq!(kind("There is no such skill. There are: SECRET."), "There is no such skill");
+        assert_eq!(kind("It has a name already: SECRET"), "It has a name already");
+        assert_eq!(
+            kind("Files from the web cannot be added (https://SECRET.example/x). Add it."),
+            "Files from the web cannot be added"
+        );
+        assert_eq!(kind("There is no block a1b2c3d4e5 here."), "There is no block … here");
+        assert_eq!(kind("Never closed: `SECRET"), "Never closed");
+        assert_eq!(kind("Never closed `SECRET"), "Never closed");
+        assert_eq!(kind(&"long ".repeat(100)).chars().count(), MAX_CAUSE);
+        assert_eq!(cause("arguments", "Wrong arguments: `id` is missing."), "Wrong arguments: `id` is missing.");
     }
 
     #[test]

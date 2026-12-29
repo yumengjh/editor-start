@@ -39,6 +39,15 @@ const FULL: &str =
     "The memory is full. Use `replaces` for one that matters less, or tell the user to remove some in the application.";
 const SECRET: &str =
     "This looks like a password or a key. Those are never remembered: leave it out, and do not try to write it in another way.";
+/// Characters of the instructions that are told to one that connects: enough for
+/// most, and not so much that every conversation begins with a book. Clients may
+/// keep less without a word, Claude Code 2048 with all that is said before: so
+/// where the rest is stands first.
+const MOST_BEGUN: usize = 8000;
+const BEGUN: &str = "The user has written down how they want things done, for all their work. Keep to it, unless they now say something else. If it is cut off below, `get_context` has all of it.";
+const REST_BEGUN: &str = "\n[cut off here]";
+const SECRET_SAID: &str = "This looks like it has a password or a key in it. Say it without.";
+const NO_FEEDBACK: &str = "Nobody wants to hear this at the moment. Do not try again, and go on with your work.";
 const NO_MEMORY: &str = "There is no such memory";
 
 /* --------------------------------- records ------------------------------- */
@@ -66,6 +75,16 @@ impl Records {
 
     fn remembers(&self) -> bool {
         self.value("options", "options").is_none_or(|options| options["remembers"] != false)
+    }
+
+    /// Whether the developer wants to hear how agents get on with the tools.
+    fn wants_feedback(&self) -> bool {
+        self.value("options", "options").is_none_or(|options| options["feedback"] != false)
+    }
+
+    /// Where the user is, as the device said that was used last.
+    fn clock(&self) -> Option<Clock> {
+        self.value("clock", "clock").and_then(Clock::of)
     }
 
     fn memories(&self) -> impl Iterator<Item = Memory> + '_ {
@@ -96,6 +115,63 @@ impl Records {
         props.insert("value".into(), value);
         props.insert("updatedAt".into(), now.max(before.saturating_add(1)).into());
         Item { id, kind: kind.into(), props, doc: None }
+    }
+}
+
+/* ----------------------------------- time -------------------------------- */
+
+const MINUTE: i64 = 60 * 1000;
+/// Of a day, and more than any place on earth is from UTC.
+const FARTHEST: i64 = 15 * 60;
+const DAYS: [&str; 7] = ["Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday"];
+
+/// The time where the user is. There are no time zones in here: a device says
+/// how far it is from UTC, and when that changes next.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Clock {
+    /// `Asia/Shanghai`
+    zone: String,
+    /// Minutes to add to UTC.
+    offset: i64,
+    /// From this time on it is that many.
+    next: Option<(i64, i64)>,
+}
+
+impl Clock {
+    fn of(value: &Json) -> Option<Self> {
+        let minutes = |value: &Json| value.as_i64().filter(|it| it.abs() <= FARTHEST);
+        let zone = value["zone"].as_str().filter(|zone| (1..=64).contains(&zone.len()))?;
+        let next = &value["next"];
+        Some(Self {
+            zone: zone.into(),
+            offset: minutes(&value["offset"])?,
+            next: next["at"].as_i64().zip(minutes(&next["offset"])),
+        })
+    }
+
+    fn offset(&self, now: i64) -> i64 {
+        self.next.filter(|(at, _)| now >= *at).map_or(self.offset, |(_, offset)| offset)
+    }
+
+    /// `2026-12-29T16:40:12+08:00`
+    fn local(&self, now: i64) -> String {
+        let offset = self.offset(now);
+        let time: String = format_date(now + offset * MINUTE).chars().take(19).collect();
+        let (sign, away) = (if offset < 0 { '-' } else { '+' }, offset.abs());
+        format!("{time}{sign}{:02}:{:02}", away / 60, away % 60)
+    }
+}
+
+/// What an agent is told of the time.
+fn time(clock: Option<&Clock>, now: i64) -> Json {
+    let day = |ms: i64| DAYS[usize::try_from(ms.div_euclid(DAY).rem_euclid(7)).unwrap_or(0)];
+    match clock {
+        Some(clock) => json!({
+            "now": clock.local(now),
+            "weekday": day(now + clock.offset(now) * MINUTE),
+            "zone": clock.zone,
+        }),
+        None => json!({ "now": format_date(now), "weekday": day(now), "zone": null }),
     }
 }
 
@@ -481,6 +557,35 @@ impl View<'_> {
         Ok(self.readable()?.instructions().to_owned())
     }
 
+    /// The instructions for one that connects, if it is to hear them right away.
+    pub(crate) fn begins(&self) -> Told<Option<String>> {
+        if self.agent.grant.decide_context(Action::ContextStart, self.now) != Decision::Auto {
+            return Ok(None);
+        }
+        let all = self.instructions()?;
+        let all = all.trim();
+        if all.is_empty() {
+            return Ok(None);
+        }
+        let told: String = all.chars().take(MOST_BEGUN).collect();
+        let more = if told.len() < all.len() { REST_BEGUN } else { "" };
+        Ok(Some(format!("{BEGUN}\n<instructions>\n{told}{more}\n</instructions>")))
+    }
+
+    /// The time where the user is, or in UTC as long as nobody has said where.
+    /// That is in the library, but no secret from an agent that may do anything.
+    pub fn time(&self) -> Told<Json> {
+        Ok(time(self.records()?.clock().as_ref(), self.now))
+    }
+
+    /// The day it is for the user. Not worth failing for.
+    /// `false`: nobody knows where that is, and it is the one in UTC.
+    pub(crate) fn today(&self) -> (String, bool) {
+        let clock = self.records().ok().and_then(|records| records.clock());
+        let now = clock.as_ref().map_or_else(|| format_date(self.now), |clock| clock.local(self.now));
+        (now.chars().take(10).collect(), clock.is_some())
+    }
+
     /// What matters most of all that is remembered, as a device wrote it.
     pub fn summary(&self) -> Told<String> {
         let records = self.readable()?;
@@ -677,6 +782,59 @@ impl View<'_> {
         Err(BUSY.into())
     }
 
+    /// How this agent gets on with the tools, for whoever looks after them. It
+    /// changes nothing that the user wrote, so every agent may. The oldest go
+    /// when there are too many.
+    pub fn feedback(&self, kind: &str, tool: Option<&str>, text: &str, better: Option<&str>) -> Told<()> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err("`text` is empty.".into());
+        }
+        if has_secret(text) || better.is_some_and(has_secret) {
+            return Err(SECRET_SAID.into());
+        }
+        let id = new_id().map_err(|error| said(&error))?;
+        let mut value = json!({
+            "kind": kind,
+            "text": text,
+            "by": { "id": self.agent.id, "name": self.agent.name },
+            "at": self.now,
+        });
+        for (name, more) in [("tool", tool), ("better", better.map(str::trim))] {
+            if let Some(more) = more.filter(|more| !more.is_empty()) {
+                value[name] = more.into();
+            }
+        }
+        let mut counted = false;
+        for _ in 0..TRIES {
+            self.go_on()?;
+            let records = self.records()?;
+            if !records.wants_feedback() {
+                return Err(NO_FEEDBACK.into());
+            }
+            let mut known: Vec<(i64, &str)> = records
+                .of("feedback")
+                .map(|(id, it)| (it["at"].as_f64().unwrap_or_default() as i64, id))
+                .collect();
+            // The same once more says nothing new.
+            if records.of("feedback").any(|(_, it)| it["text"] == text && it["by"]["id"] == self.agent.id) {
+                return Ok(());
+            }
+            known.sort_unstable();
+            let over = (known.len() + 1).saturating_sub(limit("feedback"));
+            let gone: Vec<String> = known.iter().take(over).map(|(_, id)| format!("feedback:{id}")).collect();
+            let item = records.item("feedback", &id, value.clone(), self.now);
+            if !counted {
+                self.count_write(&item.id, false)?;
+                counted = true;
+            }
+            if self.put_record(&records, Some(&item), &gone)? {
+                return Ok(());
+            }
+        }
+        Err(BUSY.into())
+    }
+
     /// Other instructions, for the user to accept. The id of the suggestion.
     pub fn suggest_instructions(&self, old: Option<&str>, new: &str, why: &str) -> Told<String> {
         self.in_context(Action::ContextWrite)?;
@@ -781,6 +939,42 @@ mod tests {
             "",
         ] {
             assert!(!has_secret(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn the_time_where_the_user_is() {
+        // 2027-01-15T08:00:00Z, a Friday.
+        const NOW: i64 = 1_800_000_000_000;
+        let at = |value: Json, now: i64| {
+            let told = time(Clock::of(&value).as_ref(), now);
+            [told["now"].clone(), told["weekday"].clone(), told["zone"].clone()]
+                .map(|it| it.as_str().unwrap_or("-").to_owned())
+        };
+        assert_eq!(
+            at(json!({ "zone": "Asia/Shanghai", "offset": 480 }), NOW),
+            ["2027-01-15T16:00:00+08:00", "Friday", "Asia/Shanghai"]
+        );
+        // The next day there already, and the day before.
+        assert_eq!(
+            at(json!({ "zone": "Pacific/Kiritimati", "offset": 840 }), NOW + 3 * 3_600_000),
+            ["2027-01-16T01:00:00+14:00", "Saturday", "Pacific/Kiritimati"]
+        );
+        assert_eq!(
+            at(json!({ "zone": "America/St_Johns", "offset": -210 }), NOW - 5 * 3_600_000),
+            ["2027-01-14T23:30:00-03:30", "Thursday", "America/St_Johns"]
+        );
+        // Summer has begun since a device was here last.
+        let summer = json!({ "zone": "Europe/Berlin", "offset": 60, "next": { "at": NOW, "offset": 120 } });
+        assert_eq!(at(summer.clone(), NOW - 1000)[0], "2027-01-15T08:59:59+01:00");
+        assert_eq!(at(summer, NOW)[0], "2027-01-15T10:00:00+02:00");
+        for broken in [
+            json!(null),
+            json!({ "zone": "", "offset": 0 }),
+            json!({ "zone": "X", "offset": 9999 }),
+            json!({ "zone": "X" }),
+        ] {
+            assert_eq!(at(broken, NOW), ["2027-01-15T08:00:00Z", "Friday", "-"]);
         }
     }
 

@@ -21,6 +21,8 @@ export {
 	CONTEXT_LIMITS,
 	CONTEXT_TOOLS,
 	type ContextToolName,
+	FEEDBACK_KINDS,
+	type FeedbackKind,
 	MEMORY_KINDS,
 	type MemoryKind,
 } from "./edit/context-tools";

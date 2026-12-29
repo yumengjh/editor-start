@@ -908,7 +908,7 @@ async fn into_a_folder_that_is_not_there_yet() {
 async fn without_folders() {
     let server = Server::called(ask(), Names { folder: None, ..NAMES }).await;
     let tools = server.client.list_all_tools().await.unwrap();
-    assert_eq!(tools.len(), 35);
+    assert_eq!(tools.len(), 37);
     for tool in &tools {
         let said = serde_json::to_string(tool).unwrap();
         for word in ["folder", "notebook"] {
@@ -1049,7 +1049,7 @@ async fn who_may_not() {
     let server = Server::new(json!({ "preset": "read" })).await;
     let names =
         |tools: Vec<rmcp::model::Tool>| tools.into_iter().map(|it| it.name.to_string()).collect::<Vec<_>>();
-    assert_eq!(names(server.client.list_all_tools().await.unwrap()).len(), 14);
+    assert_eq!(names(server.client.list_all_tools().await.unwrap()).len(), 16);
     server.grant(ask());
     let tools = server.client.list_all_tools().await.unwrap();
     // The words of the application, everywhere: clients may drop a field that is
@@ -1061,7 +1061,7 @@ async fn who_may_not() {
         }
     }
     let all = names(tools);
-    assert!(all.len() == 40 && all.contains(&"edit_note".into()), "{all:?}");
+    assert!(all.len() == 42 && all.contains(&"edit_note".into()), "{all:?}");
 
     server.grant(json!({ "preset": "ask", "limits": { "pending": 1, "writesPerDay": 2 } }));
     let edit = |id: &str, old: &str| json!({ "id": id, "why": "x", "edits": [{ "old": old, "new": "x" }] });

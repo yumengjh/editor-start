@@ -18,7 +18,7 @@ use rmcp::{RoleClient, ServiceExt};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use yueditor_mcp::context::LIBRARY;
-use yueditor_mcp::host::{Agent, Host, Info, Kind};
+use yueditor_mcp::host::{Agent, Call, Host, Info, Kind};
 use yueditor_mcp::library::{Item, Library};
 use yueditor_mcp::policy::{Grant, Preset};
 use yueditor_mcp::script::Script;
@@ -88,6 +88,8 @@ impl Keep for Disk {
 
 struct App {
     grant: Mutex<String>,
+    /// What was recorded: the tool, how it ended, and what was wrong.
+    calls: Mutex<Vec<(String, String, String)>>,
     agent: Mutex<&'static str>,
     wrapped: Vec<u8>,
 }
@@ -111,6 +113,12 @@ impl Host for App {
         }
     }
 
+    fn called(&self, call: Call<'_>) {
+        assert!(call.ms < 60_000);
+        let said = (call.tool.to_owned(), call.outcome.to_owned(), call.wrong.to_owned());
+        self.calls.lock().unwrap().push(said);
+    }
+
     fn now(&self) -> i64 {
         NOW
     }
@@ -122,6 +130,11 @@ struct Server {
     keys: Arc<ContentKeys>,
     path: PathBuf,
     client: RunningService<RoleClient, ClientConfig>,
+    config: StreamableHttpClientTransportConfig,
+}
+
+async fn connect(config: &StreamableHttpClientTransportConfig) -> RunningService<RoleClient, ClientConfig> {
+    ClientConfig::default().serve(StreamableHttpClientTransport::from_config(config.clone())).await.unwrap()
 }
 
 impl Drop for Server {
@@ -145,6 +158,7 @@ impl Server {
             Arc::new(Disk { core: ServerCore::new(store, Anyone), files: files.clone(), first: Mutex::default() });
         let app = Arc::new(App {
             grant: Mutex::new(grant.to_string()),
+            calls: Mutex::default(),
             agent: Mutex::new("a1"),
             wrapped: common::bytes(&fixture.json["wrapped"]),
         });
@@ -167,9 +181,21 @@ impl Server {
         });
         let key = text(&fixture.json["agent"]);
         let config = StreamableHttpClientTransportConfig::with_uri(format!("http://{at}/mcp")).auth_header(key);
-        let client =
-            ClientConfig::default().serve(StreamableHttpClientTransport::from_config(config)).await.unwrap();
-        Self { app, disk, keys: Arc::new(fixture.keys()), path, client }
+        let client = connect(&config).await;
+        Self { app, disk, keys: Arc::new(fixture.keys()), path, client, config }
+    }
+
+    /// What one hears that connects now.
+    async fn begins(&self) -> String {
+        let client = connect(&self.config).await;
+        let info = client.peer_info().unwrap().instructions.clone();
+        client.cancel().await.unwrap();
+        info.unwrap_or_default()
+    }
+
+    /// The records since this was last asked.
+    fn calls(&self) -> Vec<(String, String, String)> {
+        std::mem::take(&mut *self.app.calls.lock().unwrap())
     }
 
     async fn call(&self, tool: &'static str, args: Value) -> (bool, Value) {
@@ -700,4 +726,117 @@ async fn skills_as_resources() {
     assert!(server.client.list_all_resources().await.is_err());
     assert!(server.client.read_resource(ReadResourceRequestParams::new(main)).await.is_err());
     assert!(server.client.get_skill(GetSkillRequestParams::new(main)).await.is_err());
+}
+
+/* ------------------------------- the beginning ---------------------------- */
+
+#[tokio::test]
+async fn the_instructions_are_told_as_one_connects() {
+    let server = Server::new(new_key(Preset::Ask)).await;
+    assert_eq!(server.begins().await, "", "there are none");
+    assert_eq!(server.calls(), [], "and that is no use of them");
+    server
+        .put(&[("guide", "agents", json!("用中文，短一点。\n")), ("memory", "m1", json!({ "text": "住在上海" }))]);
+
+    let told = server.begins().await;
+    assert!(told.ends_with("\n<instructions>\n用中文，短一点。\n</instructions>"), "{told}");
+    assert!(!told.contains("上海"), "what is remembered is asked for");
+    assert_eq!(server.calls().last().map(|it| (it.1.clone(), it.2.clone())), Some(("ok".into(), String::new())));
+
+    // Turned off for this key, which may still ask for them.
+    let mut off = new_key(Preset::Ask);
+    off["rules"].as_array_mut().unwrap().push(json!({ "set": { "context.start": "no" } }));
+    server.grant(off);
+    assert_eq!(server.begins().await, "");
+    assert_eq!(server.ok("get_context", json!({})).await["instructions"], "用中文，短一点。\n");
+    // Whoever may not read them is not told either, whatever else a rule says.
+    for rules in [json!([]), json!([{ "set": { "context.start": "auto" } }]), json!([{ "set": { "*": "auto" } }])]
+    {
+        server.grant(key(Preset::Free, rules));
+        assert_eq!(server.begins().await, "");
+    }
+
+    // Too long for every beginning: where all of it is stands before it.
+    server.grant(new_key(Preset::Free));
+    server.put(&[("guide", "agents", json!("长".repeat(9000)))]);
+    let told = server.begins().await;
+    assert_eq!(told.matches('长').count(), 8000);
+    assert!(told.find("get_context").unwrap() < told.find('长').unwrap());
+}
+
+/* ----------------------------------- time --------------------------------- */
+
+#[tokio::test]
+async fn the_time_where_the_user_is() {
+    // Every key, also one that may not know anything else.
+    let server = Server::new(key(Preset::Read, json!([]))).await;
+    let told = server.ok("get_time", json!({})).await;
+    assert_eq!((&told["now"], &told["zone"]), (&json!("2027-01-15T08:00:00Z"), &Value::Null));
+    assert!(text(&told["note"]).contains("UTC"));
+
+    let place = json!({ "zone": "Pacific/Kiritimati", "offset": 840, "next": { "at": NOW + 1, "offset": 0 } });
+    server.put(&[("clock", "clock", place)]);
+    let there = json!({ "now": "2027-01-15T22:00:00+14:00", "weekday": "Friday", "zone": "Pacific/Kiritimati" });
+    assert_eq!(server.ok("get_time", json!({})).await, there);
+    server.grant(new_key(Preset::Read));
+    assert_eq!(server.ok("get_time", json!({})).await, there);
+    server.grant(new_key(Preset::Free));
+    assert_eq!(server.ok("get_context", json!({})).await["time"], there);
+}
+
+/* --------------------------------- feedback ------------------------------- */
+
+#[tokio::test]
+async fn how_the_tools_work_is_kept_apart_from_what_the_user_wrote() {
+    // It changes nothing of the user's: one that only reads may say it as well.
+    let server = Server::new(key(Preset::Read, json!([]))).await;
+    let said =
+        json!({ "kind": "unclear", "tool": "read_note", "text": " 不知道 rev 是什么。 ", "better": "说一句。" });
+    server.ok("give_feedback", said.clone()).await;
+    server.ok("give_feedback", said).await;
+    let all = server.all("feedback");
+    assert_eq!(all.len(), 1, "the same once is enough");
+    let by = json!({ "id": "a1", "name": "Agent a1" });
+    let kept = json!({ "kind": "unclear", "tool": "read_note", "text": "不知道 rev 是什么。", "better": "说一句。", "by": by, "at": NOW });
+    assert_eq!(all[0].1, kept);
+
+    server.refuses("give_feedback", json!({ "kind": "failed", "text": "密码：hunter2" }), "password").await;
+    server.refuses("give_feedback", json!({ "kind": "failed", "text": "  " }), "empty").await;
+    server.refuses("give_feedback", json!({ "kind": "angry", "text": "x" }), "`kind` has to be one of").await;
+
+    // The oldest make room.
+    let old = |n: usize| (format!("f{n:03}"), json!({ "kind": "good", "text": format!("第 {n} 条"), "at": n }));
+    let many: Vec<_> = (0..200).map(old).collect();
+    let records: Vec<_> = many.iter().map(|(id, value)| ("feedback", id.as_str(), value.clone())).collect();
+    server.put(&records);
+    server.ok("give_feedback", json!({ "kind": "missing", "text": "没有办法撤销。" })).await;
+    let all = server.all("feedback");
+    assert_eq!(all.len(), 200);
+    assert!(!all.iter().any(|(id, _)| id == "feedback:f000" || id == "feedback:f001"));
+
+    server.put(&[("options", "options", json!({ "feedback": false }))]);
+    server.refuses("give_feedback", json!({ "kind": "good", "text": "很好。" }), "Do not try again").await;
+    assert_eq!(server.all("feedback").len(), 200);
+}
+
+#[tokio::test]
+async fn what_went_wrong_is_recorded_without_what_it_was_about() {
+    let server = Server::new(new_key(Preset::Free)).await;
+    server.put(&[(
+        "skill",
+        "secret-plan",
+        json!({ "name": "secret-plan", "description": "x", "body": "y", "files": [], "auto": true }),
+    )]);
+    server.calls();
+    server.refuses("use_skill", json!({ "name": "weekly" }), "secret-plan").await;
+    server.refuses("read_note", json!({ "id": "nowhere" }), "").await;
+    server.refuses("remember", json!({ "kind": "user" }), "`text` is missing").await;
+    server.ok("get_time", json!({})).await;
+    let calls = server.calls();
+    let of = |at: usize| (calls[at].0.as_str(), calls[at].1.as_str(), calls[at].2.as_str());
+    assert_eq!(of(0), ("use_skill", "error", "There is no such skill"));
+    assert_eq!((of(1).0, of(1).1), ("read_note", "error"));
+    assert!(!of(1).2.is_empty() && !of(1).2.contains("nowhere"), "{}", of(1).2);
+    assert_eq!(of(2), ("remember", "arguments", "Wrong arguments: `text` is missing."));
+    assert_eq!(of(3), ("get_time", "ok", ""));
 }

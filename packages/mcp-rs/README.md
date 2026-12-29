@@ -162,7 +162,7 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 - **`todos.add` 是单独的权限**，`ask` 里也是直接：只在专门放待办的那篇多一条，不碰别的内容。所以也不看“2 分钟内有人写过”这些。
 - **放待办的是哪篇**：`Info::inbox` 最早的那篇，没有就找标题叫那个名字的，再没有才新建（要有 `items.create`）。都只在这把密钥看得到的里面找。已经有一篇但它看不到时，新建的不标成 `inbox`，也不告诉它。
 - **不列出的**：`Info::no_todos` 的文档和文件夹。放待办的那篇总是列出，指明要看的那篇也列。
-- **今天是哪天由 agent 说**（`today`）：服务器不知道用户在哪个时区。不说就按 UTC，回答里写着用的是哪天。
+- **今天是哪天**：按用户那里的日期，见[时间](#时间)；还没有设备说过在哪个时区时按 UTC，回答里写明。agent 也可以自己说（`today`）。以前一律按 UTC，东八区的人早上 8 点以前看“今天”，看到的是昨天的。
 - 有日期的待办在 Markdown 里是 `- [ ] 浇花 📅 2026-12-30 ⏫`，读到的和写回去的一样。时间不能没有日期。
 
 ### 写
@@ -225,6 +225,7 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 | `remember` | 记一句。`replaces` 是代替旧的一条，`until` 是最后有效的一天，`document` 是只和那一篇有关 | `memory.write` |
 | `forget` | 去掉几条。有一条不行就一条也不去掉 | `memory.write` |
 | `edit_instructions`、`save_skill` | 建议改指令，建议新的或改过的技能。**总是由人决定** | `context.write` |
+| 连接时 | [自动给指令](#连接时就给指令)，不用 agent 想起来调用 | `context.start` |
 
 - 名字、说明、参数写在编辑器的 `packages/folio/src/edit/context-tools.ts`，这里从 `js/context-tools.json` 取，字数和条数的限制也在里面。只有 `get_context` 和 `document` 是这里才有的：编辑器里的助手一开始就知道这些，外面的 agent 没有人告诉它，所以说明里也写着“有 `get_context` 就先用一次”。
 - **给多少记忆**：按最后用到或记下的时间，新的在前，总共约 8,000 字。放不下时另外给 `summary`（设备写的概括），`more` 是还有几条，要用 `search_memory` 找。
@@ -239,12 +240,40 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 - 用户把记忆关掉（`options` 的 `remembers` 是 `false`）以后，不给也不记，工具会说是用户关掉的。指令和技能不受影响。
 - 技能里有 `auto: false` 的，不列出来；用户说了名字，仍然可以用 `use_skill` 读。脚本不会在服务器上运行。
 
+#### 连接时就给指令
+
+别的工具一打开项目就读 `AGENTS.md`，这里也一样：回答连接（`initialize`，新规范是 `server/discover`）时，把用户的指令接在应用的 `Options::instructions` 后面。只靠说明里写“先用一次 `get_context`”，调不调用要看 agent。
+
+- **默认就给**，条件是这把密钥能读（`context.read` 是 `auto`）。不想给某一把，加一条规则 `{ "set": { "context.start": "no" } }`；它还能用 `get_context` 看。
+- 最多 8,000 字，放不下时写明要用 `get_context` 看全部。指令**前面**先写一句 `get_context` 有全文：有的客户端只留服务器说明的开头一段。
+- 打开这个库最多等 10 秒。等不到、打不开，照样连上，只是没有这一段：连不上比少一段说明糟得多。
+- 指令改了，已经连着的要重新连接才看到。
+- 只给指令，不给记忆和技能：那些每次不一样，用 `get_context` 取。
+- 给了指令的那一次，记录里是 `initialize` 或 `server/discover`；没有给的不记。
+
 **技能也可以当资源读**（官方扩展 [`io.modelcontextprotocol/skills`](https://modelcontextprotocol.io/extensions/skills/overview)，SEP-2640）：支持它的客户端用 `skills/list`、`skills/get` 发现，用 `resources/list`、`resources/read` 读 `skill://<名字>/SKILL.md` 和它的文件。
 
 - 只有 `auto: true` 的。要有 `context.read`；没有的话，连接时不声明这个能力，这些方法也当作不存在。
 - `SKILL.md` 是照存的内容重新写的：开头的每个值都加引号，`license`、`compatibility`、`allowed-tools`、`metadata` 有就写上。每个文件带 SHA-256，客户端可以核对。
 - 路径会跑出文件夹的（`..`）、重复的，不给；超过 512 个文件的技能整个不给，这是规范要客户端接受的上限。`resources/directory/read` 是可选的，没有做。
 - 自己写 `Endpoint` 的应用用 `endpoint.skills(…)` 给出别的技能，`tools::endpoint` 已经接好。
+
+### 时间
+
+`get_time`：用户那里现在几点（`now`，带时差）、星期几、时区的名字。每把密钥都有，因为 agent 自己常常不知道，会猜错日期。`get_context` 也带着同一个 `time`。
+
+- 服务器不知道用户在哪里，由设备说：[`agent` 库](#对所有文档的东西存在哪里)里的 `clock`，有时区的名字、和 UTC 差几分钟、下一次改夏令时是什么时候。所以服务器不用带时区的数据。
+- 还没有设备说过时给 UTC，`zone` 是 `null`，并写明不知道用户在哪里。
+- 只存一份，最后打开的那台设备算：人到了别处，时间跟着走。
+
+### 工具好不好用
+
+给开发者自己看的，两种，都不含文档的内容：
+
+- **agent 自己说的**（`give_feedback`）：哪个工具，`unclear`、`failed`、`missing`、`slow`、`good` 之一，一两句话，怎样会更好。存进 `agent` 库的 `feedback`，编辑器里的助手在设置里显示。一样的话不记两次，最多 200 条，旧的先去掉；像密码、密钥的不收。用户在助手里关掉（`options` 的 `feedback` 是 `false`）就没有这个工具；服务器只读时也没有。
+- **自动记的**：`Host::called` 的 `Call` 有 `ms`（花了多久，连同排队）和 `wrong`（哪一种错）。怎么存、怎么加起来由应用定。
+
+`wrong` 是报错的开头：到第一个句号、冒号、括号为止，引号里的和编号换成 `…`，最多 120 字。所以“没有 `甲` 这一块”和“没有 `乙` 这一块”算同一种，也不会把文档里的字带进记录。参数填错的整句留着，那里面只有参数的名字。
 
 ## OAuth
 
@@ -326,9 +355,11 @@ oauth.refuse("me", "ABCD-EFGH");
 | `memory` | `text`、`kind`、`since`；可以有 `used`、`until`、`doc`、`words`、`by`、`waits`、`replaces`。`by` 没有是编辑器里的助手，`"me"` 是用户，`{ id, name }` 是外面的 agent |
 | `skill`（编号是名字） | `name`、`description`、`body`、`files`、`auto`；可以有 `license`、`compatibility`、`metadata`、`allowedTools` |
 | `suggestion` | `why`、`by`、`at`，`what` 是 `instructions`（`old?`、`new`）或 `skill`（`name`、`description`、`instructions`） |
-| `options`（编号 `options`） | `remembers` 等设置 |
+| `options`（编号 `options`） | `remembers`、`feedback` 等设置 |
+| `clock`（编号 `clock`） | `zone`、`offset`（分钟）；一年内会变的还有 `next`：`{ at, offset }`。设备写 |
+| `feedback` | `kind`、`text`、`at`；可以有 `tool`、`better`、`by` |
 
-- 服务器只写 `memory` 和 `suggestion`。接受以后由设备去做：同意一条记忆就去掉 `waits` 和 `replaces`，并删掉被代替的那条；接受建议就改指令或技能，再删掉建议。
+- 服务器只写 `memory`、`suggestion` 和 `feedback`。接受以后由设备去做：同意一条记忆就去掉 `waits` 和 `replaces`，并删掉被代替的那条；接受建议就改指令或技能，再删掉建议。
 - 不认识的种类不动，不认识的字段留着，坏的当作没有。
 - `updatedAt` 总比原来的大，服务器的钟慢了也一样，设备才知道哪个新。
 
@@ -343,7 +374,7 @@ oauth.refuse("me", "ABCD-EFGH");
 
 ### 指令、记忆、技能的权限
 
-`context.read`、`memory.write`、`context.write` 三种，**三个预设里都是 `no`，`*` 也不打开它们**：升级以后，已有的密钥不会突然看到用户的指令和记忆。新建密钥时，应用自己把规则加进去：
+`context.read`、`context.start`、`memory.write`、`context.write` 四种，**三个预设里都是 `no`，`*` 也不打开它们**：升级以后，已有的密钥不会突然看到用户的指令和记忆。新建密钥时，应用自己把规则加进去：
 
 ```rust
 let rules: Vec<Json> = Preset::Ask.context_rule().into_iter().collect(); // Read 是 None
@@ -359,6 +390,7 @@ let grant = json!({ "preset": "ask", "rules": rules });
 - 它们不属于哪篇文档，所以 `where` 和只管几处的规则（带 `in` 的）不起作用。只看写了名字、没有 `in` 的规则，几条里按最严的算。用 `Grant::decide_context` 问。要关掉也得写名字，只写 `"*": "no"` 不够。
 - 不能读，就也不能写：写的时候要说出现在有什么。`context.read` 只有 `auto` 有用，别的都当作不能。
 - `context.write` 写成 `auto` 也还是 `review`。
+- `context.start`（[连接时就给指令](#连接时就给指令)）不用写：能读就给。只有写成 `no` 才关掉。
 - `memory.write` 是 `review` 或 `ask` 时一样：记下来，等人同意。
 - 用得上时，`get_status` 的 `context` 和 `get_context` 的 `may` 写着各是什么；用不上就没有这些工具。
 
@@ -392,7 +424,8 @@ let grant = json!({ "preset": "ask", "rules": rules });
 | 每天改或提几次 | 200 | `limits.writesPerDay` |
 | 同时等人决定的（申请、等着的记忆、建议一起算） | 20 | `limits.pending` |
 | 记忆 | 200 条，每条 500 字 | 改不了，和编辑器一样 |
-| 指令 | 20,000 字 | 改不了，和编辑器一样 |
+| 指令 | 20,000 字，连接时最多给 8,000 | 改不了，和编辑器一样 |
+| agent 说的工具好不好用 | 200 条 | 改不了，和编辑器一样 |
 | 一个技能，连同文件 | 400 KB | 改不了 |
 | 同时跑的工具 | 16 | `Options::max_running` |
 | 同时打开的密钥 | 64 | `Options::max_open` |
