@@ -171,13 +171,18 @@ async fn blobs<S: DocStore, H: HttpHost>(
                 (header::CONTENT_LENGTH, size.to_string()),
                 (header::CACHE_CONTROL, "no-store".to_string()),
             ];
-            Ok((headers, Body::from_stream(FileBody(read_part(file)))).into_response())
+            Ok((headers, file_body(file)).into_response())
         }
         _ => Err(no_route(ErrorCode::BadRequest)),
     }
 }
 
 type Reading = JoinHandle<io::Result<(Box<dyn Read + Send>, Vec<u8>)>>;
+
+/// Sends a file without reading all of it into memory.
+pub fn file_body(file: Box<dyn Read + Send>) -> Body {
+    Body::from_stream(FileBody(read_part(file)))
+}
 
 /// A file read a little at a time, the next part while the last one is sent.
 struct FileBody(Reading);
@@ -223,7 +228,9 @@ fn pull_options(query: &str) -> Result<PullOptions> {
     })
 }
 
-async fn next_part(body: &mut Body) -> Result<Option<Bytes>> {
+/// What arrives of a body next, without keeping all of it in memory. `None`:
+/// that was all. For hosts that take in files of their own.
+pub async fn next_part(body: &mut Body) -> Result<Option<Bytes>> {
     while let Some(frame) = poll_fn(|cx| Pin::new(&mut *body).poll_frame(cx)).await {
         // Else the connection broke, and nobody reads this.
         let frame = frame.map_err(|_| Error::bad_request("Missing body"))?;

@@ -130,10 +130,14 @@ impl Server {
     }
 
     /// The names that are missing.
+    /// Sorted: a bucket is asked for all at once, and answers in any order.
     fn missing(&self, user: &str, route: &str, names: &[&str]) -> Vec<String> {
         let answer = self.ask(user, route, names);
         let missing = answer["missing"].as_array().unwrap().iter();
-        missing.map(|one| one["name"].as_str().or(one.as_str()).unwrap().into()).collect()
+        let mut names: Vec<String> =
+            missing.map(|one| one["name"].as_str().or(one.as_str()).unwrap().into()).collect();
+        names.sort();
+        names
     }
 
     fn put(&self, user: &str, name: &str, body: &[u8]) -> u16 {
