@@ -60,7 +60,7 @@ import {
 import { placeItems } from "../plugins/place";
 import { useButtons } from "../plugins/useButtons";
 import { richControllers, scrollCaretIntoView } from "../RichText";
-import { ReviewDock } from "../review";
+import { ReviewDock, useReview } from "../review";
 import {
 	type Align,
 	BG_COLORS,
@@ -225,7 +225,15 @@ export default function KeyboardToolbar({
 	/** Where it goes; it may still be on its way there. */
 	const dockTop = useRef(0);
 	/** There is something to act on. */
-	const wanted = mode !== "preview" && (focused || blocksSelected);
+	const review = useReview()?.view;
+	// Drawn as changes: one decides on them, with buttons in the same place.
+	const areDecided =
+		blocksSelected &&
+		review?.open &&
+		review.look !== "before" &&
+		selectedBlocks(store).every(({ id }) => review.rows.get(id)?.own);
+	const wanted =
+		mode !== "preview" && (focused || (blocksSelected && !areDecided));
 	const wantedRef = useRef(wanted);
 	wantedRef.current = wanted;
 	/** Shown; it is mounted a moment before and after, to travel with the keyboard. */

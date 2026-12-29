@@ -9,23 +9,9 @@
  * only the first sentence: what an argument looks like belongs there.
  */
 
-/** JSON Schema, as far as both sides check it. */
-export interface ToolSchema {
-	type: "object" | "array" | "string" | "integer" | "number" | "boolean";
-	description?: string;
-	properties?: Record<string, ToolSchema>;
-	required?: string[];
-	additionalProperties?: false;
-	items?: ToolSchema;
-	enum?: string[];
-	minLength?: number;
-	maxLength?: number;
-	minItems?: number;
-	maxItems?: number;
-	minimum?: number;
-	maximum?: number;
-	default?: boolean | number | string;
-}
+import type { ToolSchema } from "../model/tool";
+
+export type { ToolSchema };
 
 export interface DocumentTool {
 	about: string;

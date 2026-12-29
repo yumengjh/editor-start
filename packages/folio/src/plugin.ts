@@ -28,6 +28,11 @@ export interface DomBlockContext<P extends BlockProps = BlockProps> {
 	block: Block<P>;
 	readOnly: boolean;
 	editor: FolioAPI;
+	/**
+	 * Only for `compare`: the block as it was, `block` being what it is to
+	 * become. Without it the block is new.
+	 */
+	was?: Block<P>;
 	/** Merge new props into the block (undoable). */
 	update(props: Partial<P>): void;
 	/** Select this block (e.g. on click) so it can be moved / deleted. */
@@ -111,6 +116,14 @@ export interface BlockDefinition<P extends BlockProps = BlockProps>
 	component?: ComponentType<BlockViewProps<P>>;
 	/** …or with plain DOM: fill `el`, optionally return update / destroy. */
 	render?: DomRender<P>;
+	/**
+	 * Draws in a review what is about to change in the block, `ctx.was` being
+	 * what it was. Without it both are shown, one beside the other. Every press
+	 * reaches it. `ctx.update` goes on writing in what is proposed: it is still
+	 * to be decided on. Say there all that is different: the card beside it then
+	 * tells nothing of the props.
+	 */
+	compare?: DomRender<P>;
 	/**
 	 * What a finger's tap does. `"select"` (default): the first tap selects the
 	 * block, so that it can be moved and deleted on a phone; the next ones reach

@@ -5,13 +5,17 @@
 import "./globals.js";
 import { EditorStore, plainTextOf } from "@yumg/yueditor/core";
 import { renderToHtml } from "@yumg/yueditor/render-server";
-import { amountOf, cutOf, edit as doEdits, forgiving, isLimit, isNameless, outlined, partsOf, stickerProps, Wrong, wordsFound } from "@yumg/yueditor/edit";
+import { amountOf, askBlocks as ask, blockTools as offered, cutOf, edit as doEdits, forgiving, isLimit, isNameless, outlined, partsOf, stickerProps, Wrong, wordsFound } from "@yumg/yueditor/edit";
 import { applyChanges, makeChanges } from "@yumg/yueditor/review";
 
 /** For plugins: `yueditor.installPlugin({ name, blocks, extend })`. */
 export { extendSchema, installPlugin } from "@yumg/yueditor/core";
 
 export const edit = ([blocks, edits]) => doEdits(blocks, edits);
+
+/** The tools that installed blocks bring along, and what those say that read: `told` or `wrong`. */
+export const blockTools = () => offered();
+export const askBlocks = ([blocks, tool, args, id]) => ask(blocks, tool, args, id ?? undefined);
 
 export const cut = ([size, wish]) => cutOf(size, wish);
 /** Of names, which say nothing. */

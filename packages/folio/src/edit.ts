@@ -10,6 +10,12 @@ export {
 	passagesOf,
 } from "./edit/amount";
 export {
+	askBlocks,
+	blockTools,
+	type OfferedTool,
+	type Told,
+} from "./edit/block-tools";
+export {
 	asPicture,
 	FILE,
 	FILES,

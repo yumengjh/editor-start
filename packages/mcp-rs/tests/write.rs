@@ -193,7 +193,9 @@ impl Server {
                 let found = files.lock().unwrap().get(name).cloned();
                 found.ok_or_else(|| Error::new(ErrorCode::NotFound, "No such file"))
             }),
-            script: Arc::new(Script::with_threads(1, Some(script::TODOS)).unwrap()),
+            script: Arc::new(
+                Script::with_threads(1, Some(&format!("{}\n{}", script::TODOS, script::TIMETABLE))).unwrap(),
+            ),
             keep: Some(disk.clone()),
             ledger: Arc::default(),
         };
@@ -908,7 +910,7 @@ async fn into_a_folder_that_is_not_there_yet() {
 async fn without_folders() {
     let server = Server::called(ask(), Names { folder: None, ..NAMES }).await;
     let tools = server.client.list_all_tools().await.unwrap();
-    assert_eq!(tools.len(), 37);
+    assert_eq!(tools.len(), 40);
     for tool in &tools {
         let said = serde_json::to_string(tool).unwrap();
         for word in ["folder", "notebook"] {
@@ -1049,7 +1051,7 @@ async fn who_may_not() {
     let server = Server::new(json!({ "preset": "read" })).await;
     let names =
         |tools: Vec<rmcp::model::Tool>| tools.into_iter().map(|it| it.name.to_string()).collect::<Vec<_>>();
-    assert_eq!(names(server.client.list_all_tools().await.unwrap()).len(), 16);
+    assert_eq!(names(server.client.list_all_tools().await.unwrap()).len(), 17);
     server.grant(ask());
     let tools = server.client.list_all_tools().await.unwrap();
     // The words of the application, everywhere: clients may drop a field that is
@@ -1061,7 +1063,7 @@ async fn who_may_not() {
         }
     }
     let all = names(tools);
-    assert!(all.len() == 42 && all.contains(&"edit_note".into()), "{all:?}");
+    assert!(all.len() == 45 && all.contains(&"edit_note".into()), "{all:?}");
 
     server.grant(json!({ "preset": "ask", "limits": { "pending": 1, "writesPerDay": 2 } }));
     let edit = |id: &str, old: &str| json!({ "id": id, "why": "x", "edits": [{ "old": old, "new": "x" }] });
@@ -1097,6 +1099,45 @@ async fn who_may_not() {
         let error = server.error("trash_notes", json!({ "ids": [id], "why": "x" })).await;
         assert_eq!(error, "There is nothing with this id, or this key may not see it.");
     }
+}
+
+/* -------------------------------- timetables ----------------------------- */
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_timetable_is_filled_in_and_read() {
+    let server = Server::new(json!({ "preset": "free" })).await;
+    let made = server.ok("create_note", json!({ "notebook": "b1", "markdown": "# 这学期", "why": "x" })).await;
+    let id = text(&made["id"]).to_owned();
+    let math =
+        json!({ "name": "高等数学", "times": [{ "day": 1, "from": 1, "to": 2, "odd": "even", "place": "A201" }] });
+    let set = json!({ "id": id, "start": "2027-03-01", "courses": [math], "why": "x" });
+    server.ok("set_timetable", set).await;
+    let blocks = server.document(&id).blocks;
+    assert_eq!(blocks[1]["type"], "timetable");
+    // Of all notes, without saying which.
+    let on = |day: &str| json!({ "day": day, "today": "2027-03-08" });
+    let read = server.ok("read_timetable", on("2027-03-08")).await;
+    let [table] = &list(&read["found"])[..] else { panic!("{read}") };
+    assert_eq!((text(&table["id"]), text(&table["title"]), &table["week"]), (&*id, "这学期", &json!(2)));
+    assert_eq!(table["block"], blocks[1]["id"]);
+    assert_eq!(
+        (&table["lessons"][0]["name"], &table["lessons"][0]["time"]),
+        (&json!("高等数学"), &json!("08:00-09:40"))
+    );
+    let read = server.ok("read_timetable", on("2027-03-01")).await;
+    assert_eq!(read["found"][0]["lessons"], json!([]));
+
+    let add = |day: u8| json!({ "id": id, "add": [{ "name": "英语", "times": [{ "day": day, "from": 2 }] }], "why": "x" });
+    assert!(server.error("update_timetable", add(1)).await.contains("same time as"));
+    server.ok("update_timetable", add(2)).await;
+    let courses = &server.document(&id).blocks[1]["props"]["courses"];
+    assert_eq!((list(courses).len(), &courses[1]["id"]), (2, &json!("c2")));
+    // In a note of the user it is the user who decides.
+    server.grant(ask());
+    let new =
+        json!({ "id": "n1", "courses": [{ "name": "体育", "times": [{ "day": 5, "from": 1 }] }], "why": "x" });
+    assert_eq!(server.ok("set_timetable", new).await["status"], "pending");
+    assert!(server.document("n1").blocks.iter().all(|it| it["type"] != "timetable"));
 }
 
 /* ---------------------------------- to-dos ------------------------------- */

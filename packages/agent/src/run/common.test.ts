@@ -1,6 +1,7 @@
 import { installPlugin, parseMarkdown } from "@yumg/yueditor/core";
 import { DOCUMENT_TOOLS, partsOf } from "@yumg/yueditor/edit";
 import { describe, expect, it } from "vitest";
+import { timetableSchema } from "../../../timetable/src/schema";
 import { readMarks, writeMarks } from "../../../todo/src/markdown";
 import type { EditorVersion } from "../editor";
 import type { DocBlock } from "../types";
@@ -281,6 +282,15 @@ describe("tools that agents outside have as well", () => {
 		expect(open([]).names).toContain("add_todos");
 	});
 
+	it("has timetables only where the editor has them", () => {
+		expect(open([]).names).not.toContain("read_timetable");
+		installPlugin({
+			name: "timetable",
+			blocks: [{ type: "timetable", schema: timetableSchema as never }],
+		});
+		expect(open([]).names).toContain("read_timetable");
+	});
+
 	it("has all of them, with the same arguments, and names no placeholder", () => {
 		const { tools } = open([], {
 			versions: versions({}),
@@ -481,6 +491,64 @@ describe("tools that agents outside have as well", () => {
 					why: "x",
 				}),
 			).toMatchObject({ wrong: true });
+	});
+
+	it("fills in a timetable, reads what there is on a day, and changes a part", async () => {
+		const { names, run, read, now } = open([paragraph("a", "课")]);
+		expect(names).toContain("update_timetable");
+		expect((await read("read_timetable")).found).toEqual([]);
+		const time = { day: 6, from: 1, to: 2, place: "A201" };
+		const math = { name: "高等数学", teacher: "张老师", times: [time] };
+		const why = "x";
+		expect(await run("update_timetable", { add: [math], why })).toMatchObject({
+			wrong: true,
+			text: expect.stringContaining("set_timetable"),
+		});
+		await run("set_timetable", { start: "2026-12-21", courses: [math], why });
+		const [, table] = now();
+		expect(table).toMatchObject({ type: "timetable", props: { weeks: 18 } });
+		// The 26th is a Saturday.
+		const { found, today } = await read("read_timetable", {
+			day: "2026-12-26",
+		});
+		expect(today).toBe("2026-12-26");
+		expect(found).toMatchObject([
+			{
+				block: table.id,
+				this_week: 1,
+				week: 1,
+				lessons: [{ name: "高等数学", time: "08:00-09:40", place: "A201" }],
+			},
+		]);
+		const clash = { name: "英语", times: [{ day: 6, from: 2 }] };
+		const refused = await run("update_timetable", { add: [clash], why });
+		expect(refused).toMatchObject({ wrong: true });
+		expect(refused.text).toMatch(/英语.*高等数学/);
+		expect(now()[1]).toBe(table);
+		await run("update_timetable", {
+			block: table.id,
+			change: [{ course: "c1", teacher: "none", times: [{ ...time, day: 5 }] }],
+			why,
+		});
+		expect(now()[1]).toMatchObject({
+			id: table.id,
+			props: { courses: [{ id: "c1", name: "高等数学", times: [{ day: 5 }] }] },
+		});
+		expect(now()[1].props.courses).not.toHaveProperty("0.teacher");
+		await run("set_timetable", {
+			new: true,
+			after: "a",
+			courses: [clash],
+			why,
+		});
+		expect(now().map(({ type }) => type)).toEqual([
+			"paragraph",
+			"timetable",
+			"timetable",
+		]);
+		expect(
+			(await run("update_timetable", { remove: ["c1"], why })).text,
+		).toContain("There are 2 here");
 	});
 
 	it("reads, compares, keeps and restores versions", async () => {

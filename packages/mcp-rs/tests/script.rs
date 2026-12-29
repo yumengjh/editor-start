@@ -242,6 +242,35 @@ fn a_timetable() {
     assert_eq!(changed["props"]["courses"][0]["times"][0]["place"], "B305");
 }
 
+/// Tools that a block of the application brings along: nothing here knows it.
+#[test]
+fn tools_of_blocks() {
+    let plugin = r#"yueditor.installPlugin({ name: "poll", blocks: [{ type: "poll", schema: { tools: [
+        { name: "read_poll", title: "Read polls", about: "…", fields: {}, read: ({ votes }, { today }) => ({ votes, today }) },
+        { name: "vote", title: "Vote", about: "…", fields: { for: { type: "string" } }, required: ["for"],
+          change: (props, args) => args.for ? { votes: args.for } : "For whom?" },
+    ] } }] })"#;
+    assert!(Script::new(None).unwrap().block_tools().unwrap().is_empty());
+    let script = Script::new(Some(plugin)).unwrap();
+    let tools = script.block_tools().unwrap();
+    let said: Vec<_> = tools.iter().map(|it| (&*it.name, &*it.kind, it.writes)).collect();
+    assert_eq!(said, [("read_poll", "poll", false), ("vote", "poll", true)]);
+    assert_eq!(tools[1].required, [json!("for"), json!("why")]);
+
+    let poll = json!({ "id": "p", "type": "poll", "props": { "votes": "tea" }, "content": [] });
+    let ask = |id: Option<&str>| {
+        script.ask_blocks(std::slice::from_ref(&poll), "read_poll", &json!({ "today": "2027-03-08" }), id).unwrap()
+    };
+    assert_eq!(ask(None).unwrap(), [json!({ "votes": "tea", "today": "2027-03-08", "block": "p" })]);
+    assert!(ask(Some("q")).unwrap_err().contains("no poll"));
+    let vote = |args: Json| {
+        script.edit(std::slice::from_ref(&poll), blocks(&json!([{ "do": "tool", "tool": "vote", "args": args }]))).unwrap()
+    };
+    let [Made::New(changed)] = &vote(json!({ "for": "milk" })).unwrap().blocks[..] else { panic!("nothing new") };
+    assert_eq!((&changed["id"], &changed["props"]["votes"]), (&json!("p"), &json!("milk")));
+    assert_eq!(vote(json!({})).unwrap_err(), "For whom?");
+}
+
 #[test]
 fn plugins_that_do_not_load() {
     for broken in ["yueditor.installPlugin({", "nothing.there()", "throw null", "for (;;);"] {

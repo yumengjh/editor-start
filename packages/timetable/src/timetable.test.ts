@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { setTimetable, tellTimetable, updateTimetable } from "./ask";
+import { compareTimetables } from "./compare";
 import { type Found, readSchool, tellWeek, withFound } from "./import";
 import { collectTimetables, currentOf, lessonsOn } from "./lessons";
 import { readTimetable, writeTimetable } from "./markdown";
@@ -20,6 +22,7 @@ import {
 	weeksOf,
 	writeWeeks,
 } from "./model";
+import { timetableTools } from "./tools";
 
 const TABLE: Timetable = toTimetable({
 	start: "2027-03-01",
@@ -420,5 +423,145 @@ describe("from the school's own system", () => {
 			readSchool({ html: "<table><tr><td>价格</td></tr></table>" }, null, NOW),
 		).toBeNull();
 		expect(readSchool({}, null, NOW)).toBeNull();
+	});
+});
+
+describe("for agents", () => {
+	it("says in the first sentence what a list of objects takes", () => {
+		for (const { name, about, fields } of timetableTools)
+			for (const { items } of Object.values(fields)) {
+				const first = about.slice(0, about.search(/\.(?: |$)/));
+				for (const key of items?.required ?? [])
+					expect(first, `${name}: ${key}`).toContain(`"${key}":`);
+			}
+	});
+
+	const time = { day: 1, from: 1, to: 2 };
+	const set = (args: object, base: object | null = null) =>
+		setTimetable(base as never, args as never);
+	const update = (base: object, args: object) =>
+		updateTimetable(base as never, args as never);
+	const base = set({
+		start: "2027-03-03",
+		courses: [
+			{
+				name: "物理",
+				teacher: "陈",
+				times: [{ ...time, weeks: "2-16", odd: "even" }],
+			},
+			{ name: "英语", times: [{ day: 2, from: 3, to: 4 }] },
+		],
+	}) as unknown as Timetable;
+
+	it("makes one, with the week its first day is in", () => {
+		expect(base).toMatchObject({ start: "2027-03-01", weeks: 18 });
+		expect(base.courses.map(({ id }) => id)).toEqual(["c1", "c2"]);
+		expect(base.courses[0].times).toEqual([
+			{ ...time, weeks: "2-16", odd: "even" },
+		]);
+	});
+
+	it("refuses what cannot be, and says which", () => {
+		const one = (slot: object, more = {}) =>
+			set({
+				courses: [{ name: "化学", times: [{ ...time, ...slot }] }],
+				...more,
+			});
+		expect(one({ from: 11, to: 12 })).toMatch(
+			/"化学", time 1: there is no period 12, a day has 10/,
+		);
+		expect(one({ weeks: "1-20" })).toMatch(/no week 20.*18/);
+		expect(one({ weeks: "1-20" }, { weeks: 20 })).toMatchObject({ weeks: 20 });
+		expect(one({ weeks: "上半学期" })).toMatch(/`weeks` is like/);
+		expect(one({ weeks: "2", odd: "odd" })).toMatch(/none of these weeks/);
+		expect(one({ from: 3 })).toMatch(/before `from`/);
+		expect(one({}, { start: "开学" })).toMatch(/`start` is a date/);
+		expect(one({}, { periods: ["08:00-08:45", "08:30-09:00"] })).toMatch(
+			/Period 2 begins before/,
+		);
+		expect(
+			update(base, {
+				add: [{ name: "化学", times: [{ ...time, weeks: "4" }] }],
+			}),
+		).toMatch(/"化学".*same time as "物理"/);
+		// Only in other weeks at that time.
+		expect(
+			update(base, {
+				add: [{ name: "化学", times: [{ ...time, odd: "odd" }] }],
+			}),
+		).toMatchObject({
+			courses: { length: 3 },
+		});
+		expect(update(base, { periods: ["08:00-08:45"] })).toMatch(
+			/there is no period/,
+		);
+		expect(update(base, { change: [{ course: "c9" }] })).toMatch(
+			/no course "c9"/,
+		);
+	});
+
+	it("keeps a course the same one when all is set anew", () => {
+		const next = set(
+			{
+				courses: [
+					{ name: "英语", times: [time] },
+					{ name: "物理", teacher: "陈", times: [{ ...time, day: 3 }] },
+					{ name: "体育", times: [] },
+				],
+			},
+			base,
+		) as unknown as Timetable;
+		expect(next.courses.map(({ id, name }) => [id, name])).toEqual([
+			["c2", "英语"],
+			["c1", "物理"],
+			["c3", "体育"],
+		]);
+		expect(next.start).toBe("2027-03-01");
+	});
+
+	it("tells what there is on a day", () => {
+		const on = (day: string) =>
+			tellTimetable(base as never, { day, today: "2027-03-08" });
+		expect(on("2027-03-08")).toMatchObject({
+			week: 2,
+			this_week: 2,
+			lessons: [{ name: "物理", time: "08:00-09:40", from: 1, to: 2 }],
+		});
+		expect(on("2027-03-01")).toMatchObject({ week: 1, lessons: [] });
+		expect(tellTimetable(base as never, { week: 2 })).toMatchObject({
+			days: [{ weekday: 1, day: "2027-03-08" }, { weekday: 2 }],
+		});
+		expect(tellTimetable(base as never, { week: 30 })).toMatchObject({
+			note: "It has 18 weeks.",
+			days: [],
+		});
+		expect(tellTimetable(base as never, {})).toMatchObject({
+			courses: [{ course: "c1" }, { course: "c2" }],
+		});
+	});
+
+	it("tells what is different", () => {
+		const moved = update(base, {
+			change: [{ course: "c2", times: [{ day: 4, from: 3, to: 4 }] }],
+			add: [{ name: "体育", times: [{ day: 5, from: 1 }] }],
+			remove: ["c1"],
+		}) as unknown as Timetable;
+		const { states, gone, count } = compareTimetables(base, moved);
+		expect([...states]).toEqual([
+			["c2/0", "changed"],
+			["c3/0", "new"],
+		]);
+		expect(gone.map(({ course, slot }) => [course.name, slot.day])).toEqual([
+			["英语", 2],
+			["物理", 1],
+		]);
+		expect(count).toEqual({ new: 1, changed: 1, gone: 1 });
+		const longer = { ...base, weeks: 20 };
+		expect(compareTimetables(base, longer).count).toMatchObject({ changed: 0 });
+		expect(compareTimetables(base, base).count).toEqual({
+			new: 0,
+			changed: 0,
+			gone: 0,
+		});
 	});
 });

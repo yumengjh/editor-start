@@ -1,5 +1,6 @@
 import {
 	registerBlockView,
+	registerCompared,
 	registerLook,
 	registerSlashItem,
 	registerTextBlock,
@@ -28,6 +29,11 @@ function registerView<P extends BlockProps>(def: BlockDefinition<P>) {
 				"data-select-on-click": "",
 			}),
 			{ tap },
+		);
+	if (def.compare)
+		registerCompared(
+			type,
+			domView(def.compare, { className: "fo-custom-block" }),
 		);
 	if (def.schema?.content) registerTextBlock(type, {});
 	if (def.slots || def.components || def.className || def.placeholder)

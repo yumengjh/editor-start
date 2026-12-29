@@ -5,7 +5,7 @@ import {
 	useLayoutEffect,
 	useRef,
 } from "react";
-import type { BlockLook, BlockViewProps, Slots } from "../blocks/registry";
+import type { BlockLook, ComparedProps, Slots } from "../blocks/registry";
 import type { BlockProps } from "../model/types";
 import type {
 	DomBlockContext,
@@ -31,12 +31,12 @@ export function keepCaret(e: MouseEvent) {
 export function domView<P extends BlockProps>(
 	slot: DomSlot<P>,
 	attributes: Record<string, string>,
-): ComponentType<BlockViewProps<P>> {
+): ComponentType<ComparedProps<P>> {
 	const { render, watch } =
 		typeof slot === "function"
 			? { render: slot as DomRender<P>, watch: undefined }
 			: slot;
-	function DomView({ block, readOnly }: BlockViewProps<P>) {
+	function DomView({ block, readOnly, was, onUpdate }: ComparedProps<P>) {
 		const { store, api } = useRuntime();
 		const el = useRef<HTMLDivElement>(null);
 		const instance = useRef<DomBlockInstance<P> | null>(null);
@@ -51,8 +51,11 @@ export function domView<P extends BlockProps>(
 			block,
 			readOnly,
 			editor: api,
+			...(was && { was }),
 			update: (props) =>
-				store.updateProps(block.id, props as Record<string, unknown>),
+				onUpdate
+					? onUpdate(props)
+					: store.updateProps(block.id, props as Record<string, unknown>),
 			select: () => store.select([block.id]),
 			openPanel: (name, anchor, data) =>
 				api.openPanel(name, { anchor, blockIds: [block.id], data }),
@@ -74,11 +77,11 @@ export function domView<P extends BlockProps>(
 		// biome-ignore lint/correctness/useExhaustiveDependencies: re-run on block / readOnly changes and what is watched; the context is read from a ref
 		useLayoutEffect(() => {
 			instance.current?.update?.(latest.current());
-		}, [block, readOnly, seen]);
+		}, [block, was, readOnly, seen]);
 
 		return <div ref={el} {...attributes} />;
 	}
-	return memo(DomView) as unknown as ComponentType<BlockViewProps<P>>;
+	return memo(DomView) as unknown as ComponentType<ComparedProps<P>>;
 }
 
 /** A look as it was given, with its slots as components. */
@@ -100,7 +103,7 @@ export function lookOf<P extends BlockProps>(given: GivenLook<P>): BlockLook {
 export function useLooks(type: string) {
 	const { extras } = useRuntime();
 	const looks = extras.looks(type);
-	const slot = (name: SlotName, props: BlockViewProps) => {
+	const slot = (name: SlotName, props: ComparedProps) => {
 		const all = looks.flatMap((look) => look.slots[name] ?? []);
 		// The marker is one thing; the last to draw it wins.
 		const drawn = name === "prefix" ? all.slice(-1) : all;

@@ -97,6 +97,21 @@ export const messages = {
 			none: "Discard",
 			all: "Add all",
 			nothingNew: "All of these are there already",
+			ask: "Let AI fill it in",
+			askNote:
+				"Paste the timetable, in whatever shape it is, or say what is to be different. It goes to the model your assistant uses. You see the result before anything is changed. Put a screenshot into the note first, and say so here.",
+			askPaste: "Paste here, or say what to change",
+			askSend: "Give it to the assistant",
+			wasRead: "Looked at the timetable",
+			called: "Name",
+			clockChanged: "Other lesson times",
+			nothingSaid: "none",
+			is: { new: "New", changed: "Changed", gone: "Removed" },
+			count: {
+				new: "{{count}} new",
+				changed: "{{count}} changed",
+				gone: "{{count}} removed",
+			},
 		},
 	},
 	zh: {
@@ -192,6 +207,21 @@ export const messages = {
 			none: "都不要",
 			all: "全部加入",
 			nothingNew: "这些课都已经有了",
+			ask: "让 AI 整理",
+			askNote:
+				"把课表贴进来，什么格式都行；也可以说一句要怎么改。会发给助手在用的模型。整理好先给你看，你接受了才算。截图先放进这篇笔记，再在这里说一声。",
+			askPaste: "贴在这里，或者说要改什么",
+			askSend: "交给助手",
+			wasRead: "看了课程表",
+			called: "名字",
+			clockChanged: "作息改了",
+			nothingSaid: "没有",
+			is: { new: "新加", changed: "改了", gone: "去掉" },
+			count: {
+				new: "加 {{count}} 次",
+				changed: "改 {{count}} 次",
+				gone: "去掉 {{count}} 次",
+			},
 		},
 	},
 };
@@ -204,9 +234,14 @@ export type Translate = (
 /** For a table that stands without an editor. */
 export function translator(locale: string): Translate {
 	const texts = messages[locale.startsWith("zh") ? "zh" : "en"].timetable;
+	const find = (key: string) => {
+		let at: unknown = texts;
+		for (const part of key.replace("timetable.", "").split("."))
+			at = (at as Record<string, unknown> | undefined)?.[part];
+		return typeof at === "string" ? at : key;
+	};
 	return (key, vars = {}) =>
-		(texts[key.replace("timetable.", "") as keyof typeof texts] ?? key).replace(
-			/\{\{(\w+)\}\}/g,
-			(_, name: string) => String(vars[name] ?? ""),
+		find(key).replace(/\{\{(\w+)\}\}/g, (_, name: string) =>
+			String(vars[name] ?? ""),
 		);
 }

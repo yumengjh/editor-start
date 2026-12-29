@@ -116,6 +116,23 @@ impl Amount {
     }
 }
 
+/// A tool that a kind of block brings along, with all its arguments but those
+/// for more than one document.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct BlockTool {
+    pub name: String,
+    pub title: String,
+    pub about: String,
+    /// The type of the blocks.
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// It changes them, or else only reads.
+    pub writes: bool,
+    /// JSON Schema of each argument.
+    pub fields: Map<String, Json>,
+    pub required: Vec<Json>,
+}
+
 /// What came of edits.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Edited {
@@ -247,6 +264,33 @@ impl Script {
     /// The places of those that are in one of the plugin's lists, in its order.
     pub fn tasks_in(&self, tasks: &[Json], list: &str, today: &str) -> Result<Vec<usize>> {
         self.call("tasksIn", json!([tasks, list, today]))
+    }
+
+    /// The tools for agents that the installed blocks bring along.
+    pub fn block_tools(&self) -> Result<Vec<BlockTool>> {
+        self.call("blockTools", Json::Null)
+    }
+
+    /// What such a tool that reads says of the blocks it is for, or of the one
+    /// with this id: each with its id as `block`. The inner `Err` is for the
+    /// agent, as with [`edit`](Self::edit).
+    pub fn ask_blocks(
+        &self,
+        blocks: &[Json],
+        tool: &str,
+        args: &Json,
+        id: Option<&str>,
+    ) -> Result<std::result::Result<Vec<Json>, String>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "lowercase")]
+        enum Answer {
+            Told(Vec<Json>),
+            Wrong(String),
+        }
+        Ok(match self.call("askBlocks", json!([without_files(blocks)?, tool, args, id]))? {
+            Answer::Told(told) => Ok(told),
+            Answer::Wrong(wrong) => Err(wrong),
+        })
     }
 
     pub fn count(&self, blocks: &[Json]) -> Result<Count> {

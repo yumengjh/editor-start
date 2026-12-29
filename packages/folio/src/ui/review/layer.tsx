@@ -7,6 +7,7 @@ import {
 	useState,
 } from "react";
 import { flushSync } from "react-dom";
+import { getCompared } from "../../blocks/registry";
 import { KEPT } from "../../dom/kept";
 import { offsetFromPoint, rangeForOffsets } from "../../dom/selection";
 import { floats } from "../../model/sticker";
@@ -18,7 +19,11 @@ import { RuntimeContext, useEditor, useRuntime } from "../context";
 import { Dropdown, MenuItem } from "../Dropdown";
 import { keepCaret } from "../domView";
 import { shadowRuntime } from "../shadow";
-import { ModifiedBlock, PlainBlock } from "../versions/DiffBlocks";
+import {
+	ComparedBlock,
+	ModifiedBlock,
+	PlainBlock,
+} from "../versions/DiffBlocks";
 import { VersionIcons } from "../versions/icons";
 import { Below, endOf, Mark, RowTools, whatOf } from "./card";
 import { Coming, Frame } from "./Frame";
@@ -157,6 +162,31 @@ export const Row = memo(function Row({
 			bringIn(runtime.root.current, list, element);
 	}, [current, lead, go]);
 
+	const own = set.id === OWN;
+	const { taken } = item;
+	/** It is in the document, to go on writing. */
+	const write = Boolean(own && change.after && !options.readOnly);
+	/** Or it can be, to write in it. */
+	const take =
+		!options.readOnly && place !== "leaves" && canTake(item)
+			? (position: FocusPosition | null) =>
+					review.take(group, blockIdOf(change), position)
+			: null;
+	/** It shows its changes itself, and has no text for the caret. */
+	const compares = Boolean(change.after && getCompared(change.after.type));
+	const goOn = compares
+		? null
+		: write
+			? (position: FocusPosition) => store.focus(at, position)
+			: take;
+	const onUpdate =
+		compares && !busy && (write || take)
+			? (props: Block["props"]) => {
+					if (take) take(null);
+					store.updateProps(blockIdOf(change), props);
+				}
+			: undefined;
+
 	const plain = (block: Block | undefined) =>
 		block ? <PlainBlock block={block} index={0} ordinal={ordinal} /> : null;
 
@@ -174,6 +204,16 @@ export const Row = memo(function Row({
 				index={0}
 				ordinal={ordinal}
 				quiet
+				onUpdate={onUpdate}
+			/>
+		);
+	else if (compares && fit.after)
+		body = (
+			<ComparedBlock
+				block={fit.after}
+				index={0}
+				ordinal={ordinal}
+				onUpdate={onUpdate}
 			/>
 		);
 	else body = plain(fit.after ?? fit.before);
@@ -189,19 +229,6 @@ export const Row = memo(function Row({
 				: [fit.after ?? fit.before]
 		).every(floats);
 
-	const own = set.id === OWN;
-	const { taken } = item;
-	/** It is in the document, to go on writing. */
-	const write = Boolean(own && change.after && !options.readOnly);
-	/** Or it can be, to write in it. */
-	const take =
-		!options.readOnly && place !== "leaves" && canTake(item)
-			? (position: FocusPosition) =>
-					review.take(group, blockIdOf(change), position)
-			: null;
-	const goOn = write
-		? (position: FocusPosition) => store.focus(at, position)
-		: take;
 	const box = change.after?.type === "todo" ? fit.after : undefined;
 	/** The box of a to-do is ticked as anywhere: it need not be the current one. */
 	const tick =

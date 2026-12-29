@@ -1,6 +1,8 @@
 import { newId, plainTextOf } from "@yumg/yueditor/core";
 import {
 	amountOf,
+	askBlocks,
+	blockTools,
 	type Cut,
 	DOCUMENT_TOOLS,
 	type DocumentToolName,
@@ -11,6 +13,7 @@ import {
 	isLimit,
 	isNameless,
 	type Look,
+	type OfferedTool,
 	outlined,
 	partsOf,
 	passagesOf,
@@ -1487,6 +1490,10 @@ export function makeTools(desk: Desk): Tool[] {
 	if (desk.stickers) all.push(...stickerTools(desk.stickers));
 	if (desk.paint) all.push(pictureTool(desk.paint));
 	if (hasDates()) all.push(...todoTools());
+	const taken = new Set(all.map(({ name }) => name));
+	all.push(
+		...blockTools().flatMap((it) => (taken.has(it.name) ? [] : [ofBlocks(it)])),
+	);
 	if (versions) all.push(...versionTools(versions));
 	// Where there are no versions nothing takes one.
 	else for (const { parameters } of all) forget(parameters, "version");
@@ -2003,6 +2010,55 @@ export function makeTools(desk: Desk): Tool[] {
 				{ more: { mark } },
 			),
 		];
+	}
+
+	/** Brought by a plugin of the editor, which knows what it says and checks. */
+	function ofBlocks(offered: OfferedTool): Tool {
+		const { name, about, fields, required, writes, said } = offered;
+		const made = (
+			begin: string,
+			run: Parameters<typeof tool>[4],
+			more?: Record<string, Schema>,
+		) =>
+			tool(
+				name,
+				inHere(about),
+				object({ ...fieldsHere(fields), ...more }, ...required),
+				begin,
+				run,
+			);
+		if (writes) {
+			const change = made(
+				"trying",
+				(args, signal) => {
+					const { block, new: another, after, why, mark, ...rest } = args;
+					const edit: Edit = {
+						do: "tool",
+						tool: name,
+						block: another ? null : (block as string | undefined),
+						after: after as string | undefined,
+						args: { ...rest, today: desk.today() },
+					};
+					const given = { why, mark } as unknown as WriteArgs;
+					return propose(given, [edit], [], signal);
+				},
+				{ mark },
+			);
+			return { ...change, does: "writes" };
+		}
+		const read = made("looking", ({ block, ...rest }) => {
+			const today = desk.today();
+			const asked = { ...rest, today };
+			const found = askBlocks(
+				desk.blocks(),
+				name,
+				asked,
+				block as string | undefined,
+			);
+			if ("wrong" in found) return wrong(found.wrong);
+			return done({ found: found.told, today }, said ?? "read");
+		});
+		return { ...read, does: "reads" };
 	}
 
 	function versionTools(versions: Versions): Tool[] {

@@ -204,6 +204,12 @@
 	--tt-new: #dbf8da;
 	--tt-new-ink: #18491c;
 	--tt-off-line: #a2caa2;
+	--tt-changed-line: #b7800a;
+	--tt-changed: #fdefc4;
+	--tt-changed-ink: #4f3703;
+	--tt-gone-line: #cc3a30;
+	--tt-gone: #fde2df;
+	--tt-gone-ink: #6b1f19;
 }
 .tt[data-dark],
 .tt-layer[data-dark] {
@@ -211,6 +217,12 @@
 	--tt-new: #203d21;
 	--tt-new-ink: #d0f3d0;
 	--tt-off-line: #456f46;
+	--tt-changed-line: #d29a26;
+	--tt-changed: #453712;
+	--tt-changed-ink: #f9e6b6;
+	--tt-gone-line: #e2625a;
+	--tt-gone: #4a2522;
+	--tt-gone-ink: #f8d3cf;
 	--tt-raised: var(--ui-raised, rgb(255 255 255 / 0.18));
 }
 /* By itself, without an editor or a skin around it. */
@@ -567,6 +579,46 @@
 	padding: 5px 3px;
 	background: var(--tt-new);
 	color: var(--tt-new-ink);
+}
+/* In a review: the same colors as there. */
+.tt [data-new="changed"] {
+	--tt-new-line: var(--tt-changed-line);
+	--tt-new: var(--tt-changed);
+	--tt-new-ink: var(--tt-changed-ink);
+	--tt-off-line: var(--tt-changed-line);
+}
+.tt [data-new="gone"] {
+	--tt-new-line: var(--tt-gone-line);
+	--tt-new: var(--tt-gone);
+	--tt-new-ink: var(--tt-gone-ink);
+	--tt-off-line: var(--tt-gone-line);
+}
+.tt-course[data-new="gone"] b,
+.tt-loose [data-new="gone"],
+.tt-told del {
+	text-decoration: line-through;
+}
+.tt-told {
+	display: flex;
+	flex: none;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 8px;
+	margin: 0 4px 10px;
+	font-size: 13px;
+}
+.tt-told span {
+	padding: 3px 9px;
+	border: 1.5px dashed var(--tt-new-line);
+	border-radius: 10px;
+	background: var(--tt-new);
+	color: var(--tt-new-ink);
+	line-height: 1.3;
+}
+.tt-told p {
+	flex-basis: 100%;
+	margin: 0;
+	color: var(--tt-soft);
 }
 .tt .tt-course[data-off] {
 	border-color: var(--tt-off-line);

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { getCompared } from "../../blocks/registry";
 import { textOf } from "../../model/inline";
 import { hasContent } from "../../model/schema";
 import type { Block } from "../../model/types";
@@ -579,9 +580,14 @@ function Card({
 				: null;
 	const diff = states && diffBlock(states.before, states.after);
 	const tick = diff?.props.find(({ key }) => key === "checked");
+	/** It tells what is different itself. */
+	const tells = states && getCompared(states.after.type);
 	const badges = diff
 		? propBadges(
-				{ ...diff, props: diff.props.filter((prop) => prop !== tick) },
+				{
+					...diff,
+					props: tells ? [] : diff.props.filter((prop) => prop !== tick),
+				},
 				states.before,
 				states.after,
 				t,

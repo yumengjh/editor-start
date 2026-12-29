@@ -7,7 +7,7 @@ import {
 	tellWeek,
 	withFound,
 } from "./import";
-import { type LayerOptions, openLayer } from "./layer";
+import { type Layer, type LayerOptions, openLayer } from "./layer";
 import {
 	clockOf,
 	isClock,
@@ -268,6 +268,91 @@ export function openImport(options: ImportOptions) {
 		}
 		layer.close();
 		options.show(found);
+	});
+	layer.place();
+	area.focus({ preventScroll: true });
+	return layer;
+}
+
+/**
+ * What was copied, as rows: in the plain text of a table one no longer sees
+ * which day a lesson is on, where one is over several rows.
+ */
+export function rowsText(html: string): string | null {
+	const page = new DOMParser().parseFromString(html, "text/html");
+	const tables = [...page.querySelectorAll("table")].filter(
+		(table) => !table.querySelector("table"),
+	);
+	const parts = tables.flatMap((table) => {
+		const grid: string[][] = [];
+		[...table.rows].forEach((row, r) => {
+			grid[r] ??= [];
+			let c = 0;
+			for (const cell of row.cells) {
+				while (grid[r][c] !== undefined) c++;
+				for (const line of cell.querySelectorAll("br, p, div, li"))
+					line.before("\n");
+				const text = (cell.textContent ?? "")
+					.split("\n")
+					.map((each) => each.replace(/\s+/g, " ").trim())
+					.filter(Boolean)
+					.join(" / ");
+				const rows = Math.min(cell.rowSpan || 1, table.rows.length - r);
+				const columns = Math.min(cell.colSpan, 20);
+				for (let y = 0; y < rows; y++)
+					for (let x = 0; x < columns; x++) {
+						grid[r + y] ??= [];
+						grid[r + y][c + x] = text;
+					}
+				c += columns;
+			}
+		});
+		const lines = grid.map((row) => Array.from(row, (cell) => cell ?? ""));
+		return lines.some((row) => row.length > 1)
+			? [lines.map((row) => row.join(" | ")).join("\n")]
+			: [];
+	});
+	return parts.length ? parts.join("\n\n") : null;
+}
+
+/** For an assistant: whatever one has, or what is to be different. */
+export function openAsk(
+	options: LayerOptions & { words: Words; send(text: string): void },
+): Layer {
+	const { t } = options.words;
+	const layer = openLayer(options);
+	const { el } = layer;
+	el.innerHTML = `${bar(t("cancel"), t("ask"))}
+	<p class="tt-note">${t("askNote")}</p>
+	<textarea class="tt-field" placeholder="${t("askPaste")}" aria-label="${t("askPaste")}" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+	<button type="button" class="tt-main-button" data-do="send" disabled>${t("askSend")}</button>`;
+	const area = el.querySelector("textarea") as HTMLTextAreaElement;
+	const button = el.querySelector("[data-do=send]") as HTMLButtonElement;
+	const send = () => {
+		const text = area.value.trim();
+		if (!text) return;
+		layer.close();
+		options.send(text);
+	};
+	area.addEventListener("paste", (e) => {
+		const text = rowsText(e.clipboardData?.getData("text/html") ?? "");
+		if (!text) return;
+		e.preventDefault();
+		area.setRangeText(text, area.selectionStart, area.selectionEnd, "end");
+		area.dispatchEvent(new Event("input"));
+	});
+	area.addEventListener("input", () => {
+		button.disabled = !area.value.trim();
+	});
+	area.addEventListener("keydown", (e) => {
+		if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.isComposing) return;
+		e.preventDefault();
+		send();
+	});
+	el.addEventListener("click", (e) => {
+		const pressed = (e.target as Element).closest<HTMLElement>("[data-do]");
+		if (pressed?.dataset.do === "close") layer.close();
+		if (pressed?.dataset.do === "send") send();
 	});
 	layer.place();
 	area.focus({ preventScroll: true });

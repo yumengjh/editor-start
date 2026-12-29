@@ -5,7 +5,11 @@ import {
 	useMemo,
 	useRef,
 } from "react";
-import { getBlockView, getDecoration } from "../../blocks/registry";
+import {
+	getBlockView,
+	getCompared,
+	getDecoration,
+} from "../../blocks/registry";
 import { openBorders } from "../../blocks/schemas";
 import { cleanMarks, writeMarks } from "../../code/marks";
 import type { Translate } from "../../i18n";
@@ -304,6 +308,37 @@ export const Badges = ({ badges }: { badges: readonly string[] }) =>
 
 const noop = () => {};
 
+/** A block whose plugin draws what changes in it (`BlockDefinition.compare`). */
+export function ComparedBlock({
+	block,
+	was,
+	index,
+	ordinal,
+	onUpdate,
+}: {
+	block: Block;
+	was?: Block;
+	index: number;
+	ordinal: number;
+	onUpdate?: (props: Block["props"]) => void;
+}) {
+	const Compared = getCompared(block.type);
+	return Compared ? (
+		<div className={`fo-blk fo-blk-${block.type}`}>
+			<div className="fo-blk-body">
+				<Compared
+					block={block}
+					was={was}
+					index={index}
+					ordinal={ordinal}
+					readOnly={!onUpdate}
+					onUpdate={onUpdate}
+				/>
+			</div>
+		</div>
+	) : null;
+}
+
 interface DiffProps {
 	before: Block;
 	after: Block;
@@ -488,23 +523,29 @@ export function ModifiedBlock({
 	extra,
 	side = "both",
 	quiet = false,
+	onUpdate,
 }: DiffProps & {
 	extra?: string;
 	side?: DiffSide;
 	/** What it was and is besides the text is said elsewhere. */
 	quiet?: boolean;
+	/** For one that draws its changes itself: goes on writing in them. */
+	onUpdate?: (props: Block["props"]) => void;
 }) {
 	const t = useT();
 	const diff = useMemo(() => diffBlock(before, after), [before, after]);
 	const picture = side === "both" && isPicture(before, after);
-	const named = picture
-		? {
-				...diff,
-				props: diff.props.filter(
-					(prop) => !unreadable(prop.before) && !unreadable(prop.after),
-				),
-			}
-		: diff;
+	const compares = picture && Boolean(getCompared(after.type));
+	const named = compares
+		? { ...diff, props: [] }
+		: picture
+			? {
+					...diff,
+					props: diff.props.filter(
+						(prop) => !unreadable(prop.before) && !unreadable(prop.after),
+					),
+				}
+			: diff;
 	const badges =
 		side === "base" || quiet ? [] : propBadges(named, before, after, t);
 	if (extra) badges.unshift(extra);
@@ -522,6 +563,16 @@ export function ModifiedBlock({
 					<PlainBlock block={after} index={index} ordinal={ordinal} />
 				</div>
 			</div>
+		);
+	else if (compares)
+		body = (
+			<ComparedBlock
+				block={after}
+				was={before}
+				index={index}
+				ordinal={ordinal}
+				onUpdate={onUpdate}
+			/>
 		);
 	else if (picture || apart)
 		body = (

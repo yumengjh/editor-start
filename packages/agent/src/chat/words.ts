@@ -138,7 +138,7 @@ const KINDS: [ToolKind, RegExp][] = [
 	["read", /^(read|get|list|look|compare|use_skill)/],
 	[
 		"edit",
-		/^(edit|update|format|append|replace|offer|add|name|delete|withdraw|restore|work)_/,
+		/^(edit|set|update|format|append|replace|offer|add|name|delete|withdraw|restore|work)_/,
 	],
 ];
 /** What sort of thing a tool does; one from outside is none of these. */

@@ -10,6 +10,10 @@ export const icons = {
 	down: icon('<path d="m6 9.5 6 6 6-6"/>'),
 	plus: icon('<path d="M12 5v14M5 12h14"/>'),
 	minus: icon('<path d="M5 12h14"/>'),
+	/** Something is made of what one gives it. */
+	spark: icon(
+		'<path d="M11 4.5c.7 4 2.5 5.8 6.5 6.5-4 .7-5.8 2.5-6.5 6.5-.7-4-2.5-5.8-6.5-6.5 4-.7 5.8-2.5 6.5-6.5Z"/><path d="M18.5 15.5v4M16.5 17.5h4"/>',
+	),
 	more: icon(
 		'<g fill="currentColor" stroke="none"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></g>',
 	),

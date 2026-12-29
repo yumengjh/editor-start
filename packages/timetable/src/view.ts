@@ -4,6 +4,7 @@
  * elements.
  */
 import { openCard } from "./card";
+import { type Compared, compareTimetables } from "./compare";
 import { icons } from "./icons";
 import type { Found } from "./import";
 import { withFound } from "./import";
@@ -31,12 +32,17 @@ import {
 	weekdayOf,
 	weekOf,
 } from "./model";
-import { openImport, openSettings } from "./settings";
+import { openAsk, openImport, openSettings } from "./settings";
 import { escapeHtml as esc, shortPlace, wordsOf } from "./words";
 
 export interface TimetableOptions {
 	table: Timetable;
 	readOnly?: boolean;
+	/**
+	 * What it was, where this is only proposed: what is different is drawn on it.
+	 * Each lesson can still be changed; new ones are not added there.
+	 */
+	was?: Timetable;
 	/** "zh", "en". Default: of the page. */
 	locale?: string;
 	/** Words from elsewhere, asked for as "timetable.add". */
@@ -47,6 +53,11 @@ export interface TimetableOptions {
 	actions?: boolean;
 	now?(): Date;
 	onChange?(table: Timetable): void;
+	/**
+	 * Something an assistant is to make a timetable of, as it was pasted. With
+	 * this there is a button for it.
+	 */
+	onAsk?(text: string): void;
 	/**
 	 * A card covers the page. `close` closes it: for an app whose back button does
 	 * not reach the page.
@@ -61,6 +72,8 @@ export interface TimetableView {
 	add(from?: Element): void;
 	settings(from?: Element): void;
 	importSchool(from?: Element): void;
+	/** Only with `onAsk`. */
+	ask(from?: Element): void;
 	destroy(): void;
 }
 
@@ -69,9 +82,11 @@ const COLORS = 11;
 const sizeOf = (width: number) =>
 	width >= 1080 ? "l" : width >= 700 ? "m" : "s";
 
+/** `found`: read from a school's page, and not in the table yet. */
+type State = "found" | "new" | "changed" | "gone";
 interface Placed {
 	lesson: Lesson;
-	fresh: boolean;
+	state?: State;
 	/** Beside others at the same time. */
 	lane: number;
 	lanes: number;
@@ -101,14 +116,25 @@ export function createTimetable(
 	let undo: { from: Timetable; to: Timetable } | null = null;
 	let undoTimer: ReturnType<typeof setTimeout> | undefined;
 	let drawnAt = "";
+	let known: { was: Timetable; now: Timetable; compared: Compared } | null =
+		null;
 
 	/** With what is only proposed. */
 	const drawn = () => (found ? withFound(table, found) : table);
 	const fresh = () => (found ? newIn(drawn(), found.courses) : []);
 	const freshLessons = () =>
 		lessonsOf({ ...drawn(), courses: fresh() as Course[] });
+	const compared = (): Compared | null => {
+		const { was } = options;
+		if (!was) return null;
+		if (known?.was !== was || known.now !== table)
+			known = { was, now: table, compared: compareTimetables(was, table) };
+		return known.compared;
+	};
 	const columns = () =>
-		[...lessonsOf(table), ...freshLessons()].some(({ slot }) => slot.day > 5)
+		[...lessonsOf(table), ...freshLessons(), ...(compared()?.gone ?? [])].some(
+			({ slot }) => slot.day > 5,
+		)
 			? 7
 			: 5;
 	const today = () => dayOf(now());
@@ -131,7 +157,13 @@ export function createTimetable(
 	/** By name, in the order the courses are in: next to each other never the same. */
 	const colors = () => {
 		const names = [
-			...new Set([...table.courses, ...fresh()].map((course) => course.name)),
+			...new Set(
+				[
+					...table.courses,
+					...fresh(),
+					...(compared()?.gone ?? []).map(({ course }) => course),
+				].map((course) => course.name),
+			),
 		];
 		return (name: string) => `tt-c${names.indexOf(name) % COLORS}`;
 	};
@@ -148,12 +180,19 @@ export function createTimetable(
 	/** Those at the same time stand beside each other, two at most. */
 	function placedOn(on: number): Placed[] {
 		const lessons = [
-			...lessonsOf(table).map((lesson) => ({ lesson, fresh: false })),
-			...freshLessons().map((lesson) => ({ lesson, fresh: true })),
+			...lessonsOf(table).map((lesson) => ({
+				lesson,
+				state: compared()?.states.get(keyOf(lesson)) as State | undefined,
+			})),
+			...freshLessons().map((lesson) => ({ lesson, state: "found" as State })),
+			...(compared()?.gone ?? [])
+				// The day may be shorter now.
+				.filter(({ slot }) => slot.to <= table.periods.length)
+				.map((lesson) => ({ lesson, state: "gone" as State })),
 		]
 			.filter(
-				({ lesson, fresh }) =>
-					lesson.slot.day === on && (fresh || shows(lesson)),
+				({ lesson, state }) =>
+					lesson.slot.day === on && (state || shows(lesson)),
 			)
 			.sort((a, b) => a.lesson.slot.from - b.lesson.slot.from);
 		const placed: Placed[] = [];
@@ -253,7 +292,7 @@ export function createTimetable(
 				cells.push(
 					`<div class="tt-period" style="grid-area:${span}">${label}<small>${at.periods[row.from - 1].from}</small></div>`,
 				);
-				if (readOnly) continue;
+				if (readOnly || options.was) continue;
 				for (let on = 1; on <= n; on++)
 					cells.push(
 						`<button type="button" class="tt-cell" tabindex="-1" data-do="cell:${on},${row.from},${row.to}" style="grid-area:${from}/${on + 1}/${lines.length + 1}/auto" aria-label="${esc(t("addAt", { day: w.day(on), period: label }))}">${icons.plus}</button>`,
@@ -284,13 +323,14 @@ export function createTimetable(
 				`<i class="tt-now" style="grid-area:${line[running + 1]}/${on + 1};margin-top:calc(var(--tt-row)*${Math.max(0, part).toFixed(3)} - 1px)"></i>`,
 			);
 		}
-		const lessons = all.map(({ lesson, fresh: isNew, lane, lanes, more }) => {
+		const lessons = all.map(({ lesson, state, lane, lanes, more }) => {
 			const { slot, course } = lesson;
 			const beside =
 				lanes > 1
 					? `;width:calc(${100 / lanes}% - 2px);justify-self:${lane ? "end" : "start"}`
 					: "";
 			const say = [
+				state && state !== "found" && t(`is.${state}`),
 				course.name,
 				w.day(slot.day),
 				w.periods(slot),
@@ -299,7 +339,7 @@ export function createTimetable(
 			]
 				.filter(Boolean)
 				.join("，");
-			return `<button type="button" class="tt-course ${color(course.name)}" data-do="${isNew ? "fresh" : "lesson"}:${esc(keyOf(lesson))}" ${isNew ? 'data-new=""' : isPast(slot) ? 'data-past=""' : ""} ${shows(lesson) ? "" : 'data-off=""'} ${lanes > 1 ? 'data-beside=""' : ""} aria-label="${esc(say)}" style="grid-area:${line[slot.from]}/${slot.day + 1}/${line[slot.to] + 1}/auto${beside}"><b>${esc(course.name)}</b>${slot.place ? `<span>${esc(shortPlace(slot.place))}</span>` : ""}${course.teacher ? `<span class="tt-more">${esc(course.teacher)}</span>` : ""}${more ? `<em>+${more}</em>` : ""}</button>`;
+			return `<button type="button" class="tt-course ${color(course.name)}" data-do="${state === "found" ? "fresh" : state === "gone" ? "gone" : "lesson"}:${esc(keyOf(lesson))}" ${state ? `data-new="${state}"` : isPast(slot) ? 'data-past=""' : ""} ${shows(lesson) ? "" : 'data-off=""'} ${lanes > 1 ? 'data-beside=""' : ""} aria-label="${esc(say)}" style="grid-area:${line[slot.from]}/${slot.day + 1}/${line[slot.to] + 1}/auto${beside}"><b>${esc(course.name)}</b>${slot.place ? `<span>${esc(shortPlace(slot.place))}</span>` : ""}${course.teacher ? `<span class="tt-more">${esc(course.teacher)}</span>` : ""}${more ? `<em>+${more}</em>` : ""}</button>`;
 		});
 		return `<div class="tt-week" ${at.group ? 'data-grouped=""' : ""} data-count="${n}" data-rows="${last}" data-fixed="${4 + (gaps - 1) * 8 + (folded ? 36 : 0)}" style="grid-template-columns:var(--tt-times) repeat(${n},minmax(0,1fr));grid-template-rows:${lines.join(" ")}">
 		${parts.join("")}${Array.from({ length: n }, (_, i) => `${weekday(i + 1, `style="grid-area:1/${i + 2}"`)}</button>`).join("")}
@@ -351,11 +391,11 @@ export function createTimetable(
 			`<button type="button" class="tt-icon" data-do="${act}" aria-label="${t(name)}" title="${t(name)}" ${more}>${icon}</button>`;
 		const title = at.start
 			? `<button type="button" class="tt-title" data-do="now" title="${t("toNow")}"><b>${t("week", { week })}</b><small>${esc([at.name, isNow && t("thisWeek"), range].filter(Boolean).join("，"))}</small></button>`
-			: `<div class="tt-title"><b>${esc(at.name ?? t("name"))}</b>${readOnly || found ? "" : `<button type="button" class="tt-link" data-do="settings">${t("setStart")}</button>`}</div>`;
+			: `<div class="tt-title"><b>${esc(at.name ?? t("name"))}</b>${readOnly || found || options.was ? "" : `<button type="button" class="tt-link" data-do="settings">${t("setStart")}</button>`}</div>`;
 		return `<header class="tt-header">${title}
-		${found ? "" : `<div class="tt-seg tt-modes" role="group" aria-label="${t("view")}">${(["week", "day"] as const).map((m) => `<button type="button" data-do="mode:${m}" aria-pressed="${m === mode}">${t(m === "week" ? "byWeek" : "byDay")}</button>`).join("")}</div>`}
+		${found || options.was ? "" : `<div class="tt-seg tt-modes" role="group" aria-label="${t("view")}">${(["week", "day"] as const).map((m) => `<button type="button" data-do="mode:${m}" aria-pressed="${m === mode}">${t(m === "week" ? "byWeek" : "byDay")}</button>`).join("")}</div>`}
 		${at.start ? `<div class="tt-arrows">${button("previousWeek", "week:-1", icons.back, week <= 1 ? "disabled" : "")}${button("nextWeek", "week:1", icons.next, week >= at.weeks ? "disabled" : "")}</div>` : ""}
-		${readOnly || !actions || found ? "" : `<div class="tt-actions">${button("more", "settings", icons.more)}${button("add", "add", icons.plus)}</div>`}</header>`;
+		${readOnly || !actions || found || options.was ? "" : `<div class="tt-actions">${options.onAsk ? button("ask", "ask", icons.spark) : ""}${button("more", "settings", icons.more)}${button("add", "add", icons.plus)}</div>`}</header>`;
 	}
 
 	function below(): string {
@@ -367,27 +407,64 @@ export function createTimetable(
 			.filter(
 				(course) =>
 					!course.times.length &&
-					(!at.start || isIn(at, { weeks: course.weeks }, week)),
+					(!at.start ||
+						compared()?.states.has(`${course.id}/0`) ||
+						isIn(at, { weeks: course.weeks }, week)),
 			);
 		const isNew = new Set(fresh().map((course) => course.id));
-		return `${loose.length ? `<div class="tt-loose"><span>${t("loose")}</span>${loose.map((course) => `<button type="button" data-do="${isNew.has(course.id) ? "fresh" : "loose"}:${esc(course.id)}/0" ${isNew.has(course.id) ? 'data-new=""' : ""}>${esc(course.name)}<small>${w.weeks(at, { weeks: course.weeks })}</small></button>`).join("")}</div>` : ""}
+		const chip = (course: Course, act: string, state?: State) =>
+			`<button type="button" data-do="${act}:${esc(course.id)}/0" ${state ? `data-new="${state}"` : ""}>${esc(course.name)}<small>${w.weeks(at, { weeks: course.weeks })}</small></button>`;
+		const gone = compared()?.loose ?? [];
+		return `${loose.length + gone.length ? `<div class="tt-loose"><span>${t("loose")}</span>${loose.map((course) => (isNew.has(course.id) ? chip(course, "fresh", "found") : chip(course, "loose", compared()?.states.get(`${course.id}/0`)))).join("")}${gone.map((course) => chip(course, "gone", "gone")).join("")}</div>` : ""}
 		${at.lost?.length ? `<div class="tt-lost"><span>${t("lost")}</span>${at.lost.map((line) => `<code>${esc(line)}</code>`).join("")}</div>` : ""}`;
 	}
 
 	/** Nothing in it yet: both ways to begin. */
 	const empty = () => {
 		const { t } = words();
-		return table.courses.length || found || options.readOnly
+		return table.courses.length || found || options.readOnly || options.was
 			? ""
-			: `<div class="tt-begin"><button type="button" data-do="add">${icons.plus}${t("startEmpty")}</button><button type="button" data-do="import">${icons.table}${t("importEmpty")}</button></div>`;
+			: `<div class="tt-begin"><button type="button" data-do="add">${icons.plus}${t("startEmpty")}</button><button type="button" data-do="import">${icons.table}${t("importEmpty")}</button>${options.onAsk ? `<button type="button" data-do="ask">${icons.spark}${t("ask")}</button>` : ""}</div>`;
 	};
+
+	/** In words what is different, and what the colors mean. */
+	function told(): string {
+		const { was } = options;
+		const all = compared();
+		if (!was || !all) return "";
+		const w = words();
+		const { t } = w;
+		const facts: string[] = [];
+		const fact = (name: string, from?: string, to?: string) => {
+			if (from !== to)
+				facts.push(
+					`${t(name)}：${from ? `<del>${esc(from)}</del> → ` : ""}${esc(to ?? t("nothingSaid"))}`,
+				);
+		};
+		const clock = (at: Timetable) =>
+			at.periods.map(({ from, to }) => `${from}–${to}`).join("、");
+		fact("called", was.name, table.name);
+		fact(
+			"start",
+			was.start && w.date(was.start),
+			table.start && w.date(table.start),
+		);
+		fact("length", `${was.weeks}`, `${table.weeks}`);
+		if (clock(was) !== clock(table)) facts.push(t("clockChanged"));
+		const counts = (["new", "changed", "gone"] as const).flatMap((state) =>
+			all.count[state]
+				? `<span data-new="${state}">${t(`count.${state}`, { count: all.count[state] })}</span>`
+				: [],
+		);
+		return `<div class="tt-told">${counts.join("")}${facts.map((text) => `<p>${text}</p>`).join("")}</div>`;
+	}
 
 	function draw(slide = 0) {
 		const at = drawn();
 		week = Math.min(Math.max(week, 1), at.weeks);
 		day = Math.min(day, columns());
 		const large = size === "l";
-		const oneDay = mode === "day" && !large && !found;
+		const oneDay = mode === "day" && !large && !found && !options.was;
 		const active = root.contains(document.activeElement)
 			? (document.activeElement as HTMLElement).dataset.do
 			: undefined;
@@ -400,7 +477,7 @@ export function createTimetable(
 		root.toggleAttribute("data-readonly", Boolean(options.readOnly));
 		root.toggleAttribute(
 			"data-actions",
-			!options.readOnly && !found && options.actions !== false,
+			!options.readOnly && !found && !options.was && options.actions !== false,
 		);
 		const w = words();
 		const { t } = w;
@@ -410,7 +487,7 @@ export function createTimetable(
 		root.innerHTML = `<div class="tt-main">${head()}${
 			oneDay
 				? `<div class="tt-days">${Array.from({ length: columns() }, (_, i) => `${weekday(i + 1, `aria-pressed="${i + 1 === day}"`)}<i ${(at.start ? lessonsIn(table, week, i + 1) : lessonsOf(table).filter(({ slot }) => slot.day === i + 1)).length ? "" : 'data-none=""'}></i></button>`).join("")}</div><div class="tt-moves">${dayList()}</div>`
-				: `${empty()}${grid()}`
+				: `${empty()}${told()}${grid()}`
 		}${below()}${
 			found
 				? `<div class="tt-found"><span>${t("found", { count })}<small>${t("foundHint")}</small></span><button type="button" data-do="none">${t("none")}</button><button type="button" data-do="all">${t("all")}</button></div>`
@@ -493,6 +570,13 @@ export function createTimetable(
 	let said = "";
 
 	function change(next: Timetable, text: string) {
+		if (options.was) {
+			// Only proposed: the review around it has the way back.
+			table = next;
+			draw();
+			options.onChange?.(next);
+			return;
+		}
 		undo = { from: table, to: next };
 		table = next;
 		clearTimeout(undoTimer);
@@ -606,6 +690,12 @@ export function createTimetable(
 		});
 	}
 
+	function ask(from?: Element) {
+		const { onAsk } = options;
+		if (layer || !onAsk) return;
+		layer = openAsk({ ...covering(words().t("ask"), from), send: onAsk });
+	}
+
 	/* -------------------------------------------------------------- */
 	/* Moving about                                                    */
 	/* -------------------------------------------------------------- */
@@ -621,7 +711,8 @@ export function createTimetable(
 		draw(by);
 	}
 	function step(by: number) {
-		if (mode === "week" || found || size === "l") return go(week + by);
+		if (mode === "week" || found || options.was || size === "l")
+			return go(week + by);
 		const to = day + by;
 		if (to >= 1 && to <= columns()) return go(week, to);
 		if (!drawn().start || week + by < 1 || week + by > drawn().weeks) return;
@@ -676,6 +767,25 @@ export function createTimetable(
 				if (entry) edit(entry, from, { key: arg });
 				return;
 			}
+			case "gone": {
+				if (layer) return;
+				const all = compared();
+				const entry = lessonAt(arg, [
+					...(all?.gone ?? []).map(({ course }) => course),
+					...(all?.loose ?? []),
+				]);
+				if (!entry || !options.was) return;
+				layer = openCard({
+					...covering(entry.name, from),
+					table: options.was,
+					entry,
+					readOnly: true,
+					save() {},
+				});
+				return;
+			}
+			case "ask":
+				return ask(from);
 			case "fresh": {
 				const entry = lessonAt(arg, fresh());
 				if (entry) edit(entry, from, { fresh: arg });
@@ -870,7 +980,7 @@ export function createTimetable(
 		if (e.key === "ArrowLeft") step(-1);
 		else if (e.key === "ArrowRight") step(1);
 		else if (e.key === "t") act("now", root);
-		else if (e.key === "n" && !options.readOnly) add();
+		else if (e.key === "n" && !options.readOnly && !options.was) add();
 		else return;
 		e.preventDefault();
 		e.stopPropagation();
@@ -931,6 +1041,7 @@ export function createTimetable(
 		add,
 		settings,
 		importSchool,
+		ask,
 		destroy() {
 			layer?.close();
 			clearInterval(tick);

@@ -57,8 +57,6 @@ defineBlock<BoardBlockProps>(boardBlock({ label: "blocks.board" }));
 
 // Dates, stars and steps for to-dos: a plugin, for this editor only.
 const TODO = todoPlugin();
-// "/" → timetable: a plugin with a block of its own.
-const TIMETABLE = timetablePlugin();
 const CLIPBOARD = clipboardPlugin();
 // A caret that writes, until the editor is there; begun by the script below.
 const LOADING = loadingPlugin();
@@ -231,7 +229,12 @@ export function EditorPage() {
 	const [full] = useState(readHeader);
 	const [plugins] = useState(() => [
 		TODO,
-		TIMETABLE,
+		// "/" → timetable: a plugin with a block of its own.
+		timetablePlugin({
+			onAsk: agent
+				? ({ editor, text, prompt }) => agent.ask(editor, { text, prompt })
+				: undefined,
+		}),
 		CLIPBOARD,
 		LOADING,
 		...(agent ? [agent] : []),

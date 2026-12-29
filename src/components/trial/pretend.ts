@@ -419,6 +419,58 @@ function next(all: Message[]): Part[] {
 				]
 			: [{ call: tool, args: JSON.parse(args) }];
 
+	// Handed over at a timetable: only lines like "周一 1-2 高等数学 A201 张老师".
+	const [, table, given] =
+		/timetable with the id (\S+) in the note[\s\S]*?-{10}\n([\s\S]*)\n-{10}/.exec(
+			said,
+		) ?? [];
+	if (table) {
+		if (calls)
+			return [
+				{
+					say: l(
+						"整理好了，在课程表上看看。作息和开学日期没有动。",
+						"Done: have a look at the timetable. Its times and first day are as they were.",
+					),
+				},
+			];
+		const add = [
+			...given.matchAll(
+				/^(?:周|星期)([一二三四五六日])\s+(\d+)(?:-(\d+))?\s+(\S+)(?:\s+(\S+))?(?:\s+(\S+))?/gm,
+			),
+		].map(([, day, from, to, name, place, teacher]) => ({
+			name,
+			...(teacher && { teacher }),
+			times: [
+				{
+					day: "一二三四五六日".indexOf(day) + 1,
+					from: Number(from),
+					...(to && { to: Number(to) }),
+					...(place && { place }),
+				},
+			],
+		}));
+		return add.length
+			? [
+					{
+						call: "update_timetable",
+						args: {
+							block: table,
+							add,
+							why: l("把你给的课放进去", "What you gave me, put in"),
+						},
+					},
+				]
+			: [
+					{
+						say: l(
+							"我是假的模型，只认得“周一 1-2 高等数学 A201 张老师”这样的行。接一个真的模型，什么格式都行。",
+							"I am only pretending, and read lines like “周一 1-2 高等数学 A201 张老师”. A real model reads anything.",
+						),
+					},
+				];
+	}
+
 	// What is asked of it while nobody waits: see `mind.ts` of the assistant.
 	const about = textOf(messages[0] ?? { role: "system" });
 	if (/Call report_check once/.test(about)) {

@@ -5,10 +5,9 @@
  */
 import {
 	type Course,
-	isClock,
 	isDay,
 	lessonsOf,
-	type Period,
+	readPeriods,
 	readWeeks,
 	type Slot,
 	type Timetable,
@@ -70,19 +69,6 @@ export function writeTimetable(table: Timetable): string {
 	]
 		.filter(Boolean)
 		.join("\n");
-}
-
-function readPeriods(text: string): Period[] | null {
-	const periods = text.split(/[,，]/).map((span) => {
-		const [from, to] = span.split(/[-–~]/).map((clock) => {
-			const said = clock.trim();
-			return /^\d:/.test(said) ? `0${said}` : said;
-		});
-		return { from, to };
-	});
-	return periods.every((p) => isClock(p.from) && isClock(p.to) && p.from < p.to)
-		? periods
-		: null;
 }
 
 function readWeekly(text: string): Pick<Slot, "weeks" | "odd"> | null {

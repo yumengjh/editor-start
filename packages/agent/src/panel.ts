@@ -302,6 +302,14 @@ export class Conversation {
 		});
 	}
 
+	/** Something is asked in the conversation from elsewhere on the page. */
+	async ask(what: { text: string; prompt?: string }) {
+		this.openPanel(false);
+		const ready = await this.ready();
+		// Else the panel itself says that it could not be fetched.
+		ready?.context.talk.send(what);
+	}
+
 	/** Its card was opened. */
 	seen(mark: string) {
 		this.unseen.delete(mark);

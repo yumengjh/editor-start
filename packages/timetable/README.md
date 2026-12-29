@@ -29,7 +29,22 @@ createEditor("#editor", { plugins: [timetable] });
 | 选项 | 说明 | 默认 |
 | --- | --- | --- |
 | `onOpen(close)` `onClose()` | 卡片盖住页面时、收起时。Android 的返回键到不了网页，宿主在这里接住，按返回时调用 `close` | |
+| `onAsk({ editor, block, text, prompt })` | 有它才有「让 AI 整理」。`text` 是用户贴的、说的，`prompt` 是给模型的完整的话，`block` 是哪一张 | |
 | `now()` | 现在几点，测试用 | `new Date()` |
+
+### 让 AI 整理
+
+配上 [`@yumg/yueagent`](../agent/README.md)：
+
+```ts
+const timetable = timetablePlugin({
+	onAsk: ({ editor, text, prompt }) => agent.ask(editor, { text, prompt }),
+});
+```
+
+“⋯”旁边和空的课程表上多一个按钮。把课表贴进去，什么格式都行，或者说一句要怎么改；助手整理好，先画在表上，接受了才写进去。装了这个插件，助手就有 `read_timetable`、`set_timetable`、`update_timetable`，不用别的设置；[MCP](../mcp-rs/README.md#课程表) 也有。时间撞了、节次或周数超出的，程序会退回去让它改。
+
+三个工具由插件自己声明（`timetableTools`，也在 `timetableSchema.tools` 里）：名字、说明、参数（JSON Schema）和做法。`@yumg/yueagent` 和 MCP 都不认识课程表，只是把编辑器里各种块声明的工具接上；接自己的 AI 也用这一份，见[让 AI 按自己的规则读和改](../folio/README.md)。
 
 ### 不用编辑器
 
@@ -47,7 +62,9 @@ view.destroy();
 | `onChange(table)` | 改了以后 | |
 | `readOnly` | 只能看，点课看详情 | `false` |
 | `fill` | 占满元素的高度，每节课的高度跟着算 | `false`，按内容 |
-| `actions` | 右上角的“⋯”和“＋”。自己放按钮时关掉，用 `view.add(from)`、`view.settings(from)`、`view.importSchool(from)` | `true` |
+| `actions` | 右上角的“⋯”和“＋”。自己放按钮时关掉，用 `view.add(from)`、`view.settings(from)`、`view.importSchool(from)`、`view.ask(from)` | `true` |
+| `was` | 原来的那张：画出加了、改了、去掉了哪些，点一门仍然能改 | |
+| `onAsk(text, table)` | 有它才有「让 AI 整理」 | |
 | `locale` `translate` | 语言（`zh`、`en`）和自己的文案 | 页面的 |
 | `now` `onOpen` `onClose` | 同上 | |
 
@@ -120,4 +137,4 @@ for (const { block, table } of collectTimetables(blocks)) {
 | `startOf` `endOf` | 一次课几点开始、结束 |
 | `toTimetable(value)` | 把来路不明的数据整理成能用的，不认识的去掉 |
 
-`readTimetable`、`writeTimetable` 读写上面那种 Markdown；`propsOf(table)` 是写回块里的 `props`，去掉的字段写成 `undefined`；`timetableSchema` 只有格式，没有界面，给服务器上的渲染和 [MCP](../mcp-rs/README.md) 用。
+`compareTimetables(was, now)` 给出两张之间加了、改了、去掉了哪几次课。`readTimetable`、`writeTimetable` 读写上面那种 Markdown；`propsOf(table)` 是写回块里的 `props`，去掉的字段写成 `undefined`；`timetableSchema` 只有格式，没有界面，给服务器上的渲染和 [MCP](../mcp-rs/README.md) 用。

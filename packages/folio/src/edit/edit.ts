@@ -3,11 +3,19 @@
  * block nothing happens to stays the same object, and one that is changed
  * keeps its id: people see what is different, and nothing else.
  */
-import { type Block, EditorStore, getSchema, parseMarkdown } from "../core";
+import {
+	type Block,
+	createBlock,
+	EditorStore,
+	getSchema,
+	parseMarkdown,
+} from "../core";
 import { changedSpan } from "../markdown";
 import { stickerProps } from "../model/sticker";
+import { blockTool, meantBy } from "./block-tools";
 import { asPicture, FILE, FILES, forgiving, Parts } from "./blocks";
 import { type Look, looking, same, Wrong, wrong } from "./look";
+
 import { Replacing, type WordRule } from "./words";
 
 type Props = Block["props"];
@@ -34,6 +42,18 @@ export type Edit =
 	| { do: "write"; markdown: string }
 	/** How these blocks look, or words in them. */
 	| { do: "look"; look: string[]; as: Look }
+	/**
+	 * What a tool of a plugin (`BlockSchema.tools`) makes of one of its blocks.
+	 * `block`: without it the only one there, or else a new one; null: a new one,
+	 * `after` a block or at the end.
+	 */
+	| {
+			do: "tool";
+			tool: string;
+			block?: string | null;
+			after?: string | null;
+			args: Props;
+	  }
 	/** Another picture in the same place, with what is said about it. */
 	| { do: "picture"; picture: string; src: string };
 
@@ -294,6 +314,26 @@ class Editing {
 		const old = this.blocks[at];
 		if (old.type !== "image") wrong(`${id} is not a picture.`);
 		this.splice(at, 1, [{ ...old, props: { ...old.props, src } }]);
+	}
+
+	tool({ tool: name, block: id, after, args }: Of<"tool">) {
+		const { type, tool } = blockTool(name);
+		if (!tool.change) return wrong(`\`${name}\` changes nothing.`);
+		const old = id === null ? null : meantBy(this.blocks, type, id);
+		const props = tool.change(old?.props ?? null, args);
+		if (typeof props === "string") return wrong(props);
+		if (old) {
+			const next = { ...old, props };
+			if (!same(old, next)) this.splice(this.at(old.id), 1, [next]);
+			return;
+		}
+		const at =
+			after === undefined
+				? this.end()
+				: after === null
+					? 0
+					: this.at(after) + 1;
+		this.splice(at, 0, [createBlock(type, props)]);
 	}
 
 	delete({ delete: ids }: Of<"delete">) {

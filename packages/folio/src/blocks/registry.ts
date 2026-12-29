@@ -44,6 +44,16 @@ export interface BlockLook {
  */
 export type BlockTap = "select" | "content";
 
+/** One that tells itself what is about to change in it. */
+export type ComparedProps<P extends BlockProps = BlockProps> =
+	BlockViewProps<P> & {
+		/** As it was; without it the block is new. */
+		was?: Block<P>;
+		/** Goes on writing in what is proposed. Not there where that cannot be. */
+		onUpdate?: (props: Partial<P>) => void;
+	};
+
+const compared = new Map<string, ComponentType<ComparedProps>>();
 const views = new Map<string, ComponentType<BlockViewProps>>();
 /** Without an entry the block sees to taps itself. */
 const taps = new Map<string, BlockTap>();
@@ -88,6 +98,13 @@ export function registerLook(type: string, look: BlockLook) {
 	};
 }
 
+/** How a type is drawn in a review, instead of as it was and as it would be. */
+export const registerCompared = <P extends BlockProps>(
+	type: string,
+	View: ComponentType<ComparedProps<P>>,
+) => void compared.set(type, View as unknown as ComponentType<ComparedProps>);
+
+export const getCompared = (type: string) => compared.get(type);
 export const getLooks = (type: string) => looks.get(type) ?? [];
 export const getBlockView = (type: string) => views.get(type);
 export const getBlockTap = (type: string) => taps.get(type);

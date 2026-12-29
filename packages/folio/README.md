@@ -1666,6 +1666,28 @@ defineBlock<{ src: string }>({
 
 Markdown 转换：不写 `schema.toMarkdown` 时，块会以 ```` ```block:video ```` 加 JSON 的形式无损保存；需要自定义语法时，提供 `schema.toMarkdown`、`schema.toHtml` 和 `schema.parsers`。
 
+**在审阅和版本对比里自己画**：默认把旧的和新的各画一遍。给出 `compare`（写法和 `render` 一样）就只画一次（版本对比的“双栏”除外，那里左右各一份），`ctx.was` 是原来的块，新加的块没有 `ctx.was`。里面仍然能用 `ctx.update` 改，改的是还在等决定的那一份；`ctx.readOnly` 时只能看。例子见课程表插件。
+
+**给 AI 的工具**：块在 `schema.tools` 里声明，助手（`@yumg/yueagent`）和 [MCP](../mcp-rs/README.md#块自带的工具) 都会接上，不用在那边再写。
+
+```ts
+schema: {
+	tools: [
+		{
+			name: "vote", // 在所有工具里不能重名
+			title: "Vote",
+			about: "Choose one of the answers.", // 给模型看，参数长什么样写在第一句
+			fields: { for: { type: "string" } }, // JSON Schema
+			required: ["for"],
+			begins: true, // 可以新建一块
+			change: (props, args) => (args.for ? { ...props, [args.for]: true } : "Say `for`."),
+		},
+	],
+}
+```
+
+`change(props, args)` 返回改好的整份 `props`，新建时收到的 `props` 是 `null`；`read(props, args)` 返回要告诉它的数据，`args.today` 是用户那里的日期。不对的地方都返回一句话，整个不改。`block`（哪一块）、`new`、`after`、`why` 自动加上，不用写。`said` 是助手里那一步显示的文案，写 `messages` 里的名字。函数只算不写：要不要先审阅由使用的一方决定。**不能用 DOM**，MCP 在服务器上也运行它们。
+
 **含文字的块**设 `schema.content: true`，不用写 `render`：文字由编辑器画，输入法、格式、跨块选择都和内置的块一样。外观用 `className`、`placeholder` 和[插槽](#插槽)：
 
 ```ts

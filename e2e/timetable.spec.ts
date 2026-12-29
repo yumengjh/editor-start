@@ -56,7 +56,8 @@ async function open(page: Page, setup: Setup = {}) {
 			body: `<!doctype html><html lang="zh"${skin}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/glass/style.css"><link rel="stylesheet" href="/timetable/style.css"><style>body{margin:0;background:var(--ui-paper,#fff);font-family:system-ui}</style></head><body><div id="a" style="height:100vh;${note === undefined ? "padding:10px;box-sizing:border-box" : ""}"></div><script type="module">
 import { createEditor } from "/folio.standalone.js";
 ${glass ? 'import { floatGlass } from "/glass/index.js";' : ""}
-import { createTimetable, readTimetable, timetablePlugin } from "/timetable/index.js";
+import { createTimetable, propsOf, readTimetable, timetablePlugin } from "/timetable/index.js";
+Object.assign(window, { propsOf, readTimetable });
 const now = () => new Date("${now}");
 ${note === undefined ? own : editor}
 </script></body></html>`,
@@ -514,4 +515,187 @@ test("is put in with the slash menu, and stays the same through Markdown", async
 	await expect(page.locator(".tt-begin")).toBeVisible();
 	// The editor's keys are for the editor, not for the timetable.
 	await expect(page.locator(".tt-title").last()).toContainText("课程表");
+});
+
+/* What an assistant proposes: drawn on the table itself, in the review. */
+
+const PROPOSED = LESSONS.replace("Tue 3-4 | 英语 | B104", "Tue 3-4 | 英语 | C201")
+	.replace("Tue 5-6 | 程序设计 | 机房 2 | 林老师\n", "")
+	.replace("weeks: 18", "weeks: 20")
+	.concat("\nWed 5-6 | 化学 | D301 | 吴老师\nThu 5-6 | 美术 | E101 | | 1-3");
+
+const propose = (page: Page, lines = PROPOSED) =>
+	page.evaluate(`(async (w) => {
+		const block = w.a.getBlocks().find((each) => each.type === "timetable");
+		const props = w.propsOf(w.readTimetable(${JSON.stringify(lines)}));
+		w.decided = [];
+		await w.a.review.show([{ id: "s", by: "助手", changes: [{ id: "x", group: "x", before: block, after: { ...block, props } }] }], { onDecide: (each) => w.decided.push(each) });
+	})(window)`);
+const courses = (page: Page) =>
+	run(page, (w) => w.a.getBlocks().find((b: { type: string }) => b.type === "timetable").props.courses.map((c: { name: string }) => c.name));
+const review = (page: Page) => page.locator(".fo-review-row .tt");
+
+test.describe("proposed", () => {
+	test("draws what is different on one table, and takes all of it", async ({ page }) => {
+		await open(page, { note: NOTE });
+		await propose(page);
+		await expect(review(page)).toHaveCount(1);
+		await expect(page.locator(".tt")).toHaveCount(1);
+		const told = review(page).locator(".tt-told");
+		await expect(told).toContainText("加 2 次");
+		await expect(told).toContainText("改 1 次");
+		await expect(told).toContainText("去掉 1 次");
+		await expect(told).toContainText("一共几周：18 → 20");
+		await expect(review(page).locator('[data-new="new"]:has-text("化学")')).toHaveAccessibleName(/^新加，化学/);
+		// Not in this week: only its frame, but one sees it.
+		await expect(review(page).locator('.tt-course[data-off]:has-text("美术")')).toBeVisible();
+		await expect(review(page).locator('[data-new="gone"]:has-text("程序设计")')).toBeVisible();
+		await expect(review(page).locator('.tt-course[data-new="changed"]')).toContainText("C201");
+		// The weeks can be turned; nothing is added there.
+		await review(page).getByRole("button", { name: "下一周" }).click();
+		await expect(review(page).locator(".tt-title")).toContainText("第 7 周");
+		await expect(review(page).locator(".tt-cell, .tt-actions, .tt-modes")).toHaveCount(0);
+		expect(await courses(page)).not.toContain("化学");
+		await page.locator(".fo-review-accept:visible").first().click();
+		await expect(page.locator(".fo-review-row")).toHaveCount(0);
+		expect(await courses(page)).toEqual(["高等数学", "大学物理", "英语", "体育", "化学", "美术"]);
+		expect(await run(page, (w) => w.decided.at(-1).accepted)).toBe(true);
+	});
+
+	test("one lesson of it is put right first", async ({ page }) => {
+		await open(page, { note: NOTE });
+		await propose(page);
+		await review(page).locator('.tt-course:has-text("化学")').click();
+		await page.locator(".tt-card [name=name]").fill("有机化学");
+		await page.locator(".tt-card [data-do=save]").click();
+		await expect(review(page).locator('[data-new="new"]:has-text("有机化学")')).toBeVisible();
+		// Another is not wanted at all.
+		await review(page).locator('.tt-course:has-text("美术")').click();
+		await page.locator(".tt-card [data-do=remove]").click();
+		await expect(review(page).locator(".tt-told")).toContainText("加 1 次");
+		await expect(page.locator(".fo-review-accept:visible").first()).toBeVisible();
+		await page.locator(".fo-review-accept:visible").first().click();
+		await expect(page.locator(".fo-review-row")).toHaveCount(0);
+		const now = await courses(page);
+		expect(now).toContain("有机化学");
+		expect(now).not.toContain("美术");
+		expect(now).not.toContain("程序设计");
+	});
+
+	test("turned down after something was changed in it, all is as before", async ({ page }) => {
+		await open(page, { note: NOTE });
+		const before = await courses(page);
+		await propose(page);
+		await review(page).locator('.tt-course:has-text("美术")').click();
+		await page.locator(".tt-card [data-do=remove]").click();
+		await expect(review(page).locator(".tt-told")).toContainText("加 1 次");
+		await page.locator(".fo-review-reject:visible").first().click();
+		await expect(page.locator(".fo-review-row")).toHaveCount(0);
+		expect(await courses(page)).toEqual(before);
+	});
+
+	test("what is gone can be looked at, not changed", async ({ page }) => {
+		await open(page, { note: NOTE });
+		await propose(page);
+		await review(page).locator('.tt-course[data-new="gone"]').click();
+		await expect(page.locator(".tt-card")).toContainText("机房 2");
+		await expect(page.locator(".tt-card input")).toHaveCount(0);
+	});
+
+	test("between two versions it is drawn the same, only to look at", async ({
+		page,
+	}) => {
+		await open(page, { note: NOTE, options: "{ versions: { auto: false } }" });
+		await run(page, (w) => w.a.saveVersion("以前"));
+		await page.evaluate(`(() => {
+			const block = window.a.getBlocks().find((each) => each.type === "timetable");
+			window.a.updateBlocks([block.id], { props: window.propsOf(window.readTimetable(${JSON.stringify(PROPOSED)})) });
+		})()`);
+		await run(page, (w) => w.a.openHistory());
+		const drawn = page.locator(".fo-versions .tt");
+		await page.locator(".fo-versions").getByText("以前").first().click();
+		// Side by side each is as it was.
+		await expect(drawn).toHaveCount(2);
+		await page
+			.locator(".fo-versions")
+			.getByRole("button", { name: "单栏" })
+			.click();
+		await expect(drawn).toHaveCount(1);
+		await expect(drawn.locator(".tt-told")).toContainText(/(加|去掉) \d 次/);
+		await drawn.locator('.tt-course:has-text("化学")').click();
+		await expect(page.locator(".tt-card input")).toHaveCount(0);
+	});
+
+	test("read-only, nothing in it can be changed", async ({ page }) => {
+		await open(page, { note: NOTE, options: "{ readOnly: true }" });
+		await propose(page);
+		await review(page).locator('.tt-course:has-text("化学")').click();
+		await expect(page.locator(".tt-card")).toContainText("D301");
+		await expect(page.locator(".tt-card input")).toHaveCount(0);
+	});
+
+	test.describe("with a finger", () => {
+		test.use(phone);
+		test("the first tap opens a lesson, and it is taken", async ({ page }) => {
+			await open(page, { note: NOTE, glass: true });
+			await propose(page);
+			const lesson = review(page).locator('.tt-course:has-text("化学")');
+			await lesson.scrollIntoViewIfNeeded();
+			await lesson.tap();
+			await expect(page.locator(".tt-card [name=name]")).toHaveValue("化学");
+			await page.locator(".tt-card [data-do=close]").tap();
+			await page.locator(".fo-review-accept:visible").first().tap();
+			await expect(page.locator(".fo-review-row")).toHaveCount(0);
+			expect(await courses(page)).toContain("化学");
+		});
+
+		test("a selected one: the tools make way for the review, and come back", async ({
+			page,
+		}) => {
+			await open(page, { note: NOTE });
+			await page.locator(".fo-blk-body:has(.tt)").first().tap({ position: { x: 30, y: 24 } });
+			const tools = page.locator(".fo-dock[data-open]");
+			await expect(tools).toBeVisible();
+			await propose(page);
+			await expect(review(page)).toBeVisible();
+			await expect(tools).toHaveCount(0);
+			await expect(page.locator(".fo-review-switch:visible")).toHaveCount(1);
+			await page.locator(".fo-review-reject:visible").first().tap();
+			await expect(page.locator(".fo-review-row")).toHaveCount(0);
+			await expect(tools).toBeVisible();
+		});
+	});
+});
+
+test.describe("handed to an assistant", () => {
+	const options = "{ plugins: [timetablePlugin({ now, onAsk: ({ block, text, prompt }) => { window.asked = { block, text, prompt }; } })] }";
+
+	test("what is pasted goes to it with the table it is for", async ({ page }) => {
+		await open(page, { note: NOTE, options });
+		await page.getByRole("button", { name: "让 AI 整理" }).click();
+		const send = page.getByRole("button", { name: "交给助手" });
+		await expect(send).toBeDisabled();
+		await page.locator(".tt-card textarea").evaluate((area) => {
+			const data = new DataTransfer();
+			data.setData("text/html", "<table><tr><th></th><th>周一</th><th>周二</th></tr><tr><td>1-2</td><td rowspan=2>物理<br>A201</td><td>英语</td></tr><tr><td>3-4</td><td>体育</td></tr></table>");
+			data.setData("text/plain", "物理");
+			area.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+		});
+		// Each lesson is in the column of its day.
+		await expect(page.locator(".tt-card textarea")).toHaveValue(" | 周一 | 周二\n1-2 | 物理 / A201 | 英语\n3-4 | 物理 / A201 | 体育");
+		await send.click();
+		await expect(page.locator(".tt-card")).toHaveCount(0);
+		const asked = await run(page, (w) => w.asked);
+		const id = await run(page, (w) => w.a.getBlocks().find((b: { type: string }) => b.type === "timetable").id);
+		expect(asked.block).toBe(id);
+		expect(asked.prompt).toContain(asked.text);
+		expect(asked.prompt).toContain(id);
+	});
+
+	test("an empty one has a button for it, and without an assistant there is none", async ({ page }) => {
+		await open(page, { note: "```timetable\nweeks: 18\n```", options });
+		await expect(page.locator(".tt-begin button")).toHaveText(["加第一节课", "从教务系统导入", "让 AI 整理"]);
+		await open(page, { note: NOTE });
+		await expect(page.locator('[data-do="ask"]')).toHaveCount(0);
+	});
 });

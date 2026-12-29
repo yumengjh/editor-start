@@ -105,7 +105,7 @@ export interface Proposal {
 
 /** For people: what a step was. The view says it in their language. */
 export interface Said {
-	/** A text of this package, `agent.step.<key>`. */
+	/** A text of this package, `agent.step.<key>`; with a dot in it one of a plugin, all of its name. */
 	key: string;
 	vars?: Record<string, string | number>;
 	/** To be opened: what it read or changed. */
@@ -123,6 +123,8 @@ export interface Tool {
 	description: string;
 	/** JSON Schema of an object. */
 	parameters: Record<string, unknown>;
+	/** Of a tool that a plugin of the editor brought: what it does with the note. */
+	does?: "reads" | "writes";
 	/** Shown while it runs, of arguments that may not be complete. */
 	begins(args: Record<string, unknown>): Said;
 	/** `wrong`: what the model has to put right. It does not throw for that. */

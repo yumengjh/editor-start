@@ -78,6 +78,20 @@ export const newId = () =>
 export const isClock = (value: unknown): value is string =>
 	typeof value === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 
+/** "08:00-08:45, 8:55-9:40"; null when one of them cannot be read. */
+export function readPeriods(text: string): Period[] | null {
+	const periods = text.split(/[,，]/).map((span) => {
+		const [from, to] = span.split(/[-–~]/).map((clock) => {
+			const said = clock.trim();
+			return /^\d:/.test(said) ? `0${said}` : said;
+		});
+		return { from, to };
+	});
+	return periods.every((p) => isClock(p.from) && isClock(p.to) && p.from < p.to)
+		? periods
+		: null;
+}
+
 export const minutesOf = (clock: string) =>
 	Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
 
@@ -445,7 +459,8 @@ export function toTimetable(value: unknown): Timetable {
 			const name = text(course?.name);
 			if (!course || !name) return [];
 			let id = text(course.id, 60)?.replaceAll("/", "-");
-			if (!id || ids.has(id)) id = newId();
+			// The same each time it is read, for those who go by it.
+			for (let n = ids.size + 1; !id || ids.has(id); n++) id = `c${n}`;
 			ids.add(id);
 			const times = (Array.isArray(course.times) ? course.times : [])
 				.map((slot) => toSlot(slot, periods.length))

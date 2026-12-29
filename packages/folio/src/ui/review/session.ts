@@ -1,3 +1,4 @@
+import { getCompared } from "../../blocks/registry";
 import { clone } from "../../model/clone";
 import { listOrdinals } from "../../model/schema";
 import type { Block, FocusPosition } from "../../model/types";
@@ -312,7 +313,9 @@ export const canTake = ({ set, change, fit, kind }: ReviewItem) =>
 	set.id !== OWN &&
 	kind !== "moved" &&
 	fits(fit) &&
-	Boolean(change.after && isText(change.after));
+	Boolean(
+		change.after && (isText(change.after) || getCompared(change.after.type)),
+	);
 
 /** One of several versions to choose from. */
 export const isOption = ({ change }: ReviewItem) => change.option !== undefined;

@@ -993,6 +993,13 @@ export function createAgent(options: AgentOptions = {}) {
 		toggleMarks: (editor: AgentEditor) => sessionOf(editor)?.toggleList(),
 		/** Opens the conversation, or closes it: for a button of your own. */
 		toggleChat: talk,
+		/**
+		 * Says something in the conversation, which opens: for a button of your own.
+		 * `text` is what one sees there, `prompt` what the model is told instead.
+		 * Without a model one is asked for that first, and then it goes on.
+		 */
+		ask: (editor: AgentEditor, what: { text: string; prompt?: string }) =>
+			void sessionOf(editor)?.chat?.ask(what),
 		isChatOpen: (editor: AgentEditor) => editor.getSide() === NAME,
 		/** Point at one place after the other, instead of writing. */
 		setPicking: (editor: AgentEditor, on: boolean) =>

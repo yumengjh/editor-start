@@ -4,6 +4,7 @@
 //! An application says what its documents are called, and the tools are named
 //! after that: `list_notes`, `read_note`. It adds tools of its own beside them.
 
+mod blocks;
 mod context;
 mod count;
 mod files;
@@ -82,6 +83,8 @@ Change as little as is needed, and only the blocks it is about.";
 type Args = Map<String, Json>;
 
 /// The endpoint with all tools, and with the permissions of each key. The
+/// blocks that the [`Script`](crate::script::Script) of the application installs
+/// may bring some along: those are here as well. The
 /// application may add tools of its own, but then it brings a
 /// [`gate`](Endpoint::gate) that knows them: `needs` has those of these.
 pub fn endpoint(
@@ -98,7 +101,10 @@ pub fn endpoint(
     let mut endpoint =
         Endpoint::new(host, move |agent, key| Reader::open(of_all.clone(), agent, key)).skills(skills);
     endpoint = endpoint.begins(Arc::new(|context| View::of(context, |view| view.begins())));
-    for (action, tool) in all(names, source.keep.is_some()) {
+    let writes = source.keep.is_some();
+    let mut tools = all(names, writes);
+    tools.extend(blocks::tools(names, source.script.block_tools()?, writes));
+    for (action, tool) in tools {
         needs.push((tool.name.to_string(), Some(action)));
         endpoint = endpoint.tool(tool)?;
     }
@@ -422,8 +428,13 @@ mod tests {
     /// same words and arguments.
     #[test]
     fn everything_in_common_is_here() {
-        let names =
-            Names { document: "note", documents: "notes", folder: None, todos: Some("To-dos"), stickers: true };
+        let names = Names {
+            document: "note",
+            documents: "notes",
+            folder: None,
+            todos: Some("To-dos"),
+            stickers: true,
+        };
         let tools = all(names, true);
         let common = COMMON.as_object().unwrap();
         assert!(common.len() > 20, "js/tools.json");
@@ -431,7 +442,8 @@ mod tests {
         assert!(context.len() > 6, "js/context-tools.json");
         for (name, known) in common.iter().chain(context) {
             // Here they go through all documents, and say so.
-            let wide = ["search_{document}", "count_{document}", "list_todos"].contains(&name.as_str());
+            let wide =
+                ["search_{document}", "count_{document}", "list_todos"].contains(&name.as_str());
             let name = if wide { name.replace("{document}", "{documents}") } else { name.clone() };
             let name = names.said(&name);
             let (_, tool) = tools.iter().find(|(_, tool)| tool.name == name).expect(&name);

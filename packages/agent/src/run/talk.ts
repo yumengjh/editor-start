@@ -376,7 +376,8 @@ export function createTalk(options: TalkOptions) {
 
 	/* --------------------------------- runs -------------------------------- */
 
-	const labelOf = ({ key, vars }: Said) => t(`step.${key}`, vars);
+	const labelOf = ({ key, vars }: Said) =>
+		key.includes(".") ? editor.t(key, vars) : t(`step.${key}`, vars);
 
 	function onEvent(work: Active, event: Event) {
 		const { run } = work;
@@ -919,7 +920,7 @@ export function createTalk(options: TalkOptions) {
 			},
 		};
 		const tools = makeTools(desk).filter(
-			({ name }) => !readOnly || !WRITES.has(name),
+			({ name, does }) => !readOnly || !(WRITES.has(name) || does === "writes"),
 		);
 
 		let engine: Engine;
@@ -934,7 +935,10 @@ export function createTalk(options: TalkOptions) {
 		if (work.over) return;
 		if (run.persists)
 			work.goal = createGoal({
-				writes: CHANGES,
+				writes: new Set([
+					...CHANGES,
+					...tools.filter(({ does }) => does === "writes").map((it) => it.name),
+				]),
 				reads: SEES,
 				onPlan(tasks) {
 					const step = run.steps.find((each) => each.kind === "plan");
@@ -1181,7 +1185,9 @@ export function createTalk(options: TalkOptions) {
 					},
 				],
 				tools: [
-					...tools.filter(({ name }) => LOOKS.has(name)),
+					...tools.filter(
+						({ name, does }) => LOOKS.has(name) || does === "reads",
+					),
 					reportTool((found) => {
 						verdict = found;
 					}),

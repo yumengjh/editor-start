@@ -138,7 +138,7 @@ function Notes() {
 
 24 × 24，线宽 1.7，圆头，用 `currentColor` 描边。`icons` 里是 SVG 内部的内容，可以直接给别的编辑器外观用：
 
-`back` `next` `more` `plus` `check` `edit` `write` `read` `history` `settings` `stack` `move` `close` `search` `selectAll` `pin` `unpin` `restore` `share` `file` `grid` `list` `calendar` `select` `image` `scribble` `clip` `up` `down` `trash` `sync` `copy` `outline` `sidebar` `focus` `keyboard` `import`
+`back` `next` `more` `plus` `check` `edit` `write` `read` `history` `settings` `stack` `move` `close` `search` `selectAll` `pin` `unpin` `restore` `share` `file` `grid` `list` `calendar` `spark` `select` `image` `scribble` `clip` `up` `down` `trash` `sync` `copy` `outline` `sidebar` `focus` `keyboard` `import`
 
 “更多”没有外圈，因为它总是放在圆形按钮里；`write` 是写一篇新的，`edit` 是改这一项，两者不要混用；`history` 是看以前的版本，`restore` 是把东西找回来；`read` 是只读。
 

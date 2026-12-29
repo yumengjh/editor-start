@@ -6,6 +6,7 @@
 
 import { readTimetable, writeTimetable } from "./markdown";
 import { emptyTimetable, lessonsOf, toTimetable } from "./model";
+import { timetableTools } from "./tools";
 import { escapeHtml, spanOf } from "./words";
 
 type Block = { props: Record<string, unknown> };
@@ -20,6 +21,7 @@ export const timetableSchema = {
 	defaults: (): Record<string, unknown> => ({ ...emptyTimetable() }),
 	toMarkdown: ({ props }: Block) =>
 		`\`\`\`${TYPE}\n${writeTimetable(toTimetable(props))}\n\`\`\``,
+	tools: timetableTools,
 	/** Rows of lessons: readable wherever it is pasted, without a stylesheet. */
 	toHtml({ props }: Block) {
 		const table = toTimetable(props);

@@ -1,5 +1,6 @@
 import { textOf } from "./inline";
 import { floats } from "./sticker";
+import type { BlockTool } from "./tool";
 import type { Block, BlockProps, Run } from "./types";
 
 /**
@@ -30,6 +31,8 @@ export interface BlockSchema<P extends BlockProps = BlockProps> {
 	parsers?: MarkdownBlockParser[];
 	/** Plain-text projection used for counting and search. */
 	plainText?(block: Block<P>): string;
+	/** What agents can do with such blocks, besides reading and writing its Markdown. */
+	tools?: BlockTool<P>[];
 }
 
 export interface SerializeContext {

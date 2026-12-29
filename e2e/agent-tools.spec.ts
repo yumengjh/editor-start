@@ -381,3 +381,36 @@ test("searches the web and reads what it found, where answers come as a stream",
 	await say(page, `工具 read_page ${JSON.stringify({ url: found })}`);
 	await expect(answers.last()).toContainText("高潮在下午三点");
 });
+
+test("a timetable is filled in, and more is handed over at it", async ({
+	page,
+}) => {
+	await use(page, "set_timetable", {
+		start: "2027-03-01",
+		courses: [
+			{ name: "高等数学", times: [{ day: 1, from: 1, to: 2, place: "A201" }] },
+		],
+		why: "整理好了",
+	});
+	await acceptAll(page);
+	const table = text(page).locator(".tt");
+	await expect(table.locator(".tt-course")).toHaveText(/高等数学/);
+	const { found } = await use(page, "read_timetable", {
+		day: "2027-03-08",
+	});
+	expect(found[0]).toMatchObject({
+		week: 2,
+		lessons: [{ name: "高等数学", time: "08:00-09:40" }],
+	});
+
+	await table.getByRole("button", { name: "让 AI 整理" }).click();
+	await page
+		.locator(".tt-card textarea")
+		.fill("星期三 3-4 大学英语 B104 周老师\n星期五 5-6 体育 操场");
+	await page.getByRole("button", { name: "交给助手" }).click();
+	await expect(side(page)).toContainText("星期三 3-4 大学英语");
+	const told = text(page).locator(".fo-review-row .tt-told");
+	await expect(told).toContainText("加 2 次", { timeout: 15_000 });
+	await acceptAll(page);
+	await expect(table.locator(".tt-course")).toHaveCount(3);
+});
