@@ -691,6 +691,8 @@ export interface FolioOptions {
 	 * Zooming the page by touch inside the editor. "pinch" (default): only
 	 * with two fingers; tapping buttons quickly or opening a field never
 	 * zooms. `false`: not at all, for apps. `true`: whatever the browser does.
+	 * Without `true`, `maximum-scale=1` is added to the page's viewport on
+	 * iPhones and iPads while the editor is there: code may be under 16px.
 	 */
 	touchZoom?: boolean | "pinch";
 	/**

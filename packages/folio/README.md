@@ -594,7 +594,7 @@ createEditor("#editor", { plugins: [clipboardPlugin()] });
 - **只读**：语言只显示名字，没有“行高亮”；换行、行号和折叠仍可以点，只影响当前的显示，不改文档。
 - **输入**：`Tab` / `Shift + Tab` 缩进，回车延续上一行的缩进；在一对括号中间回车，右括号单独占一行。输入法组字时的回车和 `Tab` 归输入法。
 - **颜色**用 GitHub 的浅色和深色配色，编辑、预览、源码模式、只读渲染器和导出的 HTML 是同一个高亮器。变量名以 `--fo-tk-` 开头（`keyword` `string` `number` `constant` `comment` `fn` `type` `tag` `regexp` `inserted` `deleted`），代码块折叠时有 `data-folded`（编辑器里在 `.fo-code-block` 上，只读页面在 `<pre>` 上）。底色是 `--fo-code-block-bg`，行高亮是 `--fo-line-yellow`、`-green`、`-red`、`-blue`、`-purple`，都可以覆盖。
-- **字号**用一个变量改：`.folio { --fo-code-size: 16px }`，默认 `0.84rem`，编辑、预览和只读页面一样；语言名和按钮不跟着变。
+- **字号**用一个变量改：`.folio { --fo-code-size: 16px }`，默认 `0.84rem`，编辑、预览和只读页面一样，手机上也是；语言名和按钮不跟着变。小于 16px 时 iPhone 不会放大页面，见[手机与 app](#手机与-app)。
 - 高亮器是自带的小词法分析器，按语言区分注释、字符串、关键字等，不解析语法，少数写法的颜色会和 GitHub 不完全一样。
 
 为什么这样做，见[设计记录](../../docs/design/2026-12-24-code-block.md)。
@@ -731,7 +731,7 @@ createEditor("#editor", {
 放进 app 或整页使用时：
 
 - 页面加 `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">`，容器高度用 `100dvh`。`viewport-fit=cover` 让工具栏避开全面屏底部的横条。
-- `touchZoom` 只管编辑器内部，页面其他按钮由宿主处理，例如 `html { touch-action: manipulation }`；其他输入框的字号不小于 16px，iOS 才不会放大页面。
+- `touchZoom` 只管编辑器内部，页面其他按钮由宿主处理，例如 `html { touch-action: manipulation }`；其他输入框的字号不小于 16px，iOS 才不会放大页面。代码块可以更小：编辑器在时，在 iPhone 和 iPad 上给页面的 `viewport` 加 `maximum-scale=1`，拿掉编辑器时还原；Safari 里仍能双指放大，app 的 WebView 里不能。`touchZoom: true` 时不加。
 - iPhone 默认开启“智能标点”，会把连续两个 `-` 变成破折号；空行里输入 `---` 照样变成分割线。
 - iOS 键盘上方系统自带的那一条（上一个 / 下一个 / 完成）网页去不掉，工具栏显示在它上面。
 - 版本历史盖住整个编辑器，要让返回键先关掉它，用 `versions` 的 `onOpen(close)` 和 `onClose()`，见“版本历史”。

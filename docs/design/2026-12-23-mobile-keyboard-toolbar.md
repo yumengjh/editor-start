@@ -192,10 +192,12 @@ app 主动传键盘高度（`editor.setKeyboard({ height })`）的接口还没�
 | 来源 | 处理 |
 | --- | --- |
 | 连点按钮被当成双击 | 编辑器和浮层里每个元素设 `touch-action: manipulation`（这个属性不继承）；触屏上再拦住 `dblclick` |
-| iOS 聚焦字号小于 16px 的输入框 | 触屏上编辑区和输入框的字号不小于 16px |
+| iOS 聚焦字号小于 16px 的输入框 | 触屏上编辑区和输入框的字号不小于 16px；代码块里的例外，用下面的办法（源码模式仍是 16px） |
 | 双指缩放 | 默认保留，方便看小字；`touchZoom: false` 时禁止 |
 
-没有改页面的 `viewport`，那是宿主的，而且禁止缩放会影响视力不好的人。
+**代码块按 `--fo-code-size` 画，可以小于 16px**（2026-12-29）。原来也撑到 16px，手机上一行放不下几个字，宿主设的字号也没有用。现在编辑器在的时候，给页面的 `viewport` 加上 `maximum-scale=1`，最后一个编辑器拿掉时还原；`touchZoom: true`、页面自己已经写了 `maximum-scale` 时不动。
+
+以前不改 `viewport`，怕影响要放大才看得清的人。查过以后：iPhone 的 Safari 只用它拦自己的放大，两个手指仍然能放大；安卓的浏览器会真的禁止，所以只在认得 `-webkit-touch-callout` 的（iPhone、iPad）上加。app 里的 WebView 会连两个手指的也拦住，要放大的宿主用 `touchZoom: true`，再自己处理输入框。没有用“输入层 16px、整块缩小”：两层字要逐个对齐、换行一致，太容易错开。
 
 ## 方式二：app 原生画（未实现）
 

@@ -570,12 +570,24 @@ for (const glass of [false, true]) {
 				page.evaluate(() =>
 					Math.min(
 						...Array.from(
-							document.querySelectorAll("input:not([hidden]), textarea"),
+							document.querySelectorAll(
+								"input:not([hidden]), textarea:not(.fo-code-area-input)",
+							),
 							(el) => Number.parseFloat(getComputedStyle(el).fontSize),
 						),
 					),
 				);
 			expect(await smallest()).toBeGreaterThanOrEqual(16);
+			// Code has the size that was chosen, as on a computer.
+			await expect(field(page)).toHaveCSS("font-size", "13.44px");
+			await page.evaluate(() =>
+				document.documentElement.style.setProperty("--fo-code-size", "12px"),
+			);
+			await expect(field(page)).toHaveCSS("font-size", "12px");
+			await expect(page.locator(".fo-code-area-layer .fo-ln").first()).toHaveCSS(
+				"font-size",
+				"12px",
+			);
 			await expectAligned(page);
 
 			// The whole of the code is for the code, also its right corner.

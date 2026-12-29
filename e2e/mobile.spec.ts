@@ -1525,7 +1525,9 @@ test("taps never zoom: touch-action, field sizes, and the touchZoom option", asy
 				document.querySelectorAll<HTMLElement>(".folio, .folio *, .folio-layer *"),
 			);
 			const fields = all.filter((el) =>
-				el.matches("input:not([hidden]), textarea, select, [contenteditable=true]"),
+				el.matches(
+					"input:not([hidden]), textarea:not(.fo-code-area-input), select, [contenteditable=true]",
+				),
 			);
 			return {
 				actions: [...new Set(all.map((el) => getComputedStyle(el).touchAction))],
@@ -1560,6 +1562,26 @@ test("taps never zoom: touch-action, field sizes, and the touchZoom option", asy
 	await open(page, value, "{ touchZoom: true }");
 	expect((await check()).actions).toContain("auto");
 	expect(await gestures()).toEqual([true, true]);
+});
+
+test("on an iPhone the page does not zoom in on code, which is smaller", async ({
+	page,
+}) => {
+	// Only iOS knows this one.
+	await page.addInitScript(() => {
+		const supports = CSS.supports.bind(CSS) as (...args: string[]) => boolean;
+		CSS.supports = (...args: string[]) =>
+			args[0] === "-webkit-touch-callout" || supports(...args);
+	});
+	const viewport = () =>
+		page.locator('meta[name="viewport"]').getAttribute("content");
+	const own = "width=device-width, initial-scale=1";
+	await open(page, "正文\n\n```\nx\n```\n");
+	expect(await viewport()).toBe(`${own}, maximum-scale=1`);
+	await page.evaluate("window.a.destroy()");
+	expect(await viewport()).toBe(own);
+	await open(page, "正文\n\n```\nx\n```\n", "{ touchZoom: true }");
+	expect(await viewport()).toBe(own);
 });
 
 test("select all takes every block, also those a finger cannot type in", async ({

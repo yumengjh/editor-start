@@ -2276,9 +2276,14 @@ button.fo-code-lang[aria-expanded="true"] {
 	-webkit-text-size-adjust: 100%;
 	text-size-adjust: 100%;
 }
-/* iOS zooms in on a field with text under 16px when it gets the focus. */
+/* iOS zooms in on a field with text under 16px when it gets the focus. A
+   code block keeps its size, which is one to choose: ui/useTouchZoom.ts stops the zoom. */
 @media (pointer: coarse) {
-	[data-zoom] :is(input, textarea, select, .fo-code-area, .cm-editor),
+	[data-zoom]
+		:is(input, textarea, select, .fo-code-area, .cm-editor):not(
+			.fo-code-block .fo-code-area,
+			.fo-code-block .fo-code-area-input
+		),
 	[data-zoom] .fo-rich {
 		font-size: max(16px, 1em);
 	}
