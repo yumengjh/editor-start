@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createServerCore } from "../../../server/src/core";
 import { createFetchHandler } from "../../../server/src/fetch";
 import { createMemoryStorage } from "../../../server/src/storage/memory";
@@ -10,7 +10,7 @@ import {
 	type HttpSyncOptions,
 	type SyncConflict,
 } from "./http";
-import { HttpError } from "./request";
+import { dropRequests, HttpError } from "./request";
 
 const p = (id: string, text = id): Block => ({
 	id,
@@ -313,5 +313,124 @@ describe("http sync", () => {
 		await a.session.flush();
 		await b.session.flush();
 		expect(text(b.store)).toBe("a | B edited | c");
+	});
+});
+
+describe("coming back to the page", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+	});
+
+	/** A page that can be left, and a server that at times never answers. */
+	async function page() {
+		const doc = Object.assign(new EventTarget(), {
+			visibilityState: "visible",
+		});
+		const win = new EventTarget();
+		vi.stubGlobal("document", doc);
+		vi.stubGlobal("window", win);
+		const srv = server();
+		const other = client(srv, [p("a", "one")]);
+		await other.session.flush();
+		let stuck: string | null = null;
+		const asked: string[] = [];
+		const fetch: typeof globalThis.fetch = (input, init) => {
+			asked.push(init?.method ?? "GET");
+			if (init?.method !== stuck) return srv.fetch(input, init);
+			return new Promise((_, reject) => {
+				init?.signal?.addEventListener("abort", () =>
+					reject(new DOMException("Aborted", "AbortError")),
+				);
+			});
+		};
+		const mine = client(srv, [p("a", "one")], { fetch });
+		await mine.session.pull();
+		await mine.session.flush();
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+		return {
+			mine,
+			other,
+			asked,
+			stick: (method: string | null) => {
+				stuck = method;
+			},
+			show(visible: boolean) {
+				vi.advanceTimersByTime(100);
+				doc.visibilityState = visible ? "visible" : "hidden";
+				doc.dispatchEvent(new Event("visibilitychange"));
+			},
+			online: () => win.dispatchEvent(new Event("online")),
+		};
+	}
+
+	it("does not wait for a request that stopped while it was away", async () => {
+		const { mine, other, asked, stick, show } = await page();
+		edit(other.store, "a", "two");
+		await other.session.flush();
+		stick("GET");
+		const before = asked.length;
+		void mine.session.pull();
+		await vi.waitFor(() => expect(asked.length).toBe(before + 1));
+		show(false);
+		await vi.advanceTimersByTimeAsync(60_000);
+		stick(null);
+		show(true);
+		expect(text(mine.store)).toBe("one");
+		await vi.advanceTimersByTimeAsync(2100);
+		await vi.waitFor(() => expect(text(mine.store)).toBe("two"));
+		await vi.waitFor(() => expect(mine.session.status).toBe("synced"));
+		mine.session.destroy();
+		other.session.destroy();
+	});
+
+	it("sends again what was on its way, once", async () => {
+		const { mine, other, asked, stick, show, online } = await page();
+		stick("POST");
+		edit(mine.store, "a", "mine");
+		void mine.session.flush();
+		await vi.waitFor(() => expect(asked.at(-1)).toBe("POST"));
+		show(false);
+		stick(null);
+		show(true);
+		online();
+		await vi.advanceTimersByTimeAsync(2100);
+		await vi.waitFor(() => expect(mine.session.status).toBe("synced"));
+		await other.session.pull();
+		expect(text(other.store)).toBe("mine");
+		mine.session.destroy();
+		other.session.destroy();
+	});
+
+	it("does not wait for it either when the user asks", async () => {
+		const { mine, other, asked, stick } = await page();
+		edit(other.store, "a", "two");
+		await other.session.flush();
+		stick("GET");
+		const before = asked.length;
+		void mine.session.pull();
+		await vi.waitFor(() => expect(asked.length).toBe(before + 1));
+		stick(null);
+		dropRequests(5000);
+		expect(asked.length).toBe(before + 1);
+		vi.advanceTimersByTime(6000);
+		dropRequests(5000);
+		await vi.waitFor(() => expect(text(mine.store)).toBe("two"));
+		mine.session.destroy();
+		other.session.destroy();
+	});
+
+	it("leaves a large one alone: it may still be arriving", async () => {
+		const { mine, asked, stick, show } = await page();
+		stick("POST");
+		edit(mine.store, "a", "long ".repeat(30_000));
+		void mine.session.flush();
+		await vi.waitFor(() => expect(asked.at(-1)).toBe("POST"));
+		const before = asked.length;
+		show(false);
+		show(true);
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(asked.length).toBe(before);
+		mine.session.destroy();
 	});
 });

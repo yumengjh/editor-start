@@ -14,7 +14,12 @@ import type {
 	PushResponse,
 	RemoteChange,
 } from "./protocol";
-import { HttpError, requestJson } from "./request";
+import {
+	DroppedRequest,
+	dropFromBefore,
+	HttpError,
+	requestJson,
+} from "./request";
 import type { BlockCodec } from "./vault";
 import { RemoteVersionStore } from "./versions";
 
@@ -369,15 +374,19 @@ class HttpSyncSession implements SyncSession {
 			this.backoff = 0;
 			void this.run();
 		};
+		const back = () => {
+			dropFromBefore();
+			wake();
+		};
 		const visibility = () => {
-			if (document.visibilityState === "visible") wake();
+			if (document.visibilityState === "visible") back();
 			else this.flushOnHide();
 		};
-		window.addEventListener("online", wake);
+		window.addEventListener("online", back);
 		window.addEventListener("focus", wake);
 		document.addEventListener("visibilitychange", visibility);
 		this.cleanups.push(() => {
-			window.removeEventListener("online", wake);
+			window.removeEventListener("online", back);
 			window.removeEventListener("focus", wake);
 			document.removeEventListener("visibilitychange", visibility);
 		});
@@ -430,6 +439,12 @@ class HttpSyncSession implements SyncSession {
 				}
 			} catch (error) {
 				this.running = null;
+				if (error instanceof DroppedRequest) {
+					this.unsent = null;
+					this.wantPull = true;
+					this.wantPush = true;
+					return this.run();
+				}
 				this.fail(error);
 				return;
 			}

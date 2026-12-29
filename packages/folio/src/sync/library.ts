@@ -11,7 +11,7 @@ import {
 	type SyncStatus,
 	type SyncTarget,
 } from "./http";
-import { HttpError } from "./request";
+import { dropRequests, HttpError } from "./request";
 import type { BlockCodec } from "./vault";
 
 /** Something of the application's: a note, a notebook. */
@@ -166,6 +166,8 @@ interface Memory {
 const baseKey = (doc: string) => `base:${doc}`;
 const REMEMBER_MS = 500;
 /** Documents synced at the same time. */
+/** An answer that took this long is not coming. */
+const STUCK_MS = 10_000;
 const AT_ONCE = 3;
 /** Something is not as it was when a sync began: it is looked at again. */
 const LEFT = new Error("Changed meanwhile");
@@ -313,6 +315,8 @@ class Library implements LibrarySync {
 	}
 
 	async sync() {
+		// Somebody waits for this: not for one that will never be answered.
+		dropRequests(STUCK_MS);
 		await this.ready;
 		this.refused.clear();
 		this.stopped = null;
