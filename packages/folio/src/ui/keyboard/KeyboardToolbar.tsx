@@ -2,6 +2,7 @@ import {
 	Fragment,
 	type ReactNode,
 	type PointerEvent as ReactPointerEvent,
+	type RefObject,
 	useCallback,
 	useEffect,
 	useLayoutEffect,
@@ -232,6 +233,11 @@ export default function KeyboardToolbar({
 	const [mounted, setMounted] = useState(false);
 	if (wanted && !mounted) setMounted(true);
 	const resting = useResting(rests && !wanted && !mounted);
+	const restBar = useRef<HTMLDivElement>(null);
+	// Something else has the bottom of the screen now: its panel is over.
+	useEffect(() => {
+		if (!resting && !wantedRef.current && floatsRef.current) setPanel(null);
+	}, [resting]);
 
 	/* ------------------------------ focus ------------------------------ */
 
@@ -532,13 +538,15 @@ export default function KeyboardToolbar({
 			const timer = window.setTimeout(() => setMounted(false), LEAVE_MS);
 			return () => window.clearTimeout(timer);
 		}
-		if (blocksSelected || panel || viewport.read().open) {
+		// A popover does not take the keyboard's place: it waits for it, too.
+		const inPlace = panel && !floats;
+		if (blocksSelected || inPlace || viewport.read().open) {
 			setOpen(true);
 			return;
 		}
 		const timer = window.setTimeout(() => setOpen(true), KEYBOARD_WAIT_MS);
 		return () => window.clearTimeout(timer);
-	}, [wanted, blocksSelected, panel]);
+	}, [wanted, blocksSelected, panel, floats]);
 
 	useEffect(() => {
 		// Also while hidden: this is when the full height is seen.
@@ -727,6 +735,9 @@ export default function KeyboardToolbar({
 		else if (field) richControllers.get(field)?.insertText(emoji);
 	};
 	const insert = (item: SlashItem) => {
+		// These need a caret, and what is typed next goes on there.
+		if (resting && (item.action || item.run)) goBack();
+		if (item.action && resting) return setPanel("emoji");
 		if (item.action) return openPanel("emoji");
 		showKeys();
 		if (item.run) return item.run(runtime.api);
@@ -1094,26 +1105,6 @@ export default function KeyboardToolbar({
 		);
 	};
 
-	if (resting)
-		return (
-			<RestBar label={t("keyboard.resting")}>
-				<BarButton
-					label={t("toolbar.insert")}
-					onClick={() => openPanel("insert")}
-				>
-					<Icons.Plus size={24} />
-				</BarButton>
-				{list.map((item) => (
-					<Fragment key={typeof item === "object" ? item.key : item}>
-						{renderItem(item)}
-					</Fragment>
-				))}
-				<BarButton label={t("keyboard.show")} onClick={goBack}>
-					<Icons.Keyboard size={22} />
-				</BarButton>
-			</RestBar>
-		);
-
 	const inserts = offeredSlashItems(options)
 		.filter((item) => !STYLES.includes(item.id))
 		.sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group));
@@ -1168,17 +1159,66 @@ export default function KeyboardToolbar({
 			</LazyBoundary>
 		) : null;
 
+	const backdrop = (
+		// Over the text: a tap beside the popover closes it, and nothing else.
+		// biome-ignore lint/a11y/noStaticElementInteractions: Escape does the same
+		<div
+			className="fo-dock-backdrop"
+			onPointerDown={() => setPanel(null)}
+			onMouseDown={keepFocus}
+		/>
+	);
+
+	if (resting)
+		return (
+			<>
+				<RestBar label={t("keyboard.resting")} bar={restBar}>
+					<BarButton
+						label={t("toolbar.insert")}
+						expanded={panel === "insert"}
+						onClick={() => {
+							if (panel) return setPanel(null);
+							if (!popover) return openPanel("insert");
+							// As with the keyboard, only that nothing gets the focus.
+							setFloats(true);
+							setPanel("insert");
+						}}
+					>
+						<Icons.Plus size={24} />
+					</BarButton>
+					{list.map((item) => (
+						<Fragment key={typeof item === "object" ? item.key : item}>
+							{renderItem(item)}
+						</Fragment>
+					))}
+					<BarButton label={t("keyboard.show")} onClick={goBack}>
+						<Icons.Keyboard size={22} />
+					</BarButton>
+				</RestBar>
+				{popovers.length
+					? createPortal(
+							<RestDock bar={restBar}>
+								{backdrop}
+								{popovers.map((name) => (
+									<Popover
+										key={name}
+										name={name}
+										open={floats && name === panel}
+										bar={restBar}
+									>
+										{panelContent(name)}
+									</Popover>
+								))}
+							</RestDock>,
+							layer,
+						)
+					: null}
+			</>
+		);
+
 	return frame(
 		<>
-			{popovers.length ? (
-				// Over the text: a tap beside the popover closes it, and nothing else.
-				// biome-ignore lint/a11y/noStaticElementInteractions: Escape does the same
-				<div
-					className="fo-dock-backdrop"
-					onPointerDown={() => setPanel(null)}
-					onMouseDown={keepFocus}
-				/>
-			) : null}
+			{popovers.length ? backdrop : null}
 			<Bar
 				label={t("keyboard.label")}
 				context={context}
@@ -1226,11 +1266,46 @@ export default function KeyboardToolbar({
 }
 
 /** At the bottom of the editor while the keyboard is away. */
-function RestBar({ label, children }: { label: string; children: ReactNode }) {
-	const bar = useRef<HTMLDivElement>(null);
+function RestBar({
+	label,
+	bar,
+	children,
+}: {
+	label: string;
+	bar: RefObject<HTMLDivElement | null>;
+	children: ReactNode;
+}) {
 	useRestRoom(bar);
 	return (
 		<div ref={bar} className="fo-rest" role="toolbar" aria-label={label}>
+			{children}
+		</div>
+	);
+}
+
+/** Right on top of that bar, as wide as the editor: where its panels stand. */
+function RestDock({
+	bar,
+	children,
+}: {
+	bar: RefObject<HTMLDivElement | null>;
+	children: ReactNode;
+}) {
+	const { root } = useRuntime();
+	const measure = useCallback(() => {
+		const top = bar.current?.getBoundingClientRect().top ?? 0;
+		const box = root.current?.getBoundingClientRect();
+		return { top, left: box?.left ?? 0, width: box?.width ?? 0 };
+	}, [bar, root]);
+	const [{ top, left, width }, setAt] = useState(measure);
+	useEffect(() => {
+		const update = () => setAt(measure());
+		window.addEventListener("resize", update);
+		return () => window.removeEventListener("resize", update);
+	}, [measure]);
+	const style = { top, left, width, "--fo-room": `${top}px` };
+	return (
+		<div className="fo-dock fo-dock-rest" data-open="" style={style}>
 			{children}
 		</div>
 	);
@@ -1424,10 +1499,13 @@ function transitionMs(el: Element) {
 function Popover({
 	name,
 	open,
+	bar: other,
 	children,
 }: {
 	name: string;
 	open: boolean;
+	/** The bar with its button, if that is not in the dock. */
+	bar?: RefObject<HTMLElement | null>;
 	children: ReactNode;
 }) {
 	const ref = useRef<HTMLDivElement>(null);
@@ -1442,9 +1520,10 @@ function Popover({
 		const place = () => {
 			const bar = dock.getBoundingClientRect();
 			const buttons = [
-				...dock.querySelectorAll(
-					".fo-dock-items:not([data-side]) .fo-icon-btn",
-				),
+				...(other?.current?.querySelectorAll(".fo-icon-btn") ??
+					dock.querySelectorAll(
+						".fo-dock-items:not([data-side]) .fo-icon-btn",
+					)),
 			];
 			const middle = (button?: Element) => {
 				const box = button?.getBoundingClientRect();
@@ -1457,7 +1536,8 @@ function Popover({
 			const edge = Number.parseFloat(box.getPropertyValue("--edge")) || 8;
 			const most = bar.width - el.offsetWidth - edge;
 			const left = Math.max(edge, Math.min(x - el.offsetWidth / 2, most));
-			const strip = dock.querySelector<HTMLElement>(".fo-dock-bar");
+			const strip =
+				other?.current ?? dock.querySelector<HTMLElement>(".fo-dock-bar");
 			const gap = Number.parseFloat(box.marginBottom) || 0;
 			const down = gap + (strip?.offsetHeight ?? 0) / 2;
 			el.style.left = `${left}px`;
@@ -1470,7 +1550,7 @@ function Popover({
 		el.setAttribute("data-open", "");
 		window.addEventListener("resize", place);
 		return () => window.removeEventListener("resize", place);
-	}, [open]);
+	}, [open, other]);
 	return (
 		<div ref={ref} className="fo-dock-popover" data-panel={name} inert={!open}>
 			{children}

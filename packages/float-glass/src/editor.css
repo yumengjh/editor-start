@@ -2237,6 +2237,15 @@
 	svg {
 	transform: rotate(45deg);
 }
+.folio[data-skin="float-glass"] > .fo-rest > .fo-icon-btn:first-child svg {
+	transition: transform 0.46s var(--ui-glide);
+}
+.folio[data-skin="float-glass"]
+	> .fo-rest
+	> .fo-icon-btn[aria-expanded="true"]:first-child
+	svg {
+	transform: rotate(45deg);
+}
 
 /* Panels grow out of their button, like the app's menus. The keyboard and the
    toolbar stay where they are. */

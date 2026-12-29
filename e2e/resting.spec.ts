@@ -290,3 +290,67 @@ test("not where it is turned off, nor where nobody writes", async ({ page }) => 
 	await open(page, "一", '{ keyboardToolbar: { rest: ["undo"] } }');
 	await expect(rest(page).getByRole("button")).toHaveCount(4);
 });
+
+for (const look of LOOKS) {
+	test(`${look}: the panel to insert grows out of the bar, as with the keyboard`, async ({
+		page,
+	}) => {
+		await open(page, "一\n\n二", '{ keyboardPanels: "popover" }', look);
+		await rich(page, 0).tap();
+		await run(page, () => (document.activeElement as HTMLElement).blur());
+		await expect(rest(page)).toBeVisible();
+		const before = await rest(page).boundingBox();
+		const panel = page.locator(".fo-dock-popover[data-open]");
+		await tool(page, "插入").tap();
+		await expect(panel).toBeVisible();
+		await page.waitForTimeout(600);
+		// Above the bar, which stays where it is; nothing has the focus.
+		const box = await panel.boundingBox();
+		expect((box?.y ?? 999) + (box?.height ?? 999)).toBeLessThan(before?.y ?? 0);
+		expect((before?.y ?? 0) - (box?.y ?? 0) - (box?.height ?? 0)).toBeLessThan(
+			20,
+		);
+		expect(box?.x).toBeGreaterThanOrEqual(8);
+		expect(await rest(page).boundingBox()).toEqual(before);
+		expect(await focused(page)).toBe("BODY");
+		await expect(page.locator(".fo-dock-panel")).toHaveCount(0);
+
+		// Closed by its button, or by a tap beside it, which does nothing else.
+		await tool(page, "插入").tap();
+		await expect(page.locator(".fo-dock-popover")).toHaveCount(0);
+		await tool(page, "插入").tap();
+		await expect(panel).toBeVisible();
+		await page.touchscreen.tap(200, 30);
+		await expect(page.locator(".fo-dock-popover")).toHaveCount(0);
+		expect(await focused(page)).toBe("BODY");
+		await expect(rest(page)).toBeVisible();
+
+		// Behind the line one wrote in last, ready to write.
+		await tool(page, "插入").tap();
+		await panel.getByRole("button", { name: "引用", exact: true }).tap();
+		await keyboard(page, KEYBOARD);
+		await expect(dock(page)).toBeVisible();
+		await page.keyboard.type("话");
+		expect(await markdown(page)).toBe("一\n\n> 话\n\n二\n");
+		await expect(page.locator(".fo-dock-popover")).toHaveCount(0);
+	});
+}
+
+test("an emoji from the short toolbar goes where one was, with the keyboard", async ({
+	page,
+}) => {
+	await open(page, "一\n\n二", '{ keyboardPanels: "popover" }');
+	await rich(page, 0).tap();
+	await run(page, () => (document.activeElement as HTMLElement).blur());
+	await tool(page, "插入").tap();
+	await page
+		.locator(".fo-dock-popover")
+		.getByRole("button", { name: "表情", exact: true })
+		.tap();
+	await expect(rich(page, 0)).toBeFocused();
+	await keyboard(page, KEYBOARD);
+	await expect(dock(page)).toBeVisible();
+	const emoji = page.locator('.fo-dock-popover[data-panel="emoji"][data-open]');
+	await emoji.locator("section [data-emoji]").first().tap();
+	expect(await markdown(page)).toMatch(/^一\p{Emoji}.*\n\n二\n$/u);
+});
