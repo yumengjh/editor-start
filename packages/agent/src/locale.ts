@@ -281,6 +281,34 @@ export const messages = {
 				models: "Models",
 				pictures: "Pictures",
 				paint: "Model for pictures",
+				writing: "While you write",
+				predict: {
+					title: "Suggest what comes next",
+					text: "When you stop writing at the end of a paragraph, it offers a few more words in light letters. Tab takes them, Ctrl or ⌘ with → takes one word, Esc or writing on leaves them. On a phone, tap them.",
+					on: "Suggest words",
+					onNote:
+						"The text around the caret, about 1,800 characters, is sent to the model each time you stop",
+					here: "In this document",
+					model: "Model for this",
+					modelNote:
+						"Take a small, fast one that does not think first. What takes longer than 3 seconds is not shown.",
+					pause: "After a pause of",
+					seconds: "{{count}} s",
+					limit: "Times a day, at most",
+					times: "{{count}} times",
+					endless: "No limit",
+					device: "All of this is only for this device.",
+					again: "Try again",
+					state: {
+						ready:
+							"Asked {{count}} times today. What it cost is under “Usage”.",
+						spent:
+							"Asked {{count}} times today, as many as you allowed. It goes on tomorrow.",
+						failing:
+							"It did not answer three times in a row, or took too long, and has stopped.",
+						none: "There is no model yet. Add one first.",
+					},
+				},
 				reading: "While it changes the text",
 				follows: "Go along with the changes",
 				followsNote:
@@ -569,6 +597,7 @@ export const messages = {
 					check: "Checking",
 					memory: "Memory",
 					pictures: "Pictures",
+					predict: "Suggested words",
 				},
 				thoughtNote:
 					"Where a service does not say how much was thinking, it is counted with the answer.",
@@ -823,6 +852,9 @@ export const messages = {
 				mindTitle: "A model for memory",
 				mindText:
 					"It learns from conversations and tidies what is remembered. A small, cheap one is enough. It gets what you said, your instructions and your memories, not your documents.",
+				predictTitle: "A model for suggestions",
+				predictText:
+					"It says what could come next while you write. Take a small and fast one: it is asked at every pause.",
 				paintTitle: "A model for pictures",
 				paintText:
 					"With one of these it can make pictures and put them into the document. Each picture costs money there.",
@@ -1128,6 +1160,30 @@ export const messages = {
 				models: "模型",
 				pictures: "生图",
 				paint: "生图的模型",
+				writing: "写字的时候",
+				predict: {
+					title: "自动预测",
+					text: "在一段的末尾停笔时，用浅色字给出后面的话。按 Tab 接受，按 Ctrl 或 ⌘ 加 → 只要一个词，按 Esc 或接着写就是不要。手机上点一下浅色字接受。",
+					on: "打开自动预测",
+					onNote: "每次停笔，光标附近约 1800 个字会发给下面选的模型",
+					here: "这一篇也用",
+					model: "用哪个模型",
+					modelNote:
+						"选小的、快的、不会先想很久的。超过 3 秒没有写出来就不显示。",
+					pause: "停多久算停笔",
+					seconds: "{{count}} 秒",
+					limit: "每天最多问几次",
+					times: "{{count}} 次",
+					endless: "不限",
+					device: "这一页只对这台设备有效。",
+					again: "再试试",
+					state: {
+						ready: "今天问了 {{count}} 次，花了多少在“用量”里看。",
+						spent: "今天问了 {{count}} 次，到你定的上限了，明天接着用。",
+						failing: "连着三次没有回答，或者太慢，先停下了。",
+						none: "还没有模型，先添加一个。",
+					},
+				},
 				reading: "改正文的时候",
 				follows: "跟着改动走",
 				followsNote:
@@ -1408,6 +1464,7 @@ export const messages = {
 					check: "检查",
 					memory: "记忆",
 					pictures: "画图",
+					predict: "自动预测",
 				},
 				thoughtNote: "有的服务不说思考了多少，那些算在正文里。",
 				export: "导出 CSV",
@@ -1650,6 +1707,8 @@ export const messages = {
 				mindTitle: "管记忆的模型",
 				mindText:
 					"用来从对话里记、整理记忆，便宜的小模型就够。它会收到你说过的话、说明和记忆，不会收到文档。",
+				predictTitle: "自动预测的模型",
+				predictText: "写字时由它给出后面的话。每次停笔都要问，选小的、快的。",
 				paintTitle: "生图的模型",
 				paintText: "接上以后，它能画图并放进文档。每画一张，那边都要收费。",
 				paintPrivacy:

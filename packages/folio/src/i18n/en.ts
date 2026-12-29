@@ -38,6 +38,10 @@ export const en = {
 		quote: "Quote",
 		callout: "Write a note…",
 	},
+	suggestion: {
+		key: "Suggested words. Press Tab to accept.",
+		tap: "Suggested words. Tap them to accept.",
+	},
 	slash: {
 		empty: "No matching blocks",
 		groups: {

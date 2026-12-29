@@ -3,6 +3,7 @@ import { type AgentEditor, make, type SidePanel } from "./editor";
 import { storedRuns } from "./kept";
 import type { Loading } from "./loading";
 import type { Session } from "./plugin";
+import { isPredicting } from "./predicting";
 import type { Tool } from "./run/host";
 import type { SettingStore } from "./run/settings";
 import type { RunStore, TalkHost } from "./run/talk";
@@ -271,7 +272,9 @@ export class Conversation {
 			// Small, and too late when it is fetched along with the conversation.
 			if (!this.loaded && (this.options.loading ?? true))
 				void import("./loading").catch(() => null);
-			if (this.session.list.marks.length) void this.ready();
+			const { list, editor } = this.session;
+			if (list.marks.length || isPredicting(editor.storage?.device))
+				void this.ready();
 		}, PRELOAD_MS);
 	}
 

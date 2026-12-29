@@ -1,0 +1,316 @@
+import { readCaret } from "../dom/caret";
+import { textOf } from "../model/inline";
+import type { EditorStore } from "../store/store";
+import type { Suggester, SuggestPlace } from "../suggest";
+import { richControllers } from "./RichText";
+
+const ATTRIBUTE = "data-suggestion";
+/** A finger that moved further, or stayed longer, did not tap. */
+const TAP_MOVES = 10;
+const TAP_MS = 500;
+
+/** The first word with the spaces before it, to take it alone. */
+export function firstWord(text: string): string {
+	const { Segmenter } = Intl as { Segmenter?: typeof Intl.Segmenter };
+	if (Segmenter) {
+		let end = 0;
+		for (const part of new Segmenter(undefined, {
+			granularity: "word",
+		}).segment(text)) {
+			end = part.index + part.segment.length;
+			if (part.isWordLike) break;
+		}
+		return text.slice(0, end);
+	}
+	return (
+		text.match(
+			/^[^\p{L}\p{N}]*(?:\p{Script=Han}|[^\s\p{Script=Han}]+)/u,
+		)?.[0] ?? text
+	);
+}
+
+/** What is left of `text` when `now` was written instead of `base`. */
+export function leftOf(base: string, text: string, now: string): string | null {
+	if (!now.startsWith(base)) return null;
+	const wrote = now.slice(base.length);
+	return text.startsWith(wrote) ? text.slice(wrote.length) : null;
+}
+
+interface Shown {
+	field: HTMLElement;
+	blockId: string;
+	/** What the block says without it. */
+	base: string;
+	text: string;
+}
+
+/** Asks a plugin for what could come next, and shows it behind the caret. */
+export class Suggestions {
+	private suggester: Suggester | null = null;
+	private shown: Shown | null = null;
+	private asked: (SuggestPlace & { off: AbortController }) | null = null;
+	private timer = 0;
+	private composing = false;
+	private touch: { x: number; y: number; at: number } | null = null;
+	/** Said once: every time would be in the way of whoever listens. */
+	private told: HTMLElement | null = null;
+	private off: (() => void) | null = null;
+
+	constructor(
+		private readonly store: EditorStore,
+		private readonly root: () => HTMLElement | null,
+		private readonly isReadOnly: () => boolean,
+		private readonly say: () => string,
+	) {}
+
+	with(suggester: Suggester): () => void {
+		this.end();
+		this.suggester = suggester;
+		this.listen();
+		return () => {
+			if (this.suggester === suggester) this.end();
+		};
+	}
+
+	end() {
+		this.dismiss();
+		this.off?.();
+		this.off = null;
+		this.suggester = null;
+		this.told?.remove();
+		this.told = null;
+	}
+
+	private listen() {
+		const root = this.root();
+		if (!root) return;
+		const off = new AbortController();
+		const { signal } = off;
+		const later = () => setTimeout(this.wrote);
+		// Before the blocks, for which Tab indents and Escape selects.
+		root.addEventListener("keydown", this.onKey, { signal, capture: true });
+		root.addEventListener("input", later, { signal });
+		root.addEventListener(
+			"compositionstart",
+			() => {
+				this.composing = true;
+				this.cancel();
+				// It may be there again after the word.
+				this.shown?.field.removeAttribute(ATTRIBUTE);
+			},
+			{ signal },
+		);
+		root.addEventListener(
+			"compositionend",
+			() => {
+				this.composing = false;
+				later();
+			},
+			{ signal },
+		);
+		root.addEventListener("focusout", () => this.dismiss(), { signal });
+		root.addEventListener("touchstart", this.onTouch, {
+			signal,
+			passive: true,
+		});
+		root.addEventListener("touchend", this.onTap, { signal, passive: false });
+		document.addEventListener("selectionchange", this.onMove, { signal });
+		document.addEventListener(
+			"visibilitychange",
+			() => document.hidden && this.dismiss(),
+			{ signal },
+		);
+		// What was not written here: undo, another device, a button.
+		const unsubscribe = this.store.subscribeChanges(() =>
+			setTimeout(() => !signal.aborted && this.check()),
+		);
+		this.off = () => {
+			off.abort();
+			unsubscribe();
+		};
+	}
+
+	/** Behind the last letter of a block's own text; null: anywhere else. */
+	private place(): (SuggestPlace & { field: HTMLElement }) | null {
+		const root = this.root();
+		const field = document.activeElement;
+		if (!root?.contains(field) || !(field instanceof HTMLElement)) return null;
+		const caret = readCaret(field);
+		if (typeof caret?.position !== "number" || !caret.position) return null;
+		const content = this.store.get(caret.blockId)?.content;
+		const text = content ? textOf(content) : "";
+		if (caret.position !== text.length) return null;
+		return { field, blockId: caret.blockId, text };
+	}
+
+	private wrote = () => {
+		if (!this.suggester || this.composing) return;
+		this.check();
+		if (this.shown) return;
+		this.cancel();
+		this.timer = window.setTimeout(this.ask, this.suggester.pause());
+	};
+
+	/** Whether what is shown, or was asked for, still belongs there. */
+	private check() {
+		if (this.composing || (!this.shown && !this.asked)) return;
+		const place = this.place();
+		if (this.asked && !this.isAt(this.asked, place)) this.cancel();
+		const { shown } = this;
+		if (!shown) return;
+		const left =
+			place?.field === shown.field && place.blockId === shown.blockId
+				? leftOf(shown.base, shown.text, place.text)
+				: null;
+		if (!place || left === null) return this.dismiss();
+		if (!left.trim()) return this.dismiss("written");
+		this.show({ ...shown, base: place.text, text: left });
+	}
+
+	private isAt(asked: SuggestPlace, place: SuggestPlace | null) {
+		return place?.blockId === asked.blockId && place.text === asked.text;
+	}
+
+	private ask = async () => {
+		this.timer = 0;
+		const { suggester } = this;
+		const place = this.place();
+		if (!suggester || !place || this.composing || document.hidden) return;
+		if (this.isReadOnly() || this.store.state.slash) return;
+		const { blockId, text } = place;
+		const asked = { blockId, text, off: new AbortController() };
+		this.asked = asked;
+		let next: string | null = null;
+		try {
+			next = await suggester.suggest({ blockId, text }, asked.off.signal);
+		} catch (error) {
+			if (!asked.off.signal.aborted) console.error("[folio]", error);
+		}
+		if (this.asked !== asked) return;
+		this.asked = null;
+		const now = this.place();
+		if (!next?.trim() || !now || !this.isAt(asked, now)) return;
+		this.show({ field: now.field, blockId, base: text, text: next });
+		this.tell();
+	};
+
+	private show(shown: Shown) {
+		this.shown = shown;
+		shown.field.setAttribute(ATTRIBUTE, shown.text);
+	}
+
+	private tell() {
+		if (this.told) return;
+		const told = document.createElement("span");
+		told.className = "fo-suggestion-told";
+		told.setAttribute("role", "status");
+		this.root()?.append(told);
+		// Only what changes in it is read.
+		setTimeout(() => {
+			told.textContent = this.say();
+		}, 50);
+		this.told = told;
+	}
+
+	private cancel() {
+		window.clearTimeout(this.timer);
+		this.timer = 0;
+		this.asked?.off.abort();
+		this.asked = null;
+	}
+
+	private dismiss(why: "written" | "left" = "left") {
+		this.cancel();
+		const { shown } = this;
+		if (!shown) return;
+		this.shown = null;
+		shown.field.removeAttribute(ATTRIBUTE);
+		this.suggester?.onDismiss?.(why);
+	}
+
+	private accept(part: string) {
+		const { shown, suggester } = this;
+		if (!shown) return;
+		const { field, base, text } = shown;
+		const left = text.slice(part.length);
+		this.shown = null;
+		field.removeAttribute(ATTRIBUTE);
+		// A step of its own to undo, apart from what was written before and after.
+		this.store.endStep();
+		richControllers.get(field)?.insertText(part);
+		this.store.endStep();
+		if (left.trim()) this.show({ ...shown, base: base + part, text: left });
+		suggester?.onAccept?.(part, !left.trim());
+	}
+
+	private onKey = (event: KeyboardEvent) => {
+		const { shown } = this;
+		if (!shown || event.target !== shown.field || this.composing) return;
+		// An input method has the key.
+		if (event.isComposing || event.keyCode === 229) return;
+		const { key, metaKey, ctrlKey, altKey, shiftKey } = event;
+		if (altKey || shiftKey) return;
+		const plain = !metaKey && !ctrlKey;
+		if (key === "Tab" && plain) this.accept(shown.text);
+		else if (key === "ArrowRight" && !plain) this.accept(firstWord(shown.text));
+		else if (key === "Escape" && plain) this.dismiss();
+		else return;
+		event.preventDefault();
+		event.stopPropagation();
+	};
+
+	private onMove = () => {
+		if (this.composing) return;
+		if (this.shown || this.asked) this.check();
+		else if (this.timer && !this.place()) this.cancel();
+	};
+
+	private onTouch = (event: TouchEvent) => {
+		const [touch] = event.touches;
+		this.touch =
+			this.shown && event.touches.length === 1
+				? { x: touch.clientX, y: touch.clientY, at: event.timeStamp }
+				: null;
+	};
+
+	/** The end of a tap: before that it can be the beginning of a scroll. */
+	private onTap = (event: TouchEvent) => {
+		const { shown, touch } = this;
+		this.touch = null;
+		if (!shown || !touch || !event.cancelable) return;
+		const [{ clientX: x, clientY: y }] = event.changedTouches;
+		if (event.timeStamp - touch.at > TAP_MS) return;
+		if (Math.hypot(x - touch.x, y - touch.y) > TAP_MOVES) return;
+		if (event.target !== shown.field || !isOn(shown, x, y)) return;
+		// Else the caret moves, and the keyboard may look again.
+		event.preventDefault();
+		this.accept(shown.text);
+	};
+}
+
+/**
+ * Whether a point is on the light letters. They are no element, so nothing says
+ * where they are: a copy that is not seen is measured.
+ */
+function isOn({ field, text }: Shown, x: number, y: number): boolean {
+	const copy = field.cloneNode(true) as HTMLElement;
+	const box = field.getBoundingClientRect();
+	copy.removeAttribute(ATTRIBUTE);
+	copy.removeAttribute("contenteditable");
+	copy.style.cssText += `;position:fixed;visibility:hidden;box-sizing:border-box;margin:0;left:${box.left}px;top:${box.top}px;width:${box.width}px`;
+	const words = document.createElement("span");
+	words.textContent = text;
+	copy.append(words);
+	field.after(copy);
+	const at = copy.getBoundingClientRect();
+	const [dx, dy] = [box.left - at.left, box.top - at.top];
+	const rects = [...words.getClientRects()];
+	copy.remove();
+	return rects.some(
+		(rect) =>
+			x >= rect.left + dx - 4 &&
+			x <= rect.right + dx + 4 &&
+			y >= rect.top + dy - 4 &&
+			y <= rect.bottom + dy + 4,
+	);
+}

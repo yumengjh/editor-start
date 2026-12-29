@@ -10,6 +10,7 @@ import {
 import { icons } from "../icons";
 import { accept, agree, holding, isSecret, type Known } from "../run/memory";
 import { KEEPS, undo } from "../run/mind";
+import { LIMITS, PAUSES } from "../run/predict";
 import {
 	GUIDE_LIMIT,
 	MEMORY_LIMIT,
@@ -319,6 +320,7 @@ const pages: {
 	web: drawWeb,
 	servers: drawServers,
 	server: drawServer,
+	predict: drawPredict,
 };
 const PARENT: Partial<Record<At, Page>> = {
 	skill: { at: "skills" },
@@ -395,7 +397,7 @@ function drawHome(root: HTMLElement, context: ViewContext): Drawn {
 		view.go({ at: "connect", use: "pictures", edit, from: home });
 	});
 	const to = (
-		at: "guide" | "memory" | "skills" | "web" | "servers" | "tools",
+		at: "guide" | "memory" | "skills" | "web" | "servers" | "tools" | "predict",
 	) =>
 		drawRow(s(at === "servers" ? "servers.short" : `${at}.title`), () =>
 			view.go({ at }),
@@ -407,6 +409,7 @@ function drawHome(root: HTMLElement, context: ViewContext): Drawn {
 	const web = to("web");
 	const servers = to("servers");
 	const tools = to("tools");
+	const predict = to("predict");
 	const follows = drawSwitch(
 		s("follows"),
 		settings.options().follows,
@@ -417,6 +420,7 @@ function drawHome(root: HTMLElement, context: ViewContext): Drawn {
 		models,
 		drawGroup(s("pictures"), paint.element),
 		drawGroup("", usage.element),
+		drawGroup(s("writing"), predict.element),
 		drawGroup(s("reading"), follows.element),
 		drawGroup(s("knows"), guide.element, memory.element),
 		drawGroup(s("does"), skills.element, web.element, servers.element),
@@ -481,6 +485,7 @@ function drawHome(root: HTMLElement, context: ViewContext): Drawn {
 				: s("off"),
 		);
 		skills.say(waits(of("skill"), count(settings.skills().length)));
+		predict.say(s(talk.predict.options().on ? "on" : "off"));
 		web.say(s(`web.how.${search}`));
 		servers.say(count(settings.servers().filter(({ on }) => on).length));
 		const { length: told } = settings.feedback();
@@ -573,9 +578,173 @@ function drawGuide(root: HTMLElement, context: ViewContext): Drawn {
 	};
 }
 
+/** Which model does something beside the conversation: one of those, or another. */
+function drawModelChoice(
+	{ t, talk }: ViewContext,
+	options: {
+		label: string;
+		use: "memory" | "predict";
+		from: Page;
+		value(): string | undefined;
+		change(id: string | undefined): void;
+	},
+) {
+	const { label, use, from } = options;
+	const view = viewOf(talk);
+	const s = (key: string, vars?: Record<string, string | number>) =>
+		t(`agent.settings.memory.${key}`, vars);
+	const MORE = "more";
+	const element = make("div", "ya-line ya-set-wide");
+	let select: ReturnType<typeof drawSelect> | null = null;
+	const update = drawWhen(
+		() => ({
+			own: options.value() ?? "",
+			now: talk.connection()?.model ?? "",
+			all: talk
+				.minds()
+				.map(({ id, model, name, use }) => ({ id, model, name, use })),
+		}),
+		({ own, now, all }) => {
+			const next = drawSelect({
+				label,
+				options: [
+					{
+						value: "",
+						label: now ? s("sameNow", { model: now }) : s("same"),
+					},
+					...all.map(({ id, model, name }) => ({
+						value: id,
+						label: model && name ? `${model} · ${name}` : model || name,
+					})),
+					{ value: MORE, label: s("modelMore") },
+				],
+				value: all.some(({ id }) => id === own) ? own : "",
+				onChange() {
+					const { value } = next;
+					if (value === MORE) return view.go({ at: "connect", use, from });
+					options.change(value || undefined);
+				},
+			});
+			select?.destroy();
+			select = next;
+			const mine = talk
+				.minds()
+				.find((each) => each.id === own && each.use === use);
+			element.replaceChildren(
+				drawLine(label, next.field, nextId()),
+				next.element,
+				...(mine
+					? [
+							drawButton(s("modelEdit"), () =>
+								view.go({ at: "connect", edit: mine, from }),
+							),
+						]
+					: []),
+			);
+		},
+	);
+	return { element, update, destroy: () => select?.destroy() };
+}
+
+/** Words offered while one writes. */
+function drawPredict(root: HTMLElement, context: ViewContext): Drawn {
+	const { t, talk } = context;
+	const { predict, doc } = talk;
+	const s = (key: string, vars?: Record<string, string | number>) =>
+		t(`agent.settings.predict.${key}`, vars);
+	const is = predict.options;
+	const on = drawSwitch(
+		s("on"),
+		is().on,
+		(on) => predict.set({ on }),
+		s("onNote"),
+	);
+	const here = drawSwitch(s("here"), true, (on) => {
+		const rest = is().not.filter((each) => each !== doc);
+		predict.set({ not: on ? rest : [...rest, doc] });
+	});
+	const model = drawModelChoice(context, {
+		label: s("model"),
+		use: "predict",
+		from: { at: "predict" },
+		value: () => is().model,
+		change: (model) => predict.set({ model }),
+	});
+	const drawNumbers = (
+		name: "pause" | "limit",
+		all: readonly number[],
+		say: (value: number) => string,
+	) => {
+		const select = drawSelect({
+			label: s(name),
+			options: all.map((value) => ({
+				value: String(value),
+				label: say(value),
+			})),
+			value: String(is()[name]),
+			onChange: () => predict.set({ [name]: Number(select.value) }),
+		});
+		return {
+			select,
+			element: make(
+				"div",
+				"ya-line ya-set-wide",
+				drawLine(s(name), select.field, nextId()),
+				select.element,
+			),
+		};
+	};
+	const pause = drawNumbers("pause", PAUSES, (value) =>
+		s("seconds", { count: value / 1000 }),
+	);
+	const limit = drawNumbers("limit", LIMITS, (value) =>
+		value ? s("times", { count: value }) : s("endless"),
+	);
+	const state = make("p", "ya-note-line");
+	state.setAttribute("role", "status");
+	const again = drawButton(s("again"), () => predict.set({}));
+	const more = make(
+		"div",
+		"ya-set-there ya-set-wide",
+		model.element,
+		make("p", "ya-note-line", s("modelNote")),
+		pause.element,
+		limit.element,
+		state,
+		make("div", "ya-buttons", again),
+	);
+	root.append(
+		make("p", "ya-soft", s("text")),
+		drawGroup("", on.element, here.element),
+		more,
+		make("p", "ya-soft ya-set-end", s("device")),
+	);
+	const update = () => {
+		const options = is();
+		on.field.checked = options.on;
+		more.hidden = !options.on;
+		// Which document it is has to be known, to leave it out.
+		here.element.hidden = !options.on || !doc;
+		here.field.checked = !options.not.includes(doc);
+		model.update();
+		const now = predict.connection() ? predict.state() : "none";
+		again.hidden = now !== "failing";
+		state.toggleAttribute("data-bad", now !== "ready");
+		setText(state, s(`state.${now}`, { count: predict.today() }));
+	};
+	update();
+	return {
+		update,
+		destroy() {
+			model.destroy();
+			pause.select.destroy();
+			limit.select.destroy();
+		},
+	};
+}
+
 function drawMemory(root: HTMLElement, context: ViewContext): Drawn {
 	const { t, locale, talk } = context;
-	const view = viewOf(talk);
 	const { settings, mind } = talk;
 	const s = (key: string, vars?: Record<string, string | number>) =>
 		t(`agent.settings.memory.${key}`, vars);
@@ -791,61 +960,13 @@ function drawMemory(root: HTMLElement, context: ViewContext): Drawn {
 	const remembers = drawOption("remembers");
 	const learns = drawOption("learns", s("learnsNote"));
 	const tidies = drawOption("tidies", s("tidiesNote"));
-	const MORE = "more";
-	const modelLine = make("div", "ya-line ya-set-wide");
-	const drawModel = drawWhen(
-		() => ({
-			own: settings.options().mind ?? "",
-			now: talk.connection()?.model ?? "",
-			all: talk
-				.minds()
-				.map(({ id, model, name, use }) => ({ id, model, name, use })),
-		}),
-		({ own, now, all }) => {
-			const select = drawSelect({
-				label: s("model"),
-				options: [
-					{
-						value: "",
-						label: now ? s("sameNow", { model: now }) : s("same"),
-					},
-					...all.map(({ id, model, name }) => ({
-						value: id,
-						label: model && name ? `${model} · ${name}` : model || name,
-					})),
-					{ value: MORE, label: s("modelMore") },
-				],
-				value: all.some(({ id }) => id === own) ? own : "",
-				async onChange() {
-					const { value } = select;
-					if (value === MORE)
-						return view.go({
-							at: "connect",
-							use: "memory",
-							from: { at: "memory" },
-						});
-					tell(await settings.setOptions({ mind: value || undefined }));
-				},
-			});
-			model?.destroy();
-			model = select;
-			const mine = talk
-				.minds()
-				.find(({ id, use }) => id === own && use === "memory");
-			modelLine.replaceChildren(
-				drawLine(s("model"), select.field, nextId()),
-				select.element,
-				...(mine
-					? [
-							drawButton(s("modelEdit"), () =>
-								view.go({ at: "connect", edit: mine, from: { at: "memory" } }),
-							),
-						]
-					: []),
-			);
-		},
-	);
-	let model: ReturnType<typeof drawSelect> | null = null;
+	const model = drawModelChoice(context, {
+		label: s("model"),
+		use: "memory",
+		from: { at: "memory" },
+		value: () => settings.options().mind,
+		change: async (id) => tell(await settings.setOptions({ mind: id })),
+	});
 	const now = drawButton(s("tidyNow"), () => {
 		notice.say();
 		void mind.tidy();
@@ -940,7 +1061,7 @@ function drawMemory(root: HTMLElement, context: ViewContext): Drawn {
 		lists,
 		none,
 		itself,
-		modelLine,
+		model.element,
 		make("div", "ya-buttons", now),
 		state,
 		record,
@@ -952,7 +1073,7 @@ function drawMemory(root: HTMLElement, context: ViewContext): Drawn {
 		remembers.field.checked = options.remembers;
 		learns.field.checked = options.learns;
 		tidies.field.checked = options.tidies;
-		for (const each of [itself, modelLine, now, state])
+		for (const each of [itself, model.element, now, state])
 			each.hidden = !options.remembers;
 		const { busy, failure } = mind.state();
 		setText(now, s(busy === "tidied" ? "tidying" : "tidyNow"));
@@ -975,11 +1096,11 @@ function drawMemory(root: HTMLElement, context: ViewContext): Drawn {
 		sum.hidden = !said && document.activeElement !== summary;
 		if (document.activeElement !== summary) summary.value = said;
 		drawMemories();
-		drawModel();
+		model.update();
 		drawRecord();
 	};
 	update();
-	return { update, destroy: () => model?.destroy() };
+	return { update, destroy: model.destroy };
 }
 
 const troubleOf = (

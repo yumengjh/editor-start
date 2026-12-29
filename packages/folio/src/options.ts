@@ -21,6 +21,7 @@ import type {
 	EditorStore,
 	Settings,
 } from "./store/store";
+import type { SuggestAPI } from "./suggest";
 import type { SyncProvider, SyncSession, SyncStatus } from "./sync/http";
 import type { Typography } from "./typography";
 import type { ImageCompression } from "./ui/fileData";
@@ -55,6 +56,7 @@ export type {
 export type { OpenSide, SideAPI, SideLook, SidePanel } from "./side";
 export type { Skin, SkinDefaults } from "./skin";
 export type { SelectionStats, TextStats } from "./stats";
+export type { SuggestAPI, Suggester, SuggestPlace } from "./suggest";
 export type { Typography, TypographyOptions } from "./typography";
 export type { ImageCompression } from "./ui/fileData";
 export type { IconName } from "./ui/icons";
@@ -931,7 +933,7 @@ export interface CopyOptions {
 	ids?: readonly string[];
 }
 
-export interface FolioAPI extends AnnotateAPI, SideAPI {
+export interface FolioAPI extends AnnotateAPI, SideAPI, SuggestAPI {
 	readonly store: EditorStore;
 	/** The editor's root element (null before mount / after destroy). */
 	readonly root: HTMLElement | null;

@@ -16,6 +16,7 @@ export const PURPOSES = [
 	"check",
 	"memory",
 	"pictures",
+	"predict",
 ] as const;
 /** In the conversation, beside the text, to compare with what was asked for, … */
 export type Purpose = (typeof PURPOSES)[number];

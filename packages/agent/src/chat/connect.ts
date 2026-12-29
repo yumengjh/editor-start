@@ -77,6 +77,13 @@ export const quiet = (field: HTMLInputElement) => {
 
 let last = 0;
 
+/** By what it is for: how its page is called. */
+const NAMED = {
+	pictures: "paint",
+	memory: "mind",
+	predict: "predict",
+} as const;
+
 /** A key first; what can be told from it is filled in. */
 export function drawConnect(
 	element: HTMLElement,
@@ -443,7 +450,7 @@ export function drawConnect(
 			context,
 			t(
 				purpose
-					? `agent.chat.${paints ? "paintTitle" : "mindTitle"}`
+					? `agent.chat.${NAMED[purpose]}Title`
 					: edit
 						? "agent.chat.editTitle"
 						: "agent.chat.connectTitle",
@@ -454,9 +461,7 @@ export function drawConnect(
 			"p",
 			"ya-soft",
 			t(
-				purpose
-					? `agent.chat.${paints ? "paintText" : "mindText"}`
-					: "agent.chat.connectText",
+				purpose ? `agent.chat.${NAMED[purpose]}Text` : "agent.chat.connectText",
 			),
 		),
 		fields,

@@ -112,6 +112,7 @@ import { isMac, shortcutGroups } from "./ui/shortcuts";
 import { Corner, SideControls } from "./ui/side";
 import { SideHost } from "./ui/side/host";
 import { preloadSourceViews, SourceViews } from "./ui/sourceViewLoader";
+import { Suggestions } from "./ui/suggestions";
 import { Typewriter } from "./ui/typewriter";
 import { type UploadKind, UploadNotice, Uploads } from "./ui/uploads";
 import { useTouchZoom } from "./ui/useTouchZoom";
@@ -581,6 +582,21 @@ function EditorRoot({
 			),
 	);
 	useEffect(() => () => side.drop(), [side]);
+	const [suggestions] = useState(
+		() =>
+			new Suggestions(
+				store,
+				() => rootRef.current,
+				() => Boolean(propsRef.current.readOnly),
+				() =>
+					tRef.current(
+						matchMedia("(pointer: coarse)").matches
+							? "suggestion.tap"
+							: "suggestion.key",
+					),
+			),
+	);
+	useEffect(() => () => suggestions.end(), [suggestions]);
 	const reviewRecords = props.review?.records;
 	useEffect(() => {
 		if (reviewRecords)
@@ -709,6 +725,7 @@ function EditorRoot({
 			placeAt: (x, y) => readPlace(store, rootRef.current, x, y),
 			annotate: (owner, list) => annotations.set(owner, list),
 			pick: (picking) => annotations.pick(picking),
+			suggestWith: (suggester) => suggestions.with(suggester),
 			openSide: (panel) => side.open(panel, handle),
 			closeSide: () => side.close(),
 			getSide: () => side.getName(),

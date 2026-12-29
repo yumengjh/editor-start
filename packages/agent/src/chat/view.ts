@@ -30,7 +30,8 @@ export type Page =
 				| "skills"
 				| "web"
 				| "servers"
-				| "tools";
+				| "tools"
+				| "predict";
 	  }
 	/** Of all, or at first of the open conversation. */
 	| { at: "usage"; of?: "chat"; from?: Page }

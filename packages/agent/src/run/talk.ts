@@ -45,6 +45,7 @@ import {
 	type Verdict,
 } from "./persist";
 import { cropPicture, makePicture, smaller } from "./pictures";
+import { createPredict } from "./predict";
 import { addUsage, costOf, money, priceOf } from "./prices";
 import { Proposals } from "./proposals";
 import { createSchedule } from "./schedule";
@@ -1366,6 +1367,16 @@ export function createTalk(options: TalkOptions) {
 	const current = () =>
 		talking().find(({ id }) => id === using) ?? talking()[0] ?? null;
 
+	/** What is asked beside any run. */
+	async function spendBeside(by: Connection, purpose: Purpose, usage: Usage) {
+		const price = await priceOf(by);
+		spent.add({
+			connection: by,
+			purpose,
+			usage: price ? { ...usage, cost: costOf(usage, price) } : usage,
+		});
+	}
+
 	const minding = createMind({
 		settings,
 		engine: options.engine,
@@ -1387,14 +1398,19 @@ export function createTalk(options: TalkOptions) {
 			return [...all].map(([chat, said]) => ({ chat, said }));
 		},
 		tell: () => tell(),
-		async spend(connection, usage) {
-			const price = await priceOf(connection);
-			spent.add({
-				connection,
-				purpose: "memory",
-				usage: price ? { ...usage, cost: costOf(usage, price) } : usage,
-			});
-		},
+		spend: (connection, usage) => void spendBeside(connection, "memory", usage),
+	});
+	const predicting = createPredict({
+		editor,
+		doc,
+		device,
+		engine: options.engine,
+		connections: thinkers,
+		current,
+		today,
+		spend: (connection, usage) =>
+			void spendBeside(connection, "predict", usage),
+		tell: () => tell(),
 	});
 
 	const remember = () => device?.set(CHOICE, { id: using, thinking });
@@ -1687,6 +1703,7 @@ export function createTalk(options: TalkOptions) {
 		clearUses: tried.clear,
 		...(options.toolUse && { outsideUses: options.toolUse }),
 		mind: minding.mind,
+		predict: predicting.predict,
 		minds: thinkers,
 		async outside(address) {
 			return (await import("./mcp")).listTools(address);
@@ -1718,6 +1735,7 @@ export function createTalk(options: TalkOptions) {
 				}
 			}
 			if (draft.use === "memory") void settings.setOptions({ mind: draft.id });
+			if (draft.use === "predict") predicting.predict.set({ model: draft.id });
 			const rest = connections.some(({ id }) => id === draft.id)
 				? connections.map((each) => (each.id === draft.id ? draft : each))
 				: [...connections, draft];
@@ -1865,6 +1883,7 @@ export function createTalk(options: TalkOptions) {
 			unlisten();
 			for (const stop of deaf) stop?.();
 			minding.end();
+			predicting.end();
 			spent.end();
 			tried.end();
 			settings.end();

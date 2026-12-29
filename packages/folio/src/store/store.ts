@@ -1102,6 +1102,11 @@ export class EditorStore {
 		this.restore(snap, "redo", quiet);
 	}
 
+	/** What is written next is a step of its own to undo. */
+	endStep() {
+		this.lastCoalesce = null;
+	}
+
 	/** `next` replaces what there is now: the way back leads to what changed. */
 	private snapshot(next?: Snapshot): Snapshot {
 		const { blocks, selection } = this.state;

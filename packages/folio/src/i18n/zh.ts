@@ -40,6 +40,10 @@ export const zh: Messages = {
 		quote: "引用",
 		callout: "写点提示…",
 	},
+	suggestion: {
+		key: "有建议，按 Tab 接受",
+		tap: "有建议，点一下接受",
+	},
 	slash: {
 		empty: "没有匹配的块",
 		groups: {

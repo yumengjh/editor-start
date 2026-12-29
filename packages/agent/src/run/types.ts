@@ -2,6 +2,7 @@
 import type { Place } from "../types";
 import type { Failure } from "./fetch";
 import type { Mind } from "./mind";
+import type { Predict } from "./predict";
 import type { Service } from "./services";
 import type { ServerTool, Settings } from "./settings";
 import type { ToolUse } from "./tried";
@@ -22,8 +23,11 @@ export interface Connection {
 	model: string;
 	/** Not kept when the page is closed. */
 	forget?: boolean;
-	/** Not for talking: it makes pictures, or looks after the memories. */
-	use?: "pictures" | "memory";
+	/**
+	 * Not for talking: it makes pictures, looks after the memories, or says what
+	 * could come next.
+	 */
+	use?: "pictures" | "memory" | "predict";
 	/** What follows is as the service has it, where it is not said. */
 	/** Tokens of one answer, at most. */
 	maxTokens?: number;
@@ -380,7 +384,9 @@ export interface Talk {
 	outsideUses?(): Promise<readonly ToolUse[]>;
 	/** Looks after the memories while nobody waits for it. */
 	readonly mind: Mind;
-	/** All models but those for pictures: the memories can have one of their own. */
+	/** Offers words while one writes. */
+	readonly predict: Predict;
+	/** All models but those for pictures: the memories and the suggestions can have one of their own. */
 	minds(): readonly Connection[];
 	/** The tools of an address, or what is wrong. */
 	outside(address: {

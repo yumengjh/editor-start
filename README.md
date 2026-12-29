@@ -66,7 +66,7 @@ createEditor("#editor", { plugins: [todo, agent], skin: floatGlass });
 
 | 包 | 加上什么 |
 | --- | --- |
-| [`agent`](packages/agent/README.md) | **AI**：在正文里标记、在右边对话，改动逐处审阅；在网页里直接连自己的模型。能加技能（SKILL.md）和说明（AGENTS.md），会记住你说过的事，能上网搜、生图、连外部的 MCP 工具 |
+| [`agent`](packages/agent/README.md) | **AI**：在正文里标记、在右边对话，改动逐处审阅；在网页里直接连自己的模型。能加技能（SKILL.md）和说明（AGENTS.md），会记住你说过的事，能上网搜、生图、连外部的 MCP 工具，也能在停笔时用浅色字接着写（默认关） |
 | [`document`](packages/document/README.md) | **长文档**：标题自动编号、题注、跟着编号变的引用、目录、改一处全文都变的样式、分页预览和 PDF、打开和存成 Word。演示站还没有装，当前情况见[设计](docs/design/2026-12-26-document.md) |
 | [`todo`](packages/todo/README.md) | **待办**：日期、重要、步骤进度、收起已完成，还能取出文档里的所有待办；Markdown 用 Obsidian Tasks 的写法 |
 | [`timetable`](packages/timetable/README.md) | **课程表**：周表和一天的课，单双周、大节、撞课提醒；自己填，把教务系统的课表贴进来，或者交给 AI 整理；还能取出“下一节在哪” |
@@ -326,7 +326,8 @@ packages/agent/src/
 ├── run/            不带界面的部分：talk.ts 总装，proposals.ts 进审阅，tools.ts context.ts 工具和给模型的话，
 │                   schedule.ts log.ts 先后和记录，connect.ts services.ts 连接，pi.ts 循环（发出去时才下载），
 │                   settings.ts 设置的存储，skills.ts mcp.ts web.ts pictures.ts 技能、外部工具、联网、生图，
-│                   own.ts 只有助手有的工具，budget.ts 上下文放不下时去掉什么
+│                   own.ts 只有助手有的工具，budget.ts 上下文放不下时去掉什么，
+│                   predict.ts 自动预测
 └── style.css chat.css  全部样式（`ya-` 前缀）
 
 packages/board/src/

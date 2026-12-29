@@ -1064,6 +1064,31 @@ body.fo-dragging-blocks * {
 .fo-blocks[data-single] .fo-tb-paragraph .fo-rich[data-empty]::before {
 	content: attr(data-placeholder);
 }
+/* What could come next: behind the caret, and not in the document. */
+.fo-rich[data-suggestion]::after {
+	content: attr(data-suggestion);
+	color: var(--fo-text-3);
+	font-weight: inherit;
+}
+/* It is nothing to read aloud, where that can be said. */
+@supports (content: "a" / "b") {
+	.fo-rich[data-suggestion]::after {
+		content: attr(data-suggestion) / "";
+	}
+}
+@media print {
+	.fo-rich[data-suggestion]::after {
+		content: none;
+	}
+}
+.fo-suggestion-told {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
 .fo-rich[contenteditable="false"] {
 	cursor: default;
 }

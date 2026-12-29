@@ -7,6 +7,17 @@ import type { ReviewChange } from "@yumg/yueditor/review";
 import type { EditorStorage } from "@yumg/yueditor/storage";
 import type { DocBlock, Place } from "./types";
 
+/** Asked by the editor for what could come next, as one stops writing. */
+export interface Suggester {
+	pause(): number;
+	suggest(
+		place: { blockId: string; text: string },
+		signal: AbortSignal,
+	): Promise<string | null> | string | null;
+	onAccept?(part: string, whole: boolean): void;
+	onDismiss?(why: "written" | "left"): void;
+}
+
 /** What was decided about changes that were shown. */
 export interface Decision {
 	/** The id of the set. */
@@ -113,6 +124,8 @@ export interface AgentEditor {
 	getRange(): EditorRange | null;
 	annotate(owner: string, annotations: readonly Annotation[]): void;
 	pick(picking: Picking | null): void;
+	/** Of an editor before it could: undefined. */
+	suggestWith?(suggester: Suggester): () => void;
 	/** The stickers of the user, where the application has some. */
 	readonly stickers?: {
 		packs(): Promise<StickerPack[]> | StickerPack[];

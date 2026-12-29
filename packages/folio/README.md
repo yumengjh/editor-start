@@ -1253,6 +1253,7 @@ React 中通过 `ref` 获取，原生用法由 `createEditor` 返回（另有 `u
 | `setHidden(owner, ids)`、`isHidden(id)` | 不显示一些块，文档不变（见“隐藏块”） |
 | `refresh()` | 文档以外的东西变了，让插槽和按钮重新算一次 |
 | `openSide(panel)`、`closeSide()`、`getSide()` | 正文旁边一直开着的面板，见[一直开着的侧面板](#一直开着的侧面板) |
+| `suggestWith(suggester)` | 停笔时在光标后面用浅色字给出后面的话，见[接着写的建议](#接着写的建议) |
 | `getRange()`、`placeAt(x, y)`、`annotate(owner, list)`、`pick(picking)` | 选中了哪里、某一点是哪里、在文字上和旁边显示东西、只指不写，见[在文字旁边显示东西](#在文字旁边显示东西) |
 | `isReadOnly()`、`locale`、`t(key, vars?)` | 是否只读、语言、翻译 |
 | `openFind()` | 打开查找面板，和 Ctrl/⌘F 相同，焦点进入输入框。手机没有快捷键，宿主可以放一个自己的按钮。只在所见即所得和分栏模式下有效；`shortcuts: false` 时也能用 |
@@ -2208,6 +2209,32 @@ editor.annotate("notes", [
 - 点一下给出 `onPoint(place)`；拖选给出 `onSelect(range)`，选完就取消选中，好接着指下一处。手指选的停 0.8 秒没有再动才算，因为两头还可以拖。
 - 这期间不能打字、粘贴、剪切，手机不弹键盘，点链接、勾待办、点图片都没有原来的作用。复制、滚动照常。
 - 按 `Esc` 是 `onLeave()`，要不要结束由插件决定。
+
+### 接着写的建议
+
+停笔时用浅色字显示后面的话，由人决定要不要。什么时候问、怎么画、怎么接受都由编辑器管，插件只管给字：
+
+```ts
+setup(editor) {
+	return editor.suggestWith({
+		pause: () => 600, // 停多久算停笔，毫秒，每次都问
+		async suggest({ blockId, text }, signal) {
+			return (await ask(text, signal)) || null; // 没有就给 null
+		},
+		onAccept(part, whole) {}, // whole：全部接受了；否则是一个词
+		onDismiss(why) {}, // "written"：自己打出了一样的字；"left"：不要
+	});
+}
+```
+
+- **只在刚写过字、光标在一块文字的末尾时问**。输入法拼字时、表格的单元格里、只读时、`/` 菜单打开时不问。字数太少、标题里要不要，由插件决定，给 `null` 就行。
+- `Tab` 全部接受，`⌘→`（`Ctrl→`）只要一个词，`Esc` 或写别的就是不要；触屏上点一下浅色字。没有建议时这几个键还是原来的作用。
+- 打的字和建议开头一样时，建议变短，不重新问。写了别的、光标移走、切到后台、撤销或别处改了这一段，就消失，还没回来的 `signal` 会中止。
+- **不是文档的一部分**：不保存、不计字数、不复制，`getMarkdown()` 里也没有。接受以后才写进去，是单独的一步撤销，但不会触发下一次提问。
+- 同时只有一个，后来的换掉前面的；返回的函数去掉自己的。
+- 换颜色：`.fo-rich[data-suggestion]::after`，默认是 `--fo-text-3`。
+
+助手的[自动预测](../agent/README.md#设置)就是这样做的，为什么见[设计](../../docs/design/2026-12-29-prediction.md)。
 
 ### 一直开着的侧面板
 
