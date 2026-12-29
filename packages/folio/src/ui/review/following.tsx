@@ -24,6 +24,7 @@ import {
 	boxAt,
 	EDITABLE,
 	inSight,
+	LEAD,
 	portOf,
 	SLOT,
 	type Spot,
@@ -43,8 +44,6 @@ import {
 const READ_AT = 0.22;
 /** What is too long for that begins right below the top. */
 const EDGE = 12;
-/** Above something new one sees the end of what it comes after. */
-const LEAD = 28;
 
 /** Scrolling takes that long, and longer the further it goes. */
 const SCROLL_MS = 260;

@@ -552,7 +552,10 @@ export interface VersionsOptions {
 	 * used when `sync` keeps the versions on a server.
 	 */
 	store?: KVStore;
-	/** Which document of the `store` this is. Default: `storageKey`. */
+	/**
+	 * Which document of the `store` this is. Default: `storageKey`. What the
+	 * user has written in a proposed change is kept under it as well.
+	 */
 	docId?: string;
 	/**
 	 * Tells of versions of this document that something else put into the

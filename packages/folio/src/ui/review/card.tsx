@@ -169,7 +169,7 @@ function MoveTag({ item, place }: { item: ReviewItem; place: RowPlace }) {
 								block: "center",
 								behavior: moves() ? "smooth" : "auto",
 							});
-						else store.scrollToBlock(id, "auto");
+						else store.scrollToBlock(id, "center");
 					});
 			}}
 		>
@@ -683,7 +683,7 @@ function Card({
 											block: "center",
 											behavior: moves() ? "smooth" : "auto",
 										});
-									else store.scrollToBlock(next.at, "auto");
+									else store.scrollToBlock(next.at, "center");
 								})
 							}
 						>

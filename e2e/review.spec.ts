@@ -2897,3 +2897,133 @@ test.describe("in motion", () => {
 		await expect(rows(page).filter({ hasText: "Between." })).toBeInViewport();
 	});
 });
+
+test.describe("the page is closed in the middle of a proposed change", () => {
+	/** A host that keeps what is still to be decided on, and shows it again. */
+	const again = (page: Page) =>
+		page.evaluate(`(async () => {
+			const { sets, decided = [] } = JSON.parse(localStorage.asked);
+			window.decisions = [];
+			await window.a.review.show(
+				sets.map((set) => ({ ...set, changes: set.changes.filter(({ id }) => !decided.includes(id)) })),
+				{ onDecide: (d) => window.decisions.push([d.set, d.changes.length, d.accepted, Boolean(d.edited), Boolean(d.found)]) },
+			);
+		})()`);
+	/** The first one is current from the start: pressed, one writes in it. */
+	const enter = (page: Page) =>
+		page.locator(".is-modified.is-current .fo-versions-row-body").first().click();
+	const begin = async (page: Page, more = "{}") => {
+		await open(page, TEXT, `{ storageKey: "held" }`);
+		await page.evaluate(`window.propose((b, at) => {
+			const meeting = at("next week");
+			b[meeting].content = [{ text: "The meeting is on Friday." }];
+			b.splice(at("Old notes"), 1);
+			b[at("last paragraph")].content = [{ text: "The very last paragraph." }];
+		}, {}, "one", ${more})`);
+		await expect(rows(page)).toHaveCount(3);
+		await page.evaluate("void (localStorage.asked = JSON.stringify({ sets: window.sets }))");
+	};
+	const saved = async (page: Page) => {
+		// The editor saves by itself, half a second after something changed.
+		await page.waitForTimeout(900);
+		await page.reload();
+		await page.locator(".fo-blocks .fo-blk").first().waitFor();
+	};
+
+	for (const [how, more] of [
+		["one of several", "{}"],
+		["all of them together", '{ group: "all" }'],
+	])
+		test(`nothing was written: all of it is asked again (${how})`, async ({
+			page,
+		}) => {
+			await begin(page, more);
+			const before = await markdown(page);
+			await enter(page);
+			await expect.poll(() => markdown(page)).not.toBe(before);
+			await saved(page);
+			expect(await markdown(page)).not.toBe(before);
+			await again(page);
+			await expect(rows(page)).toHaveCount(3);
+			expect(await markdown(page)).toBe(before);
+			expect(await run(page, (w) => w.decisions)).toEqual([]);
+			// And that is what is saved from then on.
+			await saved(page);
+			expect(await markdown(page)).toBe(before);
+		});
+
+	test("something was written: it is there, and can be accepted or not", async ({
+		page,
+	}) => {
+		await begin(page);
+		const before = await markdown(page);
+		await enter(page);
+		await page.keyboard.type(" Mine.");
+		await expect.poll(() => markdown(page)).toContain("Mine.");
+		await saved(page);
+		await again(page);
+		expect(await markdown(page)).toContain("Friday. Mine.");
+		expect(await run(page, (w) => w.decisions)).toEqual([]);
+		await expect(bar(page)).toContainText("/ 3");
+		await run(page, (w) => w.a.review.reject());
+		expect(await markdown(page)).toBe(before);
+		expect(await run(page, (w) => w.decisions)).toEqual([
+			["one", 1, false, true, false],
+		]);
+	});
+});
+
+for (const [where, use] of [
+	["a phone", phone],
+	["a computer", { viewport: { width: 1440, height: 800 } }],
+] as const)
+	test.describe(`from one change to the next, on ${where}`, () => {
+		test.use({ ...use, contextOptions: { reducedMotion: "no-preference" } });
+		test("the text moves once, and to where nothing covers it", async ({
+			page,
+		}) => {
+			const long = Array.from(
+				{ length: 40 },
+				(_, i) => `Number ${i}. ${"The wind is strong by the sea today. ".repeat(1 + ((i * 7) % 5))}`,
+			).join("\n\n");
+			await open(page, long);
+			await page.evaluate(`window.propose((b) => {
+				for (const i of [3, 17, 18, 30]) b[i].content = [{ text: b[i].content[0].text + "And it rains." }];
+				b.splice(25, 0, { id: "n", type: "paragraph", props: {}, content: [{ text: "New. ".repeat(20) }] });
+			})`);
+			const current = page.locator(".fo-review-row.is-current");
+			await expect(current).toHaveCount(1);
+			for (let left = 4; left; left--) {
+				/** Every place the text is painted at, until the change is there. */
+				await page.evaluate(() => {
+					const port = document.querySelector("[data-scroller]") as HTMLElement;
+					const all: number[] = [];
+					Object.assign(window, { tops: all, over: false });
+					const look = () => {
+						// After everything else of this frame.
+						setTimeout(() => {
+							const top = Math.round(port.scrollTop);
+							if (all[all.length - 1] !== top) all.push(top);
+						});
+						if (!(window as unknown as { over: boolean }).over) requestAnimationFrame(look);
+					};
+					look();
+				});
+				await page.waitForTimeout(60);
+				await bar(page).getByRole("button", { name: "Accept", exact: true }).click();
+				await expect(bar(page)).toContainText(`1 / ${left}`);
+				await expect(current).toHaveCount(1);
+				await page.waitForTimeout(400);
+				const tops = await run(page, (w) => {
+					w.over = true;
+					return w.tops as number[];
+				});
+				expect(tops.length).toBeLessThanOrEqual(2);
+				const row = await current.boundingBox();
+				const over = await bar(page).boundingBox();
+				if (!row || !over) throw new Error("not there");
+				expect(row.y).toBeGreaterThan(0);
+				expect(row.y + row.height).toBeLessThanOrEqual(over.y);
+			}
+		});
+	});

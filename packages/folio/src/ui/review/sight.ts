@@ -193,23 +193,54 @@ export function bringIn(
 			bringAside(first.element);
 		}
 	}
-	if (box.top >= top + 60 && box.bottom <= bottom - 12) return;
-	const at = Math.max(12, (room - (box.bottom - box.top)) / 2);
-	const port = portOf(list);
-	port.scrollTo({
-		top: port.scrollTop + box.top - top - at,
-		behavior: "instant",
-	});
+	if (!center(list, box, top, bottom)) return;
 	// The editor itself may be out of view, in a page that scrolls.
 	const now = seen.getBoundingClientRect();
 	if (now.bottom < 0 || now.top > window.innerHeight)
 		seen.scrollIntoView({ block: "center", behavior: "instant" });
 }
 
+/** To the middle, unless it is in view with some room around it. */
+function center(
+	list: HTMLElement,
+	box: { top: number; bottom: number },
+	top: number,
+	bottom: number,
+): boolean {
+	if (box.top >= top + 60 && box.bottom <= bottom - 12) return false;
+	const at = Math.max(12, (bottom - top - (box.bottom - box.top)) / 2);
+	const port = portOf(list);
+	port.scrollTo({
+		top: port.scrollTop + box.top - top - at,
+		behavior: "instant",
+	});
+	return true;
+}
+
+/**
+ * A change is about to appear at a block, or in the gap `before` or `after`
+ * it: that comes into view now, so that nothing has to move once it is there.
+ */
+export function bringPlace(root: HTMLElement | null, id: string, how: string) {
+	const list = root?.querySelector<HTMLElement>(".fo-blocks");
+	const drawn = list && boxAt(list, id, how);
+	if (!root || !drawn) return;
+	const { top, bottom } = areaOf(root, list);
+	const box =
+		how === "after"
+			? { top: drawn.bottom - LEAD, bottom: drawn.bottom + SLOT }
+			: how === "before"
+				? { top: drawn.top - SLOT, bottom: drawn.top + LEAD }
+				: drawn;
+	center(list, box, top, bottom);
+}
+
 /** Scrolling that has stopped that long is over. */
 const SCROLLED_MS = 140;
 /** What the empty place for something new takes. */
 export const SLOT = 40;
+/** Above something new one sees the end of what it comes after. */
+export const LEAD = 28;
 
 /** Run it when the text has stopped moving, as after a page slid in; soon in any case. */
 export function whenStill(root: () => HTMLElement | null, run: () => void) {

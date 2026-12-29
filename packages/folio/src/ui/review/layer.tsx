@@ -35,8 +35,9 @@ import { arrives, bringIn, EDITABLE, scrolledIn, seenOf } from "./sight";
 export { SideColumn } from "../beside";
 export { Below, Joined, reviewCards, Together } from "./card";
 export { Following, FollowOn } from "./following";
+export { HeldChanges, readHeld } from "./held";
 export { ReviewSession } from "./session";
-export { inSight, whenScrolled, whenStill } from "./sight";
+export { bringPlace, inSight, whenScrolled, whenStill } from "./sight";
 export { Over, Under } from "./writing";
 
 /** Holding the button that long means all of them. */

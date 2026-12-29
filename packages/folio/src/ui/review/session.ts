@@ -21,6 +21,7 @@ import {
 	type ReviewSet,
 } from "../../review/types";
 import type { ChangeOrigin, EditorStore } from "../../store/store";
+import type { HeldChange } from "./held";
 import { Layout } from "./layout";
 
 /** How long it shows where a change is about to appear. */
@@ -190,6 +191,7 @@ interface Step extends ReviewStep {
 /** So many are remembered. */
 const STEPS = 50;
 const NO_NUMBERS: ReadonlyMap<string, number> = new Map();
+const NOTHING_HELD: readonly HeldChange[] = [];
 /** Blocks to go by for where one goes back to. */
 const NEAR = 8;
 /** How long it says that some could not be taken back. */
@@ -719,6 +721,10 @@ export class ReviewSession {
 		/** What was shown until now: the reader stays where they are in it. */
 		previous?: ReviewSession,
 		private readonly guide?: ReviewGuide,
+		/** What the user had gone into before the page was closed. */
+		held: readonly HeldChange[] = [],
+		/** What is at a block, or in the gap next to it, comes into view. */
+		private readonly bringPlace?: (id: string, how: string) => void,
 	) {
 		this.open = options.open ?? previous?.open ?? true;
 		this.look = previous?.look ?? "diff";
@@ -735,6 +741,7 @@ export class ReviewSession {
 		this.marking = Boolean(own);
 		this.taken = previous?.taken ?? new Map();
 		this.base = previous?.base ?? (own ? this.last : null);
+		this.resume(held);
 		this.holdTaken();
 		this.remember();
 		this.findOwn();
@@ -780,8 +787,12 @@ export class ReviewSession {
 		});
 	}
 
-	/** `replaced`: another one goes on with it. Else what the user wrote stays. */
-	dispose(replaced = false) {
+	/**
+	 * `replaced`: another one goes on with it. Else what the user wrote stays,
+	 * and what they wrote in a proposed change is a yes to it; but `holds`: that
+	 * is kept, and is still to be decided on.
+	 */
+	dispose(replaced = false, holds = false) {
 		this.gone = true;
 		if (!replaced) this.letGo(null);
 		this.off();
@@ -789,7 +800,10 @@ export class ReviewSession {
 		const { due } = this;
 		this.calm();
 		if (replaced) this.due = due;
-		const { changes } = this.own;
+		const { taken } = this;
+		const changes = this.own.changes.filter(
+			({ id }) => !holds || !taken.has(id),
+		);
 		if (!replaced && changes.length) this.tellOwn(changes, true);
 		clearTimeout(this.landing);
 		clearTimeout(this.missing);
@@ -1369,6 +1383,103 @@ export class ReviewSession {
 
 	private proposedIn() {
 		return [...this.taken.values()].flatMap(({ from }) => from);
+	}
+
+	private lastHeld: {
+		taken: ReadonlyMap<string, Taken>;
+		base: Block[] | null;
+		held: readonly HeldChange[];
+	} | null = null;
+
+	/** What the user went into and has not decided on, in the order it was in. */
+	held(): readonly HeldChange[] {
+		const { taken, base, lastHeld } = this;
+		if (!taken.size || !base) return NOTHING_HELD;
+		if (lastHeld?.taken === taken && lastHeld.base === base)
+			return lastHeld.held;
+		const index = new Map(base.map(({ id }, i) => [id, i]));
+		const held = [...taken]
+			.map(([id, { from, group, after, edited }]): HeldChange => {
+				const at = index.get(id);
+				return {
+					id,
+					group,
+					from: from.map(({ set, change }) => ({
+						set: set.id,
+						change: change.id,
+					})),
+					before: at === undefined ? null : base[at],
+					place: at === undefined ? [] : nearest(base, id),
+					after: after ?? null,
+					...(edited && { edited }),
+				};
+			})
+			.sort((a, b) => (index.get(a.id) ?? -1) - (index.get(b.id) ?? -1));
+		this.lastHeld = { taken, base, held };
+		return held;
+	}
+
+	/**
+	 * The document was saved while the user was in these: they are in it, and
+	 * nobody has said yes. Of what is no longer proposed, or not in the
+	 * document after all, nothing is left to do.
+	 */
+	private resume(held: readonly HeldChange[]) {
+		if (!held.length) return;
+		const sets = new Map(this.sets.map((set) => [set.id, set]));
+		const { store } = this;
+		const groups = new Map<string, HeldChange[]>();
+		for (const each of held)
+			groups.set(each.group, [...(groups.get(each.group) ?? []), each]);
+		const isIn = ({ id, before, after, place }: HeldChange) => {
+			const now = store.get(id);
+			if (!now || !after) return Boolean(now ? !before : before && !after);
+			if (!before || !sameBlock(before, now)) return true;
+			// It says the same as before: all that can be is that it moved.
+			const near = place.find((each) => each === null || store.get(each));
+			return (
+				sameBlock(before, after) &&
+				near !== undefined &&
+				near !== (store.state.blocks[store.indexOf(id) - 1]?.id ?? null)
+			);
+		};
+		const taken = new Map(this.taken);
+		const layout = Layout.of(this.base ?? this.last);
+		for (const [group, all] of groups) {
+			const known = all.map(({ from }) =>
+				from.flatMap(({ set: id, change: of }) => {
+					const set = sets.get(id);
+					const change = set?.changes.find((each) => each.id === of);
+					return set && change ? [{ set, change }] : [];
+				}),
+			);
+			if (
+				all.some(
+					({ id, from }, i) => taken.has(id) || known[i].length < from.length,
+				) ||
+				!all.some(isIn)
+			)
+				continue;
+			all.forEach(({ id, before, place, after, edited }, i) => {
+				const from = known[i];
+				const moved = from.some(({ change }) => change.moved);
+				taken.set(id, {
+					from,
+					group,
+					after: after ?? undefined,
+					...(edited && { edited }),
+				});
+				layout.restore(
+					id,
+					before,
+					before && (moved || !layout.get(id)) ? place : undefined,
+				);
+				if (moved) this.movedNow(id);
+			});
+		}
+		if (taken.size === this.taken.size) return;
+		this.taken = taken;
+		this.base = layout.blocks();
 	}
 
 	/** They are in the document: not to be shown as proposed as well. */
@@ -2020,7 +2131,14 @@ export class ReviewSession {
 		// and must not take the caret from there.
 		if (store.state.activeId === group.at) this.arrived = this.go;
 		store.reveal(group.at);
-		store.scrollToBlock(group.at, "auto");
+		const { go, wanted } = this;
+		const [place] = this.places.get(wanted ?? "") ?? [];
+		// Its row comes a moment later. The text must not move twice.
+		const soon =
+			wanted && place && this.coming.has(wanted) && this.arrived !== go;
+		store.scrollToBlock(group.at, "auto", () => {
+			if (soon && go === this.go) this.bringPlace?.(...place);
+		});
 		this.pointSoon();
 	}
 

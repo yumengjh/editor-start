@@ -12,9 +12,11 @@ import {
 	type ReviewSettings,
 	type ReviewState,
 } from "../../review/types";
+import type { EditorStorage } from "../../storage/storage";
 import type { EditorStore } from "../../store/store";
 import { retryableImport } from "../lazyImport";
 import type { Following } from "./following";
+import type { HeldChanges } from "./held";
 import type { ReviewSession, ReviewView } from "./session";
 
 /** How changes are found and drawn: a chunk of its own, fetched when there are some. */
@@ -80,12 +82,19 @@ export class ReviewHost implements ReviewAPI {
 	private anew = new Set<string>();
 	/** Why, by the set. */
 	private readonly reasons = new Map<string, string>();
+	/** What the user went into and has not decided on, for the next time. */
+	private held: HeldChanges | null = null;
 
 	constructor(
 		private readonly store: EditorStore,
 		private readonly isReadOnly: () => boolean,
 		private readonly settings: () => ReviewSettings | undefined,
 		private readonly root: () => HTMLElement | null,
+		/** Where that is kept, and of which document; null: it is not known. */
+		private readonly place: () => {
+			storage: EditorStorage;
+			doc: string;
+		} | null = () => null,
 	) {}
 
 	getShown = (): ShownReview | null => this.shown;
@@ -113,11 +122,14 @@ export class ReviewHost implements ReviewAPI {
 			if (why) this.reasons.set(id, why);
 		}
 		const layer = await loadLayer();
+		const kept = temporary ? null : this.holder(layer);
+		await kept?.load();
 		if (asked !== this.asked) return;
 		const previous = temporary ? undefined : this.shown?.session;
 		const all = this.together(previous);
 		const { sources } = this;
-		this.shown?.session.dispose(Boolean(previous));
+		// Behind something temporary they wait as well.
+		this.shown?.session.dispose(Boolean(previous), Boolean(this.held));
 		const { own = false } = this.settings() ?? {};
 		this.lead(layer, previous);
 		if (follow) this.guide?.hold(stay);
@@ -141,6 +153,7 @@ export class ReviewHost implements ReviewAPI {
 				this.shown = { layer, session, view: session.view, guide };
 				this.publish();
 				guide?.update(session.stops);
+				kept?.keep(session.held(), new Set(this.owners.keys()));
 			},
 			(change) => this.glide(change, true),
 			(run) => layer.whenStill(this.root, run),
@@ -149,13 +162,33 @@ export class ReviewHost implements ReviewAPI {
 			own === true ? {} : own,
 			previous,
 			this.guide ?? undefined,
+			kept?.entries,
+			// Before it is painted, but with what was decided drawn.
+			(id, how) =>
+				requestAnimationFrame(() => layer.bringPlace(this.root(), id, how)),
 		);
 		const { guide } = this;
 		this.shown = { layer, session, view: session.view, guide };
 		this.publish();
 		guide?.update(session.stops);
+		kept?.keep(session.held(), new Set(this.owners.keys()));
 		// Who is taken along goes on from where they are.
 		if (!previous && !stay && !follow) session.begin();
+	}
+
+	/** For this document; none where nobody says which one it is. */
+	private holder(layer: ReviewLayer): HeldChanges | null {
+		const place = this.place();
+		if (!place) return null;
+		const { storage, doc } = place;
+		if (this.held?.doc !== doc) {
+			this.held?.end();
+			this.held = new layer.HeldChanges(
+				doc,
+				storage.collection("review/held", { doc, read: layer.readHeld }),
+			);
+		}
+		return this.held;
 	}
 
 	/** Someone who takes the user along, for as long as a source wants that. */
@@ -200,6 +233,24 @@ export class ReviewHost implements ReviewAPI {
 		this.sources.clear();
 		this.owners.clear();
 		this.given.clear();
+	}
+
+	/**
+	 * The editor goes. Unlike with `close`, what the user wrote in and has not
+	 * decided on waits for them, where it can be kept.
+	 */
+	end() {
+		const { held, shown } = this;
+		held?.end();
+		if (held && shown && !shown.view.temporary) {
+			this.asked++;
+			this.dismiss();
+			this.shown = null;
+			shown.session.dispose(false, true);
+			this.forget();
+			this.publish();
+		} else this.close();
+		this.held = null;
 	}
 
 	close(source?: string) {

@@ -555,9 +555,15 @@ function EditorRoot({
 				() => Boolean(propsRef.current.readOnly),
 				() => propsRef.current.review,
 				() => rootRef.current,
+				() => {
+					const { versions, storageKey } = propsRef.current;
+					const doc =
+						(typeof versions === "object" && versions.docId) || storageKey;
+					return doc ? { storage: records, doc } : null;
+				},
 			),
 	);
-	useEffect(() => () => review.close(), [review]);
+	useEffect(() => () => review.end(), [review]);
 	const [annotations] = useState(() => new AnnotationHost());
 	const [side] = useState(
 		() =>
