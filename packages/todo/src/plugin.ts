@@ -11,6 +11,7 @@ import { icons } from "./icons";
 import { messages } from "./locale";
 import { readMarks, writeMarks } from "./markdown";
 import { datePanel, labelOf } from "./panel";
+import { taskRules } from "./rules";
 import {
 	dueGroup,
 	dueOf,
@@ -222,6 +223,7 @@ export function todoPlugin(options: TodoPluginOptions = {}) {
 				toMarkdown: writeMarks,
 				fromMarkdown: readMarks,
 				toHtml: writeMarks,
+				tasks: taskRules,
 				className: (block: TodoBlock) =>
 					isImportant(block) ? "yt-important" : "",
 				slots: { below: facts, after: finished },

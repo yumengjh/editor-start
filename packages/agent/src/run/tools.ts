@@ -18,7 +18,9 @@ import {
 	partsOf,
 	passagesOf,
 	stickerProps,
+	type TaskRules,
 	type ToolSchema,
+	taskRules,
 	type WordRule,
 	Wrong,
 	wordsFound,
@@ -48,7 +50,6 @@ import type {
 import { SHAPES, type Shape } from "./pictures";
 import { allowed, check, type Scope } from "./scope";
 import { findStickers, lookAt, type Sticker, type Stickers } from "./stickers";
-import { hasDates, type TodoArgs, tasksIn, todoProps } from "./todos";
 
 type Args = Record<string, unknown>;
 interface Result {
@@ -1489,7 +1490,8 @@ export function makeTools(desk: Desk): Tool[] {
 	if (desk.crop) all.push(cropTool(desk.crop));
 	if (desk.stickers) all.push(...stickerTools(desk.stickers));
 	if (desk.paint) all.push(pictureTool(desk.paint));
-	if (hasDates()) all.push(...todoTools());
+	const rules = taskRules();
+	if (rules) all.push(...todoTools(rules));
 	const taken = new Set(all.map(({ name }) => name));
 	all.push(
 		...blockTools().flatMap((it) => (taken.has(it.name) ? [] : [ofBlocks(it)])),
@@ -1930,8 +1932,9 @@ export function makeTools(desk: Desk): Tool[] {
 		);
 	}
 
-	function todoTools(): Tool[] {
-		const each = (args: Args) => args.todos as TodoArgs[];
+	/** Of all to-dos at once; what is known of their dates is the plugin's. */
+	function todoTools(rules: TaskRules): Tool[] {
+		const each = (args: Args) => args.todos as Record<string, unknown>[];
 		return [
 			common("list_todos", "looking", (args) => {
 				const {
@@ -1940,13 +1943,17 @@ export function makeTools(desk: Desk): Tool[] {
 					offset = 0,
 					limit = 100,
 				} = args as {
-					view?: Parameters<typeof tasksIn>[1];
+					view?: string;
 					done?: boolean;
 					offset?: number;
 					limit?: number;
 				};
 				const today = desk.today();
-				const found = tasksIn(desk.blocks(), view, finished, today);
+				const found = rules.list(desk.blocks(), {
+					view,
+					done: finished,
+					today,
+				});
 				const next = offset + limit;
 				return done(
 					{
@@ -1966,7 +1973,7 @@ export function makeTools(desk: Desk): Tool[] {
 				(args, signal) => {
 					const todos = [];
 					for (const todo of each(args)) {
-						const props = todoProps(todo);
+						const props = rules.props(todo);
 						if (typeof props === "string") return wrong(props);
 						todos.push({ text: todo.text as string, props });
 					}
@@ -1988,10 +1995,15 @@ export function makeTools(desk: Desk): Tool[] {
 				(args, signal) => {
 					const edits: Edit[] = [];
 					for (const todo of each(args)) {
-						const props = todoProps(todo);
+						const props = rules.props(todo);
 						if (typeof props === "string") return wrong(props);
 						const { todo: id, text } = todo;
-						edits.push({ do: "todo", todo: id as string, text, props });
+						edits.push({
+							do: "todo",
+							todo: id as string,
+							text: text as string | undefined,
+							props,
+						});
 					}
 					return propose(args as unknown as WriteArgs, edits, [], signal);
 				},

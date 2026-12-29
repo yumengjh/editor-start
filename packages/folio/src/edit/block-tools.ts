@@ -3,7 +3,8 @@
  * tools to agents. What they do is the plugin's; here they are only found, and
  * given the arguments that are the same for all.
  */
-import { allSchemas, type Block } from "../core";
+import { allSchemas, type Block, getSchema } from "../core";
+import type { TaskRules } from "../model/schema";
 import type { BlockTool } from "../model/tool";
 import { isLimit } from "./blocks";
 import { Wrong, wrong } from "./look";
@@ -68,6 +69,9 @@ export const blockTools = (): OfferedTool[] =>
 			required: [...required, ...(writes ? ["why"] : [])],
 		};
 	});
+
+/** For the tools about all to-dos of a document; none where nobody knows their dates. */
+export const taskRules = (): TaskRules | undefined => getSchema("todo")?.tasks;
 
 export function blockTool(name: string) {
 	const found = known().find(({ tool }) => tool.name === name);

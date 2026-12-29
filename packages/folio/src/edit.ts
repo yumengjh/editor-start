@@ -14,6 +14,7 @@ export {
 	blockTools,
 	type OfferedTool,
 	type Told,
+	taskRules,
 } from "./edit/block-tools";
 export {
 	asPicture,
@@ -53,4 +54,5 @@ export {
 	type WordsFound,
 	wordsFound,
 } from "./edit/words";
+export type { TaskRules } from "./model/schema";
 export { type StickerProps, stickerProps } from "./model/sticker";

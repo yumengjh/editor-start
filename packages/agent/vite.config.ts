@@ -25,10 +25,8 @@ export default defineConfig({
 	plugins: [emitStyle()],
 	resolve: {
 		alias: {
-			// Only the rules for dates and lists; they go into the bundle.
-			"@yumg/yuetodo/tasks": src("../../todo/src/tasks.ts"),
-			// So does what a page can use of this one: its own entry also starts
-			// programs, and cannot be bundled for a browser.
+			// What a page can use of it, for the bundle: its own entry also
+			// starts programs, and cannot be bundled for a browser.
 			"@yumg/pi-mcp": src("../../../node_modules/@earendil-works/pi-mcp/dist"),
 		},
 	},

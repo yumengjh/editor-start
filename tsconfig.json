@@ -18,7 +18,6 @@
       "@yumg/yueditor/transfer": ["./packages/folio/src/transfer.ts"],
       "@yumg/yueditor/sync": ["./packages/folio/src/sync.ts"],
       "@yumg/yueditor/versions": ["./packages/folio/src/versions.ts"],
-      "@yumg/yuetodo/tasks": ["./packages/todo/src/tasks.ts"],
       "@yumg/pi-mcp/*": ["./node_modules/@earendil-works/pi-mcp/dist/*"],
       "@yumg/float-glass": ["./packages/float-glass/src/index.ts"],
       "@yumg/float-glass/react": ["./packages/float-glass/src/react.tsx"]

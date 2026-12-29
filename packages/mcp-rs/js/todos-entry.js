@@ -4,6 +4,7 @@
  * for an application whose editor has that plugin.
  */
 import { readMarks, writeMarks } from "../../todo/src/markdown.ts";
+import { taskRules } from "../../todo/src/rules.ts";
 import { collectTasks, compareTasks, isInView } from "../../todo/src/tasks.ts";
 
 const core = globalThis.yueditor;
@@ -14,6 +15,7 @@ core.installPlugin({
 			toMarkdown: writeMarks,
 			fromMarkdown: readMarks,
 			toHtml: writeMarks,
+			tasks: taskRules,
 		},
 	},
 });

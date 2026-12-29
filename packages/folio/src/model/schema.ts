@@ -33,6 +33,22 @@ export interface BlockSchema<P extends BlockProps = BlockProps> {
 	plainText?(block: Block<P>): string;
 	/** What agents can do with such blocks, besides reading and writing its Markdown. */
 	tools?: BlockTool<P>[];
+	/** Of to-dos, where a plugin gives them more than a tick. */
+	tasks?: TaskRules;
+}
+
+/**
+ * What agents may ask of all to-dos of a document and say about one, by whoever
+ * adds dates and the like. Without it there are only to-dos in the text.
+ */
+export interface TaskRules {
+	/** Those of a list, in its order, as plain data; `todo` is the id of the block. */
+	list(
+		blocks: readonly Block[],
+		asked: { view: string; done: boolean; today: string },
+	): ({ todo: string; text: string } & BlockProps)[];
+	/** What is said about one as its props: `null` takes one away. Text: what is wrong. */
+	props(said: BlockProps): BlockProps | string;
 }
 
 export interface SerializeContext {
@@ -91,6 +107,8 @@ export interface SchemaExtension<P extends BlockProps = BlockProps> {
 	 * have; without this only its own defaults, level and alignment.
 	 */
 	split?(created: Block<P>, from: Block<P>): Partial<P>;
+	/** For `todo`: see {@link TaskRules}. */
+	tasks?: TaskRules;
 }
 
 /** The types as they were registered, and what was added to them since. */
@@ -111,6 +129,7 @@ function extended(schema: BlockSchema): BlockSchema {
 		schema.plainText ? schema.plainText(block) : textOf(block.content);
 	return {
 		...schema,
+		tasks: added.reduce((rules, e) => e.tasks ?? rules, schema.tasks),
 		defaults: () =>
 			Object.assign(schema.defaults(), ...added.map((e) => e.defaults?.())),
 		toMarkdown: (block, ctx) =>

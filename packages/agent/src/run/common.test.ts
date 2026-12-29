@@ -3,6 +3,7 @@ import { DOCUMENT_TOOLS, partsOf } from "@yumg/yueditor/edit";
 import { describe, expect, it } from "vitest";
 import { timetableSchema } from "../../../timetable/src/schema";
 import { readMarks, writeMarks } from "../../../todo/src/markdown";
+import { taskRules } from "../../../todo/src/rules";
 import type { EditorVersion } from "../editor";
 import type { DocBlock } from "../types";
 import { seesPictures } from "./files";
@@ -276,7 +277,11 @@ describe("tools that agents outside have as well", () => {
 		installPlugin({
 			name: "todo",
 			extend: {
-				todo: { toMarkdown: writeMarks, fromMarkdown: readMarks as never },
+				todo: {
+					toMarkdown: writeMarks,
+					fromMarkdown: readMarks as never,
+					tasks: taskRules as never,
+				},
 			},
 		});
 		expect(open([]).names).toContain("add_todos");
