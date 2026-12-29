@@ -69,6 +69,7 @@ createEditor("#editor", { plugins: [todo, agent], skin: floatGlass });
 | [`agent`](packages/agent/README.md) | **AI**：在正文里标记、在右边对话，改动逐处审阅；在网页里直接连自己的模型。能加技能（SKILL.md）和说明（AGENTS.md），会记住你说过的事，能上网搜、生图、连外部的 MCP 工具 |
 | [`document`](packages/document/README.md) | **长文档**：标题自动编号、题注、跟着编号变的引用、目录、改一处全文都变的样式、分页预览和 PDF、打开和存成 Word。演示站还没有装，当前情况见[设计](docs/design/2026-12-26-document.md) |
 | [`todo`](packages/todo/README.md) | **待办**：日期、重要、步骤进度、收起已完成，还能取出文档里的所有待办；Markdown 用 Obsidian Tasks 的写法 |
+| [`timetable`](packages/timetable/README.md) | **课程表**：周表和一天的课，单双周、大节、撞课提醒；自己填，或者把教务系统的课表贴进来；还能取出“下一节在哪” |
 | [`clipboard`](packages/clipboard/README.md) | **粘贴和复制**：认得网页、AI 对话、Word、Excel、VS Code 和手机 app 各自的写法，写成文字的 HTML 也变成内容；复制出去的表格、代码带样式 |
 | [`board`](packages/board/README.md) | **无限画布**：手写、便笺、形状、连线、文本和图片，风格类似 iOS 的无边记。作为一个块放进文档，也能单独使用（原生、React、Vue、CDN） |
 | [`loading`](packages/loading/README.md) | **加载动画**：等编辑器时光标写出两行，来了以后停到标题后面；0.3 秒内加载完就不出现。约 4 KB |
@@ -283,6 +284,15 @@ packages/todo/src/
 ├── panel.ts        日期面板
 └── style.css       全部样式（`yt-` 前缀）
 
+packages/timetable/src/
+├── plugin.ts       timetablePlugin()：插件对象
+├── schema.ts markdown.ts  存成 Markdown、HTML 和文字；MCP 也用，不碰界面
+├── model.ts lessons.ts    入口 /lessons：周数、单双周、某一天的课、现在和下一节
+├── import.ts       读教务系统的课表和校历
+├── view.ts         周表、一天、换周、拖着选
+├── card.ts settings.ts layer.ts  加课、设置和导入的卡片
+└── style.css       全部样式（`tt-` 前缀）
+
 packages/clipboard/src/
 ├── plugin.ts       clipboardPlugin()：插件对象
 ├── read.ts         剪贴板里用哪一种格式；代码编辑器
@@ -401,6 +411,7 @@ pnpm dev                 # http://localhost:3000
 | `cd packages/server && pnpm build` | 构建服务核心包（ESM 与类型声明；先构建编辑器包，类型声明要用它的） |
 | `cd packages/board && pnpm build` | 构建画板包（ESM、CDN IIFE、样式和类型声明） |
 | `cd packages/todo && pnpm build` | 构建待办插件（ESM、样式和类型声明） |
+| `cd packages/timetable && pnpm build` | 构建课程表插件（ESM、样式和类型声明） |
 | `cd packages/clipboard && pnpm build` | 构建剪贴板插件（ESM 和类型声明） |
 | `cd packages/loading && pnpm build` | 构建加载动画插件（ESM 和类型声明） |
 | `cd packages/document && pnpm build` | 构建文档插件（ESM、样式和类型声明） |

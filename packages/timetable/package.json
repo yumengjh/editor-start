@@ -1,0 +1,49 @@
+{
+  "name": "@yumg/yuetimetable",
+  "version": "0.1.0",
+  "description": "A timetable for @yumg/yueditor: lessons by period and week, on phones and computers, filled in by hand or read from a school's own page. No dependencies.",
+  "license": "MIT",
+  "type": "module",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./lessons": {
+      "types": "./dist/types/lessons.d.ts",
+      "import": "./dist/lessons.js"
+    },
+    "./style.css": "./dist/style.css",
+    "./package.json": "./package.json"
+  },
+  "sideEffects": [
+    "*.css"
+  ],
+  "scripts": {
+    "build": "vite build && tsc -p tsconfig.build.json"
+  },
+  "keywords": [
+    "timetable",
+    "schedule",
+    "lessons",
+    "school",
+    "editor plugin"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yumengjh/editor-start.git",
+    "directory": "packages/timetable"
+  },
+  "homepage": "https://yueditor.yumg.cn",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}

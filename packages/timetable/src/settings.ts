@@ -1,0 +1,275 @@
+/** Two cards about the table as a whole: how it is set up, and the import. */
+import { bar, stepper } from "./card";
+import {
+	type Found,
+	readSchool,
+	type Source,
+	tellWeek,
+	withFound,
+} from "./import";
+import { type LayerOptions, openLayer } from "./layer";
+import {
+	clockOf,
+	isClock,
+	lessonsOf,
+	MAX_PERIODS,
+	MAX_WEEKS,
+	minutesOf,
+	mondayOf,
+	newIn,
+	type Period,
+	type Timetable,
+	writeWeeks,
+} from "./model";
+import { escapeHtml as esc, type Words } from "./words";
+
+export interface SettingsOptions extends LayerOptions {
+	words: Words;
+	table: Timetable;
+	save(table: Timetable): void;
+	/** Leads to the import. */
+	toImport(): void;
+}
+
+export function openSettings(options: SettingsOptions) {
+	const { words, table } = options;
+	const { t } = words;
+	const layer = openLayer(options);
+	const { el } = layer;
+	let { start, weeks, group } = table;
+	let periods: Period[] = table.periods.map((period) => ({ ...period }));
+	/** As many as there are lessons in. */
+	const least = Math.max(1, ...lessonsOf(table).map(({ slot }) => slot.to));
+
+	el.innerHTML = `${bar(t("cancel"), t("settings"), `<button type="button" data-do="save">${t("save")}</button>`)}
+	<input class="tt-field" name="title" placeholder="${t("title")}" aria-label="${t("title")}" autocomplete="off" value="${esc(table.name ?? "")}">
+	<button type="button" class="tt-wide" data-do="import">${t("import")}</button>
+	<div class="tt-list">
+		<label class="tt-row"><span>${t("start")}</span><input type="date" name="start" value="${start ?? ""}"></label>
+		<div class="tt-row"><span>${t("length")}</span>${stepper("weeks", weeks, words)}</div>
+		<div class="tt-row"><span>${t("perDay")}</span>${stepper("periods", periods.length, words)}</div>
+		<div class="tt-row"><span>${t("rows")}</span><span class="tt-seg">${(
+			[
+				[1, "rowOne"],
+				[2, "rowMany"],
+			] as const
+		)
+			.map(
+				([size, name]) =>
+					`<button type="button" data-do="rows" data-size="${size}">${t(name)}</button>`,
+			)
+			.join("")}</span></div>
+	</div>
+	<p class="tt-note" data-start></p>
+	<h3>${t("clock")}</h3><div class="tt-list tt-clock"></div>
+	<p class="tt-wrong" role="alert" hidden></p>`;
+	const wrong = el.querySelector(".tt-wrong") as HTMLElement;
+	const draw = () => {
+		(el.querySelector("[data-start]") as HTMLElement).textContent = start
+			? t("startNote", { date: words.date(start) })
+			: t("startNone");
+		(
+			el.querySelector('[data-step="weeks"] output') as HTMLElement
+		).textContent = String(weeks);
+		(
+			el.querySelector('[data-step="periods"] output') as HTMLElement
+		).textContent = String(periods.length);
+		for (const button of el.querySelectorAll<HTMLElement>("[data-size]"))
+			button.setAttribute(
+				"aria-pressed",
+				String(Number(button.dataset.size) === (group ?? 1)),
+			);
+	};
+	const drawClock = () => {
+		(el.querySelector(".tt-clock") as HTMLElement).innerHTML = periods
+			.map(
+				({ from, to }, i) =>
+					`<div class="tt-row"><span>${i + 1}</span><input type="time" data-at="${i}" data-end="from" value="${from}" aria-label="${t("from", { n: i + 1 })}"><i>–</i><input type="time" data-at="${i}" data-end="to" value="${to}" aria-label="${t("to", { n: i + 1 })}"></div>`,
+			)
+			.join("");
+	};
+
+	el.addEventListener("input", (e) => {
+		const input = e.target as HTMLInputElement;
+		wrong.hidden = true;
+		if (input.name === "start") {
+			start = input.value ? mondayOf(input.value) : undefined;
+			draw();
+		} else if (input.dataset.at)
+			periods[Number(input.dataset.at)][input.dataset.end as "from" | "to"] =
+				input.value;
+	});
+	const resize = (count: number) => {
+		if (count >= least && count <= MAX_PERIODS) {
+			periods = periods.slice(0, count);
+			while (periods.length < count) {
+				const last = periods[periods.length - 1];
+				const end = isClock(last?.to) ? minutesOf(last.to) : 470;
+				// The day is over.
+				if (end + 55 >= 1440) return;
+				periods.push({ from: clockOf(end + 10), to: clockOf(end + 55) });
+			}
+		}
+	};
+	const step = (name: string, by: number) => {
+		if (name === "weeks") weeks = Math.min(MAX_WEEKS, Math.max(1, weeks + by));
+		else resize(periods.length + by * (group ?? 1));
+		draw();
+		if (name !== "weeks") drawClock();
+		layer.place();
+	};
+	el.addEventListener("click", (e) => {
+		const target = e.target as Element;
+		const by = target.closest<HTMLElement>("[data-by]");
+		if (by)
+			return step(by.parentElement?.dataset.step ?? "", Number(by.dataset.by));
+		const button = target.closest<HTMLElement>("[data-do]");
+		switch (button?.dataset.do) {
+			case "close":
+				return layer.close();
+			case "import":
+				layer.close();
+				return options.toImport();
+			case "rows":
+				group = Number(button.dataset.size) === 1 ? undefined : 2;
+				// Half a row cannot be drawn.
+				if (group && periods.length % 2) resize(periods.length + 1);
+				draw();
+				return drawClock();
+			case "save": {
+				const bad = periods.findIndex(
+					({ from, to }, i) =>
+						!isClock(from) ||
+						!isClock(to) ||
+						from >= to ||
+						(i > 0 && from < periods[i - 1].to),
+				);
+				if (bad >= 0) {
+					wrong.textContent = t("badTime", { n: bad + 1 });
+					wrong.hidden = false;
+					return wrong.scrollIntoView({ block: "nearest" });
+				}
+				const { name: _n, start: _s, group: _g, ...rest } = table;
+				const name = el
+					.querySelector<HTMLInputElement>('[name="title"]')
+					?.value.trim();
+				layer.close();
+				return options.save({
+					...rest,
+					...(name ? { name } : null),
+					...(start ? { start } : null),
+					// An odd one would be half a row.
+					...(group && periods.length % group === 0 ? { group } : null),
+					weeks,
+					periods,
+				});
+			}
+		}
+	});
+	draw();
+	drawClock();
+	layer.place();
+	return layer;
+}
+
+export interface ImportOptions extends LayerOptions {
+	words: Words;
+	table: Timetable;
+	now(): Date;
+	/** To be looked at before any of it is kept. */
+	show(found: Found): void;
+}
+
+export function openImport(options: ImportOptions) {
+	const { words, table, now } = options;
+	const { t } = words;
+	const layer = openLayer(options);
+	const { el } = layer;
+	let found: Found | null = null;
+
+	el.innerHTML = `${bar(t("cancel"), t("import"))}
+	<p class="tt-note">${t("importNote")}</p>
+	<textarea class="tt-field" placeholder="${t("paste")}" aria-label="${t("paste")}" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+	<div class="tt-read" aria-live="polite"></div>
+	<button type="button" class="tt-main-button" data-do="show" hidden>${t("show")}</button>`;
+	const area = el.querySelector("textarea") as HTMLTextAreaElement;
+	const read = el.querySelector(".tt-read") as HTMLElement;
+	const show = el.querySelector<HTMLElement>("[data-do=show]") as HTMLElement;
+
+	const lines = (of: Found) => {
+		const count = lessonsOf({ ...table, courses: of.courses }).length;
+		return [
+			count > 0 && t("foundCount", { count }),
+			of.start && t("foundStart", { date: words.date(of.start) }),
+			count > 0 &&
+				of.read.length > 0 &&
+				t("foundWeeks", {
+					weeks: t(of.read.length === 1 ? "weekOne" : "weeks", {
+						weeks: writeWeeks(of.read)
+							.replaceAll("-", "–")
+							.replaceAll(",", "、"),
+					}),
+				}),
+			of.lost.length > 0 && t("foundLost", { text: of.lost.join("；") }),
+		].filter((line): line is string => Boolean(line));
+	};
+	const draw = (failed = false) => {
+		read.innerHTML = `${failed ? `<p class="tt-wrong">${t("nothing")}</p>` : ""}${
+			found
+				? lines(found)
+						.map((line) => `<p>${esc(line)}</p>`)
+						.join("")
+				: ""
+		}${
+			found?.ask
+				? `<h3>${t("askWeek")}</h3><div class="tt-pad" style="grid-template-columns:repeat(${Math.min(9, Math.max(5, found.ask.length))},1fr)">${found.ask.map((week) => `<button type="button" data-week="${week}" aria-label="${t("week", { week })}">${week}</button>`).join("")}</div>`
+				: ""
+		}`;
+		show.hidden = !found?.courses.length;
+		layer.place();
+	};
+	const take = (source: Source) => {
+		const next = readSchool(source, found, now());
+		if (next) found = next;
+		area.value = "";
+		draw(!next);
+	};
+	area.addEventListener("paste", (e) => {
+		const html = e.clipboardData?.getData("text/html") ?? "";
+		const text = e.clipboardData?.getData("text/plain") ?? "";
+		if (!html && !text) return;
+		// The page it was copied from, with its columns, is lost in a text field.
+		e.preventDefault();
+		take({ html, text });
+	});
+	// A keyboard that puts it in without a paste, or something dropped here.
+	let length = 0;
+	area.addEventListener("input", () => {
+		const more = area.value.length - length;
+		length = area.value.length;
+		if (more > 20) {
+			take({ text: area.value });
+			length = 0;
+		}
+	});
+	el.addEventListener("click", (e) => {
+		const target = e.target as Element;
+		const week = target.closest<HTMLElement>("[data-week]");
+		if (week && found) {
+			found = tellWeek(found, Number(week.dataset.week), now());
+			return draw();
+		}
+		const button = target.closest<HTMLElement>("[data-do]");
+		if (button?.dataset.do === "close") layer.close();
+		if (button?.dataset.do !== "show" || !found) return;
+		if (!newIn(withFound(table, found), found.courses).length) {
+			read.innerHTML = `<p>${t("nothingNew")}</p>`;
+			return;
+		}
+		layer.close();
+		options.show(found);
+	});
+	layer.place();
+	area.focus({ preventScroll: true });
+	return layer;
+}

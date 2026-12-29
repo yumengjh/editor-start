@@ -1748,7 +1748,7 @@ function toggle(editor: FolioAPI) {
 createEditor("#editor", { plugins: [review] });
 ```
 
-现成的例子：待办插件 [`@yumg/yuetodo`](../todo/README.md)（日期、重要、步骤、收起已完成）只用了这里的接口，源码可以照着写。为什么这样设计见[设计文档](../../docs/design/2026-12-24-plugins.md)。
+现成的例子：待办插件 [`@yumg/yuetodo`](../todo/README.md)（日期、重要、步骤、收起已完成）只用了这里的接口，源码可以照着写；要加一种全新的块，看课程表 [`@yumg/yuetimetable`](../timetable/README.md)。为什么这样设计见[设计文档](../../docs/design/2026-12-24-plugins.md)。
 
 **插件对象只创建一次**，放在模块里，不要写在组件里面：编辑器按对象本身判断插件有没有换过，每次渲染都是新对象的话，会不断卸载再重装。外面的数组可以每次新建；`plugins` 可以在打开之后增减。
 

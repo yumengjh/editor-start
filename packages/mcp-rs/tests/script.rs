@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value as Json};
 use sha2::{Digest, Sha256};
-use yueditor_mcp::script::{Edited, Heading, Made, Script};
+use yueditor_mcp::script::{self, Edited, Heading, Made, Script};
 use yueditor_server::ErrorCode;
 
 fn script() -> Script {
@@ -214,6 +214,32 @@ fn blocks_of_an_application() {
     assert!(with.html(&document).unwrap().starts_with("<b>哪天</b>"));
     // Without it nothing is lost.
     assert!(markdown(&script()).starts_with("```block:poll\n{\n  \"props\": {\n    \"question\": \"哪天\""));
+}
+
+/// The timetable of `@yumg/yuetimetable`, read and changed by an agent.
+#[test]
+fn a_timetable() {
+    let script = Script::new(Some(&format!("{}\n{}", script::TODOS, script::TIMETABLE))).unwrap();
+    let lines = "start: 2027-03-01\nweeks: 18\nperiods: 08:00-08:45, 08:55-09:40\nMon 1-2 | 高等数学 | A201 | 张老师 | 1-16";
+    let fenced = |lines: &str| format!("```timetable\n{lines}\n```");
+    let edit = json!([{ "do": "write", "markdown": fenced(lines) }]);
+    let made = script.edit(&[paragraph("a", "课")], blocks(&edit)).unwrap().unwrap();
+    let Some(Made::New(table)) = made.blocks.into_iter().find(|b| matches!(b, Made::New(_))) else {
+        panic!("nothing new")
+    };
+    assert_eq!(table["type"], "timetable");
+    assert_eq!(table["props"]["courses"][0]["name"], "高等数学");
+    let document = [table.clone()];
+    assert_eq!(script.markdown(&document).unwrap()[0].markdown.trim_end(), fenced(lines));
+    assert!(script.html(&document).unwrap().contains("<td>高等数学</td>"));
+    assert!(script.text(&document).unwrap()[0].1.contains("A201"));
+    // Another room: it stays a timetable, and the same block.
+    let id = table["id"].as_str().unwrap();
+    let edit = json!([{ "do": "set", "block": id, "markdown": fenced(&lines.replace("A201", "B305")) }]);
+    let made = script.edit(&document, blocks(&edit)).unwrap().unwrap();
+    let [Made::New(changed)] = &made.blocks[..] else { panic!("{:?}", made.blocks) };
+    assert_eq!((&changed["type"], &changed["id"]), (&json!("timetable"), &table["id"]));
+    assert_eq!(changed["props"]["courses"][0]["times"][0]["place"], "B305");
 }
 
 #[test]

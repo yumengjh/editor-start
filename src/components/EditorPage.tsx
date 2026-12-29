@@ -24,6 +24,7 @@ import "../../packages/agent/src/markdown.css";
 import "../../packages/agent/src/usage.css";
 import "../../packages/board/src/style.css";
 import "../../packages/emoji/style.css";
+import "../../packages/timetable/src/style.css";
 import "../../packages/todo/src/style.css";
 import {
 	type BoardBlockProps,
@@ -32,6 +33,7 @@ import {
 import { clipboardPlugin } from "../../packages/clipboard/src/index";
 import type { BenchParams } from "../../packages/folio/bench/types";
 import { loadingPlugin } from "../../packages/loading/src/index";
+import { timetablePlugin } from "../../packages/timetable/src/index";
 import { todoPlugin } from "../../packages/todo/src/index";
 import { localizePath } from "../i18n/routing";
 import { changeSkin, otherSkin, SKIN_ICON, useSkin } from "../lib/skin";
@@ -55,6 +57,8 @@ defineBlock<BoardBlockProps>(boardBlock({ label: "blocks.board" }));
 
 // Dates, stars and steps for to-dos: a plugin, for this editor only.
 const TODO = todoPlugin();
+// "/" → timetable: a plugin with a block of its own.
+const TIMETABLE = timetablePlugin();
 const CLIPBOARD = clipboardPlugin();
 // A caret that writes, until the editor is there; begun by the script below.
 const LOADING = loadingPlugin();
@@ -227,6 +231,7 @@ export function EditorPage() {
 	const [full] = useState(readHeader);
 	const [plugins] = useState(() => [
 		TODO,
+		TIMETABLE,
 		CLIPBOARD,
 		LOADING,
 		...(agent ? [agent] : []),

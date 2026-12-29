@@ -35,6 +35,10 @@ const CORE: &str = include_str!("../js/core.js");
 /// `@yumg/yuetodo`: dates and stars in Markdown, `📅 2026-12-30 ⏫`, and the
 /// lists of to-dos. Plugins of its own can be put after it.
 pub const TODOS: &str = include_str!("../js/todos.js");
+/// The same for `@yumg/yuetimetable`. Without it a timetable is a block of
+/// code to an agent, and one that it changes stays one. Joined with [`TODOS`]
+/// where there are both: `concat` with a line break between them.
+pub const TIMETABLE: &str = include_str!("../js/timetable.js");
 
 const MAX_MEMORY: usize = 64 << 20;
 const MAX_TIME: Duration = Duration::from_secs(2);

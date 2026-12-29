@@ -82,6 +82,7 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 - 从反向代理后面来的请求，`proxies` 写代理有几层，否则按地址限制的密钥会看到代理的地址。写 0 时不相信 `X-Forwarded-For`。
 - **文件夹默认没有**（`Names::folder` 是 `None`），有的应用自己打开，见[文件夹](#文件夹)。
 - 编辑器装了 `@yumg/yuetodo` 的，要三处一起写：`Names` 的 `todos: Some("待办")`（为待办新建的那篇叫什么），`Script::new(Some(script::TODOS))`，读权限用 `Grant::parse_with(…, tools::TODOS)`。少了脚本，agent 看不到日期，它写的 `📅` 也只是文字。
+- 编辑器装了 `@yumg/yuetimetable` 的，脚本里再加 `script::TIMETABLE`，和待办的用换行接起来：`Script::new(Some(&format!("{}\n{}", script::TODOS, script::TIMETABLE)))`。没有另外的工具和权限：课程表对 agent 是一段 ```` ```timetable ```` 的文字。少了脚本，它改过的课程表会变成代码块。
 - **贴纸默认没有**（`Names::stickers` 是 `false`），见[贴纸](#贴纸)。
 - 自己的工具用 `endpoint.tool(…)` 加。这时要换一个认识它们的 `gate`：把 `tools::endpoint` 返回的列表加上自己的，交给 `Permissions::new`。不在列表里的工具，谁也看不到。
 - 正式构建不要设 `panic = "abort"`：工具里出错崩溃时，这里只让那一次调用失败；设了它，整个后端都会停。
