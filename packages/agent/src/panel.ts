@@ -245,8 +245,17 @@ export class Conversation {
 	now(): { loaded: Loaded; context: ViewContext } | null {
 		const { loaded } = this;
 		if (!loaded || this.ended) return null;
+		return { loaded, context: this.contextOf(loaded) };
+	}
+
+	private contextOf(loaded: Loaded): ViewContext {
 		const { t, locale } = this.session.editor;
-		return { loaded, context: { t, locale, talk: this.talkOf(loaded) } };
+		return {
+			t,
+			locale,
+			talk: this.talkOf(loaded),
+			showMarks: () => this.session.toggleList(() => this.openPanel(false)),
+		};
 	}
 
 	/** What was said at marks before is there when one opens them. */
@@ -354,8 +363,7 @@ export class Conversation {
 			view = null;
 			element.replaceChildren();
 			if (over || !this.loaded) return;
-			const { t, locale } = this.session.editor;
-			const talk = this.talkOf(this.loaded);
+			const context = this.contextOf(this.loaded);
 			const { host } = this;
 			// Else one is asked for a key that is there already, for a moment.
 			if (host && !host.isRead()) {
@@ -364,7 +372,7 @@ export class Conversation {
 				});
 				return;
 			}
-			view = make_(this.loaded, { t, locale, talk });
+			view = make_(this.loaded, context);
 		};
 		this.drawn.add(again);
 		if (this.loaded) again();

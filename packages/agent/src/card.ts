@@ -184,6 +184,9 @@ function drawOpen(
 	const trash = iconButton(icons.trash, t("agent.remove"), () =>
 		session.removeOpen(),
 	);
+	const all = iconButton(icons.list, t("agent.marks.open"), () =>
+		session.toggleList(),
+	);
 	const collapse = collapseButton(session);
 	const quote = make("p", "ya-quote");
 	const some = make("p", "ya-some");
@@ -219,7 +222,7 @@ function drawOpen(
 			number,
 			range.element,
 			lost,
-			make("div", "ya-tools", trash, collapse),
+			make("div", "ya-tools", all, trash, collapse),
 		),
 		quote,
 		some,
@@ -235,6 +238,8 @@ function drawOpen(
 		range.element.hidden = gone;
 		lost.hidden = !gone;
 		trash.hidden = gone;
+		// Of only one, this is all there is.
+		all.hidden = session.list.marks.length < 2;
 		if (!gone) range.draw(foundPlaces(mark));
 		drawQuote(quote, mark);
 		// Beside it is what was said about it, and the words are right there.

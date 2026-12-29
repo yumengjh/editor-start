@@ -5,6 +5,8 @@ export interface ViewContext {
 	t: AgentEditor["t"];
 	locale: string;
 	talk: Talk;
+	/** The panel with all marks takes the place of this one. */
+	showMarks?(): void;
 }
 
 export type Page =

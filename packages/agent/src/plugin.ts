@@ -8,6 +8,7 @@ import {
 import { isLost } from "./follow";
 import { icons } from "./icons";
 import { storedMarks } from "./kept";
+import { MARKS, marksPanel } from "./list";
 import { messages } from "./locale";
 import { BUTTON, type ChatOptions, Conversation, NAME } from "./panel";
 import { Bottom, type Pointing, startPointing } from "./picking";
@@ -85,6 +86,8 @@ export class Session {
 	list: MarkList;
 	open: OpenCard | null = null;
 	pointing: Pointing | null = null;
+	/** Of the panel with all marks, while it is open. */
+	drawList?: () => void;
 	readonly bottom: Bottom;
 	private readonly cards = new Map<string, AnnotationCard>();
 	private readonly off = new AbortController();
@@ -167,6 +170,7 @@ export class Session {
 		this.show();
 		this.chat?.changed();
 		this.pointing?.draw();
+		this.drawList?.();
 		this.bottom.settle();
 		this.tell();
 	}
@@ -234,7 +238,8 @@ export class Session {
 
 	/* ------------------------------ one card ------------------------------ */
 
-	openMark(id: string, fresh?: { start: Place[] }) {
+	/** `writes`: to say something about it, so that a phone's keyboard comes. */
+	openMark(id: string, fresh?: { start: Place[] }, writes = false) {
 		if (this.open?.id === id) {
 			const { goOn, field } = this.open;
 			return goOn ? goOn.focus() : field?.focus({ preventScroll: true });
@@ -243,7 +248,7 @@ export class Session {
 		if (!mark) return;
 		this.setPointing(false);
 		const back = this.caretNow();
-		const focus = Boolean(fresh) || this.mayFocus();
+		const focus = Boolean(fresh) || writes || this.mayFocus();
 		this.keepWords();
 		this.leave();
 		this.open = {
@@ -391,21 +396,8 @@ export class Session {
 	 * text and round and round; `by` -1: the one before. False: there is none.
 	 */
 	step(by: 1 | -1): boolean {
-		const { editor, list, open } = this;
-		const order = new Map(editor.getBlocks().map(({ id }, i) => [id, i]));
-		const all = list.marks
-			.map((mark) => {
-				const part = mark.parts.find(({ lost }) => !lost) ?? mark.parts[0];
-				return {
-					mark,
-					block: part.block,
-					line: order.get(part.block) ?? order.size,
-					from: part.kind === "text" ? part.from : 0,
-				};
-			})
-			.sort(
-				(a, b) => a.line - b.line || a.from - b.from || a.mark.no - b.mark.no,
-			);
+		const { open } = this;
+		const { order, all } = this.placed();
 		if (!all.length) return false;
 		const now = all.findIndex(({ mark }) => mark.id === open?.id);
 		let next = now + by;
@@ -418,10 +410,70 @@ export class Session {
 			next = by > 0 ? after : (after < 0 ? all.length : after) - 1;
 			if (by > 0 && after < 0) next = 0;
 		}
-		const { mark, block } = all[(next + all.length) % all.length];
-		if (!this.inSight(block)) editor.scrollToBlock(block, "center");
-		this.openMark(mark.id);
+		this.visit(all[(next + all.length) % all.length].mark.id);
 		return true;
+	}
+
+	/** Each with its line, in the order of the text. */
+	private placed() {
+		const order = new Map(
+			this.editor.getBlocks().map(({ id }, i) => [id, i] as const),
+		);
+		const all = this.list.marks
+			.map((mark) => {
+				const part = firstPart(mark);
+				return {
+					mark,
+					line: order.get(part.block) ?? order.size,
+					from: part.kind === "text" ? part.from : 0,
+				};
+			})
+			.sort(
+				(a, b) => a.line - b.line || a.from - b.from || a.mark.no - b.mark.no,
+			);
+		return { order, all };
+	}
+
+	inOrder = (): Mark[] => this.placed().all.map(({ mark }) => mark);
+
+	/** Goes to where it is, and opens it. */
+	visit(id: string) {
+		const mark = this.list.get(id);
+		if (!mark) return;
+		const { block } = firstPart(mark);
+		if (!this.inSight(block)) this.editor.scrollToBlock(block, "center");
+		this.openMark(id);
+	}
+
+	/** All marks in a panel, or none. `back`: to what was there before. */
+	toggleList(back?: () => void) {
+		const { editor } = this;
+		if (editor.getSide() === MARKS) return editor.closeSide();
+		this.setPointing(false);
+		// On a phone it lies where the card is.
+		if (matchMedia("(pointer: coarse)").matches) this.close();
+		editor.openSide(marksPanel(this, back));
+	}
+
+	/** Whoever takes several off keeps the way back, as long as it is offered. */
+	takeOff(ids: readonly string[]) {
+		this.keepWords();
+		const { list } = this;
+		const kept = ids.flatMap((id) => {
+			const mark = list.get(id);
+			return mark ? [list.keep(mark)] : [];
+		});
+		if (this.open && ids.includes(this.open.id)) this.leave();
+		list.removeAll(ids);
+		this.changed();
+		return {
+			back: () => {
+				if (this.list !== list) return;
+				list.putBack(...kept);
+				this.changed();
+			},
+			forget: () => kept.forEach(list.forget),
+		};
 	}
 
 	private inSight(block: string) {
@@ -590,10 +642,8 @@ export class Session {
 		const all = ids.flatMap((id) => list.get(id) ?? []);
 		if (!all.length) return;
 		const kept = all.map((mark) => list.keep(mark));
-		for (const { id } of all) {
-			if (this.open?.id === id) this.leave();
-			list.remove(id);
-		}
+		if (this.open && ids.includes(this.open.id)) this.leave();
+		list.removeAll(ids);
 		this.changed();
 		this.offerBack("agent.aiRemoved", kept);
 	}
@@ -703,6 +753,10 @@ export class Session {
 	}
 }
 
+/** Where it is in the text; of one whose words are gone, where they were. */
+const firstPart = (mark: Mark) =>
+	mark.parts.find(({ lost }) => !lost) ?? mark.parts[0];
+
 /** Not in the source, nor in the preview: nothing is shown there. */
 const canMark = (editor: AgentEditor) =>
 	!editor.isReadOnly() && ["wysiwyg", "split"].includes(editor.getMode());
@@ -718,7 +772,14 @@ function putBack({ element, range }: Caret, atEnd: boolean) {
 	selection?.addRange(range);
 }
 
-type Context = "text" | "selection" | "list" | "table" | "code" | "block";
+type Context =
+	| "text"
+	| "selection"
+	| "list"
+	| "table"
+	| "code"
+	| "block"
+	| "rest";
 
 /**
  * Marks for Yueditor: a person points at places in the text and may say what
@@ -747,11 +808,11 @@ export function createAgent(options: AgentOptions = {}) {
 		onClick: press,
 	};
 	/** Within reach of the thumb: another place where other buttons come first. */
-	const keyboard = (key: string, after: string, ...contexts: Context[]) => ({
-		...button,
-		key,
-		in: { keyboard: { after, contexts } },
-	});
+	const keyboard = (
+		key: string,
+		place: { before: string } | { after: string },
+		...contexts: Context[]
+	) => ({ ...button, key, in: { keyboard: { ...place, contexts } } });
 
 	return {
 		name: NAME,
@@ -814,9 +875,15 @@ export function createAgent(options: AgentOptions = {}) {
 						key: "agentMark",
 						in: { toolbar: { after: "link" }, inline: true },
 					},
-					keyboard("agentMarkText", "redo", "text", "list", "table", "code"),
-					keyboard("agentMarkSelection", "highlight", "selection"),
-					keyboard("agentMarkBlocks", "moveDown", "block"),
+					// In sight on every phone, without sliding the toolbar.
+					keyboard(
+						"agentMarkText",
+						{ before: "undo" },
+						...(["text", "list", "table", "code"] as const),
+					),
+					keyboard("agentMarkSelection", { after: "highlight" }, "selection"),
+					keyboard("agentMarkBlocks", { after: "moveDown" }, "block"),
+					keyboard("agentMarkRest", { before: "todo" }, "rest"),
 					{
 						key: "agentMarkBlock",
 						title: "agent.markBlock",
@@ -842,6 +909,10 @@ export function createAgent(options: AgentOptions = {}) {
 			"Mod-Shift-m": {
 				label: "agent.mark",
 				run: (editor: AgentEditor) => press(editor),
+			},
+			"Mod-Alt-m": {
+				label: "agent.marks.open",
+				run: (editor: AgentEditor) => sessionOf(editor)?.toggleList(),
 			},
 			"Mod-Alt-ArrowDown": { label: "agent.keys.next", run: step(1) },
 			"Mod-Alt-ArrowUp": { label: "agent.keys.previous", run: step(-1) },
@@ -912,6 +983,8 @@ export function createAgent(options: AgentOptions = {}) {
 			sessionOf(editor)?.remove(id),
 		/** The same as pressing the button "Mark": for a button of your own. */
 		mark: press,
+		/** Opens the panel with all marks, or closes it: for a button of your own. */
+		toggleMarks: (editor: AgentEditor) => sessionOf(editor)?.toggleList(),
 		/** Opens the conversation, or closes it: for a button of your own. */
 		toggleChat: talk,
 		isChatOpen: (editor: AgentEditor) => editor.getSide() === NAME,

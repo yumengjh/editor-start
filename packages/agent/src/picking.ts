@@ -275,6 +275,18 @@ export function startPointing(session: Session, again?: string): Pointing {
 		leave,
 	);
 	const mine = () => list.marks.filter(({ id }) => ours.has(id));
+	/** The one that was touched last: what should happen there. */
+	const say = pressable(make("button", "ya-bar-button", t("agent.say")), () => {
+		const marked = mine().map(({ id }) => id);
+		const id =
+			[...steps].reverse().find((step) => marked.includes(step.id))?.id ??
+			marked.at(-1);
+		leave();
+		if (id) session.openMark(id, undefined, true);
+	});
+	const others = iconButton(icons.list, t("agent.marks.open"), () =>
+		session.toggleList(),
+	);
 	const handle = pressable(make("button", "ya-bar-button"), () => {
 		const ids = mine().map(({ id }) => id);
 		leave();
@@ -285,6 +297,7 @@ export function startPointing(session: Session, again?: string): Pointing {
 		"ya-bar",
 		...(again ? [] : [back]),
 		text,
+		...(again ? [] : [others, say]),
 		...(again || !session.chat ? [] : [handle]),
 		done,
 	);
@@ -295,6 +308,8 @@ export function startPointing(session: Session, again?: string): Pointing {
 		const count = mine().length;
 		setText(handle, t("agent.handle", { count }));
 		handle.hidden = !count;
+		say.hidden = !count;
+		others.hidden = count > 0 || !list.marks.length;
 		setText(
 			text,
 			again
@@ -303,6 +318,7 @@ export function startPointing(session: Session, again?: string): Pointing {
 					? t("agent.count", { count })
 					: t("agent.pickHint"),
 		);
+		text.toggleAttribute("data-count", !again && count > 0);
 		setOff(back, !steps.length);
 	};
 	draw();

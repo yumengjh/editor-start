@@ -45,6 +45,17 @@ test.describe("a conversation", () => {
 		await expect(card(page)).toContainText("2 段等你看");
 	});
 
+	test("gives way to the list of all marks, and comes back", async ({ page }) => {
+		await open(page);
+		await page.locator('[data-item="agentMark"]:visible').first().click();
+		await block(page, 1).locator("[data-rich]").click();
+		await page.locator(".ya-bar").getByRole("button", { name: "完成" }).click();
+		await side(page).getByRole("button", { name: "全部标记" }).click();
+		await expect(side(page).getByRole("listitem")).toHaveCount(1);
+		await side(page).getByRole("button", { name: "返回" }).click();
+		await expect(field(page)).toBeVisible();
+	});
+
 	test("does not cover the tools, nor what the page has at the top", async ({
 		page,
 	}) => {

@@ -1349,7 +1349,7 @@
 	font-size: 0.8125rem;
 	white-space: nowrap;
 }
-.ya-levels button[aria-checked="true"] {
+.ya-levels button:is([aria-checked="true"], [aria-pressed="true"]) {
 	background: var(--ui-raised, var(--fo-bg));
 	box-shadow: var(--ui-raised-shadow, 0 1px 3px var(--fo-active));
 }
@@ -1416,6 +1416,52 @@
 .ya-past > .ya-tool {
 	flex: none;
 	color: var(--fo-text-2);
+}
+/* All marks of a document: the number, what was said, and the words. */
+.ya-kinds {
+	margin: 0 0 8px;
+}
+.ya-marks .ya-row {
+	align-items: flex-start;
+	gap: 10px;
+	padding-block: 9px;
+}
+.ya-marks .ya-no {
+	margin-top: 2px;
+}
+.ya-mark-words {
+	flex: 1;
+	display: grid;
+	gap: 2px;
+	min-width: 0;
+}
+.ya-mark-words > * {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.ya-mark-words > :not(:first-child) {
+	color: var(--fo-text-2);
+	font-size: 0.8125rem;
+}
+.ya-all-top {
+	margin: 0;
+}
+@media (pointer: coarse) {
+	.ya-past > .ya-tool {
+		width: 40px;
+		height: 40px;
+		border-radius: 20px;
+	}
+}
+.ya-gone {
+	min-height: 48px;
+	color: var(--fo-text-2);
+	animation: ya-fade 0.2s ease-out;
+}
+.ya-clear {
+	min-height: 40px;
+	margin: 8px 0 0 -6px;
 }
 @media (hover: hover) {
 	.ya-past > .ya-tool {

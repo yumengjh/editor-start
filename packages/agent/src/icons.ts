@@ -6,6 +6,10 @@ export const icons = {
 	mark: icon(
 		'<circle cx="12" cy="9.3" r="5.5"/><path d="m11 7.9 1.4-1v4.9M4.5 19.3h2.8M10.6 19.3h2.8M16.7 19.3h2.8"/>',
 	),
+	/** All marks, one below the other. */
+	list: icon(
+		'<circle cx="6" cy="7" r="1.6"/><circle cx="6" cy="12" r="1.6"/><circle cx="6" cy="17" r="1.6"/><path d="M11 7h8.5M11 12h8.5M11 17h8.5"/>',
+	),
 	less: icon('<path d="M6.5 12h11"/>'),
 	more: icon('<path d="M12 6.5v11M6.5 12h11"/>'),
 	trash: icon(

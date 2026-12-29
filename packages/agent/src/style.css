@@ -344,13 +344,15 @@
 
 /* ----------------------------- at the bottom ---------------------------- */
 
-/* Above the bars that are there (--ya-lift), the keyboard's toolbar, and what
-   the system covers. One takes the place of the other. */
+/* Above the bars that are there (--ya-lift), the keyboard's toolbar or the one
+   that stays without it, and what the system covers. One takes the place of the other. */
 .ya-bottom {
 	position: absolute;
 	bottom: max(
 		var(--ya-lift, 0px),
 		var(--fo-dock, 0px) +
+		10px,
+		var(--fo-rest, 0px) +
 		10px,
 		var(--ui-safe-bottom, env(safe-area-inset-bottom, 0px)) +
 		14px
@@ -423,6 +425,17 @@
 	width: auto;
 	min-height: 1.3em;
 	padding-inline-start: 0.9rem;
+}
+/* No room beside the buttons, and one of those has the number as well. */
+@media (max-width: 379px) {
+	.ya-bar-text[data-count]:not(:last-child) {
+		position: absolute;
+		width: 1px;
+		padding: 0;
+		overflow: hidden;
+		white-space: nowrap;
+		opacity: 0;
+	}
 }
 .ya-bar-button {
 	flex: none;

@@ -34,7 +34,18 @@ export function drawChatHeader(element: HTMLElement, context: ViewContext) {
 	const settings = iconButton(icons.settings, t("agent.settings.title"), () =>
 		view.go({ at: view.page.at === "settings" ? "chat" : "settings" }),
 	);
-	const root = make("div", "ya-top", button, history, settings, fresh);
+	const { showMarks } = context;
+	const root = make(
+		"div",
+		"ya-top",
+		button,
+		...(showMarks
+			? [iconButton(icons.list, t("agent.marks.open"), showMarks)]
+			: []),
+		history,
+		settings,
+		fresh,
+	);
 	element.append(root);
 
 	let menu: HTMLElement | null = null;

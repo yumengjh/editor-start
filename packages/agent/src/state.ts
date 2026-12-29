@@ -113,11 +113,19 @@ export class MarkList {
 	}
 
 	remove(id: string) {
-		if (!this.get(id)) return;
-		this.marks = this.marks.filter((mark) => mark.id !== id);
-		this.unsaved.delete(id);
-		this.gone.add(id);
-		this.unremoved.add(id);
+		this.removeAll([id]);
+	}
+
+	/** Together, to be stored as one. */
+	removeAll(ids: readonly string[]) {
+		const all = new Set(ids.filter(this.get));
+		if (!all.size) return;
+		this.marks = this.marks.filter((mark) => !all.has(mark.id));
+		for (const id of all) {
+			this.unsaved.delete(id);
+			this.gone.add(id);
+			this.unremoved.add(id);
+		}
 		this.save();
 	}
 
@@ -135,19 +143,26 @@ export class MarkList {
 		return kept;
 	}
 	forget = (kept: Kept) => void this.kept.delete(kept);
-	putBack(kept: Kept) {
-		this.forget(kept);
-		this.last = Math.max(this.last, kept.mark.no);
-		this.put(kept.mark);
+	putBack(...all: Kept[]) {
+		for (const kept of all) {
+			this.forget(kept);
+			this.last = Math.max(this.last, kept.mark.no);
+			this.set(kept.mark);
+		}
+		this.save();
 	}
 
 	private put(mark: Mark) {
+		this.set(mark);
+		this.save();
+	}
+
+	private set(mark: Mark) {
 		this.gone.delete(mark.id);
 		this.unremoved.delete(mark.id);
 		if (this.get(mark.id)) this.replace(mark);
 		else this.marks = [...this.marks, mark].sort(byNumber);
 		this.unsaved.set(mark.id, "changed");
-		this.save();
 	}
 
 	private replace(mark: Mark) {
