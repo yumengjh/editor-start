@@ -610,3 +610,83 @@ test("⌘⌥ and a digit is a heading, also where ⌥ writes another character",
 	);
 	expect(await markdown(page)).toBe("### one\n");
 });
+
+test.describe("behind inline code", () => {
+	/** Where the caret is drawn, against the end of the code. */
+	const beyond = (page: Page) =>
+		page.evaluate(() => {
+			const range = getSelection()?.getRangeAt(0);
+			const code = document.querySelector(".fo-blocks code");
+			if (!range || !code) throw new Error("no caret, or no code");
+			return range.getBoundingClientRect().left - code.getBoundingClientRect().right;
+		});
+
+	test("the caret is outside at once, and so is what is typed", async ({
+		page,
+	}) => {
+		await open(page, "x\n");
+		await rich(page).click();
+		await page.keyboard.press(`${MOD}+a`);
+		await page.keyboard.type("run `a b`");
+		await expect(rich(page).locator("code")).toHaveText("a b");
+		expect(await beyond(page)).toBeGreaterThan(-1);
+		// Nothing of that is in the document.
+		expect(await markdown(page)).toBe("run `a b`\n");
+		await page.keyboard.type(" now");
+		expect(await markdown(page)).toBe("run `a b` now\n");
+		await expect(rich(page).locator("[data-fo-edge]")).toHaveCount(0);
+		expect(await rich(page).evaluate((el) => el.textContent)).toBe("run a b now");
+	});
+
+	test("also in the middle of a line, and after a deleted letter", async ({
+		page,
+	}) => {
+		await open(page, "ab cd\n");
+		await rich(page).click();
+		await page.keyboard.press("Home");
+		for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowRight");
+		await page.keyboard.type("`x👍🏽`");
+		expect(await beyond(page)).toBeGreaterThan(-1);
+		await page.keyboard.press("Backspace");
+		expect(await markdown(page)).toBe("ab `x`cd\n");
+		await page.keyboard.type("y ");
+		expect(await markdown(page)).toBe("ab `x`y cd\n");
+	});
+
+	test("every other way on goes by the text", async ({ page }) => {
+		await open(page, "x\n\nlast\n");
+		const begin = async () => {
+			await rich(page).click();
+			await page.keyboard.press("End");
+			await page.keyboard.press("Shift+Home");
+			await page.keyboard.type("a `bc`");
+			expect(await beyond(page)).toBeGreaterThan(-1);
+		};
+		await begin();
+		await page.keyboard.press("ArrowLeft");
+		await page.keyboard.type("-");
+		expect(await markdown(page)).toBe("a `b-c`\n\nlast\n");
+		await begin();
+		await rich(page, 1).click();
+		await expect(rich(page).locator("[data-fo-edge]")).toHaveCount(0);
+		expect(await markdown(page)).toBe("a `bc`\n\nlast\n");
+		await begin();
+		await page.keyboard.press("Enter");
+		await page.keyboard.type("next");
+		expect(await markdown(page)).toBe("a `bc`\n\nnext\n\nlast\n");
+		await page.keyboard.press(`${MOD}+z`);
+		expect(await markdown(page)).not.toContain("\u200b");
+	});
+
+	test("what is composed there is no code", async ({ page, browserName }) => {
+		test.skip(browserName !== "chromium", "only its protocol composes");
+		await open(page, "x\n");
+		await rich(page).click();
+		await page.keyboard.press(`${MOD}+a`);
+		await page.keyboard.type("`x`");
+		const client = await page.context().newCDPSession(page);
+		await client.send("Input.imeSetComposition", { text: "ni", selectionStart: 2, selectionEnd: 2 });
+		await client.send("Input.insertText", { text: "你好" });
+		await expect.poll(() => markdown(page)).toBe("`x`你好\n");
+	});
+});

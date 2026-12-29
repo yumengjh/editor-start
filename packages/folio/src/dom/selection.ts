@@ -8,6 +8,19 @@ export interface Offsets {
 	end: number;
 }
 
+/** Behind inline code: see `stepOut`. */
+const EDGE = "data-fo-edge";
+const NOTHING = "\u200b";
+
+/** The text of it, that begins with a character that is not in the document. */
+function edgeOf(root: Element): Text | null {
+	const text = root.querySelector(`[${EDGE}]`)?.firstChild;
+	return text instanceof Text && text.data.startsWith(NOTHING) ? text : null;
+}
+/** How many characters of a text node are none of the document's. */
+const extraIn = ({ data, parentElement }: Text) =>
+	parentElement?.hasAttribute(EDGE) && data.startsWith(NOTHING) ? 1 : 0;
+
 function offsetOf(root: HTMLElement, node: Node, offset: number): number {
 	const range = document.createRange();
 	range.selectNodeContents(root);
@@ -16,7 +29,9 @@ function offsetOf(root: HTMLElement, node: Node, offset: number): number {
 	} catch {
 		return 0;
 	}
-	return range.toString().length;
+	const { length } = range.toString();
+	const edge = edgeOf(root);
+	return edge && range.comparePoint(edge, 1) <= 0 ? length - 1 : length;
 }
 
 export function getOffsets(root: HTMLElement): Offsets | null {
@@ -43,8 +58,9 @@ function pointAt(root: HTMLElement, target: number): [Node, number] {
 	let last: Text | null = null;
 	while (walker.nextNode()) {
 		const node = walker.currentNode as Text;
-		const len = node.data.length;
-		if (target <= pos + len) return [node, target - pos];
+		const extra = extraIn(node);
+		const len = node.data.length - extra;
+		if (target <= pos + len) return [node, target - pos + extra];
 		pos += len;
 		last = node;
 	}
@@ -102,6 +118,37 @@ export function setOffsets(root: HTMLElement, start: number, end = start) {
 	const range = rangeForOffsets(root, start, end);
 	sel.removeAllRanges();
 	sel.addRange(range);
+}
+
+/**
+ * The caret is at the end of inline code, and what is typed next is no code.
+ * Browsers draw it inside all the same, and put it back there: to be seen
+ * behind the code it needs a place of its own. That goes with whatever happens
+ * next, and what is typed in it is read as text behind the code.
+ */
+export function stepOut(root: HTMLElement) {
+	const sel = root.ownerDocument.getSelection();
+	let node = sel?.anchorNode;
+	if (!sel?.isCollapsed || !node || node === root || !root.contains(node))
+		return;
+	while (node.parentNode !== root && node.parentNode) node = node.parentNode;
+	const edge = root.ownerDocument.createElement("span");
+	edge.setAttribute(EDGE, "");
+	const text = root.ownerDocument.createTextNode(NOTHING);
+	edge.append(text);
+	(node as ChildNode).after(edge);
+	sel.collapse(text, 1);
+}
+
+export const isOutside = (root: HTMLElement) => edgeOf(root) !== null;
+
+/** Takes that place away. The caret stays where it is in the text. */
+export function stepBack(root: HTMLElement, focused = true) {
+	const edge = edgeOf(root);
+	if (!edge) return;
+	const at = focused ? getOffsets(root) : null;
+	edge.parentElement?.remove();
+	if (at) setOffsets(root, at.start, at.end);
 }
 
 /** Client rect of the caret (or the selection), with a fallback for empty lines. */

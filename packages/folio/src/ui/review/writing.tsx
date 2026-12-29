@@ -111,7 +111,7 @@ function markText(
 	mark: Draw,
 ) {
 	// While an input method is at it, the text is ahead of the document.
-	const written = text.textContent ?? "";
+	const written = (text.textContent ?? "").replace("\u200b", "");
 	const ahead = written !== textOf(after);
 	let at = 0;
 	for (const { kind, text: part } of edits(

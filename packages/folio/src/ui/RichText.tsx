@@ -17,9 +17,12 @@ import {
 import { scrollRoom } from "../dom/scrollRoom";
 import {
 	getOffsets,
+	isOutside,
 	type Offsets,
 	placeCaretAtX,
 	setOffsets,
+	stepBack,
+	stepOut,
 } from "../dom/selection";
 import {
 	deleteRange,
@@ -164,6 +167,24 @@ const INLINE_SHORTCUTS: Array<{
 /** Characters that open the block menu or complete a Markdown shortcut. */
 const TRIGGERS = "/ -*_~`";
 
+/** Keys that take the caret elsewhere, or end the line. */
+const LEAVES = /^(Arrow|Home|End|Page|Enter|Tab|Escape)/;
+
+/** How many units the letter before `offset` has: an emoji can have several. */
+function lastLetter(runs: Run[], offset: number): number {
+	const text = textOf(runs).slice(Math.max(0, offset - 32), offset);
+	const letters =
+		typeof Intl.Segmenter === "function"
+			? Array.from(
+					new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(
+						text,
+					),
+					({ segment }) => segment,
+				)
+			: Array.from(text);
+	return letters[letters.length - 1]?.length ?? 1;
+}
+
 /** Marks implied by the DOM ancestors of the caret's text node. */
 function domMarksAt(root: HTMLElement): Marks | null {
 	const sel = window.getSelection();
@@ -276,6 +297,7 @@ function RichTextImpl(props: RichTextProps) {
 					render(next);
 					setOffsets(el, start + inner.length);
 					pendingMarks.current = {};
+					if (mark === "code") stepOut(el);
 					emit(next, { caret: start + inner.length, inputType, data });
 					return;
 				}
@@ -634,6 +656,27 @@ function RichTextImpl(props: RichTextProps) {
 			}
 			if (!composing.current) flushComposition();
 			const runs = lastRuns.current ?? [];
+			if (
+				!composing.current &&
+				e.inputType.startsWith("delete") &&
+				isOutside(el)
+			) {
+				stepBack(el);
+				const sel = getOffsets(el);
+				if (
+					e.cancelable &&
+					e.inputType === "deleteContentBackward" &&
+					sel?.start === sel?.end &&
+					sel?.start
+				) {
+					// It would take away the place, and nothing of the text.
+					e.preventDefault();
+					pendingMarks.current = null;
+					const from = sel.start - lastLetter(runs, sel.start);
+					api().apply(deleteRange(runs, from, sel.start), from);
+					return;
+				}
+			}
 			if (breaks && e.data === "\n" && propsRef.current.onEnter) {
 				e.preventDefault();
 				propsRef.current.onEnter(api());
@@ -779,6 +822,12 @@ function RichTextImpl(props: RichTextProps) {
 		el.addEventListener("compositionstart", onCompositionStart);
 		el.addEventListener("compositionend", onCompositionEnd);
 		el.addEventListener("pointerdown", flushComposition);
+		const onPress = () => {
+			if (composing.current || !isOutside(el)) return;
+			stepBack(el);
+			pendingMarks.current = null;
+		};
+		el.addEventListener("pointerdown", onPress);
 		return () => {
 			window.clearTimeout(timer);
 			el.removeEventListener("input", onDomInput);
@@ -786,6 +835,7 @@ function RichTextImpl(props: RichTextProps) {
 			el.removeEventListener("compositionstart", onCompositionStart);
 			el.removeEventListener("compositionend", onCompositionEnd);
 			el.removeEventListener("pointerdown", flushComposition);
+			el.removeEventListener("pointerdown", onPress);
 			richControllers.delete(el);
 		};
 	}, [
@@ -840,6 +890,11 @@ function RichTextImpl(props: RichTextProps) {
 		if (e.key === "Enter" && e.keyCode === 229) return;
 		const mod = e.metaKey || e.ctrlKey;
 		const key = e.key.toLowerCase();
+		// Behind the code only as long as one goes on writing there.
+		if (ref.current && (mod || LEAVES.test(e.key)) && isOutside(ref.current)) {
+			stepBack(ref.current);
+			if (e.key.startsWith("Arrow")) pendingMarks.current = null;
+		}
 		if (mod && !e.altKey) {
 			const mark = markOfKey(e);
 			if (mark) {
@@ -902,8 +957,9 @@ function RichTextImpl(props: RichTextProps) {
 			onKeyDown={onKeyDown}
 			onPaste={onPaste}
 			onFocus={props.onFocus}
-			onBlur={() => {
+			onBlur={(e) => {
 				pendingMarks.current = null;
+				if (!composing.current) stepBack(e.currentTarget, false);
 				props.onBlur?.();
 			}}
 		/>

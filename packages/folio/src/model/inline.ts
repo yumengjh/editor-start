@@ -387,7 +387,10 @@ export function domToRuns(root: Node): Run[] {
 	const out: Run[] = [];
 	const walk = (node: Node, marks: Marks) => {
 		if (node.nodeType === Node.TEXT_NODE) {
-			const text = node.nodeValue ?? "";
+			let text = node.nodeValue ?? "";
+			// Where the caret is behind inline code: dom/selection.ts, `stepOut`.
+			if (node.parentElement?.hasAttribute("data-fo-edge"))
+				text = text.replace(/^\u200b/, "");
 			if (text) out.push({ text: text.replace(/ /g, " "), marks });
 			return;
 		}
