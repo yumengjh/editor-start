@@ -263,6 +263,7 @@ export const FolioEditor = defineComponent({
 | --- | --- | --- |
 | `defaultValue` / `value` | 初始 Markdown / 受控 Markdown（变化时会更新文档，保留撤销历史；受控时每次修改都要生成整篇 Markdown，超大文档建议用 `defaultValue`） | — |
 | `defaultBlocks` | 用块数组作为初始文档 | — |
+| `provides` | 替别的插件做的事 | 见[插件之间互相帮忙](#插件之间互相帮忙) |
 | `onChange(change, editor)` | 每次修改文档后回调。`change` 为 `{ revision, origin, blockIds? }`，不带 Markdown（见下文“文档变化”） | — |
 | `onReady(editor)` | 挂载完成 | — |
 | `mode` / `defaultMode` / `onModeChange` | 视图模式：`wysiwyg` `split` `source` `preview` | `wysiwyg` |
@@ -1231,6 +1232,7 @@ React 中通过 `ref` 获取，原生用法由 `createEditor` 返回（另有 `u
 | `getMarkdown()` / `setMarkdown(md, { history? })` | 读写 Markdown。`getMarkdown()` 按需拼接全文，复用未改动且列表上下文相同的块文本。生成结果缓存到下次修改。`history: false` 同时清空撤销栈 |
 | `getBlocks()` / `setBlocks(blocks)` | 读写块数组 |
 | `storage`、`storageKey` | 插件存东西的地方，和这是哪一篇，见[存储](#存储) |
+| `use(name)` | 找会做某件事的插件，见[插件之间互相帮忙](#插件之间互相帮忙) |
 | `getHTML()` / `getTitle()` | 导出 HTML / 文档标题（第一个标题或第一行） |
 | `isUploading()` | 是否还有图片或附件没存完；发布前检查 |
 | `getMode()` / `setMode()`（换过去还在原来的地方）、`getTheme()` / `setTheme()`、`getSettings()` / `setSettings()` | 视图状态 |
@@ -1804,6 +1806,24 @@ createEditor("#editor", { plugins: [review] });
 页面上没有编辑器、只是转换或渲染文档时（服务端、只读页面），用 `installPlugin(plugin)` 登记它的块类型，从 `@yumg/yueditor/core` 引入，不依赖 DOM。
 
 一个插件对象可以给几个编辑器用。要给每个编辑器各存一份状态时，用 `WeakMap`，键用 `editor.store`：`createEditor` 返回给宿主的对象和插件收到的 `editor` 不是同一个，`store` 是同一个。
+
+### 插件之间互相帮忙
+
+插件不要引用另一个插件，也不要判断它装没装。想请别人做一件事，按**这件事的名字**找：
+
+```ts
+// 会这件事的插件
+{ name: "my-agent", provides: { assistant: (editor) => ({ ask({ text, prompt }) { … } }) } }
+
+// 要用的插件：画按钮、点按钮的时候去找
+editor.use("assistant")?.ask({ text: "整理一下", prompt: "…" });
+```
+
+| 名字 | 做什么 | 谁会 |
+| --- | --- | --- |
+| `assistant` | `ask({ text, prompt? })`：交给助手一件事。`text` 给用户看，`prompt` 给模型 | [`@yumg/yueagent`](../agent/README.md) |
+
+`provides` 里的函数每次用都会调用，返回 `undefined` 表示这个编辑器里不会；几个插件都会时用写在前面的。没有人会，`use()` 返回 `undefined`，这时不要画那个按钮。类型在 `Services` 里。为什么这样分见[设计](../../docs/design/2026-12-24-plugins.md#插件之间怎么联动)。
 
 ### 存储
 

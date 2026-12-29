@@ -631,6 +631,12 @@ function EditorRoot({
 			review,
 			storage: records,
 			storageKey: props.storageKey,
+			use(name) {
+				for (const { provides } of propsRef.current.plugins ?? []) {
+					const service = provides?.[name]?.(handle);
+					if (service) return service;
+				}
+			},
 			get t() {
 				return tRef.current;
 			},

@@ -16,6 +16,7 @@ import type {
 	IconSource,
 	KeyboardToolbarContext,
 } from "./options";
+import type { Services } from "./services";
 import type { RecordPart } from "./storage/parts";
 import type { EditorChange } from "./store/store";
 
@@ -447,6 +448,14 @@ export interface FolioPlugin {
 	 * not list is offered as the rest of its data. See `createTransfer`.
 	 */
 	data?: RecordPart[];
+	/**
+	 * What it does for other plugins, found there with `editor.use(name)`. Called
+	 * whenever one asks; undefined: not in this editor. The first of `plugins`
+	 * that does it is taken.
+	 */
+	provides?: {
+		[Name in keyof Services]?: (editor: FolioAPI) => Services[Name] | undefined;
+	};
 	/** After every change of the document. */
 	onChange?(change: EditorChange, editor: FolioAPI): void;
 	/** Once for each editor, before it is first seen. Return how to clean up. */

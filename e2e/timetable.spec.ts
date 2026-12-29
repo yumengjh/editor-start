@@ -692,6 +692,19 @@ test.describe("handed to an assistant", () => {
 		expect(asked.prompt).toContain(id);
 	});
 
+	test("without words of the host it goes to whichever plugin is an assistant", async ({ page }) => {
+		// After the timetable, and one that is none in this editor goes before it.
+		const helpers =
+			"{ plugins: [timetablePlugin({ now }), { name: 'off', provides: { assistant: () => undefined } }, { name: 'helper', provides: { assistant: (editor) => ({ ask: (what) => { window.asked = { ...what, same: editor.store === window.a.store }; } }) } }] }";
+		await open(page, { note: NOTE, options: helpers });
+		await page.getByRole("button", { name: "让 AI 整理" }).click();
+		await page.locator(".tt-card textarea").fill("周五下午没有课了");
+		await page.getByRole("button", { name: "交给助手" }).click();
+		const asked = await run(page, (w) => w.asked);
+		expect(asked).toMatchObject({ text: "周五下午没有课了", same: true });
+		expect(asked.prompt).toContain(asked.text);
+	});
+
 	test("an empty one has a button for it, and without an assistant there is none", async ({ page }) => {
 		await open(page, { note: "```timetable\nweeks: 18\n```", options });
 		await expect(page.locator(".tt-begin button")).toHaveText(["加第一节课", "从教务系统导入", "让 AI 整理"]);

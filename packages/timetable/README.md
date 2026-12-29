@@ -29,7 +29,7 @@ createEditor("#editor", { plugins: [timetable] });
 | 选项 | 说明 | 默认 |
 | --- | --- | --- |
 | `onOpen(close)` `onClose()` | 卡片盖住页面时、收起时。Android 的返回键到不了网页，宿主在这里接住，按返回时调用 `close` | |
-| `onAsk({ editor, block, text, prompt })` | 有它才有「让 AI 整理」。`text` 是用户贴的、说的，`prompt` 是给模型的完整的话，`block` 是哪一张 | |
+| `onAsk({ editor, block, text, prompt })` | 「让 AI 整理」交给你自己的助手。`text` 是用户贴的、说的，`prompt` 是给模型的完整的话，`block` 是哪一张 | 交给编辑器里会这件事的插件；没有就没有这个按钮 |
 | `now()` | 现在几点，测试用 | `new Date()` |
 
 ### 让 AI 整理
@@ -37,14 +37,12 @@ createEditor("#editor", { plugins: [timetable] });
 配上 [`@yumg/yueagent`](../agent/README.md)：
 
 ```ts
-const timetable = timetablePlugin({
-	onAsk: ({ editor, text, prompt }) => agent.ask(editor, { text, prompt }),
-});
+createEditor("#editor", { plugins: [timetablePlugin(), createAgent()] });
 ```
 
 “⋯”旁边和空的课程表上多一个按钮。把课表贴进去，什么格式都行，或者说一句要怎么改；助手整理好，先画在表上，接受了才写进去。装了这个插件，助手就有 `read_timetable`、`set_timetable`、`update_timetable`，不用别的设置；[MCP](../mcp-rs/README.md#课程表) 也有。时间撞了、节次或周数超出的，程序会退回去让它改。
 
-三个工具由插件自己声明（`timetableTools`，也在 `timetableSchema.tools` 里）：名字、说明、参数（JSON Schema）和做法。`@yumg/yueagent` 和 MCP 都不认识课程表，只是把编辑器里各种块声明的工具接上；接自己的 AI 也用这一份，见[让 AI 按自己的规则读和改](../folio/README.md)。
+三个工具由插件自己声明（`timetableTools`，也在 `timetableSchema.tools` 里）：名字、说明、参数（JSON Schema）和做法。`@yumg/yueagent` 和 MCP 都不认识课程表，只是把编辑器里各种块声明的工具接上；接自己的 AI 也用这一份，见[给 AI 的工具](../folio/README.md)。
 
 ### 不用编辑器
 

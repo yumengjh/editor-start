@@ -56,6 +56,7 @@ import { sampleMarkdown } from "./sample";
 defineBlock<BoardBlockProps>(boardBlock({ label: "blocks.board" }));
 
 // Dates, stars and steps for to-dos: a plugin, for this editor only.
+const TIMETABLE = timetablePlugin();
 const TODO = todoPlugin();
 const CLIPBOARD = clipboardPlugin();
 // A caret that writes, until the editor is there; begun by the script below.
@@ -229,12 +230,8 @@ export function EditorPage() {
 	const [full] = useState(readHeader);
 	const [plugins] = useState(() => [
 		TODO,
-		// "/" → timetable: a plugin with a block of its own.
-		timetablePlugin({
-			onAsk: agent
-				? ({ editor, text, prompt }) => agent.ask(editor, { text, prompt })
-				: undefined,
-		}),
+		// "/" → timetable: a plugin with a block of its own. It finds the assistant itself.
+		TIMETABLE,
 		CLIPBOARD,
 		LOADING,
 		...(agent ? [agent] : []),

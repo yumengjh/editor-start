@@ -169,7 +169,7 @@ agent.isChatOpen(editor);
 agent.ask(editor, { text: "整理这张课表", prompt: "…" });
 ```
 
-`ask` 在还没有接模型时，先请用户接一个，接好了接着发。课程表的「让 AI 整理」就是用它。编辑器装了 [`@yumg/yuetimetable`](../timetable/README.md)，助手就能读和填课程表：块自己声明的工具（[`schema.tools`](../folio/README.md)）都会接上，这里不用再写。
+`ask` 在还没有接模型时，先请用户接一个，接好了接着发。别的插件不用认识它，用 `editor.use("assistant")?.ask({ text, prompt })` 就行（[插件之间互相帮忙](../folio/README.md#插件之间互相帮忙)），课程表的「让 AI 整理」就是这样；`chat: false` 时没有。编辑器装了 [`@yumg/yuetimetable`](../timetable/README.md)，助手就能读和填课程表：块自己声明的工具（[`schema.tools`](../folio/README.md)）都会接上，这里不用再写。
 
 打开：右上角的按钮，或 `⌘J`（`Ctrl+J`，光标在编辑器或对话里时）。手机上也在同一个地方，不用自己放；顶栏的按钮多得放不下时，它留在最右边，别的在它左边滑；页面右上角有自己的按钮时，给它留出位置（`--ui-tools-right`）。想放在别处才用 `buttons: false` 和 `toggleChat`。停靠、浮起、手机上从底部升起和调大小见[侧面板](../folio/README.md#一直开着的侧面板)。
 

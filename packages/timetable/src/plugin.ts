@@ -6,13 +6,22 @@ import { type Timetable, toTimetable } from "./model";
 import { TYPE, timetableSchema } from "./schema";
 import { createTimetable, type TimetableOptions } from "./view";
 
+/** Whichever plugin of the editor is one. */
+interface Assistant {
+	ask(what: { text: string; prompt?: string }): void;
+}
+
 /** The parts of the editor that are used here; neither depends on the other. */
 export interface TimetableBlockContext {
 	block: { id: string; props: Record<string, unknown> };
 	/** What it was, where a change of it is proposed. */
 	was?: { props: Record<string, unknown> };
 	readOnly: boolean;
-	editor: { readonly locale: string; t: Translate };
+	editor: {
+		readonly locale: string;
+		t: Translate;
+		use?(name: "assistant"): Assistant | undefined;
+	};
 	update(props: Record<string, unknown>): void;
 }
 
@@ -31,8 +40,9 @@ export type TimetablePluginOptions = Pick<
 	"now" | "onOpen" | "onClose"
 > & {
 	/**
-	 * Gives it to an assistant, such as `agent.ask(editor, { text, prompt })` of
-	 * `@yumg/yueagent`. With this each timetable has a button for it.
+	 * Gives it to an assistant of your own. Without this it goes to the plugin
+	 * that is one, such as `@yumg/yueagent`; where there is none, a timetable has
+	 * no button for it.
 	 */
 	// biome-ignore lint/suspicious/noExplicitAny: the editor as the host knows it
 	onAsk?(ask: TimetableAsk<any>): void;
@@ -71,11 +81,22 @@ export function timetablePlugin(options: TimetablePluginOptions = {}) {
 	function draw(el: HTMLElement, first: TimetableBlockContext) {
 		let ctx = first;
 		let table = toTimetable(ctx.block.props);
+		const ask = () => {
+			const { editor, block } = ctx;
+			const assistant = onAsk ? undefined : editor.use?.("assistant");
+			if (!onAsk && !assistant) return;
+			return (text: string) => {
+				const prompt = askFor(text, block.id);
+				if (onAsk) onAsk({ editor, block: block.id, text, prompt });
+				else assistant?.ask({ text, prompt });
+			};
+		};
 		const given = () => ({
 			table,
 			was: ctx.was && toTimetable(ctx.was.props),
 			readOnly: ctx.readOnly,
 			locale: ctx.editor.locale,
+			onAsk: ask(),
 		});
 		const view = createTimetable(el, {
 			...more,
@@ -85,13 +106,6 @@ export function timetablePlugin(options: TimetablePluginOptions = {}) {
 				table = next;
 				ctx.update(propsOf(next));
 			},
-			onAsk:
-				onAsk &&
-				((text) => {
-					const { editor, block } = ctx;
-					const prompt = askFor(text, block.id);
-					onAsk({ editor, block: block.id, text, prompt });
-				}),
 		});
 		return {
 			update(next: TimetableBlockContext) {

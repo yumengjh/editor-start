@@ -96,6 +96,7 @@ export {
 	type PluginSlashItem,
 	type SlotName,
 } from "./plugin";
+export type { AssistantService, Services } from "./services";
 export * as commands from "./store/commands";
 export type { DocStats, OutlineItem } from "./store/derived";
 export { createStorage, type Storage } from "./store/persist";

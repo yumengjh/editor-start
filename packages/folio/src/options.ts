@@ -9,6 +9,7 @@ import type { Block, BlockProps, Run, ViewMode } from "./model/types";
 import type { DocumentOutline } from "./outline";
 import type { FolioPlugin } from "./plugin";
 import type { ReviewAPI, ReviewSettings } from "./review/types";
+import type { Services } from "./services";
 import type { SideAPI } from "./side";
 import type { Skin } from "./skin";
 import type { TextStats } from "./stats";
@@ -942,6 +943,11 @@ export interface FolioAPI extends AnnotateAPI, SideAPI {
 	readonly storage: EditorStorage;
 	/** The option: which document it is, for what belongs to that one. */
 	readonly storageKey: string | undefined;
+	/**
+	 * What another plugin does, such as `use("assistant")`; undefined where none
+	 * does. Ask when it is needed, not once at the start.
+	 */
+	use<Name extends keyof Services>(name: Name): Services[Name] | undefined;
 	readonly t: Translate;
 	/** The `locale` option, to write dates and numbers by. */
 	readonly locale: string;

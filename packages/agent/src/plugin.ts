@@ -874,6 +874,20 @@ export function createAgent(options: AgentOptions = {}) {
 				records: [{ name: "agent/connections" }, { name: "agent/secrets" }],
 			},
 		],
+		/** For other plugins, which do not know this one. */
+		provides: hasChat
+			? {
+					assistant(editor: AgentEditor) {
+						const chat = sessionOf(editor)?.chat;
+						return chat
+							? {
+									ask: (what: { text: string; prompt?: string }) =>
+										void chat.ask(what),
+								}
+							: undefined;
+					},
+				}
+			: undefined,
 		buttons: buttons
 			? [
 					{
