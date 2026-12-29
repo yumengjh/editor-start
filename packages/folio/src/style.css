@@ -7133,6 +7133,8 @@ button.fo-review-rest::after,
 	content: "";
 	position: absolute;
 	inset: -4px;
+	/* Not out of the page, which could be scrolled sideways then. */
+	right: calc(-1 * min(4px, var(--fo-room, 4px)));
 }
 .fo-annotations > button[data-look="hint"] {
 	background: var(--fo-bg, Canvas);
@@ -7318,6 +7320,7 @@ button.fo-review-rest::after,
 	/* More would take the taps that put the caret into the words around it. */
 	.fo-annotations > button::before {
 		inset: -12px -9px -8px;
+		right: calc(-1 * min(9px, var(--fo-room, 9px)));
 	}
 }
 @media (prefers-reduced-motion: reduce) {

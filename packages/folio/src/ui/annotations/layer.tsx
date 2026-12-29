@@ -27,8 +27,11 @@ import { blockElement, boxesOf, type Drawn, drawnAt } from "./places";
 
 export { SideColumn } from "../beside";
 
-/** How large a number is. */
+/** How large a number is, and how wide it gets with every digit. */
 const SIZE = 15;
+const wide = (label = "") => Math.max(SIZE, 8 + 6.3 * label.length);
+/** So far it stays from the edge of the page. */
+const EDGE = 2;
 
 /** Seen from the window. */
 interface Spot {
@@ -85,7 +88,7 @@ function spotsIn(
 	const element = root.current;
 	if (!element) return spots;
 	const port = list.closest("[data-scroller]")?.getBoundingClientRect();
-	const most = (port?.right ?? document.documentElement.clientWidth) - 2;
+	const most = (port?.right ?? document.documentElement.clientWidth) - EDGE;
 	const found = all.flatMap(({ key, annotation }) => {
 		const boxes = boxesAt(store, element, annotation);
 		if (!boxes) return [];
@@ -96,7 +99,7 @@ function spotsIn(
 	);
 	const taken: { x: number; y: number; end: number }[] = [];
 	for (const { key, first, words, annotation } of found) {
-		const size = SIZE + 5 * Math.max(0, (annotation.label?.length ?? 1) - 1);
+		const size = wide(annotation.label);
 		const y = first.top - 10;
 		let x = first.right - 5;
 		if (annotation.label !== undefined) {
@@ -283,11 +286,31 @@ export function Marks({ shown }: { shown: ShownAnnotations }) {
 		painter.current?.place();
 		const origin = element.getBoundingClientRect();
 		const spots = spotsIn(runtime, list, latest.current.all);
-		for (const button of element.querySelectorAll<HTMLElement>("button")) {
+		const port = list.closest("[data-scroller]")?.getBoundingClientRect();
+		const right =
+			(port?.right ?? document.documentElement.clientWidth) - origin.left;
+		// All are read before any is moved.
+		const buttons = Array.from(
+			element.querySelectorAll<HTMLElement>("button"),
+			(button) => ({ button, width: button.offsetWidth }),
+		);
+		for (const { button, width } of buttons) {
 			const spot = spots.get(button.dataset.key ?? "");
 			button.style.visibility = spot ? "" : "hidden";
-			if (spot)
-				button.style.transform = `translate(${Math.round(spot.x - origin.left)}px, ${Math.round(spot.y - origin.top)}px)`;
+			// Also one that is not seen makes the page wider where it is.
+			const x = spot
+				? Math.min(
+						Math.round(spot.x - origin.left),
+						Math.floor(right - EDGE - width),
+					)
+				: 0;
+			const y = spot ? Math.round(spot.y - origin.top) : 0;
+			button.style.transform = `translate(${x}px, ${y}px)`;
+			// And so does the part around it that is for a finger.
+			button.style.setProperty(
+				"--fo-room",
+				`${Math.max(0, Math.floor(right - x - width))}px`,
+			);
 		}
 		for (const frame of element.querySelectorAll<HTMLElement>(
 			".fo-annotation-busy",

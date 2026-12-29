@@ -385,3 +385,56 @@ test.describe("on a phone", () => {
 		expect(await run(page, () => document.activeElement?.tagName)).toBe("BODY");
 	});
 });
+
+test.describe("many numbers on a phone", () => {
+	test.use(phone);
+	test("the page cannot be scrolled sideways, also when they are gone", async ({
+		page,
+	}) => {
+		const line = "The wind is strong by the sea today, and we walk to the light. ";
+		await open(page, Array.from({ length: 24 }, (_, i) => line.repeat(1 + (i % 4))).join("\n\n"));
+		const mark = (count: number, blocks = 24) =>
+			run(
+				page,
+				(w, [count, blocks]) => {
+					const all = w.a.getBlocks().slice(0, blocks);
+					w.a.annotate(
+						"demo",
+						Array.from({ length: count }, (_, i) => {
+							const { id, content } = all[i % all.length];
+							const from = (i * 5) % (content[0].text.length - 4);
+							return {
+								id: `m${i}`,
+								label: String(i + 1),
+								title: `Mark ${i + 1}`,
+								places: [{ kind: "text", block: id, from, to: from + 4 }],
+							};
+						}),
+					);
+				},
+				[count, blocks],
+			);
+		const over = () =>
+			page.locator("[data-scroller]").evaluate((el) => el.scrollWidth - el.clientWidth);
+		for (const count of [40, 1200]) {
+			await mark(count);
+			await expect(page.locator(".fo-annotations > button")).toHaveCount(count);
+			await page.waitForTimeout(200);
+			expect(await over()).toBe(0);
+		}
+		// Turned on its side, then upright: none stays where it was.
+		await page.setViewportSize({ width: 844, height: 390 });
+		await page.waitForTimeout(200);
+		expect(await over()).toBe(0);
+		await page.setViewportSize({ width: 390, height: 664 });
+		await page.waitForTimeout(200);
+		expect(await over()).toBe(0);
+		// The words of most are deleted, and their numbers only hidden.
+		await run(page, (w) => {
+			const [first] = w.ids();
+			for (const id of w.ids()) if (id !== first) w.a.store.remove?.(id);
+		});
+		await page.waitForTimeout(200);
+		expect(await over()).toBe(0);
+	});
+});
