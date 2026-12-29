@@ -1776,6 +1776,27 @@ button.ya-set-row:focus-visible {
 	-webkit-box-orient: vertical;
 	-webkit-line-clamp: 2;
 }
+.ya-tried-head {
+	display: flex;
+	gap: 10px;
+	align-items: baseline;
+	justify-content: space-between;
+}
+/* Tools go by the name that models know them by. */
+.ya-tried-name {
+	min-width: 0;
+	font-family: var(--fo-font-mono, ui-monospace, monospace);
+	font-size: 0.8125rem;
+}
+.ya-tried-why {
+	padding-inline-start: 10px;
+}
+.ya-tried-calls {
+	flex: none;
+	color: var(--fo-text-2);
+	font-size: 0.875rem;
+	font-variant-numeric: tabular-nums;
+}
 .ya-set-end {
 	padding: 10px 12px 0;
 }

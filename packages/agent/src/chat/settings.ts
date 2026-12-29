@@ -24,6 +24,7 @@ import type { Trouble } from "../run/skills";
 import { drawLine, quiet } from "./connect";
 import { drawTitle } from "./history";
 import { drawSelect, showText } from "./menu";
+import { drawTools } from "./tools";
 import { drawUsagePage, monthOf } from "./usage";
 import { type Page, type ViewContext, viewOf } from "./view";
 
@@ -85,7 +86,7 @@ function drawRow(
 	};
 }
 
-function drawSwitch(
+export function drawSwitch(
 	name: string,
 	on: boolean,
 	change: (on: boolean) => void,
@@ -164,7 +165,7 @@ export function saveFile(name: string, data: BlobPart, type: string) {
 }
 
 /** What came of something, read aloud as it appears. */
-function drawNotice() {
+export function drawNotice() {
 	const element = make("div", "ya-form-notice");
 	element.setAttribute("role", "status");
 	return {
@@ -309,6 +310,7 @@ const pages: {
 	[K in At]: (root: HTMLElement, context: ViewContext, page: Of<K>) => Drawn;
 } = {
 	settings: drawHome,
+	tools: drawTools,
 	usage: drawUsagePage,
 	guide: drawGuide,
 	memory: drawMemory,
@@ -392,7 +394,9 @@ function drawHome(root: HTMLElement, context: ViewContext): Drawn {
 		const edit = talk.painter() ?? undefined;
 		view.go({ at: "connect", use: "pictures", edit, from: home });
 	});
-	const to = (at: "guide" | "memory" | "skills" | "web" | "servers") =>
+	const to = (
+		at: "guide" | "memory" | "skills" | "web" | "servers" | "tools",
+	) =>
 		drawRow(s(at === "servers" ? "servers.short" : `${at}.title`), () =>
 			view.go({ at }),
 		);
@@ -402,6 +406,7 @@ function drawHome(root: HTMLElement, context: ViewContext): Drawn {
 	const skills = to("skills");
 	const web = to("web");
 	const servers = to("servers");
+	const tools = to("tools");
 	const follows = drawSwitch(
 		s("follows"),
 		settings.options().follows,
@@ -415,6 +420,7 @@ function drawHome(root: HTMLElement, context: ViewContext): Drawn {
 		drawGroup(s("reading"), follows.element),
 		drawGroup(s("knows"), guide.element, memory.element),
 		drawGroup(s("does"), skills.element, web.element, servers.element),
+		drawGroup(s("makers"), tools.element),
 		make(
 			"p",
 			"ya-soft ya-set-end",
@@ -477,6 +483,14 @@ function drawHome(root: HTMLElement, context: ViewContext): Drawn {
 		skills.say(waits(of("skill"), count(settings.skills().length)));
 		web.say(s(`web.how.${search}`));
 		servers.say(count(settings.servers().filter(({ on }) => on).length));
+		const { length: told } = settings.feedback();
+		tools.say(
+			settings.options().feedback
+				? told
+					? s("tools.told", { count: told })
+					: ""
+				: s("off"),
+		);
 	};
 	update();
 	return { update };

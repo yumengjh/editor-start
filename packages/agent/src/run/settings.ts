@@ -7,8 +7,15 @@
  * id the later one counts (`later`), also when it says that it was removed.
  */
 
-import { CONTEXT_LIMITS, type MemoryKind } from "@yumg/yueditor/edit";
+import {
+	CONTEXT_LIMITS,
+	FEEDBACK_KINDS,
+	type FeedbackKind,
+	type MemoryKind,
+} from "@yumg/yueditor/edit";
+import type { Clock } from "./clock";
 import type { Spent } from "./spent";
+import type { Tried } from "./tried";
 
 /** A file of a skill. Only text is kept: nothing here could use the rest. */
 export interface SkillFile {
@@ -82,6 +89,20 @@ export type Suggestion = {
 	| { what: "skill"; name: string; description: string; instructions: string }
 );
 
+/** What an agent said of the tools, for whoever makes them. */
+export interface Feedback {
+	kind: FeedbackKind;
+	/** The one it is about. */
+	tool?: string;
+	text: string;
+	/** What would have helped. */
+	better?: string;
+	/** Else: the assistant, with this model. */
+	by?: Outsider;
+	model?: string;
+	at: number;
+}
+
 /** What was done with the memories in the background, to be taken back. */
 export interface Tidied {
 	at: number;
@@ -138,6 +159,8 @@ export interface Options {
 	tidies: boolean;
 	/** The page goes to what it changes, one after the other. */
 	follows: boolean;
+	/** Counts how well the tools go, and agents may say how they find them. */
+	feedback: boolean;
 	/** The connection that does both. Else: the one for the conversation. */
 	mind?: string;
 }
@@ -148,9 +171,11 @@ export const DEFAULTS: Options = {
 	learns: true,
 	tidies: true,
 	follows: true,
+	feedback: true,
 };
 
-interface Values {
+/** What there is of each kind. */
+export interface SettingValues {
 	/** "agents": what it is to keep to, always, as in an AGENTS.md. */
 	guide: string;
 	memory: Memory;
@@ -163,6 +188,11 @@ interface Values {
 	learned: number;
 	/** By day, device, purpose and model: a counter. See spent.ts. */
 	spent: Spent;
+	/** By day and device: a counter. See tried.ts. */
+	tried: Tried;
+	feedback: Feedback;
+	/** "clock": where the user is. See clock.ts. */
+	clock: Clock;
 	server: Server;
 	/** "options" */
 	options: Partial<Options>;
@@ -172,7 +202,7 @@ interface Values {
 	 */
 	secret: string;
 }
-export type Kind = keyof Values;
+export type Kind = keyof SettingValues;
 
 export interface Item<K extends Kind = Kind> {
 	kind: K;
@@ -180,7 +210,7 @@ export interface Item<K extends Kind = Kind> {
 	/** When it was changed. */
 	at: number;
 	/** null: it was removed. */
-	value: Values[K] | null;
+	value: SettingValues[K] | null;
 }
 
 /** Where they are kept. */
@@ -240,6 +270,29 @@ const checks: { [K in Kind]: (value: unknown) => boolean } = {
 		text(value.model) &&
 		text(value.purpose) &&
 		isUsage(value.usage),
+	tried: (value) =>
+		object(value) &&
+		text(value.day) &&
+		/^\d{4}-\d\d-\d\d$/.test(value.day) &&
+		object(value.tools) &&
+		Object.values(value.tools).every(
+			(use) =>
+				object(use) &&
+				["calls", "failed", "again", "most", "ms", "slowest"].every((name) =>
+					count(use[name]),
+				) &&
+				object(use.why) &&
+				Object.values(use.why).every(count),
+		),
+	feedback: (value) =>
+		object(value) &&
+		text(value.text) &&
+		typeof value.at === "number" &&
+		FEEDBACK_KINDS.some((kind) => kind === value.kind) &&
+		(value.tool === undefined || text(value.tool)) &&
+		(value.better === undefined || text(value.better)),
+	clock: (value) =>
+		object(value) && text(value.zone) && typeof value.offset === "number",
 	suggestion: (value) =>
 		object(value) &&
 		text(value.why) &&
@@ -383,14 +436,14 @@ export function createSettings(store?: SettingStore, isLocal = false) {
 	const all = <K extends Kind>(kind: K) =>
 		[...items.values()].flatMap((item) =>
 			item.kind === kind && item.value !== null
-				? [{ id: item.id, value: item.value as Values[K] }]
+				? [{ id: item.id, value: item.value as SettingValues[K] }]
 				: [],
 		);
 	/** False: there was no room for it, and all is as before. */
 	async function set<K extends Kind>(
 		kind: K,
 		id: string,
-		value: Values[K] | null,
+		value: SettingValues[K] | null,
 	): Promise<boolean> {
 		const key = keyOf(kind, id);
 		const old = items.get(key);
@@ -452,6 +505,12 @@ export function createSettings(store?: SettingStore, isLocal = false) {
 		learned: () => all("learned").map(({ id, value }) => ({ id, when: value })),
 		/** In no order. */
 		spent: () => all("spent").map(({ id, value }) => ({ id, ...value })),
+		tried: () => all("tried").map(({ id, value }) => ({ id, ...value })),
+		/** The newest first. */
+		feedback: () =>
+			all("feedback")
+				.map(({ id, value }) => ({ id, ...value }))
+				.sort((a, b) => b.at - a.at),
 		servers: () =>
 			all("server")
 				.map(({ id, value }) => ({ id, ...value }))

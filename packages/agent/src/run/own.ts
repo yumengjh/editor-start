@@ -1,10 +1,13 @@
 /** Tools that are not about the document: skills, memory, the web, others' tools. */
 import { newId } from "@yumg/yueditor/core";
 import {
+	CONTEXT_LIMITS,
 	CONTEXT_TOOLS,
 	type ContextToolName,
+	FEEDBACK_KINDS,
 	MEMORY_KINDS,
 } from "@yumg/yueditor/edit";
+import { timeAt } from "./clock";
 import { clip, NOTE_LIMIT } from "./context";
 import type { Said, Tool } from "./host";
 import {
@@ -565,10 +568,64 @@ function outsideTools(around: Around): Tool[] {
 		);
 }
 
+const timeTool = (): Tool => ({
+	...shared("get_time"),
+	begins: () => ({ key: "timing" }),
+	async run() {
+		const time = timeAt(Date.now());
+		return done(JSON.stringify(time), "timed", undefined, time.now);
+	},
+});
+
+function feedbackTools({ settings, connection }: Around): Tool[] {
+	if (!settings.options().feedback) return [];
+	return [
+		{
+			...shared("give_feedback"),
+			begins: () => ({ key: "noting" }),
+			async run(args) {
+				const text = clip(word(args.text), 600);
+				const kind = FEEDBACK_KINDS.find((each) => each === args.kind);
+				if (!text || !kind) return wrong("`text` or `kind` is missing.");
+				const better = clip(word(args.better), 400);
+				if (isSecret(text) || isSecret(better))
+					return wrong(
+						"This looks like it has a password or a key in it. Say it without.",
+					);
+				const all = settings.feedback();
+				const thanks = () =>
+					done(
+						"Kept for whoever looks after these tools. Go on with your work; there is no need to tell the user.",
+						"noted",
+						undefined,
+						text,
+					);
+				// The same once more says nothing new.
+				if (all.some((each) => !each.by && each.text === text)) return thanks();
+				const tool = clip(word(args.tool), 64);
+				const kept = await settings.set("feedback", newId(), {
+					kind,
+					text,
+					...(tool && { tool }),
+					...(better && { better }),
+					...(connection.model && { model: connection.model }),
+					at: Date.now(),
+				});
+				if (!kept) return wrong(NO_ROOM);
+				for (const { id } of all.slice(CONTEXT_LIMITS.feedback - 1))
+					await settings.set("feedback", id, null);
+				return thanks();
+			},
+		},
+	];
+}
+
 export const ownTools = (around: Around): Tool[] => [
+	timeTool(),
 	...skillTools(around),
 	...guideTools(around),
 	...memoryTools(around),
 	...webTools(around),
 	...outsideTools(around),
+	...feedbackTools(around),
 ];

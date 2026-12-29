@@ -351,6 +351,7 @@ it("has defaults, and changes one option without the others", async () => {
 		learns: true,
 		tidies: true,
 		follows: true,
+		feedback: true,
 	});
 	await settings.setOptions({ search: "off" });
 	await settings.setOptions({ reads: false });
@@ -361,6 +362,7 @@ it("has defaults, and changes one option without the others", async () => {
 		learns: true,
 		tidies: true,
 		follows: true,
+		feedback: true,
 	});
 });
 

@@ -4,6 +4,7 @@ import type { Failure } from "./fetch";
 import type { Mind } from "./mind";
 import type { Service } from "./services";
 import type { ServerTool, Settings } from "./settings";
+import type { ToolUse } from "./tried";
 
 /** How much a model thinks before it speaks. */
 export type Thinking = "off" | "some" | "much";
@@ -372,6 +373,11 @@ export interface Talk {
 	readonly doc: string;
 	/** What the user set, for all documents. */
 	readonly settings: Settings;
+	/** How well the tools went here in the last 30 days, the worst first. */
+	uses(): ToolUse[];
+	clearUses(): void;
+	/** The same of agents outside, where the host knows. */
+	outsideUses?(): Promise<readonly ToolUse[]>;
 	/** Looks after the memories while nobody waits for it. */
 	readonly mind: Mind;
 	/** All models but those for pictures: the memories can have one of their own. */

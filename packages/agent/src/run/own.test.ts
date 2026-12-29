@@ -85,6 +85,51 @@ const full: SettingStore = {
 	},
 };
 
+describe("the time, and what it says of the tools", () => {
+	it("tells the time where the user is", async () => {
+		const told = await fixture().call("get_time");
+		expect(JSON.parse(told.text)).toEqual({
+			now: expect.stringMatching(/^\d{4}-\d\d-\d\dT[\d:]{8}[+-]\d\d:\d\d$/),
+			weekday: expect.stringMatching(/day$/),
+			zone: expect.anything(),
+		});
+	});
+
+	it("keeps what it says once, with the model, and no secrets", async () => {
+		const { settings, call } = fixture();
+		const said = { kind: "unclear", tool: "edit_note", text: "What is `old`?" };
+		await call("give_feedback", said);
+		await call("give_feedback", said);
+		expect(settings.feedback()).toEqual([
+			expect.objectContaining({ ...said, model: "example-chat" }),
+		]);
+		for (const wrong of [
+			{ kind: "angry", text: "No" },
+			{ kind: "slow", text: "" },
+			{ kind: "slow", text: "password: hunter2hunter2" },
+		])
+			expect(await call("give_feedback", wrong)).toMatchObject({ wrong: true });
+		expect(settings.feedback()).toHaveLength(1);
+	});
+
+	it("keeps the newest 200, and is not there when it is turned off", async () => {
+		const { settings, call, names } = fixture();
+		for (let i = 0; i < 200; i++)
+			await settings.set("feedback", `f${i}`, {
+				kind: "good",
+				text: `${i}`,
+				at: i,
+			});
+		await call("give_feedback", { kind: "missing", text: "A calendar" });
+		expect(settings.feedback()).toHaveLength(200);
+		expect(settings.get("feedback", "f0")).toBeNull();
+		expect(settings.feedback()[0].text).toBe("A calendar");
+		await settings.setOptions({ feedback: false });
+		expect(names()).not.toContain("give_feedback");
+		expect(names()).toContain("get_time");
+	});
+});
+
 describe("skills", () => {
 	const skill = (name: string, more: Partial<Skill> = {}): Skill => ({
 		name,

@@ -141,6 +141,33 @@ describe("a conversation", () => {
 		expect(seen).toEqual([[], ["a"], [], []]);
 	});
 
+	it("counts how its tools go, and how many tries they took", async () => {
+		const { talk } = createEditorCore(async (job) => {
+			const outputs = ["There is no `a` here.", "There is no `b` here.", ""];
+			for (const [i, output] of outputs.entries()) {
+				const said = { key: "changes" };
+				const id = `${i}`;
+				job.onEvent({ kind: "does", id, tool: "edit_note", said });
+				job.onEvent({ kind: "did", id, said, wrong: Boolean(output), output });
+			}
+			says(job, "Done.");
+		});
+		talk.send({ text: "shorter" });
+		await settle();
+		expect(talk.uses()).toEqual([
+			expect.objectContaining({
+				tool: "edit_note",
+				calls: 3,
+				failed: 2,
+				again: 1,
+				most: 3,
+				why: { "There is no … here": 2 },
+			}),
+		]);
+		talk.clearUses();
+		expect(talk.uses()).toEqual([]);
+	});
+
 	it("says it anew where it broke off, and keeps what was complete", async () => {
 		const { talk } = createEditorCore(async (job) => {
 			says(job, "I read it first.");

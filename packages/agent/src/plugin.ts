@@ -862,6 +862,12 @@ export function createAgent(options: AgentOptions = {}) {
 				records: [{ name: "agent/settings", keys: ["spent/"] }],
 			},
 			{
+				id: "agent/tools",
+				title: "agent.data.tools",
+				optional: true,
+				records: [{ name: "agent/settings", keys: ["tried/", "feedback/"] }],
+			},
+			{
 				id: "agent/keys",
 				title: "agent.data.keys",
 				secret: true,

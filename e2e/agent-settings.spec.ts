@@ -904,6 +904,69 @@ test("a key belongs to its service", async ({ page }) => {
 	await expect(anyKey).toBeHidden();
 });
 
+test("how the tools go is there for whoever makes them", async ({
+	page,
+	context,
+	browserName,
+}) => {
+	const by = { id: "k", name: "Claude" };
+	await seed(
+		page,
+		settingsOf([
+			"feedback",
+			"a",
+			{ kind: "missing", text: "没有日历", better: "加一个", by, at: 1 },
+		]),
+	);
+	await open(page);
+	expect(await use(page, "get_time")).toContain('"weekday"');
+	await use(page, "give_feedback", {
+		kind: "unclear",
+		tool: "edit_note",
+		text: "不知道 old 要写多长",
+	});
+	await use(page, "edit_note", {
+		edits: [{ old: "这篇里没有这句话", new: "有了" }],
+		why: "试试",
+	});
+	await openSettings(page);
+	await expect(row(page, "工具好不好用")).toContainText("说了 2 条");
+	await row(page, "工具好不好用").click();
+	const said = side(page).getByRole("group", { name: "它们说的" });
+	const own = side(page).getByRole("group", { name: /^这里的助手/ });
+	await expect(said.locator(".ya-set-row")).toHaveCount(2);
+	// The newest first.
+	await expect(said.locator(".ya-set-row").first()).toContainText("edit_note");
+	await expect(said).toContainText("怎样会更好：加一个");
+	// What went badly first.
+	await expect(own.locator(".ya-set-row").first()).toContainText("1 次没成");
+	await expect(own).toContainText("get_time");
+	if (browserName === "chromium") {
+		await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+		await button(page, "复制成 Markdown").click();
+		await expect(notice(page)).toHaveText("复制好了");
+		const text = await page.evaluate(() => navigator.clipboard.readText());
+		expect(text).toContain("# 工具好不好用");
+		expect(text).toContain("没有日历");
+		expect(text).toContain("- `get_time`: 1 次");
+	}
+	await button(page, "去掉: 没有日历").click();
+	await expect(said.locator(".ya-set-row")).toHaveCount(1);
+	await button(page, "全部清空").click();
+	await button(page, "再点一次就清空").click();
+	await expect(said).toBeHidden();
+	await expect(own).toBeHidden();
+	await expect(side(page)).toContainText("还没有。");
+
+	await toggle(page, "记下来").click();
+	await back(page).click();
+	await expect(row(page, "工具好不好用")).toContainText("关");
+	await backToChat(page);
+	await use(page, "get_time");
+	await openSettings(page, "工具好不好用");
+	await expect(own).toBeHidden();
+});
+
 test("a key is kept when one leaves at once", async ({ page }) => {
 	await open(page);
 	await openSettings(page, "联网");

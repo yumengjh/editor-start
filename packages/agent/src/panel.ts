@@ -6,6 +6,7 @@ import type { Session } from "./plugin";
 import type { Tool } from "./run/host";
 import type { SettingStore } from "./run/settings";
 import type { RunStore, TalkHost } from "./run/talk";
+import type { ToolUse } from "./run/tried";
 import type { Command, KeyStore, Run, Talk } from "./run/types";
 
 export interface ChatOptions {
@@ -25,6 +26,11 @@ export interface ChatOptions {
 	commands?: Command[];
 	/** More that the model can do. */
 	tools?(editor: AgentEditor): Tool[];
+	/**
+	 * How agents outside got on with the tools, of the last 30 days, if the host
+	 * knows of any: shown in the settings, for whoever makes the tools.
+	 */
+	toolUse?(): Promise<readonly ToolUse[]>;
 	/**
 	 * A star and light along the edges while the conversation is fetched, when
 	 * that takes longer than 0.3 s. Default true; false: only words.
@@ -417,6 +423,7 @@ export class Conversation {
 			isLocal: !options.settings && storage?.isLocal !== false,
 			commands: options.commands,
 			tools: options.tools,
+			toolUse: options.toolUse,
 			engine,
 			marks: {
 				all: () => session.list.marks,

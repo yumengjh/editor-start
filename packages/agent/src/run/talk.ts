@@ -8,6 +8,7 @@ import type { DocBlock, Mark, Place } from "../types";
 import { lineOfRuns, parentOf, versionsOf as siblingsOf } from "./branches";
 import { ANSWER, fitting, limitsOf, tokensOf } from "./budget";
 import { chatsOf } from "./chats";
+import { keepClock } from "./clock";
 import { listModels, shortModel } from "./connect";
 import {
 	askMessage,
@@ -52,6 +53,7 @@ import { placesIn } from "./shown";
 import { createSpent, type Purpose } from "./spent";
 import { stickersOf } from "./stickers";
 import { makeTools } from "./tools";
+import { createTried, type ToolUse } from "./tried";
 import {
 	AGAIN,
 	type Command,
@@ -119,6 +121,8 @@ export interface TalkOptions {
 	isLocal?: boolean;
 	commands?: Command[];
 	tools?(editor: AgentEditor): Tool[];
+	/** Of agents outside, for the settings. */
+	toolUse?(): Promise<readonly ToolUse[]>;
 	engine(): Promise<Engine>;
 	/** Before it goes to a place in the text. */
 	onGo?(): void;
@@ -159,6 +163,8 @@ interface Active {
 	kept: number;
 	/** When a tool began, by its call. */
 	calls: Map<string, number>;
+	/** How often a tool has failed since it last worked. */
+	misses: Map<string, number>;
 	doing: Doing | null;
 	/** Until what it changed last is shown. */
 	showing?: ReturnType<typeof setTimeout>;
@@ -242,6 +248,8 @@ export function createTalk(options: TalkOptions) {
 	const untold = { accepted: new Set<string>(), rejected: new Set<string>() };
 
 	const spent = createSpent(settings, today, device);
+	const tried = createTried(settings, today, device);
+	void keepClock(settings);
 	const runs: Run[] = [];
 	/** By conversation, and there by the one it comes after: the open version. */
 	const versions = new Map<string, Map<string, string>>();
@@ -453,6 +461,13 @@ export function createTalk(options: TalkOptions) {
 				step.state = event.wrong ? "failed" : "done";
 				step.output = event.output;
 				step.ms = Date.now() - (work.calls.get(event.id) ?? Date.now());
+				const misses = work.misses.get(step.tool) ?? 0;
+				work.misses.set(step.tool, event.wrong ? misses + 1 : 0);
+				tried.add(step.tool, {
+					ms: step.ms,
+					misses,
+					...(event.wrong && { wrong: event.output ?? "" }),
+				});
 				work.kept = steps.length;
 				break;
 			}
@@ -1267,6 +1282,7 @@ export function createTalk(options: TalkOptions) {
 			over: false,
 			began: 0,
 			calls: new Map(),
+			misses: new Map(),
 			kept: 0,
 			doing: null,
 		};
@@ -1661,6 +1677,9 @@ export function createTalk(options: TalkOptions) {
 		painter: painting,
 		doc,
 		settings,
+		uses: tried.list,
+		clearUses: tried.clear,
+		...(options.toolUse && { outsideUses: options.toolUse }),
 		mind: minding.mind,
 		minds: thinkers,
 		async outside(address) {
@@ -1841,6 +1860,7 @@ export function createTalk(options: TalkOptions) {
 			for (const stop of deaf) stop?.();
 			minding.end();
 			spent.end();
+			tried.end();
 			settings.end();
 			proposals.end();
 		},
