@@ -341,6 +341,17 @@ test.describe("on a phone", () => {
 		await expect(grip).toHaveAttribute("aria-valuenow", "68");
 	});
 
+	test("the toolbar of a selected block makes way for it, and comes back", async ({ page }) => {
+		await open(page, { options: '{ defaultValue: "Above\\n\\n---\\n\\nBelow" }' });
+		const bar = page.locator(".fo-dock[data-open]:not(.fo-rest *)");
+		await page.getByRole("main").getByRole("separator").tap();
+		await expect(bar).toBeVisible();
+		await openSide(page);
+		await expect(bar).toHaveCount(0);
+		await side(page).getByRole("button", { name: "Close" }).tap();
+		await expect(bar).toBeVisible();
+	});
+
 	test("over the keyboard while one writes in it, away while in the text", async ({ page }) => {
 		await open(page);
 		const size = page.viewportSize() as { width: number; height: number };

@@ -16,6 +16,7 @@ import {
 	SHEET,
 } from "./geometry";
 import { holdView } from "./holdView";
+import { isSheet } from "./isSheet";
 
 /** What has the keyboard open while it has the focus. */
 const WRITES =
@@ -66,11 +67,6 @@ function load(name: string): Kept {
 const matches = (query: string) => window.matchMedia(query).matches;
 const coarse = () => matches("(pointer: coarse)");
 const still = () => matches("(prefers-reduced-motion: reduce)");
-
-/** A narrow window, or a phone on its side. */
-const isSheet = () =>
-	matches("(max-width: 720px)") ||
-	(coarse() && Math.min(window.screen.width, window.screen.height) <= 480);
 
 /** How far it is from the edges of the window. */
 const MARGIN = 12;

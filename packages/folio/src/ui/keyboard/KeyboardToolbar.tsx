@@ -70,6 +70,7 @@ import {
 	useChoices,
 	useSizes,
 } from "../StyleControls";
+import { isSheet } from "../side/isSheet";
 import { getSourceEditor } from "../source/registry";
 import { insertSticker } from "../stickers";
 import { CELL_FILLS } from "../TableMenus";
@@ -224,6 +225,12 @@ export default function KeyboardToolbar({
 	const dock = useRef<HTMLDivElement>(null);
 	/** Where it goes; it may still be on its way there. */
 	const dockTop = useRef(0);
+	/** A panel has come up from the bottom, where this would lie on its buttons. */
+	const underSheet = useSyncExternalStore(
+		runtime.side.subscribe,
+		() => runtime.side.getName() !== null && isSheet(),
+		() => false,
+	);
 	/** There is something to act on. */
 	const review = useReview()?.view;
 	// Drawn as changes: one decides on them, with buttons in the same place.
@@ -233,7 +240,8 @@ export default function KeyboardToolbar({
 		review.look !== "before" &&
 		selectedBlocks(store).every(({ id }) => review.rows.get(id)?.own);
 	const wanted =
-		mode !== "preview" && (focused || (blocksSelected && !areDecided));
+		mode !== "preview" &&
+		(focused || (blocksSelected && !areDecided && !underSheet));
 	const wantedRef = useRef(wanted);
 	wantedRef.current = wanted;
 	/** Shown; it is mounted a moment before and after, to travel with the keyboard. */
