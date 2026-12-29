@@ -8,6 +8,7 @@ export const icons = {
 	/** For a round button: no circle of its own. */
 	more: '<circle cx="5.6" cy="12" r="1.75" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.75" fill="currentColor" stroke="none"/><circle cx="18.4" cy="12" r="1.75" fill="currentColor" stroke="none"/>',
 	plus: '<path d="M12 6v12M6 12h12"/>',
+	minus: '<path d="M6 12h12"/>',
 	check: '<path d="m5.5 12.5 4.2 4.3L18.5 7.5" stroke-width="2.2"/>',
 	/** Change this one. */
 	edit: '<path d="M14.8 5.2 18.8 9.2 9 19l-5 1 1-5z"/>',
