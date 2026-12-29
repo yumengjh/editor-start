@@ -10,6 +10,7 @@ import {
 	type PropType,
 	watch,
 } from "vue";
+import type { ParagraphIndent } from "./markdown";
 import type { ImageOptions } from "./model/media";
 import type { Block } from "./model/types";
 import { blocksOfMarkdown, outlineOf } from "./render/content";
@@ -67,7 +68,9 @@ export const FolioView = defineComponent({
 			type: [Boolean, Object] as PropType<Typography>,
 			default: undefined,
 		},
+		font: String,
 		emojiFont: String,
+		paragraphIndent: String as PropType<ParagraphIndent>,
 		// `null`: any value (an element is not a plain Object to Vue).
 		scroller: {
 			type: null as unknown as PropType<HTMLElement | "self" | "window">,
@@ -89,7 +92,9 @@ export const FolioView = defineComponent({
 			images: props.images,
 			codeBlock: props.codeBlock,
 			typography: props.typography,
+			font: props.font,
 			emojiFont: props.emojiFont,
+			paragraphIndent: props.paragraphIndent,
 			scroller: props.scroller,
 			...(props.markdown !== undefined
 				? { markdown: props.markdown }

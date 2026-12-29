@@ -8,6 +8,7 @@ import {
 	serializeHtml,
 	serializeMarkdown,
 	serializeWithMap,
+	withParagraphIndent,
 } from ".";
 import { random, randomDoc, randomEdit } from "./fixtures";
 import { parseInline, serializeInline } from "./inline";
@@ -416,6 +417,25 @@ describe("incremental serializer", () => {
 });
 
 describe("text indent", () => {
+	it("moves in the first line of a paragraph, and all of anything else", () => {
+		const html = (markdown: string, indent?: "first" | "all") =>
+			serializeHtml(withParagraphIndent(parseMarkdown(markdown), indent));
+		const text = "para <!-- indent: 2 -->";
+		expect(html(text)).toBe('<p style="text-indent: 4em">para</p>');
+		expect(html(text, "all")).toBe('<p style="margin-left: 4em">para</p>');
+		expect(html("## Head <!-- indent: 1 -->")).toContain("margin-left: 2em");
+		// There is no first line in the middle.
+		expect(html("para <!-- indent: 1; align: center -->")).toContain(
+			"margin-left: 2em",
+		);
+	});
+	it("gives views the same block each time, and Markdown none of it", () => {
+		const blocks = parseMarkdown("one\n\ntwo <!-- indent: 1 -->\n");
+		const all = withParagraphIndent(blocks, "all");
+		expect(all[0]).toBe(blocks[0]);
+		expect(withParagraphIndent(blocks, "all")[1]).toBe(all[1]);
+		expect(serializeMarkdown(all)).toBe(serializeMarkdown(blocks));
+	});
 	it("round-trips paragraph indentation in the style comment", () => {
 		const md =
 			"para <!-- indent: 2 -->\n\n## Head <!-- indent: 1; align: center -->\n";

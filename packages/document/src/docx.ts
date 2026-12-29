@@ -26,6 +26,8 @@ export interface Picture {
 
 export interface DocxInput {
 	blocks: readonly DocBlock[];
+	/** All lines of an indented paragraph move in, not only the first. */
+	indentAll?: boolean;
 	settings: DocumentProps;
 	resolved: Resolved;
 	page: Page;
@@ -440,6 +442,18 @@ export function toDocx(input: DocxInput): DocxOutput {
 		...(["center", "right"].includes(props.align) ? { firstChars: 0 } : {}),
 	});
 
+	/** A paragraph moves in its first line, or all of it: as in the editor. */
+	const movedIn = (block: DocBlock, id: StyleId, indent: number): Para => {
+		if (!indent) return {};
+		if (input.indentAll || ["center", "right"].includes(block.props.align))
+			return { left: indent * 480 };
+		const rule = { ...STYLES[id], ...settings.styles?.[id] };
+		return {
+			firstChars: Math.round(((rule.firstLine ?? 0) + indent * 2) * 100),
+			letter: rule.size,
+		};
+	};
+
 	const heading = (block: DocBlock) => {
 		const level = Math.min(6, Math.max(1, Number(block.props.level) || 1));
 		const own = resolved.numbers.get(block.id);
@@ -626,8 +640,8 @@ export function toDocx(input: DocxInput): DocxOutput {
 								textOf(block).length <= 40 &&
 								block.content?.every(({ marks }) => marks?.bold)) ||
 							undefined,
+						...movedIn(block, id, indent),
 						...direct(block),
-						...(indent ? { left: indent * 480 } : {}),
 					},
 					inline(block.content),
 				);

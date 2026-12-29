@@ -1,4 +1,5 @@
 import type { CodeBlockOptions } from "../code/info";
+import type { ParagraphIndent } from "../markdown";
 import type { ImageOptions } from "../model/media";
 import type { Block } from "../model/types";
 import type { Typography } from "../typography";
@@ -58,6 +59,16 @@ export interface RenderSettings {
 	 * a small gap where they meet. `false`: as the browser does it.
 	 */
 	typography?: Typography;
+	/**
+	 * An indented paragraph moves in its first line ("first", default) or all
+	 * of its lines ("all"), as the editor's setting `paragraphIndent`.
+	 */
+	paragraphIndent?: ParagraphIndent;
+	/**
+	 * The font of the text, as the editor's `settings.font`: one of
+	 * `BUILT_IN_FONTS`. For another, set `font-family` on `className`.
+	 */
+	font?: string;
 	/** A font for emoji, by its CSS name, as the editor's `emojiFont`. Default: the device's own. */
 	emojiFont?: string;
 	/**

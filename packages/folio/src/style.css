@@ -674,10 +674,10 @@
 	margin: 0 auto;
 	padding: 3.5rem var(--gutter) 0;
 }
-.folio[data-font="serif"] .fo-page {
-	font-family: var(--fo-font-serif);
+.folio:not([data-font="sans"]) .fo-page {
+	font-family: var(--fo-font-body, inherit);
 }
-.folio[data-font="serif"]
+.folio:not([data-font="sans"])
 	.fo-page
 	:is(code, pre, .fo-code-area, .fo-md-source) {
 	font-family: var(--fo-font-mono);
@@ -850,7 +850,23 @@
 	--gutter-top: calc((var(--line, var(--lh)) * 1em - 1.5rem) / 2 + 3px);
 	position: relative;
 	margin: 1px 0;
-	padding-left: calc(var(--indent, 0) * 1.65em);
+	/* How far the whole block is moved in; the em is that of where it is used. */
+	--inset: calc(var(--indent, 0) * 1.65em);
+	padding-left: var(--inset);
+}
+/* A paragraph only moves in its first line, two letters for each level. In the
+   middle or on the right there is no such line. */
+.folio:not([data-indent="all"])
+.fo-blk-paragraph:not([style*="align: center"], [style*="align: right"]) {
+	--inset: 0px;
+	--fo-first: calc(var(--indent, 0) * 2em);
+}
+.fo-blk-paragraph .fo-rich {
+	text-indent: var(--fo-first, 0);
+}
+/* What is a box in the line would begin with it once more. */
+.fo-blk-paragraph .fo-rich > * {
+	text-indent: 0;
 }
 .fo-blk-body {
 	position: relative;
@@ -883,7 +899,7 @@
 .fo-blk-gutter {
 	position: absolute;
 	top: var(--gutter-top);
-	left: calc(var(--indent, 0) * 1.65em - 2rem);
+	left: calc(var(--inset) - 2rem);
 	display: flex;
 	gap: 1px;
 	opacity: 0;
@@ -972,7 +988,7 @@ body.fo-dragging-blocks * {
 	position: absolute;
 	top: 4px;
 	bottom: 4px;
-	left: calc(var(--indent, 0) * 1.65em - 0.85rem);
+	left: calc(var(--inset) - 0.85rem);
 	width: 2px;
 	border-radius: 2px;
 	background: var(--fo-primary);
@@ -3439,6 +3455,11 @@ button.fo-code-lang[aria-expanded="true"] {
 	border-radius: 7px;
 	background: var(--fo-bg-1);
 }
+/* As many as there are: below the label where they do not fit beside it. */
+.fo-setting-fonts,
+.fo-setting-fonts .fo-choice {
+	flex-wrap: wrap;
+}
 .fo-choice button {
 	height: 1.5rem;
 	padding: 0 0.55rem;
@@ -4286,10 +4307,10 @@ button.fo-code-lang[aria-expanded="true"] {
 	scrollbar-width: thin;
 	scrollbar-color: var(--fo-bg-2) transparent;
 }
-.folio[data-font="serif"] .fo-versions-scroller {
-	font-family: var(--fo-font-serif);
+.folio:not([data-font="sans"]) .fo-versions-scroller {
+	font-family: var(--fo-font-body, inherit);
 }
-.folio[data-font="serif"] .fo-versions-scroller :is(code, pre) {
+.folio:not([data-font="sans"]) .fo-versions-scroller :is(code, pre) {
 	font-family: var(--fo-font-mono);
 }
 .fo-versions-loading {

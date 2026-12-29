@@ -13,6 +13,11 @@ export {
 	type TableProps,
 } from "./blocks/schemas";
 export {
+	type BodyFont,
+	BUILT_IN_FONTS,
+	type BuiltInFont,
+} from "./bodyFont";
+export {
 	createTranslator,
 	type DeepPartial,
 	en,

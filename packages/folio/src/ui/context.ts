@@ -7,6 +7,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import type { SlashItem } from "../blocks/registry";
+import type { BodyFont, BuiltInFont } from "../bodyFont";
 import type { CodeBlockOptions } from "../code/info";
 import type { Translate } from "../i18n";
 import type { FolioAPI, ImageOptions, StickerOptions } from "../options";
@@ -39,6 +40,8 @@ export interface ViewOptions {
 	slashItems: string[] | null;
 	inlineToolbar: boolean;
 	blockHandles: boolean;
+	/** Of the text, to choose from; undefined: the built-in ones. */
+	fonts?: readonly (BuiltInFont | BodyFont)[];
 	markdownShortcuts: boolean;
 	placeholder?: string | false;
 	attachments: boolean;

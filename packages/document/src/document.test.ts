@@ -436,7 +436,7 @@ describe("styles", () => {
 	it("says nothing about what a document did not change", () => {
 		expect(styleSheet("#x")).not.toContain("yd-s-body");
 		expect(styleSheet("#x", { body: { firstLine: 2 } })).toContain(
-			"text-indent:2em",
+			"text-indent:calc(2em + var(--fo-first, 0em))",
 		);
 	});
 	it("lets nothing but numbers and colors through", () => {

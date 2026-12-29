@@ -7,6 +7,7 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
+import { BUILT_IN_FONTS, sampleFamily } from "../bodyFont";
 import { ANDROID_EMOJI, emojiFontName } from "../emojiFont";
 import { getSchema } from "../model/schema";
 import type { ViewMode } from "../model/types";
@@ -218,11 +219,12 @@ export function SettingsPanel({
 	const t = useT();
 	const set = (patch: Partial<Settings>) => store.setSettings(patch);
 	const font = emojiFontName(emojiFont);
-	const choice = <K extends "width" | "font" | "emoji">(
+	const choice = <K extends "width" | "emoji" | "paragraphIndent">(
 		k: K,
 		options: Settings[K][],
 	) => (
-		<div className="fo-choice">
+		// biome-ignore lint/a11y/useSemanticElements: a fieldset cannot be laid out as this row is
+		<div className="fo-choice" role="group" aria-label={t(`settings.${k}`)}>
 			{options.map((o) => (
 				<button
 					key={String(o)}
@@ -265,9 +267,28 @@ export function SettingsPanel({
 				<span>{t("settings.width")}</span>
 				{choice("width", ["narrow", "wide"])}
 			</div>
-			<div className="fo-setting">
+			<div className="fo-setting fo-setting-fonts">
 				<span>{t("settings.font")}</span>
-				{choice("font", ["sans", "serif"])}
+				{/* biome-ignore lint/a11y/useSemanticElements: a fieldset cannot be laid out as this row is */}
+				<div className="fo-choice" role="group" aria-label={t("settings.font")}>
+					{(options.fonts ?? BUILT_IN_FONTS).map((each) => {
+						const id = typeof each === "string" ? each : each.id;
+						return (
+							<button
+								key={id}
+								type="button"
+								className={settings.font === id ? "on" : ""}
+								aria-pressed={settings.font === id}
+								style={{ fontFamily: sampleFamily(each) }}
+								onClick={() => set({ font: id })}
+							>
+								{typeof each === "string"
+									? t(`settings.font_${each}`)
+									: each.label}
+							</button>
+						);
+					})}
+				</div>
 			</div>
 			{font ? (
 				<div className="fo-setting">
@@ -275,6 +296,10 @@ export function SettingsPanel({
 					{choice("emoji", ["font", "system"])}
 				</div>
 			) : null}
+			<div className="fo-setting">
+				<span>{t("settings.paragraphIndent")}</span>
+				{choice("paragraphIndent", ["first", "all"])}
+			</div>
 			{typographyAttributes(typography)["data-autospace"] || !canSpace()
 				? null
 				: toggle("spacing")}

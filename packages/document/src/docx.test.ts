@@ -217,6 +217,19 @@ if (a < b) {
 		]);
 	});
 
+	it("moves in the first line of a paragraph, or all of it", () => {
+		const text = "段落 <!-- indent: 1 -->";
+		const first = 'w:firstLineChars="200" w:firstLine="480"';
+		expect(word(read(text), "indent").body).toContain(first);
+		const all = word(read(text), "indent-all", { indentAll: true }).body;
+		expect(all).toContain('<w:ind w:left="480"/>');
+		// On top of what the style of the text moves in already.
+		const settings = { styles: { body: { firstLine: 2 } } };
+		expect(word(read(text), "indent-styled", { settings }).body).toContain(
+			'w:firstLineChars="400"',
+		);
+	});
+
 	it("starts the numbers of pages after the cover, and has a frame there", () => {
 		const { body, files } = word(
 			read(`---

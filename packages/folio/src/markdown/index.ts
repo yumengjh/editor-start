@@ -98,6 +98,40 @@ export function blockStyleComment(block: Block): string {
 	return parts.length ? ` <!-- ${parts.join("; ")} -->` : "";
 }
 
+/**
+ * An indented paragraph: "first" moves in its first line, two letters for each
+ * level, as Chinese is written; "all" all of its lines. Lists, headings and
+ * quotes always move in as a whole.
+ */
+export type ParagraphIndent = "first" | "all";
+
+const wholeCopies = new WeakMap<Block, Block>();
+
+/** For `serializeHtml`: with "all", indented paragraphs say so themselves. */
+export function withParagraphIndent(
+	blocks: Block[],
+	indent: ParagraphIndent = "first",
+): Block[] {
+	if (indent === "first") return blocks;
+	return blocks.map((block) => {
+		if (block.type !== "paragraph" || !indentOf(block)) return block;
+		// The same one each time: views compare them.
+		let copy = wholeCopies.get(block);
+		if (!copy) {
+			copy = { ...block, props: { ...block.props, indentAll: true } };
+			wholeCopies.set(block, copy);
+		}
+		return copy;
+	});
+}
+
+/** Whether only its first line moves in; in the middle there is no such line. */
+export const indentsFirst = (block: Block) =>
+	block.type === "paragraph" &&
+	block.props.indentAll !== true &&
+	block.props.align !== "center" &&
+	block.props.align !== "right";
+
 /** Inline CSS for a text block's alignment and line height. */
 export function blockStyleCss(block: Block): string {
 	// Pictures place themselves: a second style attribute would be ignored.
@@ -106,7 +140,10 @@ export function blockStyleCss(block: Block): string {
 	const lineHeight = positiveLineHeight(block.props.lineHeight);
 	const parts: string[] = [];
 	const indent = textIndent(block);
-	if (indent) parts.push(`margin-left: ${indent * 2}em`);
+	if (indent)
+		parts.push(
+			`${indentsFirst(block) ? "text-indent" : "margin-left"}: ${indent * 2}em`,
+		);
 	if (align && ALIGNS.has(align) && align !== "left")
 		parts.push(`text-align: ${align}`);
 	if (lineHeight !== undefined) parts.push(`line-height: ${lineHeight}`);
@@ -609,6 +646,17 @@ export function serializeMarkdown(blocks: Block[]): string {
 /* HTML                                                                */
 /* ------------------------------------------------------------------ */
 
+/** A style of the document may move in the first line already: that far more. */
+const addIndent = (css: string, own?: string) => {
+	const first = Number(own?.match(/text-indent:\s*([\d.]+)em/)?.[1]);
+	return first
+		? css.replace(
+				/text-indent: ([\d.]+)em/,
+				(_, more) => `text-indent: ${first + Number(more)}em`,
+			)
+		: css;
+};
+
 export function serializeHtml(blocks: Block[]): string {
 	const out: string[] = [];
 	const stack: Array<{ tag: string; indent: number }> = [];
@@ -655,7 +703,8 @@ export function serializeHtml(blocks: Block[]): string {
 			css
 				? html.replace(
 						/^<(\w+)(?: style="([^"]*)")?/,
-						(_, tag, own) => `<${tag} style="${own ? `${own};` : ""}${css}"`,
+						(_, tag, own) =>
+							`<${tag} style="${own ? `${own};` : ""}${addIndent(css, own)}"`,
 					)
 				: html,
 		);

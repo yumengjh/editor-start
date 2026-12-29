@@ -224,7 +224,14 @@ export function styleSheet(
 			if (height) out.push(lines(lists, height));
 		}
 		if (height) out.push(lines(of, height));
-		if (text.length) out.push(`${of} .fo-rich{${text.join(";")}}`);
+		// And as far as a paragraph is moved in by itself.
+		const own = text.map((each) =>
+			each.replace(
+				/^text-indent:(.+)$/,
+				"text-indent:calc($1 + var(--fo-first, 0em))",
+			),
+		);
+		if (own.length) out.push(`${of} .fo-rich{${own.join(";")}}`);
 		if (text.some((each) => each.startsWith("text-indent")))
 			out.push(
 				`${of}:is([style*="align: center"],[style*="align: right"]) .fo-rich{text-indent:0}`,

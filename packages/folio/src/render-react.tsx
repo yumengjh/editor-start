@@ -12,6 +12,7 @@ import {
 	useLayoutEffect,
 	useRef,
 } from "react";
+import { withParagraphIndent } from "./markdown";
 import type { Block } from "./model/types";
 import { blocksOfMarkdown, outlineOf } from "./render/content";
 import { renderDocument } from "./render/document";
@@ -62,10 +63,12 @@ const scrollerKind = (scroller: FolioViewProps["scroller"]) =>
 
 /** The server markup: what `renderDocument` takes over in the browser. */
 function serverMarkup(props: FolioViewProps): string {
-	const blocks =
+	const blocks = withParagraphIndent(
 		props.markdown !== undefined
 			? blocksOfMarkdown(props.markdown)
-			: (props.blocks ?? []);
+			: ((props.blocks ?? []) as Block[]),
+		props.paragraphIndent,
+	);
 	return renderShell(blocks, {
 		virtualize: props.virtualize,
 		highlight: props.highlight === false ? null : loadedHighlighter(),
@@ -75,6 +78,7 @@ function serverMarkup(props: FolioViewProps): string {
 		className: props.className,
 		scroller: scrollerKind(props.scroller),
 		typography: props.typography,
+		font: props.font,
 		emojiFont: props.emojiFont,
 	}).html;
 }

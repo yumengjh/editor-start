@@ -269,7 +269,7 @@ export const FolioEditor = defineComponent({
 | `modes` | 模式切换中提供哪些模式 | 全部四种 |
 | `theme` / `defaultTheme` / `onThemeChange` | `light` `dark` `auto`。`theme` 是受控值，要同时传 `onThemeChange`，否则顶栏的主题按钮点了不变；只给初始值用 `defaultTheme`（见“主题与语言”） | `auto` |
 | `skin` | 换一整套外观（见“换一套外观”），例如 `@yumg/float-glass` 的 `floatGlass`；运行中可以切换。深浅色仍由 `theme` 决定 | 内置外观 |
-| `settings` | 初始显示设置：`width` `font` `outline` `focusMode` `typewriter` `syncScroll` `toolbar` `inlineToolbar` `emoji`（`font` / `system`）`spacing` | — |
+| `settings` | 初始显示设置：`width` `font` `outline` `focusMode` `typewriter` `syncScroll` `toolbar` `inlineToolbar` `emoji`（`font` / `system`）`spacing` `paragraphIndent`（`first` / `all`，见[段落缩进](#段落缩进)） | — |
 | `locale` | `zh`、`en` 或用 `registerLocale` 注册的语言 | `en` |
 | `messages` | 覆盖任意文案（部分对象即可） | — |
 | `translate(key, vars)` | 接入外部 i18n，返回 `undefined` 表示使用内置文案 | — |
@@ -292,6 +292,8 @@ export const FolioEditor = defineComponent({
 | `touchZoom` | 编辑器里触摸缩放页面：`"pinch"` 只允许双指缩放，点按钮、点输入框都不放大 / `false` 完全禁止 / `true` 按浏览器自己的方式 | `"pinch"` |
 | `typography` | 中英文混排（见“中英文混排”）：`true` / `false` / `{ autospace, punctuation }` | `true` |
 | `emojiFont` | 正文和界面里 emoji 用的字体名（见“emoji 的样式”），例如 `"Folio Emoji"` | 设备自带的 |
+| `fonts` | “显示设置”里可选的正文字体（见[正文字体](#正文字体)）：内置的写名字，自己的写 `{ id, label, family }` | 内置的五种 |
+| `loadFont(id)` | 第一次用到“系统”以外的字体时调用，用来下载字体文件 | — |
 | `codeBlock` | 没有单独设置过的代码块怎么显示（见“代码块”）：`{ wrap, lineNumbers }` | `{ wrap: false, lineNumbers: false }` |
 | `blockHandles` | 块左侧的拖动手柄和 `+` | `true` |
 | `markdownShortcuts` | 行首 `# ` `- ` `> ` 等自动转换 | `true` |
@@ -643,10 +645,10 @@ createEditor("#editor", { plugins: [clipboardPlugin()] });
 
 **左边忽然多出一段空白**，是文字块被缩进了一级，全选后按 `Shift + Tab` 退回去。已知有两种来源：
 
-- 选中整块（包括全选）后按了 `Tab`，或点了工具栏的“增加缩进”，选中的正文、标题和引用会一起缩进。
+- 选中整块（包括全选）后按了 `Tab`，或点了工具栏的“增加缩进”，选中的正文、标题和引用会一起缩进。正文只缩第一行，见[段落缩进](#段落缩进)。
 - 从另一个用这个编辑器的页面复制，那边已经缩进了：缩进跟着内容一起过来；只复制 Markdown 也一样，它写在行尾的 `<!-- indent: 1 -->` 里。从思源、网页和 Word 粘贴不会给正文加缩进。
 
-图片和表格不能缩进，留在原位，所以会比文字靠左；每级缩进是 1.65 倍字号，标题字大，比正文缩得更多。
+图片和表格不能缩进，留在原位，所以会比文字靠左。整块往里退的，每级是 1.65 倍字号，标题字大，比正文退得更多。
 
 **用键盘**：
 
@@ -683,6 +685,43 @@ createEditor("#editor", { plugins: [clipboardPlugin()] });
 - 多块转成代码块时，每块各成一个代码块，不会合并。
 - 转换后块仍然选中，可以接着换别的类型或移动；电脑上只选了一块时，光标会回到这一块的末尾。一次转换是一步撤销。
 
+### 段落缩进
+
+正文段落按 `Tab`，**只有第一行往里退**，每级两个字；第二行起和没有缩进的段落对齐，左边的拖动手柄也不动。这是中文的写法。以前整段一起退，占地方，也不像缩进。
+
+- 列表、待办、标题、引用、提示框是一个整体，仍然整块往里退。
+- 居中、靠右的段落没有“第一行开头”，也整块退。
+- 喜欢整段退的，在“显示设置 → 段落缩进”里选“整段”，或 `setSettings({ paragraphIndent: "all" })`。这只是显示的习惯：文档里存的一样（`indent` 是几级），换来换去不改文档，也没有撤销记录。
+- 预览、`getHTML()`、复制出去的内容都跟着这个选择：首行是 `text-indent`，整段是 `margin-left`。只读渲染器有同名的选项 `paragraphIndent`，默认也是首行。Markdown 里没有区别。
+- 装了 [`@yumg/yuedoc`](../document/README.md) 时，正文样式里设的“首行缩进”和这里的相加，导出的 Word 也一样。
+
+### 正文字体
+
+“显示设置 → 正文字体”有五种：系统、宋体、仿宋、楷体、等宽，每个名字就用那种字体写。标题跟着正文，代码始终等宽。
+
+- 设备有的先用设备的。宋体、仿宋、楷体里的西文和数字用衬线体（Charter、Georgia），这几种中文字体自带的西文不好看。
+- **手机上大多没有仿宋和楷体**，会用相近的代替。装上 [`@yumg/yuedoc-fonts`](../fonts/README.md)，用到时再下载：
+
+```ts
+createEditor(el, {
+	loadFont: () => import("@yumg/yuedoc-fonts/style.css"),
+});
+```
+
+`loadFont` 在第一次用到“系统”以外的字体时调用，每种只调一次；失败了，下次选它再试。下载期间先用设备的字体显示，不会空着。样式表 240 KB，字体按用到的字一小份一小份地下，所以不要一开始就引入。
+
+**加自己的，或只留几种**：
+
+```ts
+createEditor(el, {
+	fonts: ["sans", "serif", { id: "round", label: "圆体", family: '"My Round", "Yuanti SC"' }],
+});
+```
+
+`id` 存在设置里（字母、数字、`-`、`_`）；`family` 是 CSS 的写法，里面没有的字用系统字体。存下来的字体这里没有时按“系统”显示，设置不丢，换回有它的地方又出现。内置的名字是 `BUILT_IN_FONTS`。
+
+**一篇一种字体**：编辑器不知道文档从哪里来，由宿主决定：换文档时 `setSettings({ font })`。给选中的几个字单独换字体，用 [`@yumg/yuedoc`](../document/README.md)。只读渲染器有同名的 `font`。
+
 ### 手机与 app
 
 触屏设备上，光标进入编辑器后，键盘上方会出现一排跟着光标变化的工具栏。屏幕宽度不超过 720px 时它取代顶部的格式工具栏；选中文字的浮动工具栏也不再显示，以免和系统菜单叠在一起。Capacitor 等 WebView 里的 app 同样可用，不用另写原生代码。
@@ -717,6 +756,15 @@ createEditor("#editor", { plugins: [clipboardPlugin()] });
 - `selectBlock`（选择块）、`selectAll`（全选）和 `turnInto`（转换为）可以放进任何编辑场景；在正文里点 `turnInto`，转换的是光标所在的块。
 - 几个相近的名字：`copy` 和 `cut` 把选中的内容放进剪贴板，跨块选区和整块都适用，`http` 页面也能用；`duplicate` 在下方复制出同样的块（按钮名“复制块”）；`copyMarkdown` 只复制 Markdown 源码。
 
+**不弹键盘时**，屏幕底部留一条短的工具栏，看着正文就能直接点：“＋”、待办、图片、撤销、重做，最后一个是“回到键盘”。插件的按钮也能放进来，比如[助手的“标记”](../agent/README.md#怎么标)。
+
+- 只在工具栏取代顶部格式工具栏的时候有，也就是窄屏的触屏设备；`compact` 布局、只读、预览里没有。键盘、选中整块的工具栏、侧边面板、审阅的条或打开的卡片出现时让开，等画面停住 0.16 秒再回来，只淡入，不弹跳。
+- 点它们不会弹出键盘。撤销和重做滚到被改回来的那一段，光标不过去：光标一去键盘就跟着来了。
+- “待办”在上次写字的那一段后面新加一条，键盘随之打开，可以直接写；没写过字就加在最后。“＋”和图片插入的位置也这样算。
+- “回到键盘”把光标放回上次写字的那一段，没有就到文末。
+- 按钮用 `keyboardToolbar: { rest: [...] }` 换，整条用 `restingToolbar: false` 关掉。
+- 它在编辑器里面、贴着编辑器的底边，不是固定在屏幕上：编辑器下面还有别的内容时不会盖住。高度写在根元素的 `--fo-rest` 上，自己放在底部的东西可以用它让开；样式写在 `.fo-rest` 上。
+
 ```ts
 import { DEFAULT_KEYBOARD_TOOLBAR } from "@yumg/yueditor";
 
@@ -741,15 +789,6 @@ createEditor("#editor", {
 ### 主题与语言
 
 主题（`light`、`dark`、`auto` 跟随系统）和语言（`zh`、`en` 或用 `registerLocale` 注册的语言）都能在运行中切换，编辑器的界面、菜单、浮层和加载提示一起变，文档内容不变。
-
-**不弹键盘时**，屏幕底部留一条短的工具栏，看着正文就能直接点：“＋”、待办、图片、撤销、重做，最后一个是“回到键盘”。插件的按钮也能放进来，比如[助手的“标记”](../agent/README.md#怎么标)。
-
-- 只在工具栏取代顶部格式工具栏的时候有，也就是窄屏的触屏设备；`compact` 布局、只读、预览里没有。键盘、选中整块的工具栏、侧边面板、审阅的条或打开的卡片出现时让开，等画面停住 0.16 秒再回来，只淡入，不弹跳。
-- 点它们不会弹出键盘。撤销和重做滚到被改回来的那一段，光标不过去：光标一去键盘就跟着来了。
-- “待办”在上次写字的那一段后面新加一条，键盘随之打开，可以直接写；没写过字就加在最后。“＋”和图片插入的位置也这样算。
-- “回到键盘”把光标放回上次写字的那一段，没有就到文末。
-- 按钮用 `keyboardToolbar: { rest: [...] }` 换，整条用 `restingToolbar: false` 关掉。
-- 它在编辑器里面、贴着编辑器的底边，不是固定在屏幕上：编辑器下面还有别的内容时不会盖住。高度写在根元素的 `--fo-rest` 上，自己放在底部的东西可以用它让开；样式写在 `.fo-rest` 上。
 
 ```ts
 // 宿主页面有自己的主题、语言开关时：传受控值，并接住编辑器顶栏主题按钮的改动
@@ -1102,6 +1141,8 @@ Vue 里写 `<FolioView :markdown="body" scroller="window" @ready="onReady" />`�
 | `images` | 点图片（或按 `Enter`）看大图，默认 `true`：缩放、左右翻看文档里的其他图片、存储，手势和按键与编辑器相同，不能裁剪。代码在指针移到图片上时才下载。`false` 关闭；也可以在自己的点击监听里调用 `preventDefault()` 接管某一张，监听要加在捕获阶段。传对象时与编辑器的 `images` 相同：`saveFile`、`onOpen`、`onClose`。按钮的文字按页面的 `lang` 用中文或英文 |
 | `links` | 链接属性，默认 `{ target: "_blank", rel: "noreferrer noopener" }`；`false` 保留原样 |
 | `typography` | 中英文混排，取值与编辑器相同，默认 `true` |
+| `paragraphIndent` | 缩进的段落：`"first"` 只缩第一行，`"all"` 整段，默认 `"first"` |
+| `font` | 正文字体，内置五种之一的名字，与编辑器的 `settings.font` 相同；别的字体用 `className` 设 `font-family` |
 | `emojiFont` | emoji 用的字体名，与编辑器相同，默认用设备自带的 |
 | `scroller` | 谁来滚动：默认 `"self"`，渲染器的根元素自己滚动，需要给父元素一个高度；`"window"` 跟随整页滚动，适合文章页；也可以传一个祖先元素。三种方式都支持分段渲染 |
 | `onReady` | 第一屏内容出现后调用一次，参数是同一组方法 |
@@ -1585,7 +1626,7 @@ Markdown 没有下划线、颜色、字号、对齐的语法，Folio 用在其�
 - 代码块的换行、行号、折叠和行高亮：写在 ```` ``` ```` 的语言后面，` ```ts showLineNumbers wrap collapsed {1,3-5} `，不认识的渲染器会忽略
 - 贴纸：`<img src="…" alt="名字" width="40%" data-sticker="free x=0.5 y=0.2 rotate=12">`，其他渲染器当普通图片显示，位置和角度能读回来
 - 附件：`<a href="…" download="报告.pdf" data-size="20480">报告.pdf</a>`
-- 对齐 / 行高 / 正文缩进：写在块末尾的注释里，`正文 <!-- indent: 1; align: center; line-height: 2 -->`，其他渲染器不会显示它。
+- 对齐 / 行高 / 缩进：写在块末尾的注释里，`正文 <!-- indent: 1; align: center; line-height: 2 -->`，其他渲染器不会显示它。
 
 ### 自定义块
 

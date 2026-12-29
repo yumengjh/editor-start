@@ -21,7 +21,9 @@ export function VirtualPreview({
 }) {
 	const store = useStore();
 	const own = useEditor((s) => s.blocks);
-	const blocks = useMemo(() => store.forHtml(own), [store, own]);
+	const indent = useEditor((s) => s.settings.paragraphIndent);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `forHtml` asks the settings about the indent
+	const blocks = useMemo(() => store.forHtml(own), [store, own, indent]);
 	const scroller = useRef<HTMLDivElement>(null);
 	const article = useRef<HTMLElement>(null);
 	const view = useRef<SectionedView | null>(null);

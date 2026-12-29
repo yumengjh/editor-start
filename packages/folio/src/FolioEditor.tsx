@@ -13,12 +13,18 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { applyBodyFont } from "./bodyFont";
 import { blocksToText } from "./dom/blockText";
 import { copyData, copyText } from "./dom/copyText";
 import { isMarkdownFile } from "./dom/paste";
 import { applyEmojiFont } from "./emojiFont";
 import { createTranslator, type Translate } from "./i18n";
-import { parseMarkdown, serializeHtml, serializeMarkdown } from "./markdown";
+import {
+	parseMarkdown,
+	serializeHtml,
+	serializeMarkdown,
+	withParagraphIndent,
+} from "./markdown";
 import { formatBytes } from "./model/media";
 import { createBlock, hasContent } from "./model/schema";
 import type { Block, ViewMode } from "./model/types";
@@ -488,6 +494,7 @@ function EditorRoot({
 			slashItems: Array.isArray(props.slashMenu) ? props.slashMenu : null,
 			inlineToolbar: props.inlineToolbar !== false && !props.readOnly,
 			blockHandles: props.blockHandles !== false,
+			fonts: props.fonts,
 			markdownShortcuts: props.markdownShortcuts !== false,
 			placeholder: props.placeholder,
 			attachments: Boolean(props.attachments ?? true),
@@ -510,6 +517,7 @@ function EditorRoot({
 			slashKey,
 			props.inlineToolbar,
 			props.blockHandles,
+			props.fonts,
 			props.markdownShortcuts,
 			props.placeholder,
 			Boolean(props.attachments ?? true),
@@ -805,9 +813,12 @@ function EditorRoot({
 	useLayoutEffect(() => host.ready(api), [host, api]);
 	// Before the views are drawn: a preview may be the first of them.
 	store.forHtml = (blocks) =>
-		extrasRef.current.plugins.reduce<Block[]>(
-			(all, plugin) => (plugin.forHtml?.(all, api) as Block[]) ?? all,
-			blocks,
+		withParagraphIndent(
+			extrasRef.current.plugins.reduce<Block[]>(
+				(all, plugin) => (plugin.forHtml?.(all, api) as Block[]) ?? all,
+				blocks,
+			),
+			store.state.settings.paragraphIndent,
 		);
 	store.forCopy = (copied, blocks) =>
 		extrasRef.current.plugins.reduce(
@@ -1029,6 +1040,7 @@ function EditorRoot({
 				divider={props.toolbarDivider !== false}
 				zoom={props.touchZoom}
 				typography={props.typography}
+				loadFont={props.loadFont}
 				emojiFont={props.emojiFont}
 				onKeyDown={onKeyDown}
 				onDragOver={(e) => {
@@ -1168,6 +1180,7 @@ function Frame({
 	zoom,
 	typography: hostTypography,
 	emojiFont: hostEmojiFont,
+	loadFont,
 	children,
 	...handlers
 }: {
@@ -1183,6 +1196,7 @@ function Frame({
 	zoom: FolioOptions["touchZoom"];
 	typography: FolioOptions["typography"];
 	emojiFont?: string;
+	loadFont: FolioOptions["loadFont"];
 	children: ReactNode;
 	onKeyDown(e: React.KeyboardEvent): void;
 	onDragOver(e: React.DragEvent): void;
@@ -1191,7 +1205,7 @@ function Frame({
 }) {
 	const mode = useEditor((s) => s.mode);
 	const settings = useEditor((s) => s.settings);
-	const { layer } = useRuntime();
+	const { layer, options } = useRuntime();
 	const typography = useMemo(
 		() => withSpacing(hostTypography, settings.spacing),
 		[hostTypography, settings.spacing],
@@ -1204,9 +1218,27 @@ function Frame({
 		layer.dataset.theme = theme;
 		if (look) layer.dataset.skin = look;
 		else delete layer.dataset.skin;
-		layer.dataset.font = settings.font;
 		applyTypography(layer, typography);
-	}, [layer, theme, look, settings.font, typography]);
+	}, [layer, theme, look, typography]);
+	const { font } = settings;
+	useLayoutEffect(() => {
+		applyBodyFont(layer, font, options.fonts);
+		if (rootRef.current) applyBodyFont(rootRef.current, font, options.fonts);
+	}, [layer, rootRef, font, options.fonts]);
+	const broughtFonts = useRef(new Set<string>());
+	const bringFont = useRef(loadFont);
+	bringFont.current = loadFont;
+	useEffect(() => {
+		if (font === "sans" || broughtFonts.current.has(font)) return;
+		broughtFonts.current.add(font);
+		// Without it the text stays in what the device has; the next time asks again.
+		Promise.resolve()
+			.then(() => bringFont.current?.(font))
+			.catch((error) => {
+				broughtFonts.current.delete(font);
+				console.warn("[folio] The font could not be loaded.", error);
+			});
+	}, [font]);
 	useLayoutEffect(() => {
 		applyEmojiFont(layer, emojiFont);
 		if (rootRef.current) applyEmojiFont(rootRef.current, emojiFont);
@@ -1224,8 +1256,8 @@ function Frame({
 			data-divider={divider ? undefined : "none"}
 			data-mode={mode}
 			data-width={settings.width}
-			data-font={settings.font}
 			data-focus={settings.focusMode ? "" : undefined}
+			data-indent={settings.paragraphIndent === "all" ? "all" : undefined}
 			{...typographyAttributes(typography)}
 			{...handlers}
 		>

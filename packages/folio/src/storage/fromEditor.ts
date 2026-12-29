@@ -1,3 +1,4 @@
+import { isFontId } from "../bodyFont";
 import type { FolioAPI } from "../options";
 import { defaultSettings, type Settings } from "../store/store";
 import { versionDatabaseName } from "../versions/integration/kv";
@@ -31,7 +32,6 @@ export function documentsOf(editor: FolioAPI): DocumentSource {
 
 const CHOICES: Partial<Record<keyof Settings, readonly unknown[]>> = {
 	width: ["narrow", "wide"],
-	font: ["sans", "serif"],
 	emoji: ["font", "system"],
 };
 
@@ -52,6 +52,8 @@ export function settingsOf(editor: FolioAPI): OwnPart {
 			// Only what there is, and as what it is.
 			const known = Object.keys(defaultSettings).flatMap((name) => {
 				const next = (settings as Record<string, unknown>)[name];
+				// The app it comes from may have more of them; "sans" stands in.
+				if (name === "font") return isFontId(next) ? [[name, next]] : [];
 				const choices = CHOICES[name as keyof Settings] ?? [true, false];
 				return choices.includes(next) ? [[name, next]] : [];
 			});

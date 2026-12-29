@@ -8,7 +8,16 @@
 		"Hiragino Sans GB", "Microsoft YaHei", Helvetica, Arial, sans-serif;
 	--fo-font-serif:
 		"Iowan Old Style", "Charter", Georgia, "Songti SC", "Noto Serif SC",
-		"Source Han Serif SC", serif;
+		"Source Han Serif SC", "Yue Song", serif;
+	/* The Latin letters of Chinese fonts are poor: those of the serif one. */
+	--fo-fangsong:
+		"Iowan Old Style", "Charter", Georgia, FangSong, STFangsong, "Yue FangSong",
+		"Zhuque Fangsong", "Songti SC", "Noto Serif CJK SC", serif;
+	--fo-kai:
+		"Iowan Old Style", "Charter", Georgia, KaiTi, "Kaiti SC", STKaiti,
+		"Yue Kai", "LXGW WenKai", "Songti SC", "Noto Serif CJK SC", serif;
+	--fo-font-fangsong: var(--fo-fangsong);
+	--fo-font-kai: var(--fo-kai);
 	--fo-font-mono:
 		ui-monospace, "SF Mono", SFMono-Regular, "JetBrains Mono", Menlo, Consolas,
 		monospace;
@@ -183,10 +192,33 @@
 		Arial, sans-serif;
 	--fo-font-serif:
 		var(--fo-emoji-font), "Iowan Old Style", "Charter", Georgia, "Songti SC",
-		"Noto Serif SC", "Source Han Serif SC", serif;
+		"Noto Serif SC", "Source Han Serif SC", "Yue Song", serif;
+	--fo-font-fangsong: var(--fo-emoji-font), var(--fo-fangsong);
+	--fo-font-kai: var(--fo-emoji-font), var(--fo-kai);
 	--fo-font-mono:
 		var(--fo-emoji-font), "Folio System Mono", "SF Mono", SFMono-Regular,
 		"JetBrains Mono", Menlo, Consolas, monospace;
+}
+
+/* The chosen font of the text (bodyFont.ts). One that is not known here has no */
+/* `--fo-font-body`, and the text stays as it is.                              */
+[data-font="serif"] {
+	--fo-font-body: var(--fo-font-serif);
+}
+[data-font="fangsong"] {
+	--fo-font-body: var(--fo-font-fangsong);
+}
+[data-font="kai"] {
+	--fo-font-body: var(--fo-font-kai);
+}
+[data-font="mono"] {
+	--fo-font-body: var(--fo-font-mono);
+}
+[data-own-font] {
+	--fo-font-body: var(--fo-font-own), var(--fo-font-sans);
+}
+[data-own-font][data-emoji-font] {
+	--fo-font-body: var(--fo-emoji-font), var(--fo-font-own), var(--fo-font-sans);
 }
 
 /* Until a file of the font is there the device's emoji are seen, and in large  */
@@ -198,10 +230,15 @@
 	[data-emoji-font] .fo-preview :is(h1, h2, h3) {
 		font-family: var(--fo-emoji-font), "Folio Emoji Large", var(--fo-font-sans);
 	}
-	[data-emoji-font][data-font="serif"] .fo-blk-heading :is(.h1, .h2, .h3),
-	[data-emoji-font][data-font="serif"] .fo-preview :is(h1, h2, h3) {
+	[data-emoji-font][data-font]:not([data-font="sans"])
+		.fo-blk-heading
+		:is(.h1, .h2, .h3),
+	[data-emoji-font][data-font]:not([data-font="sans"])
+		.fo-preview
+		:is(h1, h2, h3) {
 		font-family:
-			var(--fo-emoji-font), "Folio Emoji Large", var(--fo-font-serif);
+			var(--fo-emoji-font), "Folio Emoji Large",
+			var(--fo-font-body, var(--fo-font-sans));
 	}
 }
 
@@ -321,8 +358,8 @@
 	background: var(--fo-sel);
 }
 
-.folio-view[data-font="serif"] {
-	font-family: var(--fo-font-serif);
+.folio-view[data-font]:not([data-font="sans"]) {
+	font-family: var(--fo-font-body, var(--fo-font-sans));
 }
 
 /* ---------------------------- inline styles ---------------------------- */

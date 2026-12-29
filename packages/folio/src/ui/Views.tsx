@@ -86,9 +86,12 @@ export function PreviewView() {
 function FullPreview() {
 	const blocks = useEditor((s) => s.blocks);
 	const { store } = useRuntime();
+	const indent = useEditor((s) => s.settings.paragraphIndent);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: see below
 	const html = useMemo(
+		// It asks the settings about the indent.
 		() => serializeHtml(store.forHtml(blocks)),
-		[store, blocks],
+		[store, blocks, indent],
 	);
 	const ref = useRef<HTMLElement>(null);
 	const enhance = usePreviewEnhancer();

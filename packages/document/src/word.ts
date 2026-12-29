@@ -73,6 +73,7 @@ export async function makeWord(editor: DocEditor, state: DocumentState) {
 		]);
 		const { bytes, skipped } = toDocx({
 			blocks,
+			indentAll: editor.getSettings?.().paragraphIndent === "all",
 			settings,
 			resolved: state.resolved,
 			page,

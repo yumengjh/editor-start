@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { AnnotateAPI } from "./annotate";
+import type { BodyFont, BuiltInFont } from "./bodyFont";
 import type { CodeBlockOptions } from "./code/info";
 import type { Cut } from "./edit/cut";
 import type { DeepPartial, Messages, Translate } from "./i18n";
@@ -720,6 +721,19 @@ export interface FolioOptions {
 	 * Default: the device's own emoji. The text's fonts stay as they are.
 	 */
 	emojiFont?: string;
+	/**
+	 * The fonts for the text in the display settings: built-in ones by name,
+	 * and your own. Default: all of `BUILT_IN_FONTS`. The one in use is
+	 * `settings.font`; set it with `setSettings({ font })` when a document
+	 * has its own.
+	 */
+	fonts?: readonly (BuiltInFont | BodyFont)[];
+	/**
+	 * Called the first time a font other than "sans" is used, to bring its
+	 * files: `() => import("@yumg/yuedoc-fonts/style.css")`. The text is there
+	 * at once in what the device has, and changes when they are.
+	 */
+	loadFont?(id: string): unknown;
 	/**
 	 * Code blocks that do not say themselves whether long lines wrap and lines
 	 * are numbered. Default: neither; long lines scroll, as on GitHub. Each

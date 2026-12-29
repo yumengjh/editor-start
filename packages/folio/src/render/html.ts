@@ -1,3 +1,5 @@
+import { type ParagraphIndent, withParagraphIndent } from "../markdown";
+import type { Block } from "../model/types";
 import { highlightCode } from "../ui/highlight";
 import { blocksOfMarkdown } from "./content";
 import type { RenderContent } from "./options";
@@ -14,6 +16,8 @@ export type RenderHtmlInput = RenderContent;
 
 export interface RenderHtmlOptions extends Omit<ShellOptions, "highlight"> {
 	highlight?: boolean;
+	/** As `renderDocument`'s. */
+	paragraphIndent?: ParagraphIndent;
 	/** Output a renderer root that `renderDocument` can adopt. Default false. */
 	shell?: boolean;
 }
@@ -23,10 +27,12 @@ export function renderToHtml(
 	input: RenderHtmlInput,
 	options: RenderHtmlOptions = {},
 ): RenderHtmlResult {
-	const blocks =
+	const blocks = withParagraphIndent(
 		input.markdown === undefined
-			? input.blocks
-			: blocksOfMarkdown(input.markdown);
+			? (input.blocks as Block[])
+			: blocksOfMarkdown(input.markdown),
+		options.paragraphIndent,
+	);
 	const settings = {
 		...options,
 		highlight: options.highlight === false ? null : highlightCode,

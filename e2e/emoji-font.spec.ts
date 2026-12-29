@@ -127,8 +127,8 @@ test("the reader chooses the emoji and the spacing in the display settings", asy
 	const settings = page.locator(".fo-settings");
 	const show = () => page.getByRole("button", { name: "显示设置" }).click();
 	await show();
-	await expect(settings.getByRole("button", { name: "安卓" })).toHaveAttribute("aria-pressed", "true");
-	await settings.getByRole("button", { name: "系统" }).click();
+	await expect(settings.getByRole("group", { name: "表情样式" }).getByRole("button", { name: "安卓" })).toHaveAttribute("aria-pressed", "true");
+	await settings.getByRole("group", { name: "表情样式" }).getByRole("button", { name: "系统" }).click();
 	expect(await font(page, text)).toMatch(/^-apple-system/);
 	expect(await font(page, ".folio-layer")).toMatch(/^-apple-system/);
 	await settings.getByText("中英文间距").click();
@@ -141,7 +141,7 @@ test("the reader chooses the emoji and the spacing in the display settings", asy
 	await page.getByText("买菜").first().waitFor();
 	expect(await font(page, text)).toMatch(/^-apple-system/);
 	await show();
-	await settings.getByRole("button", { name: "安卓" }).click();
+	await settings.getByRole("group", { name: "表情样式" }).getByRole("button", { name: "安卓" }).click();
 	expect(await font(page, text)).toMatch(/^"?Folio Emoji/);
 });
 

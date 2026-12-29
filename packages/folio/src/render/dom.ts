@@ -121,6 +121,7 @@ export function shellMarkup(
 		className?: string;
 		scroller?: "self" | "window" | "element";
 		typography?: Typography;
+		font?: string;
 		emojiFont?: string;
 		virtual: boolean;
 	},
@@ -131,7 +132,7 @@ export function shellMarkup(
 	const typography = Object.entries(typographyAttributes(options.typography))
 		.map(([name, value]) => (value ? ` ${name}="${value}"` : ""))
 		.join("");
-	return `<div class="${escapeHtml(rootClassName(options.className))}" data-theme="${escapeHtml(options.theme ?? "auto")}" data-scroller="${escapeHtml(scroller)}"${typography}${emoji ? ' data-emoji-font=""' : ""} data-folio-ssr=""${
+	return `<div class="${escapeHtml(rootClassName(options.className))}" data-theme="${escapeHtml(options.theme ?? "auto")}" data-scroller="${escapeHtml(scroller)}"${options.font ? ` data-font="${escapeHtml(options.font)}"` : ""}${typography}${emoji ? ' data-emoji-font=""' : ""} data-folio-ssr=""${
 		style ? ` style="${escapeHtml(style)}"` : ""
 	}><article class="fo-preview${options.virtual ? " fo-preview-virtual" : ""}">${inner}</article></div>`;
 }

@@ -2,6 +2,8 @@
 import type { DocBlock, Run } from "./types";
 
 export interface DocEditor {
+	/** Of an editor that cannot say: undefined. */
+	getSettings?(): { paragraphIndent?: "first" | "all" };
 	readonly store: {
 		focus(id: string, position: number | "start" | "end"): void;
 		commit(

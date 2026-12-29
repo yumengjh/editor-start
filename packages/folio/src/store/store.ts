@@ -6,6 +6,7 @@ import {
 	type LineRange,
 	MarkdownCache,
 	type MarkdownLayout,
+	type ParagraphIndent,
 	parseWithMap,
 } from "../markdown";
 import { createBlock } from "../model/schema";
@@ -52,7 +53,8 @@ export interface SlashState {
 
 export interface Settings {
 	width: "narrow" | "wide";
-	font: "sans" | "serif";
+	/** Of the text: one of `BUILT_IN_FONTS`, or of the host's `fonts`. */
+	font: string;
 	focusMode: boolean;
 	typewriter: boolean;
 	outline: boolean;
@@ -64,6 +66,8 @@ export interface Settings {
 	emoji: "font" | "system";
 	/** The gap between Chinese and Latin text; only where the host leaves it on. */
 	spacing: boolean;
+	/** What an indented paragraph moves in: its first line, or all of it. */
+	paragraphIndent: ParagraphIndent;
 }
 
 export const defaultSettings: Settings = {
@@ -77,6 +81,7 @@ export const defaultSettings: Settings = {
 	inlineToolbar: true,
 	emoji: "font",
 	spacing: true,
+	paragraphIndent: "first",
 };
 
 /**

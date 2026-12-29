@@ -13,8 +13,8 @@
 .folio[data-yd] {
 	--fo-cjk: var(--fo-font-sans);
 }
-.folio[data-yd][data-font="serif"] {
-	--fo-cjk: var(--fo-font-serif);
+.folio[data-yd][data-font]:not([data-font="sans"]) {
+	--fo-cjk: var(--fo-font-body, var(--fo-font-sans));
 }
 .folio[data-yd] .fo-rich a[href^="#@"] {
 	font-family: "yd-at", var(--yd-font, var(--fo-font-sans));

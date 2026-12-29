@@ -1,5 +1,6 @@
+import { applyBodyFont } from "../bodyFont";
 import { applyEmojiFont } from "../emojiFont";
-import { serializeHtml } from "../markdown";
+import { serializeHtml, withParagraphIndent } from "../markdown";
 import type { Block } from "../model/types";
 import { applyTypography } from "../typography";
 import { markImages, onOpenImage } from "../ui/images/rendered";
@@ -174,6 +175,8 @@ class DocumentView implements RenderHandle {
 		if (
 			rebuild ||
 			changed ||
+			(before.paragraphIndent ?? "first") !==
+				(settings.paragraphIndent ?? "first") ||
 			virtualKey(before.virtualize) !== virtualKey(settings.virtualize)
 		)
 			this.render();
@@ -232,6 +235,14 @@ class DocumentView implements RenderHandle {
 		return true;
 	}
 
+	/** As they are drawn: `paragraphIndent` is part of the HTML. */
+	private drawn(): Block[] {
+		return withParagraphIndent(
+			this.blocks as Block[],
+			this.settings.paragraphIndent,
+		);
+	}
+
 	private applyRoot(): void {
 		const root = this.root;
 		const { theme = "auto", className } = this.settings;
@@ -242,6 +253,7 @@ class DocumentView implements RenderHandle {
 		if (root.dataset.scroller !== kind) root.dataset.scroller = kind;
 		applyTypography(root, this.settings.typography);
 		applyEmojiFont(root, this.settings.emojiFont);
+		applyBodyFont(root, this.settings.font);
 		const style = rootStyle(kind);
 		if (style) {
 			root.style.height = "100%";
@@ -317,7 +329,7 @@ class DocumentView implements RenderHandle {
 	}
 
 	private render(): void {
-		const blocks = this.blocks;
+		const blocks = this.drawn();
 		const config = resolveVirtual(
 			this.settings.virtualize,
 			VIRTUAL_PREVIEW_DEFAULTS,
@@ -330,7 +342,7 @@ class DocumentView implements RenderHandle {
 			this.view = null;
 			this.article.className = "fo-preview";
 			if (this.adopting !== "full")
-				this.article.innerHTML = serializeHtml(blocks as Block[]);
+				this.article.innerHTML = serializeHtml(blocks);
 			this.adopting = null;
 			this.enhance(this.article);
 			this.mode = "full";
@@ -357,7 +369,7 @@ class DocumentView implements RenderHandle {
 				this.view = new module.SectionedView({
 					port: this.port,
 					article: this.article,
-					blocks: this.blocks,
+					blocks: this.drawn(),
 					overscan: config.overscan,
 					enhance: this.enhance,
 					indexOfBlock: (blockId) => this.indexOf(blockId),
@@ -372,7 +384,7 @@ class DocumentView implements RenderHandle {
 				console.error("[folio] the sectioned renderer failed to load", error);
 				this.adopting = null;
 				this.article.className = "fo-preview";
-				this.article.innerHTML = serializeHtml(this.blocks as Block[]);
+				this.article.innerHTML = serializeHtml(this.drawn());
 				this.enhance(this.article);
 				this.mode = "full";
 				this.settled();
