@@ -169,6 +169,80 @@ test("undo and redo bring no keyboard, and show what came back", async ({
 	expect(await focused(page)).toBe("BODY");
 });
 
+test("finds, and copies all of it as Markdown and nothing else", async ({
+	page,
+	context,
+	browserName,
+}) => {
+	await open(page, "# 标题\n\n有**粗体**。\n\n- 一项");
+	await expect(rest(page)).toBeVisible();
+	const names = await rest(page)
+		.getByRole("button")
+		.evaluateAll((all) => all.map((each) => each.getAttribute("aria-label")));
+	expect(names).toEqual([
+		"插入",
+		"标记",
+		"待办列表",
+		"在文档中查找",
+		"复制全文",
+		"撤销",
+		"重做",
+		"回到键盘",
+	]);
+
+	await tool(page, "在文档中查找").tap();
+	const query = page.getByRole("searchbox", { name: "查找文本" });
+	await expect(query).toBeFocused();
+	await query.fill("粗体");
+	await expect(page.locator(".fo-find")).toContainText("1 / 1");
+	await page.keyboard.press("Escape");
+	await expect(query).toHaveCount(0);
+	expect(await focused(page)).toBe("BODY");
+	await expect(rest(page)).toBeVisible();
+
+	// Only Chromium lets a page read what it wrote.
+	if (browserName === "chromium")
+		await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+	// The page is on plain http: the browser copies, as on such a site.
+	await page.evaluate(() => {
+		document.addEventListener("copy", (e) =>
+			Object.assign(window, { seen: [...(e.clipboardData?.types ?? [])] }),
+		);
+		const set = DataTransfer.prototype.setData;
+		DataTransfer.prototype.setData = function (type, value) {
+			const all = (window as unknown as { put?: string[][] }).put ?? [];
+			Object.assign(window, { put: [...all, [type, value]] });
+			return set.call(this, type, value);
+		};
+	});
+	await tool(page, "复制全文").tap();
+	expect(await run(page, (w) => w.put)).toEqual([
+		["text/plain", "# 标题\n\n有**粗体**。\n\n- 一项"],
+	]);
+	expect(await focused(page)).toBe("BODY");
+	await expect(rest(page)).toBeVisible();
+});
+
+test("eight buttons fit on a narrow phone", async ({ page }) => {
+	for (const [width, look] of [
+		[360, "default"],
+		[360, "float-glass"],
+		[320, "float-glass"],
+	] as const) {
+		await page.setViewportSize({ width, height: 640 });
+		await open(page, "一", "{}", look);
+		await expect(rest(page).getByRole("button")).toHaveCount(8);
+		const bar = await rest(page).boundingBox();
+		for (const button of await rest(page).getByRole("button").all()) {
+			const at = await button.boundingBox();
+			expect(at?.width).toBeGreaterThanOrEqual(width === 320 ? 32 : 40);
+			expect((at?.x ?? 0) + (at?.width ?? 999)).toBeLessThanOrEqual(
+				(bar?.x ?? 0) + (bar?.width ?? 0),
+			);
+		}
+	}
+});
+
 test("what is inserted goes behind the last line one wrote in", async ({
 	page,
 }) => {

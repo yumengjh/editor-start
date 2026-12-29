@@ -291,6 +291,7 @@ export const zh: Messages = {
 		selectBlock: "选择块",
 		selectAll: "全选",
 		copy: "复制",
+		copyAll: "复制全文",
 		cut: "剪切",
 		heading: "标题",
 	},

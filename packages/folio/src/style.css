@@ -2024,7 +2024,8 @@ button.fo-code-lang[aria-expanded="true"] {
 }
 .fo-rest .fo-icon-btn {
 	flex: 0 1 48px;
-	min-width: 40px;
+	/* Eight of them on the narrowest phones; 40px from 340px on. */
+	min-width: 32px;
 	height: 40px;
 	border-radius: 9px;
 	color: var(--fo-text);

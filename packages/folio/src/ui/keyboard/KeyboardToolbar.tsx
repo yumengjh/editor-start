@@ -73,6 +73,7 @@ import { getSourceEditor } from "../source/registry";
 import { insertSticker } from "../stickers";
 import { CELL_FILLS } from "../TableMenus";
 import { DEFAULT_LINE_HEIGHT, type InlineMark, useFormat } from "../useFormat";
+import { VersionIcons } from "../versions/icons";
 import {
 	frequentOf,
 	INSERT_TABS,
@@ -731,6 +732,10 @@ export default function KeyboardToolbar({
 		if (item.run) return item.run(runtime.api);
 		format.insert(item.type, item.props, item.id);
 	};
+	const sayCopied = () => {
+		setCopied(true);
+		window.setTimeout(() => setCopied(false), 1200);
+	};
 	const copyMarkdown = () => {
 		void runtime.api.copy({ format: "markdown", ids: targetBlockIds(store) });
 	};
@@ -954,8 +959,7 @@ export default function KeyboardToolbar({
 					t("code.copy"),
 					() => {
 						code()?.copy();
-						setCopied(true);
-						window.setTimeout(() => setCopied(false), 1200);
+						sayCopied();
 					},
 					{ disabled: !code() },
 				];
@@ -1037,6 +1041,22 @@ export default function KeyboardToolbar({
 				];
 			case "copyMarkdown":
 				return [Icons.Markdown, t("menu.copyMarkdown"), copyMarkdown];
+			case "copyAll":
+				return [
+					copied ? Icons.Check : Icons.Copy,
+					t("keyboard.copyAll"),
+					() =>
+						void runtime.api.copy({ format: "markdown" }).then((done) => {
+							// Without the check mark it is not on the clipboard.
+							if (done) sayCopied();
+						}),
+				];
+			case "find":
+				return [
+					VersionIcons.Search,
+					t("find.title"),
+					() => runtime.api.openFind(),
+				];
 			default:
 				return null;
 		}

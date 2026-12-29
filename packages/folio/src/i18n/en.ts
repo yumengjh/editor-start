@@ -290,6 +290,7 @@ export const en = {
 		selectBlock: "Select block",
 		selectAll: "Select all",
 		copy: "Copy",
+		copyAll: "Copy all",
 		cut: "Cut",
 		heading: "Heading",
 	},

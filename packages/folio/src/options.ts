@@ -308,6 +308,10 @@ export type KeyboardToolbarItemName =
 	| "copy"
 	| "cut"
 	| "copyMarkdown"
+	/** The whole document as Markdown: text alone, no HTML goes along. */
+	| "copyAll"
+	/** Opens the panel to find something in the document. */
+	| "find"
 	/** Selects the whole block; its grips then take in the ones around it. */
 	| "selectBlock"
 	/** Selects every block: the phone's own "Select all" stops at one. */
@@ -472,7 +476,7 @@ export const DEFAULT_KEYBOARD_TOOLBAR: KeyboardToolbarItems = {
 		"emoji",
 	],
 	// Only what needs no caret.
-	rest: ["todo", "image", "undo", "redo"],
+	rest: ["todo", "find", "copyAll", "undo", "redo"],
 };
 
 /** One tab of the emoji panel. */
