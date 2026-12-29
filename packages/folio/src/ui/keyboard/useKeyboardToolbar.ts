@@ -15,6 +15,8 @@ export interface KeyboardToolbarProps {
 	popover: boolean;
 	/** Pulled down, the toolbar puts the keyboard away. */
 	pullDown: boolean;
+	/** A short toolbar stays while the keyboard is away. */
+	rests: boolean;
 	emojis?: EmojiGroup[];
 	stickers?: StickerOptions;
 }

@@ -470,3 +470,17 @@ describe("incremental store", () => {
 		expect(take()).toEqual([]);
 	});
 });
+
+describe("a quiet undo", () => {
+	it("shows what came back, also where no caret was noted", () => {
+		const store = new EditorStore(parseMarkdown("one\n\ntwo\n\nthree"));
+		const seen: string[] = [];
+		store.registerBlockScroller((id) => seen.push(id) > 0);
+		const { id } = store.state.blocks[1];
+		store.update(id, (b) => ({ ...b, content: [{ text: "2" }] }));
+		expect(store.caret).toBeNull();
+		store.undo(true);
+		store.redo(true);
+		expect(seen).toEqual([id, id]);
+	});
+});

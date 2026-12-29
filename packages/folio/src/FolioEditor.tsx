@@ -1114,6 +1114,11 @@ function EditorRoot({
 						items={props.keyboardToolbar}
 						popover={props.keyboardPanels === "popover"}
 						pullDown={props.keyboardPullDown !== false}
+						rests={
+							keyboardBar.replaces &&
+							props.restingToolbar !== false &&
+							props.layout !== "compact"
+						}
 						emojis={emojiGroups}
 						stickers={props.stickers}
 					/>

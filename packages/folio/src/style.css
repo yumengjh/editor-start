@@ -1984,6 +1984,39 @@ button.fo-code-lang[aria-expanded="true"] {
 	-webkit-mask-image: var(--fade);
 	mask-image: var(--fade);
 }
+/* While the keyboard is away: the last line of the editor. It fades in once the
+   keyboard is gone, and is not there any more when it comes. */
+.fo-rest {
+	flex: none;
+	order: 3;
+	box-sizing: content-box;
+	display: flex;
+	align-items: center;
+	height: 48px;
+	padding-bottom: var(--fo-safe-bottom, env(safe-area-inset-bottom, 0px));
+	border-top: 1px solid var(--fo-border-strong);
+	background: var(--fo-bg-1);
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-tap-highlight-color: transparent;
+	animation: fo-rest-in 0.18s;
+}
+@keyframes fo-rest-in {
+	from {
+		opacity: 0;
+	}
+}
+.fo-rest .fo-icon-btn {
+	flex: 0 1 48px;
+	min-width: 40px;
+	height: 40px;
+	border-radius: 9px;
+	color: var(--fo-text);
+}
+/* Back to writing: at the end, where putting the keyboard away is. */
+.fo-rest > :last-child {
+	margin-left: auto;
+}
 /* The buttons of before, on their way out: see Row in KeyboardToolbar. */
 .fo-dock-items[data-side] {
 	position: absolute;
@@ -6653,7 +6686,13 @@ button.fo-review-cell,
 /* What changes with the view is above, the switch stays where it is. */
 .fo-review-controls {
 	position: absolute;
-	bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+	/* Above the tools that stay without a keyboard (--fo-rest). */
+	bottom: max(
+		1.25rem +
+		env(safe-area-inset-bottom, 0px),
+		var(--fo-rest, 0px) +
+		0.6rem
+	);
 	left: 50%;
 	z-index: 20;
 	display: flex;

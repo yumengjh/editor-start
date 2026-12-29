@@ -80,6 +80,7 @@ import {
 	keepInsertTab,
 	noteInsert,
 } from "./insertTabs";
+import { useResting, useRestRoom } from "./resting";
 import type { KeyboardToolbarProps } from "./useKeyboardToolbar";
 import { keyboardViewport as viewport } from "./viewport";
 
@@ -173,6 +174,7 @@ export default function KeyboardToolbar({
 	stickers,
 	popover,
 	pullDown,
+	rests,
 }: KeyboardToolbarProps) {
 	const runtime = useRuntime();
 	const { store, t, root, layer, keyboard, options, extras, panels } = runtime;
@@ -228,6 +230,7 @@ export default function KeyboardToolbar({
 	const [open, setOpen] = useState(false);
 	const [mounted, setMounted] = useState(false);
 	if (wanted && !mounted) setMounted(true);
+	const resting = useResting(rests && !wanted && !mounted);
 
 	/* ------------------------------ focus ------------------------------ */
 
@@ -330,9 +333,22 @@ export default function KeyboardToolbar({
 		[root, setKeyboard],
 	);
 
+	/** The caret goes where it was last; before there was any, to the end. */
+	const goBack = useCallback(() => {
+		const last = store.lastActiveId ? store.get(store.lastActiveId) : null;
+		// Not a picture: that would be selected.
+		if (last && (hasContent(last) || ["code", "table"].includes(last.type)))
+			store.focus(last.id, "end");
+		else focusEnd(store);
+	}, [store]);
+
 	const openPanel = useCallback(
 		(next: Panel) => {
-			if (!fieldOf(root.current)) focusEnd(store);
+			if (!fieldOf(root.current)) {
+				// It does not come up just to leave again.
+				if (!wantedRef.current) setKeyboard(false);
+				goBack();
+			}
 			const top = dock.current?.getBoundingClientRect().top ?? 0;
 			const inPlace = panelRef.current && !floatsRef.current;
 			const float = popover && !inPlace && top >= POPOVER_ROOM;
@@ -342,7 +358,7 @@ export default function KeyboardToolbar({
 			// Its emoji button is likely next.
 			if (next === "insert" && options.emojis) EmojiPanel.preload();
 		},
-		[refocus, root, store, options.emojis, popover],
+		[refocus, root, goBack, setKeyboard, options.emojis, popover],
 	);
 	// Selected blocks have no keyboard to come back to.
 	useEffect(() => {
@@ -625,7 +641,7 @@ export default function KeyboardToolbar({
 
 	// On its way out it keeps the buttons it had.
 	const shown = useRef<ReactNode>(null);
-	if (!mounted) return null;
+	if (!mounted && !resting) return null;
 	const frame = (content: ReactNode) => {
 		shown.current = content;
 		return createPortal(
@@ -643,13 +659,14 @@ export default function KeyboardToolbar({
 			layer,
 		);
 	};
-	if (!wanted) return frame(shown.current);
+	if (!wanted && !resting) return frame(shown.current);
 
 	/* ----------------------------- commands ---------------------------- */
 
 	const type = format.current?.type ?? "";
-	const context: KeyboardToolbarContext =
-		format.target === "source"
+	const context: KeyboardToolbarContext = resting
+		? "rest"
+		: format.target === "source"
 			? "source"
 			: blocksSelected
 				? "block"
@@ -760,6 +777,9 @@ export default function KeyboardToolbar({
 				]
 			);
 		}
+		// Of none that one sees as the current one: a new line for it.
+		if (resting && name === "todo")
+			return [Icons.Todo, t("blocks.todo"), () => format.insert("todo")];
 		if (name === "todo" && format.is("todo"))
 			return [
 				Icons.Todo,
@@ -887,14 +907,14 @@ export default function KeyboardToolbar({
 				return [
 					Icons.Undo,
 					t("help.undo"),
-					() => store.undo(),
+					() => store.undo(resting),
 					{ disabled: !canUndo },
 				];
 			case "redo":
 				return [
 					Icons.Redo,
 					t("help.redo"),
-					() => store.redo(),
+					() => store.redo(resting),
 					{ disabled: !canRedo },
 				];
 			case "addRow":
@@ -1054,6 +1074,26 @@ export default function KeyboardToolbar({
 		);
 	};
 
+	if (resting)
+		return (
+			<RestBar label={t("keyboard.resting")}>
+				<BarButton
+					label={t("toolbar.insert")}
+					onClick={() => openPanel("insert")}
+				>
+					<Icons.Plus size={24} />
+				</BarButton>
+				{list.map((item) => (
+					<Fragment key={typeof item === "object" ? item.key : item}>
+						{renderItem(item)}
+					</Fragment>
+				))}
+				<BarButton label={t("keyboard.show")} onClick={goBack}>
+					<Icons.Keyboard size={22} />
+				</BarButton>
+			</RestBar>
+		);
+
 	const inserts = offeredSlashItems(options)
 		.filter((item) => !STYLES.includes(item.id))
 		.sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group));
@@ -1165,6 +1205,17 @@ export default function KeyboardToolbar({
 	);
 }
 
+/** At the bottom of the editor while the keyboard is away. */
+function RestBar({ label, children }: { label: string; children: ReactNode }) {
+	const bar = useRef<HTMLDivElement>(null);
+	useRestRoom(bar);
+	return (
+		<div ref={bar} className="fo-rest" role="toolbar" aria-label={label}>
+			{children}
+		</div>
+	);
+}
+
 /**
  * One strip with every button, which slides sideways. Pulled down, it puts the
  * keyboard away.
@@ -1259,6 +1310,8 @@ const ORDER: Record<KeyboardToolbarContext, number> = {
 	code: 4,
 	selection: 5,
 	block: 6,
+	/** Not in the strip: it has a place of its own. */
+	rest: 7,
 };
 
 /**

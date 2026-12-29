@@ -1068,18 +1068,19 @@ export class EditorStore {
 
 	/* ------------------------------ history ------------------------------- */
 
-	undo() {
+	/** `quiet`: the caret goes nowhere, for the keyboard would come with it. */
+	undo(quiet = false) {
 		const snap = this.undoStack.pop();
 		if (!snap) return;
 		this.redoStack.push(this.snapshot(snap));
-		this.restore(snap, "undo");
+		this.restore(snap, "undo", quiet);
 	}
 
-	redo() {
+	redo(quiet = false) {
 		const snap = this.redoStack.pop();
 		if (!snap) return;
 		this.undoStack.push(this.snapshot(snap));
-		this.restore(snap, "redo");
+		this.restore(snap, "redo", quiet);
 	}
 
 	/** `next` replaces what there is now: the way back leads to what changed. */
@@ -1095,7 +1096,7 @@ export class EditorStore {
 		return { blocks, focus, selection };
 	}
 
-	private restore(snap: Snapshot, origin: ChangeOrigin) {
+	private restore(snap: Snapshot, origin: ChangeOrigin, quiet: boolean) {
 		this.lastCoalesce = null;
 		const span = changedSpan(this.state.blocks, snap.blocks);
 		this.updateDocumentIndex(snap.blocks, span);
@@ -1111,7 +1112,7 @@ export class EditorStore {
 			this.state.selection?.kind === "blocks"
 				? ([snap.selection, this.state.selection].find(isThere) ?? null)
 				: null;
-		this.pendingFocus = selection ? null : focus;
+		this.pendingFocus = selection || quiet ? null : focus;
 		const revision = this.state.revision + 1;
 		this.set({
 			blocks: snap.blocks,
@@ -1122,6 +1123,10 @@ export class EditorStore {
 			revision,
 		});
 		this.emit({ revision, origin });
+		// What came back is seen all the same. Not by the caret: right after a tap
+		// it may not have been noted yet, and it may have been elsewhere.
+		const seen = snap.blocks[Math.min(span.start, snap.blocks.length - 1)];
+		if (quiet && seen) this.scrollToBlock(seen.id);
 	}
 
 	/* ------------------------------- focus -------------------------------- */

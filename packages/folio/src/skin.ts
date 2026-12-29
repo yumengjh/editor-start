@@ -33,6 +33,7 @@ export type SkinDefaults = Pick<
 	| "keyboardToolbar"
 	| "keyboardPanels"
 	| "keyboardPullDown"
+	| "restingToolbar"
 >;
 
 /** The host's options, with the skin's where the host leaves them open. */

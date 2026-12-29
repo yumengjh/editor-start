@@ -57,7 +57,7 @@ export function lineEnd(row: HTMLElement, line: number) {
 
 /** What lies over the text at its bottom, if it is there. */
 const BARS =
-	":scope > :is(.fo-format-toolbar, .fo-statusbar, .fo-review-controls), .fo-dock";
+	":scope > :is(.fo-format-toolbar, .fo-statusbar, .fo-review-controls, .fo-rest), .fo-dock";
 /** However much is covered, this is left. */
 const LEAST = 80;
 /** A panel over that much of the width of the text is in the way, where there is that much room else. */

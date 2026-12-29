@@ -288,6 +288,7 @@ export const FolioEditor = defineComponent({
 | `keyboardToolbar` | 手机键盘上方的工具栏：`"auto"`（触屏设备上显示）/ `true` / `false` / 按场景给按钮列表（见“手机与 app”） | `"auto"` |
 | `keyboardPanels` | 键盘工具栏的面板（插入、文字样式、表情、转换为）开在哪里：`"keyboard"` 顶替键盘；`"popover"` 从按钮处浮在工具栏上方，键盘不动 | `"keyboard"` |
 | `keyboardPullDown` | 用手指往下拖键盘工具栏时收起键盘；`false` 关闭 | `true` |
+| `restingToolbar` | 不弹键盘时，屏幕底部留一条短的工具栏（见“手机与 app”）；`false` 关闭 | `true` |
 | `touchZoom` | 编辑器里触摸缩放页面：`"pinch"` 只允许双指缩放，点按钮、点输入框都不放大 / `false` 完全禁止 / `true` 按浏览器自己的方式 | `"pinch"` |
 | `typography` | 中英文混排（见“中英文混排”）：`true` / `false` / `{ autospace, punctuation }` | `true` |
 | `emojiFont` | 正文和界面里 emoji 用的字体名（见“emoji 的样式”），例如 `"Folio Emoji"` | 设备自带的 |
@@ -694,6 +695,7 @@ createEditor("#editor", { plugins: [clipboardPlugin()] });
 | 表格 | `table` | 下方插入行、右侧插入列、表格、文字样式、撤销、重做 | 选择块、粗体、全选、上方插入行、左侧插入列、删除行、删除列、上移、下移、删除表格、表情 |
 | 代码块 | `code` | 减少缩进、增加缩进、行高亮、撤销、重做、选择块 | 自动换行、行号、复制代码、折叠、全选、上移、下移、复制块、删除 |
 | 选中整块（一块或多块） | `block` | 无序列表、有序列表、上移、下移、复制、删除 | 粗体、斜体、下划线、删除线、背景颜色、文字样式、转换为、全选、复制块、剪切、撤销、重做、复制为 Markdown |
+| 没有键盘 | `rest` | 待办、图片、撤销、重做 | 见下面的“不弹键盘时” |
 | 源码模式 | `source` | 标题、待办、无序列表、文字样式、撤销、重做 | 粗体、链接、图片、有序列表、缩进、行内代码、引用、表情 |
 
 - 所有按钮在一排里一起横向滑动，最前面是“＋”（插入），最后面是“收起键盘”，这两个始终都有，不用写进列表。还能滑的一侧会淡出。
@@ -739,6 +741,15 @@ createEditor("#editor", {
 ### 主题与语言
 
 主题（`light`、`dark`、`auto` 跟随系统）和语言（`zh`、`en` 或用 `registerLocale` 注册的语言）都能在运行中切换，编辑器的界面、菜单、浮层和加载提示一起变，文档内容不变。
+
+**不弹键盘时**，屏幕底部留一条短的工具栏，看着正文就能直接点：“＋”、待办、图片、撤销、重做，最后一个是“回到键盘”。插件的按钮也能放进来，比如[助手的“标记”](../agent/README.md#怎么标)。
+
+- 只在工具栏取代顶部格式工具栏的时候有，也就是窄屏的触屏设备；`compact` 布局、只读、预览里没有。键盘、选中整块的工具栏、侧边面板、审阅的条或打开的卡片出现时让开，等画面停住 0.16 秒再回来，只淡入，不弹跳。
+- 点它们不会弹出键盘。撤销和重做滚到被改回来的那一段，光标不过去：光标一去键盘就跟着来了。
+- “待办”在上次写字的那一段后面新加一条，键盘随之打开，可以直接写；没写过字就加在最后。“＋”和图片插入的位置也这样算。
+- “回到键盘”把光标放回上次写字的那一段，没有就到文末。
+- 按钮用 `keyboardToolbar: { rest: [...] }` 换，整条用 `restingToolbar: false` 关掉。
+- 它在编辑器里面、贴着编辑器的底边，不是固定在屏幕上：编辑器下面还有别的内容时不会盖住。高度写在根元素的 `--fo-rest` 上，自己放在底部的东西可以用它让开；样式写在 `.fo-rest` 上。
 
 ```ts
 // 宿主页面有自己的主题、语言开关时：传受控值，并接住编辑器顶栏主题按钮的改动
@@ -1451,7 +1462,7 @@ const paper: Skin = {
 | --- | --- |
 | `name` | 样式挂靠的名字。编辑器根元素和它的浮层容器都有 `data-skin="…"` |
 | `icons` | 按名字替换内置图标，没写的照旧。内容是 `<svg viewBox="0 0 24 24">` 里面的部分，用 `currentColor` 描边。名字见类型 `IconName`，版本历史的图标也包括在内。内容会原样插入页面，不要放用户提供的文字 |
-| `defaults` | 这套外观需要的配置：`header` `toolbar` `toolbarPlacement` `imageToolbar` `logo` `statusbar` `toolbarDivider` `keyboardToolbar` `keyboardPanels` `keyboardPullDown`。宿主自己传了的以宿主为准；宿主写 `true` 时用外观给的列表 |
+| `defaults` | 这套外观需要的配置：`header` `toolbar` `toolbarPlacement` `imageToolbar` `logo` `statusbar` `toolbarDivider` `keyboardToolbar` `keyboardPanels` `keyboardPullDown` `restingToolbar`。宿主自己传了的以宿主为准；宿主写 `true` 时用外观给的列表 |
 
 编辑器根元素上的 `data-toolbar` 是 `top` 或 `bottom`，`data-layout` 是 `page` 或 `compact`。贴着屏幕边的东西用 `--fo-safe-top` `--fo-safe-right` `--fo-safe-bottom` `--fo-safe-left` 让开刘海和底部横条，不直接写 `env()`：宿主知道得更准时，会在页面上写 `--safe-area-inset-top` 等四个变量（Capacitor 在安卓上就是这样）。
 

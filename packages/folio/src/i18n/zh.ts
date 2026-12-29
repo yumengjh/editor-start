@@ -283,6 +283,7 @@ export const zh: Messages = {
 	},
 	keyboard: {
 		label: "键盘工具栏",
+		resting: "常用工具",
 		format: "文字样式",
 		hide: "收起键盘",
 		show: "回到键盘",

@@ -250,7 +250,9 @@ export type KeyboardToolbarContext =
 	/** Whole blocks are selected, such as an image. */
 	| "block"
 	/** The Markdown source editor. */
-	| "source";
+	| "source"
+	/** Neither caret nor selection, and no keyboard: `restingToolbar`. */
+	| "rest";
 /** Built-in buttons of the keyboard toolbar; "format" opens the style panel. */
 export type KeyboardToolbarItemName =
 	| "format"
@@ -468,6 +470,8 @@ export const DEFAULT_KEYBOARD_TOOLBAR: KeyboardToolbarItems = {
 		"quote",
 		"emoji",
 	],
+	// Only what needs no caret.
+	rest: ["todo", "image", "undo", "redo"],
 };
 
 /** One tab of the emoji panel. */
@@ -687,6 +691,14 @@ export interface FolioOptions {
 	 * last button. Default true.
 	 */
 	keyboardPullDown?: boolean;
+	/**
+	 * While the keyboard is away, a short toolbar stays at the bottom of the
+	 * editor with what needs no caret: insert, a to-do, a picture, undo and
+	 * what plugins put there. Where the keyboard toolbar takes the place of the
+	 * formatting toolbar, that is on phones; not in a `compact` editor. Its
+	 * buttons are `keyboardToolbar.rest`. Default true.
+	 */
+	restingToolbar?: boolean;
 	/**
 	 * Zooming the page by touch inside the editor. "pinch" (default): only
 	 * with two fingers; tapping buttons quickly or opening a field never

@@ -282,6 +282,7 @@ export const en = {
 	},
 	keyboard: {
 		label: "Keyboard toolbar",
+		resting: "Tools",
 		format: "Text style",
 		hide: "Hide keyboard",
 		show: "Back to the keyboard",
