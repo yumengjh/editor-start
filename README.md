@@ -72,7 +72,7 @@ createEditor("#editor", { plugins: [todo, agent], skin: floatGlass });
 | [`timetable`](packages/timetable/README.md) | **课程表**：周表和一天的课，单双周、大节、撞课提醒；自己填，把教务系统的课表贴进来，或者交给 AI 整理；还能取出“下一节在哪” |
 | [`images`](packages/images/README.md) | **图床**：图片传到自己的 GitHub 仓库或 S3，文档里只留地址；先存在文档里，传好再换，不会丢图 |
 | [`clipboard`](packages/clipboard/README.md) | **粘贴和复制**：认得网页、AI 对话、Word、Excel、VS Code 和手机 app 各自的写法，写成文字的 HTML 也变成内容；复制出去的表格、代码带样式 |
-| [`board`](packages/board/README.md) | **无限画布**：手写、便笺、形状、连线、文本和图片，风格类似 iOS 的无边记。作为一个块放进文档，也能单独使用（原生、React、Vue、CDN） |
+| [`board`](packages/board/README.md) | **无限画布**：手写、便笺、形状、连线、文本和图片，风格类似 iOS 的无边记。作为一个块放进文档，也能单独使用（原生、React、Vue、CDN）。同一个包里还有插件 `pageInk()`：像 Apple 备忘录那样直接在文字上画，也能贴便笺、形状、文字和图片，见[直接在文字上画](packages/board/README.md#直接在文字上画) |
 | [`loading`](packages/loading/README.md) | **加载动画**：等编辑器时光标写出两行，来了以后停到标题后面；0.3 秒内加载完就不出现。约 4 KB |
 | [`float-glass`](packages/float-glass/README.md) | **整套外观“浮岛”**：毛玻璃、细线条图标、从按钮里长出来的面板，开头那张图用的就是它。从笔记应用[鱼忘](https://github.com/yumengjh/yuwang)抽出来，也能单独用来做应用界面 |
 | [`emoji`](packages/emoji/README.md)、[`fonts`](packages/fonts/README.md) | **字体**：让各种设备上的 emoji 看起来一样；给手机用的宋体、仿宋、楷体。用到哪些字才下载哪些 |
@@ -203,7 +203,7 @@ createEditor("#editor", { plugins: [todo, agent], skin: floatGlass });
 
 | 路径 | 是什么 |
 | --- | --- |
-| [`/`](https://yueditor.yumg.cn/)、[`/en`](https://yueditor.yumg.cn/en) | 首页，中文和英文，见[在线体验](#在线体验)。装了 AI、待办、剪贴板、加载动画、画板和浮岛 |
+| [`/`](https://yueditor.yumg.cn/)、[`/en`](https://yueditor.yumg.cn/en) | 首页，中文和英文，见[在线体验](#在线体验)。装了 AI、待办、剪贴板、加载动画、画板、文字上的画笔和浮岛 |
 | [`/trial`](https://yueditor.yumg.cn/trial) | 给 AI 的标记和审阅它的改动，十一篇编的笔记，“⋯”里可以模拟 AI 接着改。只有中文，手机上也能试；笔记不保存，刷新就回到最初。首页没有链接过去 |
 | [`/trial#mark`](https://yueditor.yumg.cn/trial#mark) | 其中专门试标记和对话的一篇，同样默认是假模型。别的直接打开也是 `#` 加名字：`meeting`、`since`、`polish`、`trip`、`moves`、`house`、`rewrite`、`code`、`two`、`long` |
 | [`/board`](https://yueditor.yumg.cn/board) | 单独使用的画板；`?lang=en` 是英文 |
@@ -335,11 +335,13 @@ packages/agent/src/
 packages/board/src/
 ├── index.ts        入口：createBoard、openBoard、数据与导出
 ├── block.ts        入口：编辑器的画板块（点开时才下载画板）
+├── page.ts         入口：直接在文字上画的插件（按下画笔才下载 page/mode.ts）
+├── page/           画在文字上的东西：数据与 HTML、挂在哪一段、画的时候的手势
 ├── react.tsx vue.ts render.ts  入口：组件封装；只生成 SVG，不含编辑代码
 ├── open.ts         openBoard：全屏打开
 ├── core/           纯逻辑：数据模型与检查、笔迹、几何、文字换行、绘制图元、SVG、编辑、撤销栈
-├── view/           画布绘制、指针与键盘输入、命中判断、图片与本地保存
-├── ui/             工具条、面板、菜单、图标、颜色
+├── view/           scene.ts 和 arrange.ts 是画板和文字上共用的（选中、添加、写字、拖动、连线），其余是画布、输入、图片与保存
+├── ui/             工具条、面板、菜单、图标、颜色；inspector.ts 是选中以后的小条，两边共用
 └── style.css       全部样式（`yb-` 前缀）
 ```
 
@@ -423,7 +425,7 @@ pnpm dev                 # http://localhost:3000
 | `cd packages/agent && pnpm build` | 构建标记和对话的插件（ESM、样式和类型声明） |
 | `cd packages/float-glass && pnpm build` | 构建主题包（ESM、样式和类型声明） |
 | `cd packages/server-rs && cargo test` | Rust 服务核心的单元测试；先 `cargo build --release --example serve`，`pnpm test` 就会连同与 TypeScript 核心的对照测试一起跑，否则跳过 |
-| `cd packages/render-rs && node js/build.mjs && cargo test` | 重新打包 Rust 渲染用的脚本和样式，再测。改了渲染、浮岛的只读样式，或者课程表、待办、画板的样子以后都要做，先构建编辑器；结果一起提交 |
+| `cd packages/render-rs && node js/build.mjs && cargo test` | 重新打包 Rust 渲染用的脚本和样式，再测。改了渲染、浮岛的只读样式，或者课程表、待办、画板、文字上的笔迹的样子以后都要做，先构建编辑器；结果一起提交 |
 | `pnpm typecheck` | TypeScript 检查 |
 | `pnpm check` | Biome 检查（格式化可用 `pnpm biome check --write`） |
 | `pnpm test:e2e` | Playwright（需先 `pnpm exec playwright install chromium`），含 ESM 分包、CDN 单文件和慢网下载失败检查。默认测编辑器自带的外观，`E2E_SKIN=float-glass` 用浮岛再测一遍，`E2E_BROWSER=webkit` 用 Safari 的内核测（先 `pnpm exec playwright install webkit`） |
@@ -463,6 +465,8 @@ pnpm dev                 # http://localhost:3000
 - [移动端键盘工具栏与原生 app 接入](docs/design/2026-12-23-mobile-keyboard-toolbar.md)：网页版的布局、按钮顺序与键盘处理（已实现），原生工具栏的接口与消息协议（设计）
 - [表情的样式、贴纸与图片裁剪](docs/design/2026-12-23-emoji-and-stickers.md)：表情字体的格式、按需下载的分组和各系统的差别；贴纸的数据、操作和面板接口；裁剪、抠图、压缩的做法。
 - [画板（Yueboard）](docs/design/2026-12-23-board.md)：为什么是独立的包、绘制与笔迹的存法、在文档里全屏编辑、有意没做的部分
+- [在文字上画](docs/design/2026-12-30-page-ink.md)：为什么不是画板的一种模式、插件怎么接管整页、笔迹挂在哪一段、手势、试过不行的和已知的不足
+- [助手怎么在文档里画](docs/design/2026-12-30-ai-drawing.md)：设计稿，还没有做。让模型说“在哪句话旁边”，位置由程序算，看不懂图的模型也能用
 - [插件接口与待办插件](docs/design/2026-12-24-plugins.md)：为什么给已有的块加内容而不是另做一种、哪些整页生效、插槽和面板怎么摆放、隐藏块的规则、没有采用的做法
 - [在正文里审阅改动](docs/design/2026-12-25-review.md)：改动的格式、为什么不放进文档、原文后来变了怎么办、和虚拟滚动及光标怎么相处
 - [复盘：在正文里审阅改动](docs/design/2026-12-25-review-retro.md)：出过哪些问题、为什么、以后怎么避免

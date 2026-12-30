@@ -1,5 +1,9 @@
-import { indentOf, isListBlock, listOrdinals } from "../../model/schema";
-import { floats } from "../../model/sticker";
+import {
+	floats,
+	indentOf,
+	isListBlock,
+	listOrdinals,
+} from "../../model/schema";
 import type { Block } from "../../model/types";
 import type { EditorStore } from "../../store/store";
 

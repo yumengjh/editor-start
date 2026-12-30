@@ -18,8 +18,7 @@
  * removing a block moves only the boundaries next to it; every other section
  * keeps its blocks and its cached HTML.
  */
-import { getSchema, indentOf, isListBlock } from "../model/schema";
-import { floats } from "../model/sticker";
+import { floats, getSchema, indentOf, isListBlock } from "../model/schema";
 import type { Block } from "../model/types";
 import { type AsView, listKind, serializeHtml } from "./index";
 

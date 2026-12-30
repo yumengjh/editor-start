@@ -17,13 +17,13 @@ export function scrolledIn(element: HTMLElement) {
 }
 
 /**
- * What one sees of a block or a change: a sticker over the text is somewhere
+ * What one sees of a block or a change: what lies over the text is somewhere
  * else than its row, which has no height.
  */
 export function seenOf(row: HTMLElement): HTMLElement {
 	if (row.dataset.floats === undefined) return row;
 	// The last one is as it would be; the one before it, as it was.
-	const boxes = row.querySelectorAll<HTMLElement>(".fo-sticker-box");
+	const boxes = row.querySelectorAll<HTMLElement>("[data-float-box]");
 	return boxes[boxes.length - 1] ?? row;
 }
 

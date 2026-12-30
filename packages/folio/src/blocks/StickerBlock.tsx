@@ -260,6 +260,7 @@ function StickerImpl({ block, readOnly }: BlockViewProps<StickerProps>) {
 			<div
 				ref={box}
 				className="fo-sticker-box"
+				data-float-box=""
 				data-select-on-click=""
 				onPointerDown={(e) => begin(e, "move")}
 				style={{

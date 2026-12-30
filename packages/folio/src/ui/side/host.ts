@@ -100,6 +100,11 @@ export class SideHost {
 		this.changed();
 	}
 
+	/** One that comes up from below: another thing needs the bottom of the phone. */
+	closeSheet() {
+		if (this.opened?.look === "sheet") this.close();
+	}
+
 	/** It is out of sight. */
 	gone(which: OpenedSide) {
 		if (this.opened !== which || !this.leaving) return;

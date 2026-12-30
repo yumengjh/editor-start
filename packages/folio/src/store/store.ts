@@ -9,7 +9,7 @@ import {
 	type ParagraphIndent,
 	parseWithMap,
 } from "../markdown";
-import { createBlock } from "../model/schema";
+import { createBlock, getSchema } from "../model/schema";
 import type {
 	Block,
 	FocusPosition,
@@ -675,6 +675,25 @@ export class EditorStore {
 		);
 	}
 
+	/**
+	 * Another address for a picture, in every block that has it: see
+	 * `BlockSchema.pictures`. Like `patchProps` not a step of its own; a block
+	 * that only undo or redo brings back has it as well.
+	 */
+	replacePicture(from: string, to: string) {
+		const swap = (block: Block) =>
+			getSchema(block.type)?.pictures?.swap(block, from, to) ?? null;
+		const seen = new Set<Block>();
+		const ids = new Set<string>();
+		for (const { blocks } of [this.state, ...this.undoStack, ...this.redoStack])
+			for (const block of blocks) {
+				if (seen.has(block)) continue;
+				seen.add(block);
+				if (!ids.has(block.id) && swap(block)) ids.add(block.id);
+			}
+		for (const id of ids) this.patchProps(id, swap);
+	}
+
 	/** Replace `count` blocks starting at `index` with `inserted` (same indexing as `Array#splice`). */
 	splice(
 		index: number,
@@ -1181,8 +1200,15 @@ export class EditorStore {
 		};
 	}
 
+	/** Something covers the text: nothing in it takes the focus, nor a keyboard. */
+	covered = false;
+
 	/** Focus a block now if it is mounted, otherwise after the next render. */
 	focus(blockId: string, position: FocusPosition) {
+		if (this.covered) {
+			this.pendingFocus = null;
+			return;
+		}
 		this.reveal(blockId);
 		const handler = this.focusHandlers.get(blockId);
 		if (handler) {

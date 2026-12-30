@@ -18,6 +18,7 @@ Folio 是一个基于**块**的 Markdown 编辑器。每一段、每个列表项
 ### 画板和 AI
 
 - 在 \`/\` 菜单里选“画板”，点开后可以手写、贴便笺、画流程图；单独的画板在 [/board](/board)
+- 点工具栏的画笔可以直接在文字上写画，也能贴便笺、形状和图片：它们跟着所在的段落走，点对勾回到打字
 - 右上角的星光打开对话，让 AI 改这篇文档；选中几个字点工具栏的“标记”，可以就在那里说怎么改。改动先给你看，接受了才算。这里默认是假的模型，不花钱也不外发，可以换成自己的密钥
 - 右上角的“⋯”里换视图、导出、看历史，也能让一个假的 AI 改几处，试试怎样审阅；左上角是大纲，标题右边的箭头可以折叠
 ### 移动和选择
@@ -81,6 +82,7 @@ Folio is a **block-based** Markdown editor. Every paragraph, list item and table
 ### Boards and AI
 
 - Pick “Board” in the \`/\` menu to sketch, stick notes and draw diagrams; the board also works [on its own](/board?lang=en)
+- Press the pen in the toolbar to draw over the text: the ink moves with the paragraph it is on, and the tick takes you back to writing
 - The sparkle in the top right opens a conversation about this document; select a few words and press “Mark” in the toolbar to say right there what to change. Changes are only proposed until you accept them. Here a pretend model answers, free and offline; you can use a key of your own
 - “⋯” in the top right has the views, export and history, and a pretend AI that changes a few places so you can try reviewing; the outline is in the top left, and the arrows fold it
 ### Moving and selecting

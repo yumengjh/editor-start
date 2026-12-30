@@ -42,6 +42,7 @@ export default defineConfig(({ mode }) =>
 						entry: {
 							index: src("index.ts"),
 							block: src("block.ts"),
+							page: src("page.ts"),
 							react: src("react.tsx"),
 							vue: src("vue.ts"),
 							render: src("render.ts"),

@@ -10,13 +10,13 @@ import {
 } from "../model/inline";
 import {
 	createBlock,
+	floats,
 	getSchema,
 	hasContent,
 	indentOf,
 	newId,
 	splitExtended,
 } from "../model/schema";
-import { floats } from "../model/sticker";
 import type { Block, BlockProps, FocusPosition, Run } from "../model/types";
 import type { BlockChange } from "../options";
 import type { CommitOptions, EditorStore } from "./store";

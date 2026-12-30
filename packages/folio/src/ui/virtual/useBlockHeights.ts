@@ -6,7 +6,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { floats } from "../../model/sticker";
+import { floats } from "../../model/schema";
 import type { Block } from "../../model/types";
 import { whenIdle } from "../../store/schedule";
 import type { EditorStore } from "../../store/store";

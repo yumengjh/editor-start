@@ -3,6 +3,7 @@ import { serializeHtml } from "../markdown";
 import { isVirtual, type ResolvedVirtual } from "../virtualConfig";
 import { BlockList } from "./BlockList";
 import { useEditor, useRuntime } from "./context";
+import { CoverSurface } from "./cover";
 import { LazyBoundary, lazyPart } from "./LazyPart";
 import { retryableImport } from "./lazyImport";
 import {
@@ -37,6 +38,7 @@ export function WysiwygView() {
 			<div className="fo-page fo-page-write">
 				<BlockList />
 			</div>
+			<CoverSurface />
 		</div>
 	);
 }

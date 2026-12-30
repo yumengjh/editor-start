@@ -13,8 +13,18 @@ export function PluginHost({
 }: {
 	sibling: RefObject<HTMLElement | null>;
 }) {
-	const { store, api, extras, options, mac, root, panels, annotations, side } =
-		useRuntime();
+	const {
+		store,
+		api,
+		extras,
+		options,
+		mac,
+		root,
+		panels,
+		annotations,
+		side,
+		cover,
+	} = useRuntime();
 	const { plugins } = extras;
 	const { readOnly } = options;
 
@@ -31,13 +41,14 @@ export function PluginHost({
 				store.setHidden(plugin.name, []);
 				annotations.clear(plugin.name);
 				side.drop(plugin.name);
+				cover.drop(plugin.name);
 			};
 		});
 		return () => {
 			panels.close();
 			for (const clean of cleanups.reverse()) clean();
 		};
-	}, [plugins, store, api, root, sibling, panels, annotations, side]);
+	}, [plugins, store, api, root, sibling, panels, annotations, side, cover]);
 
 	useLayoutEffect(() => {
 		const element = root.current;

@@ -10,7 +10,7 @@ import { flushSync } from "react-dom";
 import { getCompared } from "../../blocks/registry";
 import { KEPT } from "../../dom/kept";
 import { offsetFromPoint, rangeForOffsets } from "../../dom/selection";
-import { floats } from "../../model/sticker";
+import { floats } from "../../model/schema";
 import type { Block, FocusPosition } from "../../model/types";
 import { blockIdOf } from "../../review/changes";
 import { OWN } from "../../review/types";

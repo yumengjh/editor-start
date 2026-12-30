@@ -310,6 +310,7 @@ export const FolioEditor = defineComponent({
 | `uploadFile(file)` | 存放附件，返回地址 | 转为 data URL |
 | `emojis` | 表情面板：`true` / `false` / 自己的分组 | `true` |
 | `stickers` | 表情面板里的贴纸，由你提供（见“贴纸”） | 没有 |
+| `cover` | 插件[盖住正文](#盖住正文)时（例如在文字上画）告诉你：`{ onOpen(close), onClose() }`，用来接返回键。`close()` 退一步，返回是否真的关了 | — |
 | `plugins` | 插件：新的块、对已有块的改动、按钮、面板、快捷键等（见“插件”）。对象只创建一次；打开之后可以增减 | — |
 | `confirm(message)` | 新建、导入前的确认，可返回 Promise | `window.confirm` |
 | `sync` / `onSyncStatus` | 与文档服务核心同步（见“同步到服务端”）；挂载时读取，换一个对象会重新连接 / 同步状态变化回调 | — |
@@ -789,6 +790,7 @@ createEditor("#editor", {
 - iPhone 默认开启“智能标点”，会把连续两个 `-` 变成破折号；空行里输入 `---` 照样变成分割线。
 - iOS 键盘上方系统自带的那一条（上一个 / 下一个 / 完成）网页去不掉，工具栏显示在它上面。
 - 版本历史盖住整个编辑器，要让返回键先关掉它，用 `versions` 的 `onOpen(close)` 和 `onClose()`，见“版本历史”。
+- 插件盖住正文时（画笔）也一样，用 `cover` 的 `onOpen(close)` 和 `onClose()`。`close()` 先关里面开着的面板、取消选中，返回 `false` 表示还没关，返回键要继续接着。
 
 ### 主题与语言
 
@@ -1154,7 +1156,7 @@ Vue 里写 `<FolioView :markdown="body" scroller="window" @ready="onReady" />`�
 | `scroller` | 谁来滚动：默认 `"self"`，渲染器的根元素自己滚动，需要给父元素一个高度；`"window"` 跟随整页滚动，适合文章页；也可以传一个祖先元素。三种方式都支持分段渲染 |
 | `onReady` | 第一屏内容出现后调用一次，参数是同一组方法 |
 
-用 `defineBlock` 注册的自定义块输出它的 `toView`，没有就用 `toHtml`。插件的块先登记：`installPlugin(timetableReader)`（从 `@yumg/yuetimetable/reader` 导入，待办是 `@yumg/yuetodo/reader` 的 `todoReader`，画板是 `@yumg/yueboard/reader` 的 `boardReader()`），再引入它们的样式；这几个入口没有编辑用的代码。数据坏掉、画不出来的块只空出它自己的位置，错误写在控制台。内置块的属性在生成 HTML 前会先校验：标题级别只取 1–6，提示框类型和表格对齐只取内置值，表格的合并范围不超出表格，单元格背景只取十六进制颜色，链接和图片地址过滤 `javascript:` 等协议（包括夹带空白和控制字符的写法），`data:` 只允许图片，以及浏览器只会下载、不会打开的附件。自定义块的 `toHtml`、`toView` 和自定义按钮的图标由注册方自己负责转义，渲染器不会再处理。
+用 `defineBlock` 注册的自定义块输出它的 `toView`，没有就用 `toHtml`。插件的块先登记：`installPlugin(timetableReader)`（从 `@yumg/yuetimetable/reader` 导入，待办是 `@yumg/yuetodo/reader` 的 `todoReader`，画板是 `@yumg/yueboard/reader` 的 `boardReader()`，画在文字上的笔迹是同一处的 `pageInkReader`），再引入它们的样式；这几个入口没有编辑用的代码。数据坏掉、画不出来的块只空出它自己的位置，错误写在控制台。内置块的属性在生成 HTML 前会先校验：标题级别只取 1–6，提示框类型和表格对齐只取内置值，表格的合并范围不超出表格，单元格背景只取十六进制颜色，链接和图片地址过滤 `javascript:` 等协议（包括夹带空白和控制字符的写法），`data:` 只允许图片，以及浏览器只会下载、不会打开的附件。自定义块的 `toHtml`、`toView` 和自定义按钮的图标由注册方自己负责转义，渲染器不会再处理。
 
 样子和编辑器里一致，不只是颜色：提示框前面有图标，做完的待办变灰、划线（要支持 `:has()` 的浏览器），附件是整行的卡片，整块都能点，比正文窄的图片居中。待办和它后面的项目符号各是一个列表。
 
@@ -1247,7 +1249,9 @@ React 中通过 `ref` 获取，原生用法由 `createEditor` 返回（另有 `u
 | `insertBlock(type, props?)`、`setBlockType(type, props?)`、`toggleMark("bold")` | 和工具栏按钮相同的操作；`toggleMark` 接受 `bold` `italic` `underline` `strike` `code`，选中整块时改这些块的全部文字 |
 | `newDocument()` | 换成一篇空的，和“文件 → 新建文档”一样先问（走 `confirm`），撤销也从这里重新开始 |
 | `download("md" \| "html")`、`openImport()`、`openHelp()` | 文件与帮助 |
-| `storeImage(file)` | 按宿主的办法（`uploadImage`）存一张图片，没有设就放进文档里；得到图片块要的 `src`。给从别的格式读文档的插件用 |
+| `storeImage(file)` | 按宿主的办法（`uploadImage`）存一张图片，没有设就压缩后放进文档里；得到图片块要的 `src`。给自己存图片的插件用，存的时候 `isUploading()` 为 `true` |
+| `getPictures(block)` | 一个块里有哪些图片的地址，不管是哪种块，见[块里的图片](#块里的图片) |
+| `replacePicture(from, to)` | 把文档里所有地址为 `from` 的图片换成 `to`。不算一步撤销，撤销和重做的记录里也一起换 |
 | `copy({ format?, ids? })` | 复制整篇，或 `ids` 里的块。`format`：`"rich"`（默认，带格式，同时有编辑器的块、HTML 和不带符号的文字）、`"markdown"`（源码）、`"text"`（只有文字）。返回有没有成功的 Promise。要在处理点击时调用；`http` 页面和只读时也能用 |
 | `getFile("md" \| "html")` | 和 `download` 相同的文件（`File`），交给宿主自己分享或保存。手机 app 的网页里不能下载，用这个 |
 | `getShortcuts()` | 帮助里列出的快捷键，自己画快捷键列表用：`[{ id, title, items: [{ keys, label }] }]`，按当前语言和系统，只列出有效的，包含插件的。没有打开编辑器时，用同样的选项调用 `listShortcuts(options)` |
@@ -1260,6 +1264,7 @@ React 中通过 `ref` 获取，原生用法由 `createEditor` 返回（另有 `u
 | `setHidden(owner, ids)`、`isHidden(id)` | 不显示一些块，文档不变（见“隐藏块”） |
 | `refresh()` | 文档以外的东西变了，让插槽和按钮重新算一次 |
 | `openSide(panel)`、`closeSide()`、`getSide()` | 正文旁边一直开着的面板，见[一直开着的侧面板](#一直开着的侧面板) |
+| `openCover(cover)`、`closeCover()`、`getCover()` | 插件暂时接管整页，见[盖住正文](#盖住正文) |
 | `suggestNow()` | 不等停笔，马上问一次，给按钮用 |
 | `suggestWith(suggester)` | 停笔时在光标后面用浅色字给出后面的话，见[接着写的建议](#接着写的建议) |
 | `getRange()`、`placeAt(x, y)`、`annotate(owner, list)`、`pick(picking)` | 选中了哪里、某一点是哪里、在文字上和旁边显示东西、只指不写，见[在文字旁边显示东西](#在文字旁边显示东西) |
@@ -1717,6 +1722,43 @@ defineBlock({
 不写 `toMarkdown` 时，文字和格式也会无损保存在 JSON 里。只想改内置的块，见[扩展已有的块](#扩展已有的块)；除了块还要加按钮、面板时，写成[插件](#插件)。
 
 现成的例子：画板 [`@yumg/yueboard`](../board/README.md)（尚未发布到 npm）用 `defineBlock(boardBlock())` 就能加进来，文档里显示静态图，点开后全屏手写、贴便笺、画流程图。
+
+#### 浮着的块
+
+有的块在文档里有位置，但不占地方，画在文字上面或旁边，例如自由摆放的贴纸、画在文字上的笔迹。在 `schema` 里说一声：
+
+```ts
+schema: {
+	floats: (block) => block.props.place === "free", // 也可以总是 true
+	toHtml: () => `<div class="floats" style="position:relative;height:0">…</div>`,
+}
+```
+
+- 编辑器当它不在正文里：不打断有序列表的编号；退格、删除和上下键越过它；虚拟滚动不等它的高度；预览不在它那里把列表切成两段。
+- 自己画成高度 0。HTML 的最外层写 `class="floats"`，预览和只读渲染器的列表间距靠它认。
+- 看得见的那部分（外面包一层也行）标上 `data-float-box`，审阅、版本对比和批注的框、滚动到它，都按它的大小。
+- 要放到某个高度，用 `openCover` 给的 `floatAt(y)`，它说该插在哪一块前面、从哪条线画起，见[盖住正文](#盖住正文)。
+
+#### 块里的图片
+
+块里存了图片地址的，在 `schema` 里说有哪些、怎么换掉一张。图床一类的插件就能把它们传走，不用认识这种块：
+
+```ts
+schema: {
+  pictures: {
+    of: (block) => block.props.photos,
+    // 没有这张就返回 null
+    swap: (block, from, to) =>
+      block.props.photos.includes(from)
+        ? { photos: block.props.photos.map((src) => (src === from ? to : src)) }
+        : null,
+  },
+}
+```
+
+- 要存一张新的图片，用 `editor.storeImage(file)`，和文档里的图片去同一个地方。
+- 还没存好、先放一张小图顶着的，不要在 `of` 里说出来，否则会被当成真的图传走；但 `swap` 要认得它，存好后用 `editor.replacePicture(小图, 地址)` 换掉。
+- 图片块自己也是这样声明的。
 
 ### 只用核心
 
@@ -2308,6 +2350,48 @@ editor.getSide(); // 开着的是哪个；没有是 null
 只动 `transform` 和 `opacity`，走到一半反过来就从当前位置往回。系统设了减少动态效果时只淡入淡出 150 ms。
 
 顶栏里、工具栏里的按钮都有 `data-item="按钮的 key"`，`from()` 可以用它找到自己的按钮：`editor.root?.querySelector('[data-item="chat"]') ?? null`。按钮的 `active: (editor) => editor.getSide() === "chat"` 就有“开着”的样子，面板打开、收起时会重新算。
+
+### 盖住正文
+
+插件要暂时接管整页时，例如在文字上画，用 `editor.openCover(cover)`。文字留在原处、看得见，但写不了；插件的元素盖在全文上，跟着滚动；底部换成插件自己的工具栏。
+
+```ts
+const cover: Cover = {
+	name: "pen", // 插件的名字，或 "pen:别的"。插件被移除时自动关
+	title: "pen.title", // 读屏念的，文案的键或文字
+	render(element, page) {
+		// element 和编辑器一样宽、和全文一样高，所有的按下都给它。返回收拾的函数
+		return () => {};
+	},
+	bar(element, page) {}, // 可选：底部的工具栏，自己没有样子，只有里面的东西接点击
+	key: (event) => false, // 可选：按键。返回 true 表示用掉了
+	back: () => false, // 可选：Esc 或返回键。返回 true 表示只关了里面的一样东西
+	onClose() {}, // 可选：关了，不管怎么关的
+};
+const page = editor.openCover(cover); // 只读，或没有所见即所得模式时是 null
+page.text; // 放着所有块的元素，和正文一样宽
+page.scroller; // 滚动的元素
+page.floatAt(y); // { index, line }：窗口高度 y 处的浮着的块插在第几个、从哪条线画起
+page.magnify(2, { x, y }); // 把文字画大，1 到 8 倍；窗口里的这一点不动，不写是中间
+page.zoom; // 现在放大到几倍
+page.scrollBy(x, y); // 滚动正文；到头了返回 false
+page.close();
+editor.getCover(); // 开着的是哪个；没有是 null
+```
+
+- 一次只有一个，再开另一个就换掉。在别的模式里打开，会先换到所见即所得。
+- 打开时收起选区、菜单和手机上的侧面板，光标和键盘离开正文。文字不移动。
+- 格式工具栏变淡、不能点；在底部的，以及手机底部的工具栏、状态栏、审阅的按钮，让出位置。顶栏照常能用。
+- 正文和工具栏是 `inert`。插件的快捷键（`keys`）和编辑器的照常，先问 `cover.key`；输入框里打字不问。
+- 会自己关：`Esc`、宿主的返回键（选项 `cover.onOpen` 给的 `close`）、换模式、变成只读、插件被移除。
+- **触摸滚动要自己做**：元素上是 `touch-action: none`，手指的移动都给插件，用 `page.scrollBy` 滚。鼠标滚轮照常滚。
+- **放大**：`page.magnify` 只是把文字画大，不重新折行；放大后上下左右都能滚。盖在上面的元素跟着变成一样大的范围，但它自己不放大，里面的线条、小条保持原来的粗细，插件按 `page.text` 的 `getBoundingClientRect()` 算位置就对。长文档一样能用。关闭时自动还原，正中间的那一段还在正中间。
+- 工具栏等键盘收完再出现，460 ms 弹上来；离开时 160 ms 淡出，这时已经不能点。只动 `transform` 和 `opacity`；减少动态效果时只淡入。它里面的按钮不会拿走焦点，按键一直给 `cover.key`。
+- 编辑器随内容长高、由外面的页面滚动时，工具栏贴着窗口底部（不支持 `overflow: clip` 的 Safari 15 停在编辑器末尾）。
+- 工具栏给底部安全区留了位置，用 `--fo-safe-bottom`。
+- 长文档里 `page.text` 只有看得见附近的块，`floatAt` 照样对。
+
+现成的例子：[`@yumg/yueboard/page`](../board/README.md#直接在文字上画)。
 
 ## 构建
 

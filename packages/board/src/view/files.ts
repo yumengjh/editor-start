@@ -1,9 +1,12 @@
-import { safeImageUrl } from "../core/model";
+import { newId, safeImageUrl } from "../core/model";
+import { standInUrl } from "../core/standin";
 
 export interface StoredImage {
 	src: string;
 	w: number;
 	h: number;
+	/** `src` only stands in: the address that takes its place. */
+	later?: Promise<string>;
 }
 
 const read = (file: Blob) =>
@@ -57,6 +60,59 @@ export async function storeImage(
 		if (!src) throw new Error("The image has no usable address");
 		// An SVG may come without a size of its own.
 		return { src, w: image.naturalWidth || 300, h: image.naturalHeight || 300 };
+	} finally {
+		URL.revokeObjectURL(url);
+	}
+}
+
+/** So small that it is no weight in a document; the size of the real one is known. */
+const STAND_IN = 24;
+const QUICK_MS = 300;
+
+/** Something to show until the picture is where it is kept. No other has the same. */
+function standIn(image: HTMLImageElement): string {
+	const scale = STAND_IN / Math.max(image.naturalWidth, image.naturalHeight, 1);
+	const canvas = document.createElement("canvas");
+	canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+	canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+	canvas.getContext("2d")?.drawImage(image, 0, 0, canvas.width, canvas.height);
+	return standInUrl(canvas.toDataURL("image/png"), newId());
+}
+
+/**
+ * Like `storeImage`, for a place that may take its time: there is something to
+ * show at once, and `later` says where it is. If it cannot be kept there it is
+ * put into the document, and `failed` told why: no picture is lost.
+ */
+export async function storeSoon(
+	file: File,
+	upload: (file: File) => Promise<string>,
+	failed: (error: unknown) => void,
+): Promise<StoredImage> {
+	const url = URL.createObjectURL(file);
+	try {
+		const image = await load(url);
+		const size = {
+			w: image.naturalWidth || 300,
+			h: image.naturalHeight || 300,
+		};
+		const kept = upload(file)
+			.then((address) => {
+				const src = safeImageUrl(address);
+				if (!src) throw new Error("The image has no usable address");
+				return src;
+			})
+			.catch((error) => {
+				failed(error);
+				return embed(file, image);
+			});
+		const src = await Promise.race([
+			kept,
+			new Promise<null>((resolve) => setTimeout(resolve, QUICK_MS, null)),
+		]);
+		return src === null
+			? { src: standIn(image), ...size, later: kept }
+			: { src, ...size };
 	} finally {
 		URL.revokeObjectURL(url);
 	}

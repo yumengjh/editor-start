@@ -24,6 +24,7 @@ const zh = {
 		pencil: "铅笔",
 		eraser: "橡皮擦",
 		lasso: "套索",
+		add: "添加",
 		finish: "结束绘图",
 	},
 	shapes: {
@@ -97,6 +98,12 @@ const zh = {
 		view: "查看画板",
 		keywords: "画板 白板 手绘 涂鸦 流程图 无边记",
 	},
+	page: {
+		title: "画笔",
+		draw: "在文字上画",
+		selected: "选中的内容",
+		notKept: "图片没有传上去，先放在文档里了",
+	},
 	imageFailed: "图片添加失败",
 	saveFailed: "画板没有保存成功，请先导出备份",
 	exportFailed: "导出失败",
@@ -126,6 +133,7 @@ const en: Messages = {
 		pencil: "Pencil",
 		eraser: "Eraser",
 		lasso: "Lasso",
+		add: "Add",
 		finish: "Finish drawing",
 	},
 	shapes: {
@@ -198,6 +206,13 @@ const en: Messages = {
 		edit: "Edit board",
 		view: "View board",
 		keywords: "board whiteboard canvas draw sketch freeform diagram",
+	},
+	page: {
+		title: "Pen",
+		draw: "Draw over the text",
+		selected: "Selected items",
+		notKept:
+			"The picture could not be uploaded. It is in the document for now.",
 	},
 	imageFailed: "The image could not be added",
 	saveFailed: "The board could not be saved. Export a copy first.",

@@ -11,6 +11,7 @@ import {
 import { KEPT } from "../../dom/kept";
 import { scrollRoom } from "../../dom/scrollRoom";
 import { AnchorTracker, type ScrollModel } from "./anchoring";
+import { zoomOf } from "./blockGeometry";
 import type {
 	HeightIndex,
 	IndexRange,
@@ -157,18 +158,21 @@ function connectViewport(
 		| { key: ItemKey; align: ScrollAlign; afterAlign?: () => void }
 		| undefined;
 
-	const scrollTop = () => container?.scrollTop ?? view.scrollY;
+	// Everything here is in the list's own pixels, also where the page is drawn
+	// larger than it is: only `portTop` is in those of the screen.
+	const scrollTop = () => (container?.scrollTop ?? view.scrollY) / zoomOf(list);
 	function viewport() {
+		const zoom = zoomOf(list);
 		const top = scrollTop();
 		const portTop = container
 			? container.getBoundingClientRect().top + container.clientTop
 			: 0;
-		const listTop = top + list.getBoundingClientRect().top - portTop;
+		const listTop = top + (list.getBoundingClientRect().top - portTop) / zoom;
 		return {
 			top,
 			listTop,
 			portTop,
-			height: container?.clientHeight ?? view.innerHeight,
+			height: (container?.clientHeight ?? view.innerHeight) / zoom,
 		};
 	}
 
@@ -210,7 +214,7 @@ function connectViewport(
 		const moved =
 			lastScrollTop !== undefined && Math.abs(top - lastScrollTop) >= 0.5;
 		if (moved && container) {
-			const max = container.scrollHeight - height;
+			const max = container.scrollHeight / zoomOf(list) - height;
 			followEnd = max > 0 && top >= max - 1;
 		}
 		if (moved && alignment) {
@@ -256,8 +260,8 @@ function connectViewport(
 		let actual = top;
 		const viewTop = top - listTop;
 		if (followEnd && container && !tracker.scrolling && !alignment) {
-			const end = container.scrollHeight - height;
-			if (Math.abs(end - top) >= 1) container.scrollTop = end;
+			const end = container.scrollHeight / zoomOf(list) - height;
+			if (Math.abs(end - top) >= 1) container.scrollTop = end * zoomOf(list);
 			actual = scrollTop();
 			tracker.reset();
 			tracker.observe(actual, listTop, model);
@@ -268,7 +272,7 @@ function connectViewport(
 		) {
 			tracker.sync(top, listTop, height, model, (target) => {
 				scroller.scrollTo({
-					top: target,
+					top: target * zoomOf(list),
 					left: container?.scrollLeft ?? view.scrollX,
 					behavior: "instant",
 				});
@@ -309,7 +313,7 @@ function connectViewport(
 				actual,
 				listTop,
 				model,
-				portTop - alignedRow.getBoundingClientRect().top,
+				(portTop - alignedRow.getBoundingClientRect().top) / zoomOf(list),
 			);
 		}
 		lastScrollTop = actual;
@@ -360,7 +364,7 @@ function connectViewport(
 	function measureAll(): void {
 		for (const row of rows.values()) {
 			measured.delete(row);
-			measurements.set(row, row.getBoundingClientRect().height);
+			measurements.set(row, row.getBoundingClientRect().height / zoomOf(list));
 		}
 		schedule();
 	}
@@ -381,7 +385,7 @@ function connectViewport(
 			if (!rowKeys.has(entry.target)) continue;
 			const height =
 				entry.borderBoxSize[0]?.blockSize ??
-				entry.target.getBoundingClientRect().height;
+				entry.target.getBoundingClientRect().height / zoomOf(list);
 			measurements.set(entry.target, height);
 		}
 		schedule();

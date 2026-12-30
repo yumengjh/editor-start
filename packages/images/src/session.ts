@@ -10,17 +10,15 @@ export interface Block {
 
 /** The parts of the editor that are used here. */
 export interface Editor {
-	readonly store: {
-		patchProps(
-			id: string,
-			props: (block: Block) => Record<string, unknown> | null,
-		): void;
-	};
+	readonly store: object;
 	readonly storageKey: string | undefined;
 	readonly locale: string;
 	t(key: string, vars?: Record<string, string | number>): string;
 	getBlocks(): Block[];
 	getBlock(id: string): Block | undefined;
+	/** Those of a block of any type: also of what others add. */
+	getPictures(block: Block): string[];
+	replacePicture(from: string, to: string): void;
 	getTargets(): Block[];
 	updateBlocks(ids: string[], change: { props: Record<string, unknown> }): void;
 	isReadOnly(): boolean;
@@ -32,12 +30,6 @@ export interface Change {
 	blockIds?: readonly string[];
 }
 
-/** A picture that is in the document itself, as `src`. */
-const pictureOf = (block: Block | undefined): string | null =>
-	block?.type === "image" && isEmbedded(block.props.src)
-		? block.props.src
-		: null;
-
 const FETCH_MS = 60_000;
 
 /**
@@ -47,7 +39,7 @@ const FETCH_MS = 60_000;
  */
 export class Session {
 	/** What each block had when it was last looked at: only what is new is sent. */
-	private known = new Map<string, string>();
+	private known = new Map<string, readonly string[]>();
 	private failed = new Map<string, HostingError>();
 	private sending = new Set<string>();
 	/** Those that are to go when the document is opened the next time. */
@@ -101,7 +93,7 @@ export class Session {
 			if (this.ended) return;
 			this.isLeftOut = Boolean(notes?.find(({ key }) => key === "off")?.value);
 			const ids = (waiting ?? []).map(({ key }) => key);
-			const there = ids.filter((id) => pictureOf(this.editor.getBlock(id)));
+			const there = ids.filter((id) => this.picturesOf(id).length);
 			const gone = ids.filter((id) => !there.includes(id));
 			if (gone.length) await this.waiting?.remove(...gone);
 			this.send(there);
@@ -111,16 +103,23 @@ export class Session {
 		this.tell();
 	}
 
+	/** Those of a block that are in the document itself. */
+	private picturesOf(block: Block | string): string[] {
+		const it = typeof block === "string" ? this.editor.getBlock(block) : block;
+		return it ? this.editor.getPictures(it).filter(isEmbedded) : [];
+	}
+
 	/** Remembers what is there; returns the pictures that were not, or were others. */
 	private look(ids?: readonly string[]): string[] {
 		const blocks = ids
 			? ids.flatMap((id) => this.editor.getBlock(id) ?? [])
 			: this.editor.getBlocks();
 		return blocks.flatMap((block) => {
-			const src = pictureOf(block);
-			if (!src || this.known.get(block.id) === src) return [];
-			this.known.set(block.id, src);
-			return [block.id];
+			const all = this.picturesOf(block);
+			const known = this.known.get(block.id);
+			if (!all.length && !known) return [];
+			this.known.set(block.id, all);
+			return all.every((src) => known?.includes(src)) ? [] : [block.id];
 		});
 	}
 
@@ -135,10 +134,11 @@ export class Session {
 
 	/** Those that are in the document itself. */
 	embedded(): { id: string; src: string }[] {
-		return this.editor.getBlocks().flatMap((block) => {
-			const src = pictureOf(block);
-			return src ? [{ id: block.id, src }] : [];
-		});
+		return this.editor
+			.getBlocks()
+			.flatMap((block) =>
+				this.picturesOf(block).map((src) => ({ id: block.id, src })),
+			);
 	}
 
 	size = () =>
@@ -172,9 +172,7 @@ export class Session {
 			if (this.ended || !this.hosting.isOn || (this.isLeftOut && !asked))
 				return;
 			this.wait(ids);
-			const sources = new Set(
-				ids.flatMap((id) => pictureOf(this.editor.getBlock(id)) ?? []),
-			);
+			const sources = new Set(ids.flatMap((id) => this.picturesOf(id)));
 			if (!this.sending.size) this.total = 0;
 			for (const src of sources) void this.one(src);
 			this.tell();
@@ -201,11 +199,10 @@ export class Session {
 	private swap(src: string, address: string) {
 		if (this.editor.isReadOnly()) return;
 		const ids = this.embedded().flatMap((it) => (it.src === src ? it.id : []));
-		for (const id of ids)
-			this.editor.store.patchProps(id, ({ props }) =>
-				props.src === src ? { src: address } : null,
-			);
-		this.waiting?.remove(...ids).catch(console.error);
+		this.editor.replacePicture(src, address);
+		// A drawing may have others that are still on their way.
+		const done = ids.filter((id) => !this.picturesOf(id).length);
+		if (done.length) this.waiting?.remove(...done).catch(console.error);
 	}
 
 	private wait(ids: readonly string[]) {
@@ -280,7 +277,7 @@ export class Session {
 		// Another one is there by now, or it is gone.
 		if (this.ended || this.editor.getBlock(id)?.props.src !== src) return;
 		const embedded = toDataUrl(picture.type.split(";")[0], bytes);
-		this.known.set(id, embedded);
+		this.known.set(id, [embedded]);
 		this.editor.updateBlocks([id], { props: { src: embedded } });
 	}
 

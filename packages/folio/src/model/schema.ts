@@ -1,5 +1,4 @@
 import { textOf } from "./inline";
-import { floats } from "./sticker";
 import type { BlockTool } from "./tool";
 import type { Block, BlockProps, Run } from "./types";
 
@@ -23,6 +22,13 @@ export interface BlockSchema<P extends BlockProps = BlockProps> {
 	indentable?: boolean;
 	/** List item: `marker` renders the Markdown bullet for this block. */
 	list?: { marker(block: Block<P>, ordinal: number): string };
+	/**
+	 * It lies over the text and is not part of its order: it takes no room, lists
+	 * count on across it, and the caret passes it by. Draw it out of the flow
+	 * (`position: absolute`), around the line it is at. In HTML give its element
+	 * the class `floats`, so that the preview knows as well.
+	 */
+	floats?(block: Block<P>): boolean;
 	/** Serialize to Markdown. List items return only their inline text. */
 	toMarkdown(block: Block<P>, ctx: SerializeContext): string;
 	/** Serialize to HTML for export / clipboard. */
@@ -37,10 +43,19 @@ export interface BlockSchema<P extends BlockProps = BlockProps> {
 	parsers?: MarkdownBlockParser[];
 	/** Plain-text projection used for counting and search. */
 	plainText?(block: Block<P>): string;
+	/** The pictures in it, for whoever keeps pictures somewhere else. */
+	pictures?: BlockPictures<P>;
 	/** What agents can do with such blocks, besides reading and writing its Markdown. */
 	tools?: BlockTool<P>[];
 	/** Of to-dos, where a plugin gives them more than a tick. */
 	tasks?: TaskRules;
+}
+
+export interface BlockPictures<P extends BlockProps = BlockProps> {
+	/** Their addresses. Not what only stands in until a picture is stored. */
+	of(block: Block<P>): string[];
+	/** The props with `to` wherever `from` was, also what stood in; null: nowhere. */
+	swap(block: Block<P>, from: string, to: string): Partial<P> | null;
 }
 
 /**
@@ -226,6 +241,10 @@ export function allSchemas(): BlockSchema[] {
 	return [...schemas.values()];
 }
 
+/** The addresses of the pictures in a block; what is in the document is one too. */
+export const picturesOf = (block: Block): string[] =>
+	getSchema(block.type)?.pictures?.of(block).filter(Boolean) ?? [];
+
 let counter = 0;
 export function newId(): string {
 	counter = (counter + 1) % 1_000_000;
@@ -263,8 +282,15 @@ export function isListBlock(block: Block | undefined): boolean {
 }
 
 /**
+ * A block that takes no room and is not part of the text's order, such as a
+ * sticker over the text: see {@link BlockSchema.floats}.
+ */
+export const floats = (block: Block | undefined): boolean =>
+	Boolean(block && getSchema(block.type)?.floats?.(block));
+
+/**
  * Ordinal of each list item among its siblings (same indent, same type,
- * uninterrupted). Non-list blocks get 0. With `through`, a sticker over the
+ * uninterrupted). Non-list blocks get 0. With `through`, what lies over the
  * text does not interrupt a list, as readers see it; in Markdown it does.
  */
 export function listOrdinals(blocks: Block[], through = false): number[] {

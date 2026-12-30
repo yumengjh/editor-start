@@ -31,6 +31,7 @@ import {
 	type BoardBlockProps,
 	boardBlock,
 } from "../../packages/board/src/block";
+import { pageInk } from "../../packages/board/src/page";
 import { clipboardPlugin } from "../../packages/clipboard/src/index";
 import type { BenchParams } from "../../packages/folio/bench/types";
 import { github } from "../../packages/images/src/github";
@@ -65,6 +66,7 @@ const TIMETABLE = timetablePlugin();
 const IMAGES = imageHosting({ providers: [github(), s3()] });
 const TODO = todoPlugin();
 const CLIPBOARD = clipboardPlugin();
+const PAGE_INK = pageInk();
 // A caret that writes, until the editor is there; begun by the script below.
 const LOADING = loadingPlugin();
 
@@ -240,6 +242,8 @@ export function EditorPage() {
 		TIMETABLE,
 		IMAGES,
 		CLIPBOARD,
+		// The pen in the toolbar: draw over the text.
+		PAGE_INK,
 		LOADING,
 		...(agent ? [agent] : []),
 		...(full ? [] : [homeMenu(agent)]),

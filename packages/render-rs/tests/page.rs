@@ -60,6 +60,10 @@ fn plugins_look_as_in_the_editor() {
         { "id": "c", "type": "board", "props": { "data": { "elements": [
             { "id": "e", "type": "sticky", "x": 0, "y": 0, "w": 160, "h": 160, "text": "便签上的字" },
         ] } } },
+        { "id": "i", "type": "ink", "props": { "width": 736, "elements": [
+            { "id": "s", "size": 24, "x": 40, "y": 8, "w": 40, "h": 20, "points": "AA8BgKgKAgKhKA" },
+            { "id": "n", "type": "sticky", "x": 0, "y": 40, "w": 120, "h": 120, "text": "贴在文字上" },
+        ] } },
         { "id": "d", "type": "code", "props": { "language": "js", "code": "const a = 1;" } },
     ]));
     let body = body(&html);
@@ -69,6 +73,11 @@ fn plugins_look_as_in_the_editor() {
         "{body}"
     );
     assert!(body.contains("data-block=\"board\"") && body.contains("便签上的字"), "{body}");
+    assert!(
+        body.contains("data-block=\"ink\"") && body.contains("data-id=\"s\"")
+            && body.contains("currentColor") && body.contains("贴在文字上"),
+        "{body}"
+    );
     assert!(body.contains("fo-tk-") || body.contains("tk-keyword"), "{body}");
     // Dark without a script.
     assert!(

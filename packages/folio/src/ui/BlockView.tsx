@@ -8,8 +8,7 @@ import {
 } from "react";
 import { type BlockTap, getBlockTap, getBlockView } from "../blocks/registry";
 import { TextBlock } from "../blocks/TextBlock";
-import { hasContent, indentOf } from "../model/schema";
-import { floats } from "../model/sticker";
+import { floats, hasContent, indentOf } from "../model/schema";
 import type { Block } from "../model/types";
 import {
 	useEditor,

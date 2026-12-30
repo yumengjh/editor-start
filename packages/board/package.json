@@ -22,6 +22,10 @@
       "types": "./dist/types/block.d.ts",
       "import": "./dist/block.js"
     },
+    "./page": {
+      "types": "./dist/types/page.d.ts",
+      "import": "./dist/page.js"
+    },
     "./react": {
       "types": "./dist/types/react.d.ts",
       "import": "./dist/react.js"

@@ -38,6 +38,8 @@
 	--fo-callout-tip: #eef9f1;
 	--fo-callout-tip-fg: #1f8a4c;
 	--fo-mark: #7a4ad9;
+	/* How something drawn over the text mixes with it: on dark it would be gone. */
+	--fo-marker-blend: multiply;
 	--fo-callout-warning: #fff7e6;
 	--fo-callout-warning-fg: #b76e00;
 	--fo-callout-danger: #fff1f1;
@@ -97,6 +99,7 @@
 	--fo-callout-tip: #172a20;
 	--fo-callout-tip-fg: #5fd394;
 	--fo-mark: #b79bff;
+	--fo-marker-blend: normal;
 	--fo-callout-warning: #2e2514;
 	--fo-callout-warning-fg: #f2b54b;
 	--fo-callout-danger: #301a1d;
@@ -143,6 +146,7 @@
 		--fo-callout-tip: #172a20;
 		--fo-callout-tip-fg: #5fd394;
 		--fo-mark: #b79bff;
+		--fo-marker-blend: normal;
 		--fo-callout-warning: #2e2514;
 		--fo-callout-warning-fg: #f2b54b;
 		--fo-callout-danger: #301a1d;
@@ -490,8 +494,9 @@
 .fo-preview li {
 	margin: 0.15em 0;
 }
-/* A list goes on after a sticker over it, without the space between two lists. */
-.fo-preview :is(ul, ol) + .sticker-free + :is(ul, ol) {
+/* A list goes on after what lies over it, without the space between two lists. */
+.fo-preview :is(ul, ol) + .floats + :is(ul, ol),
+.fo-preview :is(ul, ol) + .floats + .floats + :is(ul, ol) {
 	margin-top: -0.25em;
 }
 /* To-dos and bullets after each other look like one list. */

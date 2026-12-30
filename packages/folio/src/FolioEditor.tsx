@@ -26,7 +26,7 @@ import {
 	withParagraphIndent,
 } from "./markdown";
 import { formatBytes } from "./model/media";
-import { createBlock, hasContent } from "./model/schema";
+import { createBlock, hasContent, picturesOf } from "./model/schema";
 import type { Block, ViewMode } from "./model/types";
 import {
 	ALL_MODES,
@@ -85,6 +85,8 @@ import {
 	useRuntime,
 	type ViewOptions,
 } from "./ui/context";
+import { CoverControls } from "./ui/cover";
+import { CoverHost } from "./ui/cover/host";
 import { EmojiPicker } from "./ui/emoji/EmojiPicker";
 import { FormatToolbar } from "./ui/FormatToolbar";
 import { compressImage, readAttachment, readDataUrl } from "./ui/fileData";
@@ -552,6 +554,8 @@ function EditorRoot({
 			),
 	);
 	useEffect(() => () => uploads.dispose(), [uploads]);
+	/** Pictures that a plugin has stored right now. */
+	const storing = useRef(0);
 
 	const [panels] = useState(
 		() =>
@@ -582,6 +586,23 @@ function EditorRoot({
 			),
 	);
 	useEffect(() => () => side.drop(), [side]);
+	const [cover] = useState(
+		() =>
+			new CoverHost(store, () => rootRef.current, {
+				able: () => {
+					const { readOnly, modes } = propsRef.current;
+					return !readOnly && (!modes?.length || modes.includes("wysiwyg"));
+				},
+				options: () => propsRef.current.cover,
+				// What else is open is about the text, or has the bottom of a phone.
+				alone: () => {
+					panels.close();
+					annotations.stopPicking();
+					side.closeSheet();
+				},
+			}),
+	);
+	useEffect(() => () => cover.drop(), [cover]);
 	const [suggestions] = useState(
 		() =>
 			new Suggestions(
@@ -683,7 +704,7 @@ function EditorRoot({
 					? copyText(text)
 					: copyData(clipboardData(store, blocks, text));
 			},
-			isUploading: () => uploads.pending,
+			isUploading: () => uploads.pending || storing.current > 0,
 			getTitle: title,
 			getMode: () => store.state.mode,
 			setMode: (mode) => store.setMode(mode),
@@ -730,6 +751,9 @@ function EditorRoot({
 			openSide: (panel) => side.open(panel, handle),
 			closeSide: () => side.close(),
 			getSide: () => side.getName(),
+			openCover: (given) => cover.open(given, handle),
+			closeCover: () => cover.close(),
+			getCover: () => cover.getName(),
 			insertBlock: (type, blockProps) => insertBlock(store, type, blockProps),
 			setBlockType: (type, blockProps) =>
 				setBlocksType(store, type, blockProps),
@@ -772,8 +796,16 @@ function EditorRoot({
 					type: "text/html;charset=utf-8",
 				});
 			},
-			storeImage: (file) =>
-				storeFile(file, "image", propsRef.current, tRef.current),
+			storeImage: async (file) => {
+				storing.current++;
+				try {
+					return await storeFile(file, "image", propsRef.current, tRef.current);
+				} finally {
+					storing.current--;
+				}
+			},
+			getPictures: picturesOf,
+			replacePicture: (from, to) => store.replacePicture(from, to),
 			download: (format) => download(handle.getFile(format)),
 			newDocument: async () => {
 				if (!(await confirmAction(tRef.current("file.confirmNew")))) return;
@@ -890,6 +922,7 @@ function EditorRoot({
 			review,
 			annotations,
 			side,
+			cover,
 			suggestions,
 			root: rootRef,
 			layer,
@@ -929,6 +962,7 @@ function EditorRoot({
 			review,
 			annotations,
 			side,
+			cover,
 			suggestions,
 			layer,
 			slash,
@@ -1173,6 +1207,7 @@ function EditorRoot({
 				<ReviewControls />
 				<AnnotationControls />
 				<SideControls />
+				<CoverControls />
 				<RecordsOverlay />
 				<VersionsOverlay
 					confirm={confirmAction}

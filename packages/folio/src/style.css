@@ -1743,6 +1743,9 @@ button.fo-code-lang[aria-expanded="true"] {
 .fo-blk[data-floats] {
 	margin: 0;
 }
+.fo-blk[data-floats] .fo-custom-block {
+	min-height: 0;
+}
 .fo-sticker[data-place="free"] {
 	height: 0;
 	padding: 0;
@@ -5589,7 +5592,7 @@ button.fo-code-lang[aria-expanded="true"] {
 		.is-removed
 	)
 	.fo-blk[data-floats]
-	.fo-sticker-box,
+	[data-float-box],
 .fo-blk[data-floats]:is(
 		[data-review="added"],
 		[data-review="modified"],
@@ -5600,7 +5603,7 @@ button.fo-code-lang[aria-expanded="true"] {
 		[data-coming~="moved"],
 		[data-coming~="removed"]
 	)
-	.fo-sticker-box {
+	[data-float-box] {
 	border-radius: 4px;
 	outline: 2px solid var(--fo-float-line, var(--fo-float));
 	outline-offset: 4px;
@@ -5614,7 +5617,7 @@ button.fo-code-lang[aria-expanded="true"] {
 		.is-removed
 	)
 	.fo-blk[data-floats]
-	.fo-sticker-box::before {
+	[data-float-box]::before {
 	content: var(--fo-float-mark);
 	position: absolute;
 	top: -0.875rem;
@@ -5638,7 +5641,7 @@ button.fo-code-lang[aria-expanded="true"] {
 	--fo-float-bg: transparent;
 	--fo-float-mark: none;
 }
-.fo-versions-floats > .is-removed .fo-blk[data-floats] .fo-sticker-box {
+.fo-versions-floats > .is-removed .fo-blk[data-floats] [data-float-box] {
 	outline-style: dashed;
 	outline-width: 1.5px;
 	opacity: 0.4;
@@ -5646,7 +5649,7 @@ button.fo-code-lang[aria-expanded="true"] {
 .fo-versions-row.is-removed .fo-blk[data-floats] .fo-sticker-picture {
 	opacity: 0.5;
 }
-.fo-blk[data-floats][data-coming] .fo-sticker-box {
+.fo-blk[data-floats][data-coming] [data-float-box] {
 	outline-style: dashed;
 }
 /* One changed what is proposed: it is there to be moved on. */
@@ -5657,12 +5660,12 @@ button.fo-code-lang[aria-expanded="true"] {
 .fo-blk[data-floats] > .fo-review-on {
 	display: none;
 }
-.fo-blk[data-floats][data-review-writing] .fo-sticker-box {
+.fo-blk[data-floats][data-review-writing] [data-float-box] {
 	outline: 2px solid var(--fo-primary);
 	outline-offset: 4px;
 }
 /* In a row it is only drawn; a press on it is one on the row. */
-.fo-review-row .fo-sticker[data-fixed] .fo-sticker-box {
+.fo-review-row .fo-blk[data-floats] [data-float-box] {
 	pointer-events: auto;
 }
 .fo-versions-row[data-floats] {
@@ -7615,6 +7618,119 @@ button.fo-review-rest::after,
 /* The end of the text can be scrolled to above one that floats over it. */
 .folio[data-side="floating"]:not([data-layout="compact"]) .fo-block-list {
 	padding-bottom: 70vh;
+}
+
+/* ==================================================================== */
+/* A plugin has the page (ui/cover)                                      */
+/* ==================================================================== */
+
+/* The surface is as high as all of the text, however long that gets, and as
+   wide as the editor. Nothing of the text moves for it. */
+.fo-scroller[data-covered] {
+	display: grid;
+	/* `auto` alone would be as high as the editor: the page has a `min-height`,
+	   which is then what counts of it. As the upper end it fills the editor where
+	   the text is short. */
+	grid-template: minmax(max-content, auto) / minmax(0, 1fr);
+}
+.fo-scroller[data-covered] > * {
+	grid-area: 1 / 1;
+}
+/* Drawn larger: the cover is what gives it its height then. */
+.fo-scroller[data-zoomed] > .fo-page {
+	align-self: start;
+}
+.fo-cover {
+	position: relative;
+	min-height: 100%;
+	/* Over what stands out of the text: handles, cards, marks. */
+	z-index: 5;
+	/* A finger draws; whoever covers the page scrolls it. */
+	touch-action: none;
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-touch-callout: none;
+	-webkit-tap-highlight-color: transparent;
+}
+.fo-cover:focus {
+	outline: none;
+}
+/* The bar has the bottom to itself. What is there otherwise keeps its room, so
+   that the text stays where it is. */
+.folio[data-cover]
+> :is(.fo-statusbar, .fo-review-controls, .fo-rest, .fo-find),
+.folio[data-cover][data-toolbar="bottom"] > .fo-format-toolbar {
+	visibility: hidden;
+}
+.fo-format-toolbar {
+	transition: opacity 0.2s;
+}
+.folio[data-cover]:not([data-toolbar="bottom"]) > .fo-format-toolbar {
+	opacity: 0.35;
+	pointer-events: none;
+}
+/* What the editor cuts off would else be what the bar is at the end of, not the
+   window. Safari before 16 has no `clip`: there it is at the end of the editor. */
+.folio[data-cover-bar] {
+	min-width: 0;
+	overflow: clip;
+}
+.fo-cover-foot {
+	position: absolute;
+	top: 0;
+	right: var(--fo-side-docked, 0px);
+	bottom: 0;
+	left: 0;
+	z-index: 30;
+	display: flex;
+	flex-direction: column;
+	justify-content: flex-end;
+	pointer-events: none;
+}
+/* At the end of the editor; in one as high as its text, of what is in view. */
+.fo-cover-bar {
+	position: sticky;
+	bottom: 0;
+	padding-bottom: calc(
+		14px +
+		var(--fo-safe-bottom, env(safe-area-inset-bottom, 0px))
+	);
+	opacity: 0;
+	transform: translateY(40px);
+	visibility: hidden;
+	pointer-events: none;
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-tap-highlight-color: transparent;
+}
+.fo-cover-bar[data-shown] {
+	opacity: 1;
+	transform: none;
+	visibility: visible;
+	transition:
+		opacity 0.18s,
+		transform 0.46s cubic-bezier(0.34, 1.2, 0.42, 1);
+}
+.fo-cover-bar[data-leaving] {
+	transform: none;
+	transition:
+		opacity 0.16s,
+		visibility 0.16s;
+}
+.folio[data-side="docked"] {
+	--fo-side-docked: var(--fo-side, 0px);
+}
+/* One thing at a time at the bottom of a phone. */
+.folio[data-side="sheet"] > .fo-cover-foot > .fo-cover-bar {
+	visibility: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+	.fo-cover-bar {
+		transform: none;
+	}
+	.fo-cover-bar[data-shown] {
+		transition: opacity 0.18s;
+	}
 }
 
 .fo-side {

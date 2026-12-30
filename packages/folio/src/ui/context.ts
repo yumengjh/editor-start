@@ -16,6 +16,7 @@ import type { EditorState, EditorStore } from "../store/store";
 import { createWatcher, type StateWatcher } from "../store/watch";
 import type { ResolvedVirtual } from "../virtualConfig";
 import type { AnnotationHost } from "./annotations/host";
+import type { CoverHost } from "./cover/host";
 import type { Anchor } from "./floating";
 import type { Extras } from "./plugins/extras";
 import type { PanelController } from "./plugins/panels";
@@ -93,6 +94,8 @@ export interface Runtime {
 	annotations: AnnotationHost;
 	/** A plugin's panel beside the document. */
 	side: SideHost;
+	/** A plugin that has taken over the page, such as to draw on it. */
+	cover: CoverHost;
 	suggestions: Suggestions;
 	/** The editor's root element. */
 	root: { current: HTMLElement | null };

@@ -1,6 +1,5 @@
 import { escapeHtml } from "./inline";
 import { htmlAttributes, readAttributes, safeImageSrc } from "./media";
-import type { Block } from "./types";
 
 /**
  * Props of a sticker: a small picture on a line of its own, or placed freely
@@ -71,13 +70,6 @@ export function readSticker(props: Record<string, unknown>) {
 }
 export type Sticker = ReturnType<typeof readSticker>;
 
-/**
- * A block that takes no room and is not part of the text's order: lists count
- * on across it, and the caret passes it by.
- */
-export const floats = (block: Block | undefined): boolean =>
-	block?.type === "sticker" && block.props.place === "free";
-
 const percent = (share: number) => `${round(share * 100)}%`;
 
 /** Where the picture goes, in a box as wide as the text. */
@@ -108,7 +100,7 @@ export function stickerHtml(props: Record<string, unknown>): string {
 		s.place === "free"
 			? "position: relative; height: 0"
 			: `text-align: ${s.align ?? "left"}`;
-	return `<div class="sticker${s.place === "free" ? " sticker-free" : ""}" style="${box}"><img src="${escapeHtml(
+	return `<div class="sticker${s.place === "free" ? " sticker-free floats" : ""}" style="${box}"><img src="${escapeHtml(
 		safeImageSrc(s.src),
 	)}" alt="${escapeHtml(s.name)}" style="${css}"></div>`;
 }

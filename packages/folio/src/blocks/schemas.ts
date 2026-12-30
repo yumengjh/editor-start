@@ -461,6 +461,10 @@ registerSchema<ImageProps>({
 		},
 	],
 	plainText: (b) => imageCaption(b.props),
+	pictures: {
+		of: (b) => [b.props.src],
+		swap: (b, from, to) => (b.props.src === from ? { src: to } : null),
+	},
 	toMarkdown: (b) => {
 		const { src, caption } = b.props;
 		const width = imageWidth(b.props.width);
@@ -519,6 +523,7 @@ registerSchema<StickerProps>({
 			},
 		},
 	],
+	floats: (b) => b.props.place === "free",
 	// Decoration: its name is not part of the text.
 	plainText: () => "",
 	toMarkdown: (b) => stickerMarkdown(b.props),

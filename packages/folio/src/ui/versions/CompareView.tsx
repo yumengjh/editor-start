@@ -8,8 +8,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { indentOf, isListBlock } from "../../model/schema";
-import { floats } from "../../model/sticker";
+import { floats, indentOf, isListBlock } from "../../model/schema";
 import type { Block } from "../../model/types";
 import type { BlockChange } from "../../versions/diff";
 import {
@@ -125,6 +124,7 @@ function estimate(row: CompareRow, block: Block | undefined): number {
 
 function estimateBlock(block: Block | undefined): number {
 	let height = 34;
+	if (floats(block)) return 0;
 	if (block?.type === "heading")
 		height = 60 - Math.min(3, Number(block.props.level) || 1) * 8;
 	else if (block && Array.isArray(block.content)) {
@@ -137,7 +137,7 @@ function estimateBlock(block: Block | undefined): number {
 		height =
 			16 + 38 * (Array.isArray(block.props.rows) ? block.props.rows.length : 1);
 	else if (block?.type === "image") height = 260;
-	else if (block?.type === "sticker") height = floats(block) ? 0 : 160;
+	else if (block?.type === "sticker") height = 160;
 	return height;
 }
 

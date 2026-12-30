@@ -1,6 +1,11 @@
 export const SCROLLER_SELECTOR = "[data-scroller]";
 export const MOUNTED_BLOCKS = ":scope > .fo-blk, :scope > ul > li > .fo-blk";
 
+/** On the scroller, as `data-zoomed`: how much larger the page is drawn. */
+export const ZOOMED = "zoomed";
+export const zoomOf = (list: HTMLElement) =>
+	Number(list.closest<HTMLElement>("[data-zoomed]")?.dataset[ZOOMED]) || 1;
+
 export function blockIdAtNode(root: HTMLElement, node: Node | null) {
 	const element = node instanceof Element ? node : node?.parentElement;
 	// What a proposed change draws is at a block of the document.

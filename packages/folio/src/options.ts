@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { AnnotateAPI } from "./annotate";
 import type { BodyFont, BuiltInFont } from "./bodyFont";
 import type { CodeBlockOptions } from "./code/info";
+import type { CoverAPI, CoverOptions } from "./cover";
 import type { Cut } from "./edit/cut";
 import type { DeepPartial, Messages, Translate } from "./i18n";
 import type { ImageOptions } from "./model/media";
@@ -40,6 +41,13 @@ export type {
 	Place as DocPlace,
 } from "./annotate";
 export type { CodeBlockOptions } from "./code/info";
+export type {
+	Cover,
+	CoverAPI,
+	CoverOptions,
+	FloatPlace,
+	OpenCover,
+} from "./cover";
 export type { DocumentOutline } from "./outline";
 export type { ReviewChange } from "./review/changes";
 export type {
@@ -622,6 +630,11 @@ export interface FolioOptions {
 	 * there is none. For what the page itself has over that side.
 	 */
 	onSide?(width: number): void;
+	/**
+	 * A plugin takes over the page for a while (`openCover()`), such as to draw
+	 * on it: for the back button of a phone.
+	 */
+	cover?: CoverOptions;
 	/** Called once the editor is mounted. */
 	onReady?(editor: FolioAPI): void;
 
@@ -946,7 +959,7 @@ export interface CopyOptions {
 	ids?: readonly string[];
 }
 
-export interface FolioAPI extends AnnotateAPI, SideAPI, SuggestAPI {
+export interface FolioAPI extends AnnotateAPI, CoverAPI, SideAPI, SuggestAPI {
 	readonly store: EditorStore;
 	/** The editor's root element (null before mount / after destroy). */
 	readonly root: HTMLElement | null;
@@ -1070,6 +1083,13 @@ export interface FolioAPI extends AnnotateAPI, SideAPI, SuggestAPI {
 	 * document; resolves to the `src` for an image block.
 	 */
 	storeImage(file: File): Promise<string>;
+	/** The addresses of the pictures in a block of any type. */
+	getPictures(block: Block): string[];
+	/**
+	 * Another address for a picture, in every block that has it. Not a step of
+	 * its own: undo and redo have it as well.
+	 */
+	replacePicture(from: string, to: string): void;
 	/** Open the file picker to import Markdown. */
 	openImport(): void;
 	openHelp(): void;

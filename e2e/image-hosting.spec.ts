@@ -353,3 +353,21 @@ test.describe("with a finger", () => {
 		await expect.poll(() => sources(page)).toEqual([expect.stringContaining(RAW)]);
 	});
 });
+
+test("pictures in a block of another plugin go as well, each of them", async ({ page }) => {
+	// Two in one block: it says which, and puts an address in the place of one.
+	const github = await open(page, {
+		before: `plugins.push({ name: "pair", blocks: [{ type: "pair", defaults: () => ({ all: [] }), schema: { pictures: {
+	of: (b) => b.props.all.filter((src) => src !== "waits"),
+	swap: (b, from, to) => b.props.all.includes(from) ? { all: b.props.all.map((src) => src === from ? to : src) } : null,
+} }, render(el, { block }) { const show = ({ block }) => { el.textContent = block.props.all.length; }; show({ block }); return { update: show }; } }] });`,
+	});
+	await run(page, `a.insertBlock("pair", { all: ["data:image/png;base64,${DOT}", "waits", "data:image/gif;base64,R0lGODlhAQABAAAAACw="] })`);
+	const all = () => page.evaluate(() => (window as never as { a: { getBlocks(): { type: string; props: { all: string[] } }[] } }).a.getBlocks().find(({ type }) => type === "pair")?.props.all);
+	const there = (type: string) => expect.stringMatching(new RegExp(`^https://raw\\.githubusercontent.*\\.${type}$`));
+	await expect.poll(all).toEqual([there("png"), "waits", there("gif")]);
+	expect(github.sent).toHaveLength(2);
+	// Whatever arrives later is in the place of what stood there.
+	await run(page, `inner.replacePicture("waits", "https://e.com/late.png")`);
+	expect((await all())?.[1]).toBe("https://e.com/late.png");
+});

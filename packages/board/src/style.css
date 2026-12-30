@@ -4,6 +4,7 @@
  */
 
 .yb,
+.yb-page,
 .yb-dialog {
 	--yb-paper: #fbfbfd;
 	--yb-ink: #1c1c1e;
@@ -38,7 +39,8 @@
 		-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
 		"Helvetica Neue", "Segoe UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
 }
-.yb[data-theme="dark"] {
+.yb[data-theme="dark"],
+.yb-page[data-theme="dark"] {
 	--yb-paper: #1c1c1e;
 	--yb-ink: #fff;
 	--yb-soft: #a1a1a8;
@@ -55,7 +57,8 @@
 	--yb-shadow: 0 8px 30px rgb(0 0 0 / 0.42), 0 1px 4px rgb(0 0 0 / 0.3);
 }
 @media (prefers-color-scheme: dark) {
-	.yb[data-theme="auto"] {
+	.yb[data-theme="auto"],
+	.yb-page[data-theme="auto"] {
 		--yb-paper: #1c1c1e;
 		--yb-ink: #fff;
 		--yb-soft: #a1a1a8;
@@ -91,6 +94,7 @@
 	user-select: none;
 }
 .yb *,
+.yb-page *,
 .yb-embed * {
 	box-sizing: border-box;
 }
@@ -181,7 +185,7 @@
 	-webkit-backdrop-filter: var(--yb-blur);
 	backdrop-filter: var(--yb-blur);
 }
-.yb button {
+:is(.yb, .yb-page) button {
 	margin: 0;
 	padding: 0;
 	border: 0;
@@ -191,11 +195,12 @@
 	cursor: pointer;
 	touch-action: manipulation;
 }
-.yb button:disabled {
+:is(.yb, .yb-page) button:disabled {
 	opacity: 0.3;
 	cursor: default;
 }
 .yb :is(button, input):focus-visible,
+.yb-page :is(button, input):focus-visible,
 .yb-embed:focus-visible {
 	outline: 2.5px solid var(--yb-accent, #007aff);
 	outline-offset: 1px;
@@ -240,7 +245,7 @@
 	right: calc(12px + var(--yb-safe-right));
 	gap: 10px;
 }
-.yb .yb-done {
+:is(.yb, .yb-page) .yb-done {
 	height: 44px;
 	padding: 0 19px;
 	border-radius: 22px;
@@ -265,7 +270,7 @@
 	width: 38px;
 	height: 38px;
 }
-.yb .yb-zoom-value {
+:is(.yb, .yb-page) .yb-zoom-value {
 	min-width: 50px;
 	height: 38px;
 	font-size: 13px;
@@ -336,7 +341,7 @@
 	margin-left: -4px;
 	pointer-events: none;
 }
-.yb .yb-pen {
+:is(.yb, .yb-page) .yb-pen {
 	width: 40px;
 	height: 100px;
 	padding-top: 4px;
@@ -351,7 +356,7 @@
 	filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.28));
 	transition: translate 0.45s var(--yb-spring);
 }
-.yb .yb-pen[aria-pressed="true"] {
+:is(.yb, .yb-page) .yb-pen[aria-pressed="true"] {
 	clip-path: none;
 }
 .yb-pen[aria-pressed="true"] svg {
@@ -372,7 +377,7 @@
 .yb-tray-colors[inert] {
 	opacity: 0.3;
 }
-.yb .yb-finish {
+:is(.yb, .yb-page) .yb-finish {
 	align-self: center;
 	width: 38px;
 	height: 38px;
@@ -380,7 +385,7 @@
 	color: #fff;
 }
 @media (hover: hover) {
-	.yb .yb-finish:hover:not(:disabled) {
+	:is(.yb, .yb-page) .yb-finish:hover:not(:disabled) {
 		background: var(--yb-accent);
 		filter: brightness(1.08);
 	}
@@ -390,7 +395,7 @@
 		gap: 8px;
 		padding: 0 9px;
 	}
-	.yb .yb-pen {
+	:is(.yb, .yb-page) .yb-pen {
 		width: 36px;
 	}
 	.yb-tray-colors {
@@ -483,7 +488,7 @@
 	border: 0;
 	background: var(--yb-line);
 }
-.yb .yb-item {
+:is(.yb, .yb-page) .yb-item {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
@@ -506,7 +511,7 @@
 		background: var(--yb-fill);
 	}
 }
-.yb .yb-danger {
+:is(.yb, .yb-page) .yb-danger {
 	color: var(--yb-danger);
 }
 .yb-menu-extra {
@@ -527,7 +532,7 @@
 	gap: 10px;
 	justify-content: center;
 }
-.yb .yb-swatch {
+:is(.yb, .yb-page) .yb-swatch {
 	position: relative;
 	width: 100%;
 	aspect-ratio: 1;
@@ -546,14 +551,14 @@
 	border-radius: 50%;
 	content: "";
 }
-.yb .yb-auto {
+:is(.yb, .yb-page) .yb-auto {
 	background: linear-gradient(135deg, #1c1c1e 50%, #fff 50.5%);
 	box-shadow: 0 0 0 0.5px rgb(120 120 128 / 0.7);
 }
 .yb-tray .yb-auto {
 	background: var(--yb-ink);
 }
-.yb .yb-none {
+:is(.yb, .yb-page) .yb-none {
 	background: linear-gradient(
 			to bottom right,
 			transparent 47%,
@@ -562,7 +567,7 @@
 		)
 		#fff;
 }
-.yb .yb-wheel {
+:is(.yb, .yb-page) .yb-wheel {
 	background:
 		radial-gradient(circle, #fff 0 12%, transparent 62%),
 		conic-gradient(
@@ -585,7 +590,7 @@
 	border-radius: 10px;
 	box-shadow: 0 0 0 0.5px var(--yb-line);
 }
-.yb .yb-cell {
+:is(.yb, .yb-page) .yb-cell {
 	aspect-ratio: 1;
 	background: var(--yb-color);
 }
@@ -661,7 +666,7 @@
 	border-radius: 11px;
 	background: var(--yb-fill);
 }
-.yb .yb-segment {
+:is(.yb, .yb-page) .yb-segment {
 	display: grid;
 	flex: 1;
 	place-items: center;
@@ -681,7 +686,7 @@
 	grid-auto-columns: 1fr;
 	gap: 10px;
 }
-.yb .yb-toggle {
+:is(.yb, .yb-page) .yb-toggle {
 	display: grid;
 	place-items: center;
 	height: 36px;
@@ -689,7 +694,7 @@
 	background: var(--yb-fill);
 	transition: background 0.2s;
 }
-.yb .yb-toggle[aria-pressed="true"] {
+:is(.yb, .yb-page) .yb-toggle[aria-pressed="true"] {
 	background: var(--yb-accent);
 	color: #fff;
 }
@@ -716,7 +721,7 @@
 	gap: 4px;
 	padding: 8px;
 }
-.yb .yb-size {
+:is(.yb, .yb-page) .yb-size {
 	display: grid;
 	place-items: center;
 	width: 44px;
@@ -740,7 +745,7 @@
 	gap: 12px;
 	padding: 16px;
 }
-.yb .yb-note {
+:is(.yb, .yb-page) .yb-note {
 	height: 54px;
 	border-radius: 6px;
 	background: var(--yb-color);
@@ -755,7 +760,7 @@
 	gap: 4px;
 	padding: 10px;
 }
-.yb .yb-shape {
+:is(.yb, .yb-page) .yb-shape {
 	display: grid;
 	place-items: center;
 	height: 54px;
@@ -866,6 +871,301 @@
 	}
 }
 
+/* ---------------------------- over a document --------------------------- */
+
+/* `pageInk()`: the editor has the surface and the place for the bar. */
+.yb-page {
+	color: var(--yb-ink);
+	font: 400 15px / 1.35 var(--yb-font);
+	-webkit-font-smoothing: antialiased;
+	-webkit-user-select: none;
+	user-select: none;
+}
+.yb-page-live {
+	position: absolute;
+	left: 0;
+	pointer-events: none;
+}
+.yb-page-bar {
+	container: yb / inline-size;
+	position: relative;
+	pointer-events: none;
+}
+/* Undoing is beside the pens, and above them where there is no room for both. */
+.yb-page .yb-page-row {
+	position: relative;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	/* The pens rise 22px above their tray. */
+	gap: 30px 10px;
+	padding: 0 8px;
+}
+.yb-page-row > * {
+	pointer-events: auto;
+}
+.yb-page .yb-page-steps {
+	display: flex;
+	padding: 2px;
+}
+.yb-page .yb-page-left {
+	position: relative;
+	display: flex;
+	gap: 10px;
+}
+.yb-page .yb-page-zoom {
+	display: flex;
+	align-items: center;
+	padding: 3px;
+}
+.yb-page .yb-page-zoom > * {
+	min-width: 38px;
+	height: 38px;
+	border-radius: 19px;
+}
+.yb-page .yb-page-zoom > .yb-zoom-value {
+	min-width: 54px;
+}
+/* Fingers pinch: it says how large the page is, and takes one back. Beside the
+   others, which stay where they are when it comes. */
+@container yb (max-width: 720px) {
+	.yb-page .yb-page-zoom {
+		position: absolute;
+		top: 0;
+		left: calc(100% + 10px);
+	}
+	.yb-page .yb-page-zoom > .yb-btn,
+	.yb-page .yb-page-zoom:not([data-larger]) {
+		display: none;
+	}
+}
+/* The editor's own reset for what is in it is as specific as one class, and may
+   come later: what it takes away is said again. */
+.yb-page .yb-tray {
+	position: relative;
+	bottom: auto;
+	left: auto;
+	padding: 0 12px;
+	translate: none;
+}
+.yb-page .yb-pens {
+	margin-left: -4px;
+}
+.yb-page .yb-btn {
+	border-radius: 22px;
+}
+.yb-page .yb-colors {
+	padding: 14px;
+}
+.yb-page .yb-grid {
+	margin-top: 14px;
+}
+.yb-page .yb-custom {
+	margin-top: 12px;
+}
+.yb-page .yb-sizes {
+	padding: 8px;
+}
+.yb-page .yb-tray-ends {
+	display: flex;
+	align-items: center;
+	align-self: center;
+	gap: 10px;
+}
+.yb-page .yb-add {
+	width: 38px;
+	height: 38px;
+	background: var(--yb-fill);
+}
+/* One above the other where there is no room beside. */
+@container yb (max-width: 460px) {
+	.yb-page .yb-tray-ends {
+		flex-direction: column;
+		gap: 2px;
+	}
+	.yb-page .yb-tray-ends > .yb-btn {
+		width: 35px;
+		height: 35px;
+	}
+}
+.yb-add-panel {
+	width: 316px;
+	max-width: 100%;
+	padding: 8px 0 6px;
+}
+.yb-page .yb-add-rows {
+	display: grid;
+	grid-auto-columns: 1fr;
+	grid-auto-flow: column;
+	gap: 8px;
+	padding: 6px 14px;
+}
+.yb-page .yb-add-row {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	min-height: 46px;
+	border-radius: 15px;
+	background: var(--yb-fill);
+	font-size: 15px;
+}
+.yb-page .yb-add-row:active {
+	opacity: 0.6;
+}
+.yb-page .yb-add-panel > .yb-notes {
+	justify-content: center;
+	padding: 12px 14px;
+}
+.yb-page .yb-add-panel > .yb-shapes {
+	padding: 4px 10px 6px;
+}
+.yb-page .yb-page-toast {
+	position: absolute;
+	bottom: calc(100% + 34px);
+	left: 50%;
+	width: max-content;
+	max-width: calc(100% - 32px);
+	padding: 10px 18px;
+	border-radius: 20px;
+	background: rgb(44 44 46 / 0.92);
+	color: #fff;
+	font-size: 14px;
+	opacity: 0;
+	pointer-events: none;
+	transform: translate(-50%, 12px);
+	transition:
+		opacity 0.2s,
+		transform 0.45s var(--yb-spring);
+}
+.yb-page .yb-page-toast[data-open="true"] {
+	opacity: 1;
+	transform: translate(-50%, 0);
+}
+/* The keyboard is there, and there is little room left. */
+@media (pointer: coarse) {
+	.yb-page .yb-page-row {
+		transition: opacity 0.18s;
+	}
+	.yb-page-bar[data-writing] .yb-page-row {
+		opacity: 0;
+		pointer-events: none;
+	}
+	.yb-page-bar[data-writing] .yb-page-row > * {
+		pointer-events: none;
+	}
+}
+@container yb (max-width: 380px) {
+	.yb-page .yb-tray {
+		padding: 0 9px;
+	}
+}
+@container yb (max-width: 340px) {
+	.yb-page .yb-tray {
+		gap: 6px;
+		padding: 0 7px;
+	}
+	.yb-page .yb-pen {
+		width: 30px;
+	}
+}
+/* As high as the board is for its panels: they open upwards. */
+.yb-page-layer {
+	position: absolute;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	z-index: 1;
+	height: 70vh;
+	pointer-events: none;
+}
+.yb-page-layer > * {
+	pointer-events: auto;
+}
+/* Where the selection is, for the bar over it; its frame is on the canvas. */
+.yb-page.yb-page-frame {
+	position: absolute;
+	pointer-events: none;
+}
+/* The editor's reset takes away what only one class says. */
+.yb-page-surface .yb-field {
+	position: absolute;
+	top: 0;
+	left: 0;
+	min-width: 0;
+	min-height: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	outline: none;
+	background: none;
+	box-shadow: none;
+	text-indent: 0;
+	caret-color: #007aff;
+}
+.yb-page.yb-page-frame[hidden] {
+	display: none;
+}
+.yb-page .yb-page-actions {
+	position: absolute;
+	top: calc(100% + 40px);
+	display: flex;
+	align-items: center;
+	padding: 3px;
+	border-radius: 23px;
+	pointer-events: auto;
+	transform: translateX(-50%);
+	transition: opacity 0.16s;
+}
+.yb-page .yb-page-actions[data-at="above"] {
+	top: auto;
+	bottom: calc(100% + 34px);
+}
+.yb-page-frame[data-busy] > .yb-page-actions {
+	opacity: 0;
+}
+.yb-page .yb-page-actions .yb-btn {
+	width: 44px;
+	height: 40px;
+	border-radius: 20px;
+}
+.yb-page-actions svg {
+	width: 21px;
+	height: 21px;
+}
+.yb-dot.yb-page-wheel {
+	background: conic-gradient(
+		#ff3b30,
+		#ff9500,
+		#ffcc00,
+		#34c759,
+		#00c7be,
+		#007aff,
+		#af52de,
+		#ff2d55,
+		#ff3b30
+	);
+}
+/* In the text: no room is taken, and a press goes to what is below. */
+.yb-page-ink {
+	position: relative;
+	height: 0;
+	pointer-events: none;
+}
+/* Around all that is drawn, for frames of the editor's. A margin and a padding
+   in percent are of the width, also from top to bottom. */
+.yb-page-box {
+	--of: min(100%, var(--w));
+	position: absolute;
+	top: 0;
+	left: calc(var(--x) * var(--of));
+	width: calc(var(--ww) * var(--of));
+	margin-top: calc(var(--y) * var(--of));
+	padding-bottom: calc(var(--hh) * var(--of));
+}
+
 /* ---------------------------- older browsers --------------------------- */
 
 /* Below Chrome 104, as in the WebView of older Android phones: what stands in
@@ -875,6 +1175,9 @@
 	.yb-tray,
 	.yb-layer > .yb-toast {
 		transform: translateX(-50%);
+	}
+	.yb-page .yb-tray {
+		transform: none;
 	}
 	.yb-pen svg {
 		transform: translateY(38px);
@@ -888,6 +1191,15 @@
 		.yb-zoom {
 			display: none;
 		}
+		.yb-page .yb-page-zoom {
+			position: absolute;
+			top: 0;
+			left: calc(100% + 10px);
+		}
+		.yb-page .yb-page-zoom > .yb-btn,
+		.yb-page .yb-page-zoom:not([data-larger]) {
+			display: none;
+		}
 	}
 }
 @supports not (height: 100dvh) {
@@ -898,6 +1210,7 @@
 
 @media (prefers-reduced-motion: reduce) {
 	.yb *,
+	.yb-page *,
 	.yb-dialog {
 		/* biome-ignore lint/complexity/noImportantStyles: over every rule above */
 		transition-duration: 0.01ms !important;

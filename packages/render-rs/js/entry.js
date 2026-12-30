@@ -7,11 +7,16 @@
 import "../../script-rs/js/globals.js";
 import { extendSchema, installPlugin } from "@yumg/yueditor/core";
 import { renderToHtml } from "@yumg/yueditor/render-server";
-import { boardReader } from "../../board/src/reader.ts";
+import { boardReader, pageInkReader } from "../../board/src/reader.ts";
 import { timetableReader } from "../../timetable/src/reader.ts";
 import { todoReader } from "../../todo/src/reader.ts";
 
-for (const plugin of [timetableReader, todoReader, boardReader()])
+for (const plugin of [
+	timetableReader,
+	todoReader,
+	boardReader(),
+	pageInkReader,
+])
 	installPlugin(plugin);
 
 /** For an application with blocks of its own: `yueditorPage.installPlugin(…)`. */

@@ -86,6 +86,11 @@ export class AnnotationHost {
 		this.publish();
 	}
 
+	/** Something else needs the page: whoever asked for a place hears of it. */
+	stopPicking() {
+		this.picking?.onLeave();
+	}
+
 	private publish() {
 		const all = [...this.byOwner.values()].flat();
 		const some = all.length > 0 || this.picking !== null;

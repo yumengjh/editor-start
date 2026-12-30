@@ -14,8 +14,7 @@ import { openBorders } from "../../blocks/schemas";
 import { cleanMarks, writeMarks } from "../../code/marks";
 import type { Translate } from "../../i18n";
 import { runsToHtml, textOf } from "../../model/inline";
-import { hasContent, indentOf } from "../../model/schema";
-import { floats } from "../../model/sticker";
+import { floats, hasContent, indentOf } from "../../model/schema";
 import {
 	nameAreas,
 	TABLE_OPTIONS,

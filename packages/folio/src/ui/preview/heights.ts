@@ -1,6 +1,6 @@
 import type { HtmlSection } from "../../markdown/sections";
-import { getSchema } from "../../model/schema";
-import { floats, readSticker } from "../../model/sticker";
+import { floats, getSchema } from "../../model/schema";
+import { readSticker } from "../../model/sticker";
 import type { Block } from "../../model/types";
 import { FenwickHeights } from "../virtual/fenwick";
 
@@ -48,6 +48,7 @@ function textSize(block: Block): { units: number; lines: number } {
  * correction from what they measure, so this only has to be proportional.
  */
 export function estimateBlock(block: Block, layout: PreviewLayout): number {
+	if (floats(block)) return 0;
 	const { width, font, line, unit } = layout;
 	const wrapped = (scale: number, inset: number) => {
 		const { units, lines } = textSize(block);
@@ -88,7 +89,6 @@ export function estimateBlock(block: Block, layout: PreviewLayout): number {
 			return (9 / 16) * share * width + 2.6 * font;
 		}
 		case "sticker": {
-			if (floats(block)) return 0;
 			const { ratio, width: share } = readSticker(block.props);
 			return (share / (ratio ?? 1)) * width + font;
 		}

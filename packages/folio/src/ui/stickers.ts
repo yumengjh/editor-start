@@ -1,16 +1,12 @@
 /** Putting stickers into the document, and finding their place in it. */
 
-import { floats, type StickerProps, stickerProps } from "../model/sticker";
+import { type StickerProps, stickerProps } from "../model/sticker";
 import type { Block } from "../model/types";
 import type { StickerItem } from "../options";
 import { insertBlock } from "../store/commands";
 import type { EditorStore } from "../store/store";
 import type { Runtime } from "./context";
-import {
-	MOUNTED_BLOCKS,
-	SCROLLER_SELECTOR,
-	scrollport,
-} from "./virtual/blockGeometry";
+import { floatPlace } from "./floats";
 
 /** Only valid on this page, or too long to be an address: store a copy. */
 const LOCAL = /^(data|blob):/i;
@@ -52,29 +48,9 @@ export async function insertSticker(
 	if (file) uploads.store(id, file);
 }
 
-const boxOf = (row: HTMLElement) =>
-	// Rows of a long document hold their block's margins.
-	(
-		row.closest<HTMLElement>("li[data-virtual-index]") ?? row
-	).getBoundingClientRect();
-
-/** The height at which a block without any would be, before or after `row`. */
-function lineAt(row: HTMLElement, after: boolean): number {
-	if (row.closest("li[data-virtual-index]"))
-		return after ? boxOf(row).bottom : boxOf(row).top;
-	// Collapsing margins decide it: let the browser do that.
-	const probe = document.createElement("div");
-	row.parentElement?.insertBefore(probe, after ? row.nextSibling : row);
-	const { top } = probe.getBoundingClientRect();
-	probe.remove();
-	return top;
-}
-
 /**
  * Put a free sticker's centre at a point of the viewport. It is kept at the
- * block it is over, so that it moves with that block: before it, where typing
- * in the block does not move the sticker; or after it when the block is so
- * tall that a long document may not have its start on the page.
+ * block it is over, so that it moves with that block: see `floatPlace`.
  */
 export function dropSticker(
 	store: EditorStore,
@@ -95,37 +71,16 @@ export function dropSticker(
 		props: stickerProps({ ...block.props, ...props }),
 	});
 
-	let row: HTMLElement | null = null;
-	let nearest = Number.POSITIVE_INFINITY;
-	for (const el of host
-		.closest(".fo-blocks")
-		?.querySelectorAll<HTMLElement>(MOUNTED_BLOCKS) ?? []) {
-		const other = store.get(el.dataset.blockId ?? "");
-		if (!other || other.id === id || floats(other)) continue;
-		const { top, bottom } = boxOf(el);
-		const away = Math.max(top - centre.y, centre.y - bottom, 0);
-		if (away >= nearest) continue;
-		nearest = away;
-		row = el;
-	}
-	if (!row) {
-		store.update(id, (block) => moved(block, at(box.top)));
-		return;
-	}
-	const target = row.dataset.blockId ?? "";
-	const { top, bottom } = boxOf(row);
-	const scroller = host.closest<HTMLElement>(SCROLLER_SELECTOR);
-	const port = scroller ? scrollport(scroller) : null;
-	const screen = port ? port.bottom - port.top : window.innerHeight;
-	const after =
-		// The first block has a look of its own that depends on being first.
-		store.indexOf(target) === 0 || centre.y > bottom || centre.y - top > screen;
-	const props = at(lineAt(row, after));
+	const list = host.closest<HTMLElement>(".fo-blocks");
 	const { blocks } = store.state;
 	const self = blocks[store.indexOf(id)];
 	const others = blocks.filter((block) => block.id !== id);
-	const index = others.findIndex((block) => block.id === target);
-	others.splice(after ? index + 1 : index, 0, moved(self, props));
+	if (!list || !others.length) {
+		store.update(id, (block) => moved(block, at(box.top)));
+		return;
+	}
+	const { index, line } = floatPlace(store, list, centre.y, id);
+	others.splice(index, 0, moved(self, at(line)));
 	store.commit(others);
 }
 

@@ -36,26 +36,16 @@ export interface SvgOptions {
 	title?: string;
 }
 
-/** A board as one SVG image, cropped to its content. Works without a browser. */
-export function boardToSvg(
-	board: Pick<BoardData, "elements">,
-	options: SvgOptions = {},
-): string {
-	const lookup = lookupIn(board.elements);
-	const padding = options.padding ?? 24;
-	const box = inflate(
-		boundsOfAll(board.elements, lookup) ?? { x: 0, y: 0, w: 320, h: 180 },
-		padding,
-	);
-	const ink = options.ink ?? "#1c1c1e";
+/**
+ * Draws elements as SVG. `prefix`: several pictures can be on one page, and the
+ * ids of their textures and clips must differ. `defs()` goes before the rest.
+ */
+export function svgPainter(prefix: string, ink: string) {
 	const color = (value: string) =>
 		escapeXml(
 			value === "auto" ? ink : value === "auto-inverse" ? "#ffffff" : value,
 		);
-
 	const grains = new Map<string, string>();
-	// Several pictures can be on one page: their texture ids must differ.
-	const prefix = `yb${hash(board.elements.map((el) => el.id).join())}`;
 	const grain = (value: string) => {
 		let id = grains.get(value);
 		if (!id) {
@@ -104,13 +94,35 @@ export function boardToSvg(
 			? body
 			: `<g transform="matrix(${matrix.map((v) => String(Math.round(v * 1e5) / 1e5)).join(" ")})">${body}</g>`;
 	};
+	const defs = () =>
+		grains.size
+			? `<defs>${[...grains]
+					.map(
+						([fill, id]) =>
+							`<pattern id="${id}" width="${GRAIN_SIZE}" height="${GRAIN_SIZE}" patternUnits="userSpaceOnUse"><path d="${GRAIN_PATH}" fill="${fill}"/></pattern>`,
+					)
+					.join("")}</defs>`
+			: "";
+	return { draw, defs };
+}
 
-	const content = board.elements.map((el) => draw(paint(el, lookup))).join("");
-	const defs = [...grains]
-		.map(
-			([fill, id]) =>
-				`<pattern id="${id}" width="${GRAIN_SIZE}" height="${GRAIN_SIZE}" patternUnits="userSpaceOnUse"><path d="${GRAIN_PATH}" fill="${fill}"/></pattern>`,
-		)
+/** A board as one SVG image, cropped to its content. Works without a browser. */
+export function boardToSvg(
+	board: Pick<BoardData, "elements">,
+	options: SvgOptions = {},
+): string {
+	const lookup = lookupIn(board.elements);
+	const padding = options.padding ?? 24;
+	const box = inflate(
+		boundsOfAll(board.elements, lookup) ?? { x: 0, y: 0, w: 320, h: 180 },
+		padding,
+	);
+	const painter = svgPainter(
+		`yb${hash(board.elements.map((el) => el.id).join())}`,
+		options.ink ?? "#1c1c1e",
+	);
+	const content = board.elements
+		.map((el) => painter.draw(paint(el, lookup)))
 		.join("");
 	const attributes = [
 		'xmlns="http://www.w3.org/2000/svg"',
@@ -127,10 +139,10 @@ export function boardToSvg(
 	const back = options.background
 		? `<rect x="${n(box.x)}" y="${n(box.y)}" width="${n(box.w)}" height="${n(box.h)}" fill="${escapeXml(options.background)}"/>`
 		: "";
-	return `<svg ${attributes.join(" ")}>${title}${defs ? `<defs>${defs}</defs>` : ""}${back}${content}</svg>`;
+	return `<svg ${attributes.join(" ")}>${title}${painter.defs()}${back}${content}</svg>`;
 }
 
-function hash(text: string): string {
+export function hash(text: string): string {
 	let h = 5381;
 	for (let i = 0; i < text.length; i++) h = (h * 33) ^ text.charCodeAt(i);
 	return (h >>> 0).toString(36);
