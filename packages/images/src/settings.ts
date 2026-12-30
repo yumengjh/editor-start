@@ -1,6 +1,6 @@
 /** Which place is used and what it needs, as a part of a page or of a panel. */
-import { Hosting, problemOf, type Storage } from "./hosting";
-import { type Translate, translator } from "./locale";
+import { type Hosting, problemOf } from "./hosting";
+import type { Translate } from "./locale";
 import type { Field, HostingError, ImageProvider, Text } from "./types";
 
 export const esc = (text: string) =>
@@ -9,6 +9,12 @@ export const esc = (text: string) =>
 		(sign) =>
 			({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[sign] ?? "",
 	);
+
+export function sizeText(bytes: number) {
+	return bytes < 1e6
+		? `${bytes && Math.max(1, Math.round(bytes / 1e3))} KB`
+		: `${(bytes / 1e6).toFixed(1)} MB`;
+}
 
 /** For the user, and then what the service said itself. */
 export function wordsOf({ problem, detail }: HostingError, t: Translate) {
@@ -33,6 +39,8 @@ export function drawSettings(
 		);
 	/** The one that is looked at; it is used only after it was tried. */
 	let shown = "";
+	/** What is in use is only said; its fields are there for who wants to change them. */
+	let isOpen = false;
 	let trying: AbortController | null = null;
 
 	const field = (provider: ImageProvider, it: Field) => {
@@ -53,6 +61,15 @@ export function drawSettings(
 		const provider = hosting.providers.find(({ id }) => id === shown);
 		const { chosen } = hosting;
 		const isUsed = provider && provider === chosen;
+		const isShort = isUsed && hosting.isOn && !isOpen;
+		const facts = isShort
+			? provider.fields
+					.map((it) => ({
+						label: say(it.label),
+						value: it.secret ? "" : hosting.valueOf(provider.id, it),
+					}))
+					.filter(({ value }) => value)
+			: [];
 		el.innerHTML = `<div class="im-seg" role="group" aria-label="${t("images.title")}">${[
 			{ id: "", name: t("images.inDocument") },
 			...hosting.providers,
@@ -66,9 +83,15 @@ ${
 	provider
 		? `<p class="im-warning">${t("images.warning")}</p>
 	${isUsed ? `<p class="im-state">${t(hosting.isOn ? "images.inUse" : "images.keyMissing")}</p>` : ""}
-	<form novalidate>${provider.fields.map((it) => field(provider, it)).join("")}
+	${isShort ? `<dl class="im-facts">${facts.map(({ label, value }) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>` : ""}
+	${
+		isShort
+			? ""
+			: `<form novalidate>${provider.fields.map((it) => field(provider, it)).join("")}
 	<p class="im-wrong" role="alert" hidden></p>
 	<button type="submit" class="im-main">${t(isUsed ? "images.again" : "images.save")}</button></form>`
+	}
+	${isUsed ? `<div class="im-more"><button type="button" class="im-row im-switch" role="switch" aria-checked="${hosting.shrinks}" data-do="shrink"><span>${t("images.shrink")}</span><i></i></button>${hosting.isOn ? `<button type="button" class="im-row im-leads" data-do="edit" aria-expanded="${isOpen}"><span>${t(isOpen ? "images.closeFields" : "images.edit")}</span></button>` : ""}</div>` : ""}`
 		: `<p class="im-soft">${t("images.inDocumentNote")}</p>`
 }`;
 	};
@@ -77,6 +100,7 @@ ${
 		if (id === shown) return;
 		trying?.abort();
 		shown = id;
+		isOpen = false;
 		draw();
 		// Nothing has to be filled in, so it is so at once.
 		if (!id && hosting.chosen) void hosting.stop().catch(complain);
@@ -101,7 +125,18 @@ ${
 		const button = (e.target as Element).closest<HTMLElement>("[data-do]");
 		const input = button?.closest(".im-field")?.querySelector("input");
 		if (button?.dataset.do === "show") show(button.dataset.id ?? "");
-		else if (button?.dataset.do === "offer" && input) {
+		else if (button?.dataset.do === "edit") {
+			isOpen = !isOpen;
+			draw();
+			el.querySelector<HTMLElement>(
+				isOpen ? "form input" : '[data-do="edit"]',
+			)?.focus();
+		} else if (button?.dataset.do === "shrink") {
+			const on = !hosting.shrinks;
+			// Only the switch: what is typed above it stays.
+			button.setAttribute("aria-checked", String(on));
+			void hosting.setShrinks(on).catch(complain);
+		} else if (button?.dataset.do === "offer" && input) {
 			input.value = button.dataset.value ?? "";
 			input.focus();
 		} else if (button?.dataset.do === "eye" && input) {
@@ -128,6 +163,7 @@ ${
 			);
 			await hosting.use(shown, typed, mine.signal);
 			trying = null;
+			isOpen = false;
 			draw();
 		} catch (error) {
 			if (!mine.signal.aborted) {
@@ -144,7 +180,7 @@ ${
 	el.addEventListener("submit", onSubmit);
 	let was = "";
 	const follow = () => {
-		const now = `${hosting.chosen?.id ?? ""} ${hosting.isOn}`;
+		const now = `${hosting.chosen?.id ?? ""} ${hosting.isOn} ${hosting.shrinks}`;
 		// What is being typed stays, whatever another device chose.
 		if (now === was || trying || el.contains(document.activeElement)) return;
 		was = now;
@@ -161,29 +197,4 @@ ${
 		el.removeEventListener("submit", onSubmit);
 		el.replaceChildren();
 	};
-}
-
-export interface ImageSettingsOptions {
-	/** The same that the editors are given. */
-	storage: Storage;
-	providers: readonly ImageProvider[];
-	/** "zh", "en". Default: of the page. */
-	locale?: string;
-	/** Words from elsewhere, asked for as "images.save". */
-	translate?: Translate;
-}
-
-/**
- * The same settings without an editor, for an app's own page of settings. What
- * is chosen there counts in every open editor of that storage.
- */
-export function imageSettings(
-	el: HTMLElement,
-	options: ImageSettingsOptions,
-): { destroy(): void } {
-	const { storage, providers } = options;
-	const locale = options.locale ?? (document.documentElement.lang || "en");
-	const t = options.translate ?? translator(locale);
-	const hosting = new Hosting(storage, providers);
-	return { destroy: drawSettings(el, hosting, locale, t) };
 }

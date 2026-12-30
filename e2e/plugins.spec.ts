@@ -418,6 +418,45 @@ test.describe("to-dos on a computer", () => {
 	});
 });
 
+test("a button looks as its plugin says: another icon, other words, a ring", async ({
+	page,
+}) => {
+	await open(
+		page,
+		"one\n",
+		`{ header: ["go"], plugins: [{ name: "go", buttons: [{ key: "go", title: "开始", icon: "<svg id='first'></svg>", in: { header: true, menu: true },
+			state: () => window.now ?? null, disabled: () => Boolean(window.off), onClick: () => { window.pressed = (window.pressed ?? 0) + 1; } }] }] }`,
+	);
+	const button = page.locator('[data-item="go"]');
+	const now = async (state: string) =>
+		page.evaluate(`Object.assign(window, ${state}); a.refresh()`);
+	await expect(button).toHaveAccessibleName("开始");
+	await expect(button.locator("#first")).toHaveCount(1);
+	await now(
+		`{ now: { icon: "<svg id='second'></svg>", title: "停下", label: "停" } }`,
+	);
+	await expect(button).toHaveAccessibleName("停下");
+	await expect(button).toHaveText("停");
+	await expect(button.locator("#second")).toHaveCount(1);
+	await now(`{ now: { progress: 0.5 } }`);
+	await expect(button).toHaveAccessibleName("开始");
+	await expect(button).toHaveAttribute("aria-busy", "true");
+	await expect(button.locator("circle").last()).toHaveAttribute(
+		"stroke-dasharray",
+		"50 100",
+	);
+	// One that can be stopped is pressed as before; whether it can is not up to the ring.
+	await button.click();
+	expect(await run(page, (w) => w.pressed)).toBe(1);
+	await now(`{ now: { progress: true }, off: true }`);
+	await expect(button.locator("[data-turns]")).toBeVisible();
+	await button.click({ force: true });
+	expect(await run(page, (w) => w.pressed)).toBe(1);
+	await now(`{ now: null, off: false }`);
+	await expect(button.locator("#first")).toHaveCount(1);
+	await expect(button).not.toHaveAttribute("aria-busy");
+});
+
 test.describe("on a phone", () => {
 	test.use(phone);
 	const bar = (page: Page) =>

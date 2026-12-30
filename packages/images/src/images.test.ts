@@ -1,8 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { nameOf, readDataUrl, toDataUrl, withoutPlace } from "./bytes";
 import { github } from "./github";
+import { Hosting, type Records } from "./hosting";
+import { isDue, kindOf } from "./manager";
 import { s3, sign } from "./s3";
 import type { HostingError, ImageProvider, Settings } from "./types";
+import {
+	type Documents,
+	marksIn,
+	UnlistedDocuments,
+	UnreadDocument,
+	usageOf,
+} from "./usage";
 
 const bytes = (...parts: (number | string)[]) =>
 	Uint8Array.from(
@@ -199,6 +208,356 @@ describe("GitHub", () => {
 			"network",
 			"",
 		]);
+	});
+});
+
+describe("GitHub, looking and cleaning up", () => {
+	const settings = {
+		repo: "Me/pictures",
+		token: "t",
+		branch: "main",
+		folder: "a/b",
+		address: "",
+	};
+	const manage = github().manage as NonNullable<ImageProvider["manage"]>;
+	const nameOfNumber = (n: number) =>
+		`${String(n % 100).padStart(2, "0")}/${String(n).padStart(32, "0")}.webp`;
+
+	/** A repository that does what git does, as far as it is asked here. */
+	function repository(names: string[]) {
+		const files = new Map(names.map((name) => [`a/b/${name}`, `sha-${name}`]));
+		files.set("README.md", "readme");
+		files.set("a/b/mine.png", "mine");
+		const trees = new Map<string, Map<string, string>>([["t0", files]]);
+		const commits = new Map([["c0", "t0"]]);
+		const state = { head: "c0", commits: 0, late: 0, requests: 0 };
+		const under = (tree: string, folder: string, isDeep: boolean) => {
+			const found = new Map<string, object>();
+			for (const [path, sha] of trees.get(tree) ?? []) {
+				if (!path.startsWith(folder)) continue;
+				const [first, ...rest] = path.slice(folder.length).split("/");
+				if (isDeep)
+					found.set(path, {
+						path: path.slice(folder.length),
+						type: "blob",
+						sha,
+						size: 1000,
+					});
+				else
+					found.set(first, {
+						path: first,
+						type: rest.length ? "tree" : "blob",
+						sha: rest.length ? `${tree}|${folder}${first}/` : sha,
+					});
+			}
+			return [...found.values()];
+		};
+		vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+			state.requests++;
+			const path = url.split("/git/")[1];
+			const body = init.body ? JSON.parse(init.body as string) : null;
+			const say = (value: unknown, status = 200) =>
+				new Response(JSON.stringify(value), { status });
+			if (path === "ref/heads/main")
+				return say({ object: { sha: state.head } });
+			if (init.method === "GET" && path.startsWith("commits/"))
+				return say({ tree: { sha: commits.get(path.slice(8)) } });
+			if (init.method === "GET") {
+				const [id, deep] = path.slice(6).split("?");
+				const [first, folder = ""] = id.split("|");
+				// By the name of the branch as well.
+				const tree = first === "main" ? (commits.get(state.head) ?? "") : first;
+				return say({ tree: under(tree, folder, Boolean(deep)) });
+			}
+			if (path === "trees") {
+				const next = new Map(trees.get(body.base_tree));
+				for (const { path, sha } of body.tree)
+					if (sha !== null) next.set(path, sha);
+					else if (!next.delete(path)) return say({ message: "none" }, 422);
+				const sha = `t${trees.size}`;
+				trees.set(sha, next);
+				return say({ sha }, 201);
+			}
+			if (path === "commits") {
+				const sha = `c${commits.size}`;
+				commits.set(sha, body.tree);
+				expect(body.parents).toEqual([state.head]);
+				return say({ sha }, 201);
+			}
+			expect([init.method, path, body.force]).toEqual([
+				"PATCH",
+				"refs/heads/main",
+				false,
+			]);
+			if (state.late-- > 0)
+				return say({ message: "Update is not a fast forward" }, 422);
+			state.head = body.sha;
+			state.commits++;
+			return say({});
+		});
+		const now = () => [
+			...(trees.get(commits.get(state.head) ?? "") ?? new Map()).keys(),
+		];
+		return { state, now };
+	}
+
+	it("lists only what it can have made", async () => {
+		repository([nameOfNumber(1)]);
+		expect(await manage.list(settings, signal)).toEqual([
+			{
+				name: nameOfNumber(1),
+				size: 1000,
+				id: `sha-${nameOfNumber(1)}`,
+				address: `https://raw.githubusercontent.com/Me/pictures/main/a/b/${nameOfNumber(1)}`,
+			},
+		]);
+		expect(await manage.list({ ...settings, folder: "c" }, signal)).toEqual([]);
+		expect(manage.place(settings)).toBe("me/pictures@main/a/b");
+	});
+
+	it("removes many in one commit, leaves the rest, and brings them back", async () => {
+		const names = Array.from({ length: 1200 }, (_, n) => nameOfNumber(n));
+		const { state, now } = repository(names);
+		const all = await manage.list(settings, signal);
+		const gone = all.slice(1);
+		// Somebody else is a moment faster.
+		state.late = 1;
+		await manage.remove(gone, settings, signal);
+		expect(state.commits).toBe(1);
+		expect(now().sort()).toEqual(
+			["README.md", `a/b/${names[0]}`, "a/b/mine.png"].sort(),
+		);
+		// Gone already: nothing to do.
+		await manage.remove(gone, settings, signal);
+		expect(state.commits).toBe(1);
+		await manage.restore?.(gone, settings, signal);
+		expect(state.commits).toBe(2);
+		expect(await manage.list(settings, signal)).toHaveLength(1200);
+	});
+
+	it("finds one again without sending anything", async () => {
+		const asked = answers([200], [404]);
+		const { find } = github();
+		expect(await find?.("3f/9a.webp", settings, signal)).toBe(
+			"https://raw.githubusercontent.com/Me/pictures/main/a/b/3f/9a.webp",
+		);
+		expect(await find?.("3f/9b.webp", settings, signal)).toBeNull();
+		expect(asked[0].init.method).toBe("HEAD");
+		expect(asked[0].url).toMatch(/\/contents\/a\/b\/3f\/9a\.webp\?ref=main$/);
+	});
+
+	it("does not remove another picture that has taken the name", async () => {
+		const { state } = repository([nameOfNumber(1)]);
+		await manage.remove(
+			[{ name: nameOfNumber(1), id: "other" }],
+			settings,
+			signal,
+		);
+		expect(state.commits).toBe(0);
+	});
+});
+
+describe("a picture that is sent and removed at the same moment", () => {
+	function storageOf(records: Record<string, Record<string, unknown>>) {
+		const all = new Map(
+			Object.entries(records).map(([name, of]) => [
+				name,
+				new Map(Object.entries(of)),
+			]),
+		);
+		return {
+			all,
+			storage: {
+				collection<T>(name: string): Records<T> {
+					const kept = all.get(name) ?? new Map<string, unknown>();
+					all.set(name, kept);
+					return {
+						all: async () =>
+							[...kept].map(([key, value]) => ({ key, value: value as T })),
+						put: async (...entries) => {
+							for (const { key, value } of entries) kept.set(key, value);
+						},
+						remove: async (...keys) => {
+							for (const key of keys) kept.delete(key);
+						},
+						subscribe: () => () => {},
+					};
+				},
+			},
+		};
+	}
+
+	it("stays, and one that cannot be seen yet is noted all the same", async () => {
+		let seen = true;
+		vi.stubGlobal(
+			"Image",
+			class {
+				onload = () => {};
+				onerror = () => {};
+				set src(_: string) {
+					queueMicrotask(() => (seen ? this.onload() : this.onerror()));
+				}
+			},
+		);
+		const there = new Set<string>();
+		const removed: string[] = [];
+		const provider: ImageProvider = {
+			id: "mine",
+			name: "Mine",
+			fields: [],
+			put: async ({ name }) => {
+				there.add(name);
+				return `https://x.example/${name}`;
+			},
+			manage: {
+				place: () => "here",
+				list: async () =>
+					[...there].map((name) => ({ name, size: 1, id: name, address: "" })),
+				remove: async (pictures) =>
+					void removed.push(...pictures.map(({ name }) => name)),
+			},
+		};
+		const { all, storage } = storageOf({ "images/settings": { use: "mine" } });
+		const hosting = new Hosting(storage, [provider]);
+		const dot = toDataUrl("image/png", bytes("dot"));
+		await hosting.send(dot, signal);
+		const [name] = there;
+		const sent = all.get("images/sent") as Map<string, unknown>;
+		sent.set(`here/${name}`, 1);
+		const listed = await hosting.list(signal);
+		expect(listed[0].sentAt).toBe(1);
+		// Pasted once more, on another day.
+		sent.set(`here/${name}`, 2);
+		await hosting.remove(listed, async () => listed);
+		expect(removed).toEqual([]);
+		const now = await hosting.list(signal);
+		// Which are used could not be found out: as if nothing had been asked for.
+		const cleaned = all.get("images/cleaned") as Map<string, unknown>;
+		await expect(
+			hosting.remove(now, () => Promise.reject(new Error("offline"))),
+		).rejects.toThrow("offline");
+		expect(cleaned.size).toBe(0);
+		await hosting.remove(now, async () => now);
+		expect(removed).toEqual([name]);
+		expect(sent.size).toBe(0);
+
+		seen = false;
+		const stopping = new AbortController();
+		const other = hosting.send(
+			toDataUrl("image/png", bytes("other")),
+			stopping.signal,
+		);
+		await vi.waitFor(() => expect(sent.size).toBe(1));
+		stopping.abort();
+		await expect(other).rejects.toThrow();
+	});
+});
+
+describe("which pictures are used", () => {
+	const mark = (sign: string) => sign.repeat(32);
+	const address = (sign: string) =>
+		`https://x.example/${sign}${sign}/${mark(sign)}.webp`;
+	const picture = (sign: string, daysAgo?: number) => ({
+		name: `${sign}${sign}/${mark(sign)}.webp`,
+		size: 1,
+		id: sign,
+		address: address(sign),
+		sentAt:
+			daysAgo === undefined ? undefined : Date.now() - daysAgo * 24 * 3600_000,
+	});
+	const versions = (...blocks: unknown[]) => {
+		const all = new Map(blocks.map((block, i) => [`h${i}`, block]));
+		let closed = 0;
+		return {
+			store: {
+				transaction: async (
+					_stores: readonly string[],
+					_mode: string,
+					run: (tx: unknown) => Promise<unknown>,
+				) =>
+					run({
+						keys: async () => [...all.keys()],
+						get: async (_store: string, key: string) => all.get(key),
+					}),
+			},
+			close: () => void closed++,
+			closed: () => closed,
+		};
+	};
+
+	it("is found by the name, whoever serves it and wherever it stands", () => {
+		const text = `[a](${address("a")}?v=1) and https://cdn.example/x@main%2F${mark("b").toUpperCase()}.png`;
+		expect(
+			[
+				...marksIn([
+					{ props: { deep: [text] }, [address("c")]: 1 },
+					`data:image/png;base64,${mark("d")}.png`,
+					null,
+					7,
+				]),
+			].sort(),
+		).toEqual([mark("a"), mark("b"), mark("c")]);
+	});
+
+	it("looks into documents, versions, records and what undo has", async () => {
+		const kept = versions({ props: { src: address("b") } });
+		const documents: Documents = {
+			list: async () => [
+				{ id: "1", title: "One" },
+				{ id: "2", title: "Two" },
+			],
+			read: async () => [{ props: { src: address("a") } }],
+			versions: async () => kept,
+		};
+		const usage = await usageOf(documents, [address("c")], [mark("d")]);
+		expect(usage.documents.get(mark("a"))).toEqual(["One", "Two"]);
+		expect([...usage.others].sort()).toEqual(["b", "c", "d"].map(mark));
+		expect(kept.closed()).toBe(2);
+		for (const sign of ["a", "b", "c", "d"])
+			expect(kindOf(picture(sign, 99), usage)).toBe("used");
+		// Only what was sent from here, and not a moment ago.
+		expect(kindOf(picture("e", 99), usage)).toBe("unused");
+		expect(isDue(picture("e", 8), usage)).toBe(true);
+		expect(isDue(picture("e", 6), usage)).toBe(false);
+		expect(kindOf(picture("e"), usage)).toBe("unsure");
+		expect(isDue(picture("e"), usage)).toBe(false);
+	});
+
+	it("says nothing where a document cannot be read", async () => {
+		const list = async () => [{ id: "1", title: "One" }];
+		for (const read of [
+			async () => null,
+			async () => {
+				throw new Error("broken");
+			},
+		])
+			await expect(usageOf({ list, read }, [], [])).rejects.toBeInstanceOf(
+				UnreadDocument,
+			);
+		await expect(
+			usageOf(
+				{
+					list,
+					read: async () => [],
+					versions: async () => {
+						throw new Error("broken");
+					},
+				},
+				[],
+				[],
+			),
+		).rejects.toMatchObject({ title: "One" });
+		// Not even which there are, and the app says why.
+		const unlisted = usageOf(
+			{
+				list: () => Promise.reject(new Error("offline")),
+				read: async () => [],
+			},
+			[],
+			[],
+		);
+		await expect(unlisted).rejects.toBeInstanceOf(UnlistedDocuments);
+		await expect(unlisted).rejects.toThrow("offline");
 	});
 });
 

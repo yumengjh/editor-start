@@ -111,7 +111,7 @@ function Notes() {
 | `UiProvider` | 包在应用外面。`labels` 是组件自己会说的三个词，默认英文；`edgeSwipeBack` 表示从左边缘滑动会返回，列表行会让开那一条 |
 | `Screen` `Islands` `BottomBar` | 页面和浮在上面的岛：左上返回、右上操作、底部一排。`Screen` 加 `bare` 就不画大标题，只留给读屏软件 |
 | `IconButton` `TextButton` `Icon` | 圆形图标按钮、带文字的按钮、图标 |
-| `Menu` `Popover` `Confirm` | 交给 `show()` 打开。位置由 `from(按钮)` 或 `at(x, y)` 决定；确认框用 `show(<Confirm … />, { modal: true })`。菜单里能打勾的项写 `checked`，没打勾时写 `false`，读屏软件才知道它是开关 |
+| `Menu` `Popover` `Confirm` | 交给 `show()` 打开。位置由 `from(按钮)` 或 `at(x, y)` 决定；确认框用 `show(<Confirm … />, { modal: true })`。菜单里能打勾的项写 `checked`，没打勾时写 `false`，读屏软件才知道它是开关。`tiles` 是最上面一排四个的图标格子，放最常用的，字不超过四个；`onBack` 给原位换上来的下一级加一行返回 |
 | `Sheet` | 在窗口中间显示一段要读的内容，例如快捷键列表：会滚动，按 `Esc`、点旁边或点叉关闭，焦点回到原处。用 `show(<Sheet title="…">…</Sheet>, { modal: true })`；按键用 `<kbd className="ui-key">` |
 | `Segments` | 几个里面选一个 |
 | `SwipeRow` | 列表行：左滑出操作，右滑直接执行一个，长按或右键出菜单。宽屏上内容开在列表旁边时，给打开的那一行加 `current` |

@@ -220,6 +220,16 @@
 	opacity: 0.32;
 	cursor: default;
 }
+/* What it does goes on: no less to be seen than the buttons beside it. */
+.fo-icon-btn[aria-busy="true"] {
+	opacity: 1;
+}
+.fo-busy-ring > circle:first-child {
+	opacity: 0.22;
+}
+.fo-busy-ring[data-turns] {
+	animation: fo-spin 0.9s linear infinite;
+}
 .fo-icon-btn.sm {
 	min-width: 1.6rem;
 	height: 1.6rem;
@@ -3864,7 +3874,8 @@ button.fo-code-lang[aria-expanded="true"] {
 	}
 }
 @media (prefers-reduced-motion: reduce) {
-	.fo-load-spinner {
+	.fo-load-spinner,
+	.fo-busy-ring[data-turns] {
 		animation-duration: 2.4s;
 	}
 }

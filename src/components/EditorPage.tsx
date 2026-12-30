@@ -33,6 +33,7 @@ import {
 } from "../../packages/board/src/block";
 import { clipboardPlugin } from "../../packages/clipboard/src/index";
 import type { BenchParams } from "../../packages/folio/bench/types";
+import { documentsOf } from "../../packages/folio/src/storage/fromEditor";
 import { github } from "../../packages/images/src/github";
 import { imageHosting } from "../../packages/images/src/index";
 import { s3 } from "../../packages/images/src/s3";
@@ -62,7 +63,11 @@ defineBlock<BoardBlockProps>(boardBlock({ label: "blocks.board" }));
 // Dates, stars and steps for to-dos: a plugin, for this editor only.
 const TIMETABLE = timetablePlugin();
 // "/" → 图片存放: off until someone fills in a place of their own.
-const IMAGES = imageHosting({ providers: [github(), s3()] });
+const IMAGES = imageHosting({
+	providers: [github(), s3()],
+	// To find pictures that nothing uses any more: this site has one document.
+	documents: documentsOf,
+});
 const TODO = todoPlugin();
 const CLIPBOARD = clipboardPlugin();
 // A caret that writes, until the editor is there; begun by the script below.

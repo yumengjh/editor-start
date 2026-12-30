@@ -1,11 +1,13 @@
 /** Pictures in a place of the user's own, as a plugin of the editor. */
 import { isEmbedded, isHosted } from "./bytes";
-import { Hosting, problemOf, type Records, type Storage } from "./hosting";
+import { hostingFor, problemOf, type Records, type Storage } from "./hosting";
 import { icons } from "./icons";
 import { messages, type Translate } from "./locale";
+import { drawManager } from "./manager";
 import { type Change, type Editor as Parts, Session } from "./session";
-import { drawSettings, esc, wordsOf } from "./settings";
+import { drawSettings, esc, sizeText, wordsOf } from "./settings";
 import type { HostingError, ImageProvider } from "./types";
+import type { Documents } from "./usage";
 
 export interface ImageEditor extends Parts {
 	readonly storage: Storage;
@@ -17,14 +19,24 @@ export interface ImageEditor extends Parts {
 	}): unknown;
 }
 
+/** Written as a method, so that one that asks for the whole editor fits as well. */
+type DocumentsOf = { of(editor: ImageEditor): Documents }["of"];
+
 export interface ImageHostingOptions {
 	/** In the order they are offered in: `[github(), s3()]`, or your own. */
 	providers: readonly ImageProvider[];
 	/**
-	 * A row for it in the editor's settings. Default true; false for a host that
-	 * has a page of its own (`drawSettings`), or a button (`openSettings`).
+	 * Rows for it in the editor's settings: where pictures go, and those that are
+	 * there. Default true; false for a host with settings of its own
+	 * (`imageSettings`, `imageManager`) or buttons (`openSettings`, `openManager`).
 	 */
 	settings?: boolean;
+	/**
+	 * All documents, also those in the trash, or how to get at them from an
+	 * editor (`documentsOf`). Without them pictures that nobody uses are not
+	 * known, and cannot be removed.
+	 */
+	documents?: Documents | DocumentsOf;
 }
 
 const NAME = "images";
@@ -42,12 +54,6 @@ const shortly = (error: HostingError, t: Translate) =>
 		? wordsOf(error, t)
 		: t(`images.problem.${error.problem}`);
 
-function sizeText(bytes: number) {
-	return bytes < 1e6
-		? `${Math.max(1, Math.round(bytes / 1e3))} KB`
-		: `${(bytes / 1e6).toFixed(1)} MB`;
-}
-
 export type ImageHostingPlugin = ReturnType<typeof imageHosting>;
 
 /**
@@ -58,19 +64,24 @@ export type ImageHostingPlugin = ReturnType<typeof imageHosting>;
 export function imageHosting({
 	providers,
 	settings = true,
+	documents,
 }: ImageHostingOptions) {
-	const hostings = new WeakMap<object, Hosting>();
 	const sessions = new WeakMap<object, Session>();
 	const sessionOf = (editor: ImageEditor) => sessions.get(editor.store);
-	const hostingOf = ({ storage }: ImageEditor) => {
-		const hosting = hostings.get(storage) ?? new Hosting(storage, providers);
-		hostings.set(storage, hosting);
-		return hosting;
-	};
+	const hostingOf = ({ storage }: ImageEditor) =>
+		hostingFor(storage, providers);
 	const target = (editor: ImageEditor) => {
 		const [block] = editor.getTargets();
 		return block?.type === "image" ? block : undefined;
 	};
+
+	const documentsFor = (editor: ImageEditor) =>
+		typeof documents !== "function"
+			? documents
+			: // It is not kept, so nobody knows what is in the others.
+				editor.storageKey
+				? documents(editor)
+				: undefined;
 
 	/** What this document has, and whether it is left out. */
 	function drawDocument(el: HTMLElement, session: Session) {
@@ -104,38 +115,64 @@ export function imageHosting({
 		return session.subscribe(draw);
 	}
 
-	const open = (editor: ImageEditor) => {
-		const session = sessionOf(editor);
-		if (!session) return;
+	const openPanel = (
+		editor: ImageEditor,
+		name: string,
+		title: string,
+		fill: (page: HTMLElement) => (() => void)[],
+	) =>
 		editor.openSide({
-			name: NAME,
-			title: "images.title",
+			name,
+			title,
 			header(element) {
-				const title = document.createElement("h2");
-				title.className = "im-title";
-				title.textContent = editor.t("images.title");
-				element.append(title);
-				return () => title.remove();
+				const words = document.createElement("h2");
+				words.className = "im-title";
+				words.textContent = editor.t(title);
+				element.append(words);
+				return () => words.remove();
 			},
 			render(element) {
 				const page = document.createElement("div");
 				page.className = "im-panel";
-				const settings = document.createElement("div");
-				const here = document.createElement("section");
-				here.className = "im";
-				page.append(settings, here);
 				element.append(page);
-				const { hosting } = session;
-				const ends = [
-					drawSettings(settings, hosting, editor.locale, editor.t),
-					drawDocument(here, session),
-				];
+				const ends = fill(page);
 				return () => {
 					for (const end of ends) end();
 					page.remove();
 				};
 			},
 		});
+
+	const open = (editor: ImageEditor) => {
+		const session = sessionOf(editor);
+		if (session)
+			openPanel(editor, NAME, "images.title", (page) => {
+				const settings = document.createElement("div");
+				const here = document.createElement("section");
+				here.className = "im";
+				page.append(settings, here);
+				const { hosting } = session;
+				return [
+					drawSettings(settings, hosting, editor.locale, editor.t),
+					drawDocument(here, session),
+				];
+			});
+	};
+
+	const openManager = async (editor: ImageEditor) => {
+		const hosting = hostingOf(editor);
+		// Asked for as the page opens: what is kept may not be read yet.
+		await hosting.ready;
+		if (hosting.canManage)
+			openPanel(editor, `${NAME}/manage`, "images.manage", (page) => [
+				drawManager(page, {
+					hosting,
+					storage: editor.storage,
+					documents: documentsFor(editor),
+					locale: editor.locale,
+					t: editor.t,
+				}),
+			]);
 	};
 
 	/** What went wrong with taking one back; it goes with the next change of it. */
@@ -159,11 +196,15 @@ export function imageHosting({
 		const { src } = block.props;
 		const back = notTaken.get(block.id);
 		if (back?.src === src) return { words: back?.words ?? "", retry: false };
-		const state = sessionOf(editor)?.stateOf(src);
-		if (!state || state === "sending") return null;
-		const why = shortly(state, editor.t);
+		const error = sessionOf(editor)?.errorOf(src);
+		if (!error) return null;
+		const why = shortly(error, editor.t);
 		return { words: editor.t("images.failed", { why }), retry: true };
 	};
+
+	/** Of the picture that is selected, while it is on its way. */
+	const wayOf = (editor: ImageEditor) =>
+		sessionOf(editor)?.wayOf(target(editor)?.props.src);
 
 	return {
 		name: NAME,
@@ -176,6 +217,9 @@ export function imageHosting({
 					{ name: "images/settings" },
 					{ name: "images/notes" },
 					{ name: "images/waiting" },
+					{ name: "images/sent" },
+					{ name: "images/cleaned" },
+					{ name: "images/seen" },
 				],
 			},
 			{
@@ -231,8 +275,22 @@ export function imageHosting({
 				in: { image: { before: "download" } },
 				visible: (editor: ImageEditor) =>
 					hostingOf(editor).isOn && isEmbedded(target(editor)?.props.src),
-				disabled: (editor: ImageEditor) =>
-					sessionOf(editor)?.stateOf(target(editor)?.props.src) === "sending",
+				disabled: (editor: ImageEditor) => Boolean(wayOf(editor)),
+				/** A ring in place of the cloud: how much of it is there. */
+				state(editor: ImageEditor) {
+					const way = wayOf(editor);
+					if (!way) return null;
+					if (way.at !== "sending" || way.done === undefined)
+						return {
+							title: editor.t(`images.${way.at}`),
+							progress: true as const,
+						};
+					const percent = Math.round(way.done * 100);
+					return {
+						title: editor.t("images.sent", { percent }),
+						progress: way.done,
+					};
+				},
 				onClick(editor: ImageEditor) {
 					const block = target(editor);
 					hostingOf(editor).retry();
@@ -260,6 +318,15 @@ export function imageHosting({
 						},
 						open,
 					},
+					{
+						label: "images.manage",
+						visible: (editor: ImageEditor) => hostingOf(editor).canManage,
+						value: (editor: ImageEditor) => {
+							const { count } = hostingOf(editor).state;
+							return count === undefined ? "" : String(count);
+						},
+						open: (editor: ImageEditor) => void openManager(editor),
+					},
 				]
 			: undefined,
 		onChange(change: Change, editor: ImageEditor) {
@@ -282,6 +349,8 @@ export function imageHosting({
 
 		/** Where pictures go, and those of this document: for a button of your own. */
 		openSettings: open,
+		/** The pictures that are there; nothing where one cannot look at them. */
+		openManager,
 		/** All that are in the document itself, to the place that was chosen. */
 		sendAll: (editor: ImageEditor) => sessionOf(editor)?.sendAll(),
 	};

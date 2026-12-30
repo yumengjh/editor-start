@@ -362,6 +362,8 @@ export interface PluginSettings {
 	label: string;
 	/** How it stands there now, in a word or two; asked whenever it is shown. */
 	value?(editor: FolioAPI): string | undefined;
+	/** Return false to leave it out for now; asked whenever they are shown. */
+	visible?(editor: FolioAPI): boolean;
 	open(editor: FolioAPI): void;
 }
 

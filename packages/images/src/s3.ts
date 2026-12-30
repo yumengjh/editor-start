@@ -1,5 +1,6 @@
 import { type Bytes, hex, sha256 } from "./bytes";
-import { encodePath, folderOf, send } from "./github";
+import { encodePath, folderOf } from "./github";
+import { send } from "./net";
 import { HostingError, type ImageProvider } from "./types";
 
 const utf8 = (text: string) => new TextEncoder().encode(text) as Bytes;
@@ -138,7 +139,7 @@ export function s3(): ImageProvider {
 					: "",
 			};
 		},
-		async put({ name, type, bytes }, settings, signal) {
+		async put({ name, type, bytes }, settings, signal, onSent) {
 			const { bucket, region, accessKey, secretKey, folder, address } =
 				settings;
 			const path = encodePath(folder ? `${folder}/${name}` : name);
@@ -158,7 +159,7 @@ export function s3(): ImageProvider {
 				date: new Date(),
 			});
 			const init = { method: "PUT", headers, body: bytes, signal };
-			const answer = await send(url, init, "cors");
+			const answer = await send(url, init, "cors", onSent);
 			if (answer.ok) return `${address || bucket}/${path}`;
 			const xml = await answer.text().catch(() => "");
 			const code = tagOf(xml, "Code");

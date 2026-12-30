@@ -18,7 +18,7 @@ import {
 	setBlocksType,
 	turnInto,
 } from "../store/commands";
-import { IconSlot } from "./CustomButton";
+import { buttonLook } from "./CustomButton";
 import { useRuntime } from "./context";
 import {
 	type Anchor,
@@ -163,29 +163,32 @@ export function BlockMenu({ id, rect, at, onClose }: Props) {
 					<div className="fo-menu-sep" />
 				</>
 			) : null}
-			{buttons.map((button) => (
-				<MenuButton
-					key={button.key}
-					icon={<IconSlot icon={button.icon} />}
-					label={t(button.label ?? button.title)}
-					on={button.active?.(api)}
-					disabled={button.disabled?.(api)}
-					onClick={(e) =>
-						run(() => {
-							button.onClick?.(api, e);
-							if (button.panel)
-								panels.open(button.panel, {
-									blockIds: ids,
-									focus: !e.detail,
-									anchor:
-										root.current?.querySelector(
-											`.fo-blk[data-block-id="${CSS.escape(id)}"] > .fo-blk-gutter`,
-										) ?? undefined,
-								});
-						})
-					}
-				/>
-			))}
+			{buttons.map((button) => {
+				const look = buttonLook(button, api);
+				return (
+					<MenuButton
+						key={button.key}
+						icon={look.icon}
+						label={t(look.label ?? look.title)}
+						on={look.active}
+						disabled={look.disabled}
+						onClick={(e) =>
+							run(() => {
+								button.onClick?.(api, e);
+								if (button.panel)
+									panels.open(button.panel, {
+										blockIds: ids,
+										focus: !e.detail,
+										anchor:
+											root.current?.querySelector(
+												`.fo-blk[data-block-id="${CSS.escape(id)}"] > .fo-blk-gutter`,
+											) ?? undefined,
+									});
+							})
+						}
+					/>
+				);
+			})}
 			{buttons.length ? <div className="fo-menu-sep" /> : null}
 			<MenuButton
 				icon={<Icons.Copy size={16} />}

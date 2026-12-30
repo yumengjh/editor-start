@@ -85,6 +85,19 @@ export type Theme = "light" | "dark" | "auto";
  */
 export type IconSource = string | ReactNode;
 
+/** How a button looks for the time being. */
+export interface ButtonState {
+	icon?: IconSource;
+	/** A message key or literal text, like the button's own. */
+	title?: string;
+	label?: string;
+	/**
+	 * What it does goes on: a ring in place of the icon, filled from 0 to 1.
+	 * True: it turns, for what nobody knows the length of.
+	 */
+	progress?: number | true;
+}
+
 /** A button you add to the header or a toolbar. */
 export interface CustomItem {
 	key: string;
@@ -99,6 +112,13 @@ export interface CustomItem {
 	/** Highlighted state, re-evaluated on every editor update. */
 	active?(editor: FolioAPI): boolean;
 	disabled?(editor: FolioAPI): boolean;
+	/**
+	 * How it looks now, where that is not always the same: another icon, other
+	 * words, how far it is. What is left out is as above; null: all of it.
+	 * Asked again on every editor update; call `editor.refresh()` when something
+	 * of the plugin's own changed. Whether it can be pressed is up to `disabled`.
+	 */
+	state?(editor: FolioAPI): ButtonState | null;
 	/** False: it is not there now, such as away from the blocks it is for. */
 	visible?(editor: FolioAPI): boolean;
 }

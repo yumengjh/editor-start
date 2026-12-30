@@ -1800,7 +1800,7 @@ createEditor("#editor", { plugins: [review] });
 | `sizes` | `(editor) => { size, label }[]`：有名字的字号，如“四号” | 排在原来的字号前面 |
 | `messages` | 各语言的文案 | `{ zh: { … }, en: { … } }`，用 `t("分组.键")` 读取；宿主的 `messages`、`translate` 优先，没有当前语言时用英文 |
 | `buttons` | 按钮 | 见[按钮](#按钮) |
-| `settings` | 编辑器的设置面板最下面加几行，`{ label, value?(editor), open(editor) }`：名字、现在是什么（一两个词）、点了打开自己的设置。面板先关上。不是往文档里加东西的，放这里，不要放进 `/` 和“＋” | |
+| `settings` | 编辑器的设置面板最下面加几行，`{ label, value?(editor), visible?(editor), open(editor) }`：名字、现在是什么（一两个词）、现在要不要这一行、点了打开自己的设置。面板先关上。不是往文档里加东西的，放这里，不要放进 `/` 和“＋” | |
 | `panels` | 面板 | 见[面板](#面板) |
 | `slash` | 做一件事的 `/` 菜单项 | `{ id, label, icon, keywords, group, hint, run(editor) }`，也在手机的“＋”面板里。执行时打的 `/…` 已经去掉，光标在原处。插入块的菜单项不写在这里，由块自己的 `slash` 提供。`group` 写 `"structure"`（整理长文档的东西，如目录、题注）时，手机的“＋”面板分成“常用、结构、内容”三组，见[手机的“＋”面板](#手机的面板分组) |
 | `inputRules` | 打字时的转换 | 见[输入规则](#输入规则与粘贴) |
@@ -2068,7 +2068,27 @@ extendBlock("todo", {
 | `onClick(editor, event)` | 点按 |
 | `panel` | 点按时打开的面板名；再点一次关闭。可以和 `onClick` 同时有 |
 | `active(editor)` `disabled(editor)` | 高亮、不可用；编辑器状态变化时重新计算 |
+| `state(editor)` | 现在的样子和平时不同时，返回 `{ icon?, title?, label?, progress? }`，没写的照旧；返回 `null` 就是平时的样子。见下 |
 | `visible(editor)` | 返回 `false` 时不出现，例如光标不在相应的块里 |
+
+**图标跟着状态变**：不用为每种状态各做一个按钮，再用 `visible` 换来换去。`progress` 把图标换成进度圈：0 到 1 是走了多少，`true` 是一直转，用在不知道要多久的事情上。
+
+```ts
+const upload = {
+	key: "upload", title: "上传", icon: cloud, in: { image: true },
+	state: (editor) =>
+		job.failed ? { icon: cloudOff, title: "没传上去，再试一次" }
+		: job.running ? { progress: job.done, title: `正在传，${Math.round(job.done * 100)}%` }
+		: null,
+	disabled: () => job.running, // 能不能按由它决定；想让人按一下停止，就不写
+	onClick: (editor) => job.start(),
+};
+job.onChange = () => editor.refresh(); // 插件自己的状态变了，叫编辑器重新算
+```
+
+- 所有画按钮的地方都认它：各条工具栏、顶栏、角上、手柄菜单。宿主自己放的按钮（`CustomItem`）也能用。
+- 有进度圈时按钮不变淡，读屏软件会听到 `aria-busy` 和当时的 `title`。设置了“减少动态效果”时转得慢。
+- `state` 每次更新都会执行，要快；进度一秒来几十次的，自己先合并再 `refresh()`。
 
 **宿主决定顺序**：在 `toolbar`、`header` 或 `keyboardToolbar` 的列表里直接写按钮的 `key`，它就出现在那个位置，不再看插件写的 `in`：
 
