@@ -2031,18 +2031,14 @@ button.fo-code-lang[aria-expanded="true"] {
 	color: var(--fo-text);
 	touch-action: pan-x;
 }
-/* Written out: what these do is not to be told by an icon. */
+/* Only these four are there: each gets a share of the row, to be hit easily. */
 .fo-dock-bar .fo-icon-btn[data-word] {
 	flex: 1 0 auto;
 	max-width: 7.5rem;
-	padding: 0 10px;
-	font-size: 15px;
-	white-space: nowrap;
 }
 .fo-dock-bar .fo-icon-btn[data-word="all"] {
 	background: var(--fo-accent-soft);
 	color: var(--fo-primary);
-	font-weight: 600;
 }
 .fo-dock-bar .fo-icon-btn[data-word]:disabled {
 	opacity: 0.4;

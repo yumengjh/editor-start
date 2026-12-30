@@ -2139,9 +2139,6 @@
 .folio-layer[data-skin="float-glass"] .fo-dock svg {
 	stroke-width: 1.7;
 }
-.folio-layer[data-skin="float-glass"] .fo-dock-bar .fo-icon-btn[data-word] {
-	font-size: 16px;
-}
 .folio-layer[data-skin="float-glass"]
 	.fo-dock-bar
 	.fo-icon-btn[data-word="all"] {

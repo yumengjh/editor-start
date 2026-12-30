@@ -136,10 +136,10 @@ const ALIGNS: [Align, IconComponent][] = [
 
 /** What to do with the words that are offered. */
 const WORDS = {
-	takeAll: "all",
-	takeWord: "word",
-	takeOther: "another",
-	takeNone: "none",
+	takeAll: ["all", Icons.Check],
+	takeWord: ["word", Icons.TakeWord],
+	takeOther: ["another", Icons.Another],
+	takeNone: ["none", Icons.Close],
 } as const;
 
 /** Until the keyboard has come up, or is known not to. */
@@ -1116,19 +1116,21 @@ export default function KeyboardToolbar({
 					onPanel={(name) => panels.open(name, {})}
 				/>
 			);
-		const word = WORDS[item as keyof typeof WORDS];
-		if (word)
+		const words = WORDS[item as keyof typeof WORDS];
+		if (words) {
+			const [word, Icon] = words;
 			return context === "suggestion" ? (
 				<BarButton
-					label={t(`suggestion.${word}Long`)}
+					label={t(`suggestion.${word}`)}
 					word={word}
 					// While one waits there is only this to be done with it.
 					disabled={suggestion === "waits" && word !== "none"}
 					onClick={() => suggestions.press(word)}
 				>
-					{t(`suggestion.${word}`)}
+					<Icon size={22} />
 				</BarButton>
 			) : null;
+		}
 		if (item === "lineColor") {
 			const now = code();
 			return now ? (
@@ -1710,7 +1712,7 @@ function BarButton({
 	children,
 }: {
 	label: string;
-	/** It is written out, and this is its name. */
+	/** What it does with the words that are offered. */
 	word?: string;
 	on?: boolean;
 	/** It opens a panel, which is open or not. */

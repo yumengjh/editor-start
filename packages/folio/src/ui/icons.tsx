@@ -492,6 +492,22 @@ export const Icons = {
 		"Keyboard",
 	),
 	Check: make(<path d="M5 12.5l4.5 4.5L19 7.5" />, "Check"),
+	/** Yes to the first piece of a line, the rest of which stays dotted. */
+	TakeWord: make(
+		<>
+			<path d="M4.5 9.7l3.3 3.3L14 6.2M4 18.5h7.5" />
+			<path d="M15.6 18.5h.01M19.8 18.5h.01" strokeWidth={2.4} />
+		</>,
+		"TakeWord",
+	),
+	/** Another in its place: round and round. */
+	Another: make(
+		<>
+			<path d="M19.2 10.5A7.5 7.5 0 0 0 5.6 8.2M4.8 13.5a7.5 7.5 0 0 0 13.6 2.3" />
+			<path d="M5.2 4.4v4h4M18.8 19.6v-4h-4" />
+		</>,
+		"Another",
+	),
 	/** A panel at the side of the page, or over it. */
 	SideDock: make(
 		<path d="M7 4.5h10a3.5 3.5 0 0 1 3.5 3.5v8a3.5 3.5 0 0 1-3.5 3.5H7A3.5 3.5 0 0 1 3.5 16V8A3.5 3.5 0 0 1 7 4.5zM14.3 4.5v15" />,
