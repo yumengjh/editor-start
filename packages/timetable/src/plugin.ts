@@ -81,6 +81,13 @@ export function timetablePlugin(options: TimetablePluginOptions = {}) {
 	function draw(el: HTMLElement, first: TimetableBlockContext) {
 		let ctx = first;
 		let table = toTimetable(ctx.block.props);
+		let old: { props: Record<string, unknown>; table: Timetable } | undefined;
+		/** The same one each time, as long as it is. */
+		const wasOf = (props?: Record<string, unknown>) => {
+			if (!props) return;
+			if (old?.props !== props) old = { props, table: toTimetable(props) };
+			return old.table;
+		};
 		const ask = () => {
 			const { editor, block } = ctx;
 			const assistant = onAsk ? undefined : editor.use?.("assistant");
@@ -93,7 +100,7 @@ export function timetablePlugin(options: TimetablePluginOptions = {}) {
 		};
 		const given = () => ({
 			table,
-			was: ctx.was && toTimetable(ctx.was.props),
+			was: wasOf(ctx.was?.props),
 			readOnly: ctx.readOnly,
 			locale: ctx.editor.locale,
 			onAsk: ask(),
@@ -129,6 +136,8 @@ export function timetablePlugin(options: TimetablePluginOptions = {}) {
 				defaults: timetableSchema.defaults,
 				schema: timetableSchema,
 				render: draw,
+				/** Its buttons and lessons answer at once, the rest selects. */
+				tap: "parts" as const,
 				/** In a review: what is different is drawn on the table. */
 				compare: draw,
 				slash: {

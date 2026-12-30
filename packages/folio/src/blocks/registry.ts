@@ -40,9 +40,11 @@ export interface BlockLook {
  * What a finger's tap does in a block without text. Fingers have no handle to
  * select a block by, so by default the first tap selects the block, and only
  * the next ones reach what is in it. With "content" every tap does; then the
- * block needs some room beside its controls to be selected by.
+ * block needs some room beside its controls to be selected by. "parts" is
+ * between the two: what has `data-live`, or is in it, answers at once, and a
+ * first tap anywhere else selects.
  */
-export type BlockTap = "select" | "content";
+export type BlockTap = "select" | "content" | "parts";
 
 /** One that tells itself what is about to change in it. */
 export type ComparedProps<P extends BlockProps = BlockProps> =

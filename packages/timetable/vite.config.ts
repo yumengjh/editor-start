@@ -24,7 +24,11 @@ export default defineConfig({
 	build: {
 		outDir: "dist",
 		lib: {
-			entry: { index: src("index.ts"), lessons: src("lessons.ts") },
+			entry: {
+				index: src("index.ts"),
+				lessons: src("lessons.ts"),
+				still: src("still.ts"),
+			},
 			formats: ["es"],
 		},
 	},

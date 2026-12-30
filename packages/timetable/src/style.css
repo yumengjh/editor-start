@@ -232,7 +232,7 @@
 
 /* -------------------------------------------------------------- frame */
 .tt {
-	--tt-head: 46px;
+	--tt-head: 54px;
 	--tt-times: 35px;
 	--tt-row: 54px;
 	position: relative;
@@ -279,41 +279,78 @@
 	font-size: 14px;
 }
 
+/* One line: where one is, how it is shown, and what one can do. */
 .tt-header {
 	display: flex;
 	flex: none;
-	flex-wrap: wrap;
 	align-items: center;
-	gap: 4px 6px;
-	margin: 0 4px 10px;
+	gap: 8px;
+	min-height: 44px;
+	margin: 0 0 8px;
 }
-.tt .tt-title {
-	flex: 1 1 0;
-	min-width: 0;
-	text-align: left;
-}
-.tt-title b {
-	display: block;
-	font-size: 24px;
-	font-weight: 600;
-	line-height: 1.2;
-}
-.tt-title small {
-	display: block;
+.tt .tt-name {
+	flex: none;
+	margin: 0 10px 2px;
 	overflow: hidden;
 	color: var(--tt-soft);
 	font-size: 13px;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+.tt-where {
+	display: flex;
+	flex: 0 1 auto;
+	align-items: center;
+	min-width: 0;
+	margin-right: auto;
+}
+.tt .tt-title {
+	min-width: 0;
+	border-radius: 12px;
+}
+/* As wide for every week, or the arrow would move from under the finger. */
+.tt .tt-where .tt-title {
+	width: 118px;
+	min-height: 44px;
+	text-align: center;
+}
+.tt-header > .tt-title {
+	flex: 1;
+	padding-left: 10px;
+	text-align: left;
+}
+.tt-title b {
+	display: block;
+	font-size: 17px;
+	font-weight: 600;
+	line-height: 1.25;
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+.tt-title small {
+	display: block;
+	overflow: hidden;
+	color: var(--tt-soft);
+	font-size: 12px;
+	line-height: 1.3;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.tt-title small i {
+	color: var(--tt-accent);
+	font-style: normal;
+}
+.tt-title small i + span {
+	display: none;
+}
 .tt button.tt-link {
 	min-height: 24px;
 	color: var(--tt-accent);
 	font-size: 14px;
 }
-.tt-arrows,
 .tt-actions {
 	display: flex;
+	flex: none;
 }
 .tt .tt-icon {
 	display: grid;
@@ -322,13 +359,18 @@
 	width: 40px;
 	height: 40px;
 	border-radius: 20px;
-	color: var(--tt-soft);
+	color: var(--tt-ink);
 	transition:
 		background 0.15s,
 		transform 0.3s var(--tt-spring);
 }
-.tt .tt-actions .tt-icon {
-	color: var(--tt-ink);
+.tt .tt-where .tt-icon {
+	width: 34px;
+	color: var(--tt-soft);
+}
+.tt-where .tt-icon svg {
+	width: 19px;
+	height: 19px;
 }
 .tt-icon:active,
 .tt-icon[data-on] {
@@ -356,6 +398,18 @@
 	border-radius: 11px;
 	font-size: 15px;
 }
+.tt .tt-modes {
+	flex: none;
+	padding: 2px;
+	border-radius: 11px;
+}
+.tt .tt-modes button {
+	min-width: 36px;
+	height: 30px;
+	padding: 0 8px;
+	border-radius: 9px;
+	font-size: 14px;
+}
 .tt .tt-seg [aria-pressed="true"],
 .tt-layer .tt-seg [aria-pressed="true"] {
 	background: var(--tt-raised);
@@ -364,52 +418,51 @@
 .tt[data-size="l"] .tt-modes {
 	display: none;
 }
-/* Too narrow for all of it in one line. */
-.tt[data-size="s"][data-actions] .tt-title {
-	flex-basis: calc(100% - 96px);
-}
-.tt[data-size="s"][data-actions] .tt-actions {
-	order: 1;
-}
-.tt[data-size="s"][data-actions] .tt-modes {
-	order: 2;
-	margin-right: auto;
-}
-.tt[data-size="s"][data-actions] .tt-arrows {
-	order: 3;
+.tt[data-size="s"] .tt-header {
+	gap: 4px;
 }
 
 .tt-begin {
 	display: flex;
 	flex-wrap: wrap;
+	justify-content: center;
 	gap: 8px;
-	margin: 0 0 10px;
+	margin: 0 0 12px;
 }
 .tt .tt-begin button {
 	display: flex;
-	flex: 1 1 160px;
 	align-items: center;
-	justify-content: center;
-	gap: 7px;
-	min-height: 48px;
+	gap: 6px;
+	min-height: 40px;
 	padding: 0 14px;
-	border-radius: 24px;
+	border-radius: 14px;
 	background: var(--tt-fill);
-	color: var(--tt-accent);
 	font-size: 15px;
+	white-space: nowrap;
 }
-.tt .tt-begin button:first-child {
-	background: var(--tt-tint);
+.tt-begin svg {
+	width: 18px;
+	height: 18px;
+	color: var(--tt-accent);
 }
 .tt-begin button:active {
 	background: var(--tt-press);
 }
 
 /* --------------------------------------------------------------- week */
+/* All of it lies on one sheet. */
+.tt-sheet {
+	flex: none;
+	overflow: hidden;
+	border-radius: 18px;
+	background: var(--tt-sheet);
+	/* Inside: the frame that scrolls would cut it off. */
+	box-shadow: inset 0 0 0 1px var(--tt-line);
+}
 .tt-week {
 	display: grid;
-	flex: none;
 	position: relative;
+	padding: 0 4px 4px 0;
 	touch-action: pan-y;
 }
 .tt .tt-day {
@@ -419,7 +472,8 @@
 	align-items: center;
 	justify-content: center;
 	gap: 1px;
-	height: 46px;
+	height: 50px;
+	margin: 3px 2px 0;
 	border-radius: 14px;
 	color: var(--tt-soft);
 	font-size: 12px;
@@ -445,25 +499,23 @@
 	color: var(--tt-on-accent);
 	text-align: center;
 }
-.tt-part {
-	border-radius: 16px;
-	background: var(--tt-sheet);
-	/* Inside: the frame that scrolls would cut it off. */
-	box-shadow: inset 0 0 0 1px var(--tt-line);
-	pointer-events: none;
-}
+/* From its name to the last lesson. */
 .tt-today {
+	margin: 1px 0 -3px;
 	background: var(--tt-tint);
-	opacity: 0.5;
+	opacity: 0.55;
 	pointer-events: none;
 }
 .tt-line {
 	align-self: start;
 	height: 1px;
-	margin: 0 8px;
 	background: var(--tt-line);
-	opacity: 0.7;
+	opacity: 0.55;
 	pointer-events: none;
+}
+.tt-line[data-part] {
+	margin: 4px -4px 0 0;
+	opacity: 1;
 }
 .tt-period {
 	display: flex;
@@ -571,8 +623,8 @@
 }
 .tt-course[data-on] {
 	box-shadow:
-		0 0 0 2px var(--tt-sheet),
-		0 0 0 4px var(--tt-accent);
+		0 0 0 1.5px var(--tt-sheet),
+		0 0 0 3.5px var(--tt-accent);
 }
 .tt .tt-course[data-new] {
 	border: 2px dashed var(--tt-new-line);
@@ -648,14 +700,15 @@
 /* ---------------------------------------------------------------- day */
 .tt-days {
 	display: grid;
-	flex: none;
 	grid-auto-columns: 1fr;
 	grid-auto-flow: column;
 	gap: 4px;
-	margin: 0 2px 14px;
+	padding: 6px;
+	border-bottom: 1px solid var(--tt-line);
 }
 .tt .tt-days .tt-day {
 	height: 58px;
+	margin: 0;
 }
 .tt .tt-days .tt-day[aria-pressed="true"] {
 	background: var(--tt-fill);
@@ -673,6 +726,7 @@
 .tt-moves {
 	touch-action: pan-y;
 	min-height: 160px;
+	padding: 12px 12px 14px 4px;
 }
 .tt-lessons {
 	display: flex;
@@ -870,7 +924,21 @@
 	--tt-times: 58px;
 }
 .tt:not([data-size="s"]) .tt-title b {
-	font-size: 28px;
+	font-size: 22px;
+	line-height: 1.2;
+}
+.tt:not([data-size="s"]) .tt-title small {
+	font-size: 13px;
+}
+.tt:not([data-size="s"]) .tt-where .tt-title {
+	width: 176px;
+}
+.tt:not([data-size="s"]) .tt-title small i + span {
+	display: inline;
+	margin-left: 0.6em;
+}
+.tt:not([data-size="s"]) .tt-where .tt-icon {
+	width: 40px;
 }
 .tt:not([data-size="s"]) .tt-week .tt-course {
 	margin: 3px;
@@ -903,8 +971,7 @@
 .tt[data-size="l"] .tt-week .tt-day[data-picked]:not([data-today]) {
 	background: var(--tt-fill);
 }
-.tt[data-size="m"] .tt-lessons,
-.tt[data-size="m"] .tt-days {
+.tt[data-size="m"] .tt-lessons {
 	width: 100%;
 	max-width: 640px;
 	margin-right: auto;
@@ -921,6 +988,15 @@
 }
 .tt[data-tight] .tt-course span {
 	font-size: 10.5px;
+}
+.tt[data-tight] .tt-where .tt-title {
+	width: 100px;
+}
+.tt[data-tight] .tt-where .tt-icon {
+	width: 30px;
+}
+.tt[data-tight] .tt-header .tt-icon {
+	flex-shrink: 1;
 }
 .tt[data-size="s"] .tt-week[data-grouped] .tt-period {
 	font-size: 12px;
@@ -940,6 +1016,12 @@
 	overflow: hidden;
 	border: 0;
 	background: none;
+}
+/* Then not even the browser scrolls it, to what has the focus. */
+@supports (overflow: clip) {
+	.tt-layer {
+		overflow: clip;
+	}
 }
 .tt-layer::backdrop {
 	background: none;
@@ -973,6 +1055,54 @@
 }
 .tt-layer[data-open] .tt-card {
 	transform: translateY(calc(var(--tt-keys, 0px) * -1));
+}
+/* A few words at the button they come out of. */
+.tt-menus::before {
+	display: none;
+}
+.tt-menu {
+	position: absolute;
+	width: max-content;
+	min-width: 190px;
+	max-width: calc(100vw - 16px);
+	padding: 6px;
+	border-radius: 20px;
+	background: var(--tt-glass);
+	box-shadow:
+		var(--tt-shadow),
+		inset 0 0 0 0.5px var(--ui-edge, rgb(0 0 0 / 0.08));
+	-webkit-backdrop-filter: var(--tt-blur);
+	backdrop-filter: var(--tt-blur);
+	opacity: 0;
+	transform: scale(0.3);
+	transition:
+		transform 0.2s cubic-bezier(0.4, 0, 0.7, 0.2),
+		opacity 0.14s 0.04s;
+}
+.tt-layer[data-open] .tt-menu {
+	opacity: 1;
+	transform: none;
+	transition:
+		transform 0.46s var(--tt-glide),
+		opacity 0.12s;
+}
+.tt-layer .tt-menu button {
+	display: flex;
+	align-items: center;
+	gap: 11px;
+	width: 100%;
+	min-height: 46px;
+	padding: 0 16px 0 12px;
+	border-radius: 14px;
+	text-align: left;
+	white-space: nowrap;
+}
+.tt-menu button svg {
+	flex: none;
+	color: var(--tt-soft);
+}
+.tt-menu button:active {
+	background: var(--tt-press);
 }
 .tt-bar {
 	display: flex;
@@ -1122,6 +1252,38 @@
 .tt-row > span:first-child {
 	flex: 1;
 }
+.tt-layer .tt-leads {
+	width: 100%;
+	padding: 4px 14px;
+	text-align: left;
+}
+.tt-leads em {
+	color: var(--tt-soft);
+	font-style: normal;
+	font-variant-numeric: tabular-nums;
+}
+.tt-leads svg {
+	width: 16px;
+	height: 16px;
+	color: var(--tt-soft);
+	transition: transform 0.3s var(--tt-push);
+}
+.tt-leads[aria-expanded="true"] svg {
+	transform: rotate(180deg);
+}
+.tt-clock {
+	padding-bottom: 6px;
+	border-top: 1px solid var(--tt-line);
+}
+.tt-clock .tt-row {
+	min-height: 46px;
+}
+.tt-clock .tt-row > span {
+	color: var(--tt-soft);
+}
+.tt-row input::-webkit-calendar-picker-indicator {
+	display: none;
+}
 .tt-row input {
 	min-width: 0;
 	height: 38px;
@@ -1217,6 +1379,8 @@
 }
 @media (hover: hover) {
 	.tt-icon:hover:not(:disabled),
+	button.tt-title:hover,
+	.tt-menu button:hover,
 	.tt-week .tt-day:hover {
 		background: var(--tt-fill);
 	}
@@ -1236,5 +1400,48 @@
 	.tt-layer *,
 	.tt-layer::before {
 		transition-duration: 0.01s !important;
+	}
+}
+
+/* -------------------------------------------------- on a page that stands still */
+.tt[data-still] {
+	--tt-head: 36px;
+	margin: 1.25rem 0;
+	user-select: auto;
+	-webkit-user-select: auto;
+}
+.tt[data-still] .tt-header {
+	min-height: 0;
+}
+.tt[data-still] .tt-day {
+	height: 34px;
+	font-size: 13px;
+}
+.tt-loose .tt-chip {
+	padding: 5px 12px;
+	border-radius: 16px;
+	background: var(--tt-fill);
+	color: var(--tt-ink);
+	font-size: 14px;
+}
+.tt[data-still] .tt-course:hover {
+	box-shadow: none;
+}
+@media (min-width: 700px) {
+	.tt[data-still] {
+		--tt-times: 58px;
+	}
+	.tt[data-still] .tt-course {
+		margin: 2px;
+		padding: 8px 9px;
+		font-size: 14px;
+	}
+	.tt[data-still] .tt-course[data-beside] {
+		margin-right: 0;
+		padding: 7px 6px;
+		font-size: 13px;
+	}
+	.tt[data-still] .tt-course span {
+		font-size: 12px;
 	}
 }

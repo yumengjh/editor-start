@@ -403,7 +403,8 @@ test("a timetable is filled in, and more is handed over at it", async ({
 		lessons: [{ name: "高等数学", time: "08:00-09:40" }],
 	});
 
-	await table.getByRole("button", { name: "让 AI 整理" }).click();
+	await table.getByRole("button", { name: "更多" }).click();
+	await page.getByRole("menuitem", { name: "让 AI 整理" }).click();
 	await page
 		.locator(".tt-card textarea")
 		.fill("星期三 3-4 大学英语 B104 周老师\n星期五 5-6 体育 操场");

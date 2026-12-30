@@ -250,6 +250,8 @@ test.describe("on a computer", () => {
 		await expect(card).toContainText("3月1日（周一）");
 		await card.locator('[data-step="weeks"] [data-by="1"]').click();
 		await press(page, "两节");
+		await expect(card.locator(".tt-clock")).toBeHidden();
+		await card.getByRole("button", { name: "作息时间" }).click();
 		await card.locator('[data-at="0"][data-end="to"]').fill("07:00");
 		await press(page, "存");
 		await expect(card.locator(".tt-wrong")).toContainText("第 1 节的时间不对");
@@ -460,14 +462,28 @@ test.describe("on a phone", () => {
 		]);
 	});
 
-	test("is selected by the first tap in a document, and used by the next", async ({
+	test("its buttons and lessons answer the first tap, and the rest selects", async ({
 		page,
 	}) => {
 		await open(page, { note: NOTE });
-		const block = page.locator('.fo-blk:has(.tt)');
-		await course(page, "体育").tap({ force: true });
+		const block = page.locator(".fo-blk:has(.tt)");
+		const title = page.locator(".tt-title");
+		await page.getByRole("button", { name: "下一周" }).tap();
+		await expect(title).toContainText("第 7 周");
+		await title.tap();
+		await expect(title).toContainText("第 6 周");
+		await page.getByRole("button", { name: "日", exact: true }).tap();
+		await expect(page.locator(".tt-lesson")).toHaveCount(3);
+		await page.getByRole("button", { name: "周", exact: true }).tap();
+		await expect(block).not.toHaveClass(/selected/);
+		// An empty place: first the block, then a lesson there.
+		await cell(page, "5,1,1").tap();
 		await expect(block).toHaveClass(/selected/);
 		await expect(page.locator(".tt-layer")).toHaveCount(0);
+		await cell(page, "5,1,1").tap();
+		await expect(page.locator(".tt-card")).toContainText("1–2 节");
+		await press(page, "取消");
+		await expect(page.locator(".tt-card")).toHaveCount(0);
 		await course(page, "体育").tap();
 		const card = page.locator(".tt-card");
 		await card.locator("[name=place]").fill("体育馆");
@@ -480,9 +496,47 @@ test.describe("on a phone", () => {
 		await expect(course(page, "体育")).toContainText("操场");
 	});
 
+	test("has a small menu that comes out of its button, and no jump of a card", async ({
+		page,
+	}) => {
+		await open(page, { note: NOTE });
+		// Where each is seen, picture by picture.
+		await page.evaluate(() => {
+			const seen: number[] = [];
+			Object.assign(window, { seen });
+			const look = () => {
+				const card = document.querySelector(".tt-card");
+				if (card) seen.push(card.getBoundingClientRect().top);
+				requestAnimationFrame(look);
+			};
+			look();
+		});
+		await page.getByRole("button", { name: "更多" }).tap();
+		const menu = page.getByRole("menu");
+		await settled(page);
+		const box = await menu.boundingBox();
+		const button = await page.locator('[data-do="more"]').boundingBox();
+		if (!box || !button) throw new Error("no menu");
+		expect(box.width).toBeLessThan(260);
+		expect(box.y).toBeCloseTo(button.y + button.height + 8, 0);
+		await expect(menu.getByRole("menuitem")).toHaveText([
+			"从教务系统导入",
+			"课程表设置",
+		]);
+		await menu.getByRole("menuitem", { name: "课程表设置" }).tap();
+		await expect(page.locator(".tt-card")).toContainText("开学日期");
+		await settled(page);
+		await expect(menu).toHaveCount(0);
+		const seen = await run(page, (w) => w.seen as number[]);
+		// From below, and never up further than where it stays.
+		expect(seen[0]).toBeGreaterThan((page.viewportSize()?.height ?? 0) - 60);
+		const end = seen[seen.length - 1];
+		expect(Math.min(...seen)).toBeGreaterThanOrEqual(end - 1);
+	});
+
 	test("can be moved and deleted with a finger", async ({ page }) => {
 		await open(page, { note: NOTE });
-		await course(page, "体育").tap({ force: true });
+		await cell(page, "5,1,1").tap();
 		await page.getByRole("button", { name: "上移" }).first().tap();
 		expect(await run(page, (w) => w.a.getMarkdown())).toMatch(/^```timetable/);
 		await page.getByRole("button", { name: "删除" }).first().tap();
@@ -653,7 +707,7 @@ test.describe("proposed", () => {
 			page,
 		}) => {
 			await open(page, { note: NOTE });
-			await page.locator(".fo-blk-body:has(.tt)").first().tap({ position: { x: 30, y: 24 } });
+			await page.locator(".fo-blk-body:has(.tt)").first().tap({ position: { x: 16, y: 150 } });
 			const tools = page.locator(".fo-dock[data-open]");
 			await expect(tools).toBeVisible();
 			await propose(page);
@@ -672,7 +726,8 @@ test.describe("handed to an assistant", () => {
 
 	test("what is pasted goes to it with the table it is for", async ({ page }) => {
 		await open(page, { note: NOTE, options });
-		await page.getByRole("button", { name: "让 AI 整理" }).click();
+		await press(page, "更多");
+		await page.getByRole("menuitem", { name: "让 AI 整理" }).click();
 		const send = page.getByRole("button", { name: "交给助手" });
 		await expect(send).toBeDisabled();
 		await page.locator(".tt-card textarea").evaluate((area) => {
@@ -697,7 +752,8 @@ test.describe("handed to an assistant", () => {
 		const helpers =
 			"{ plugins: [timetablePlugin({ now }), { name: 'off', provides: { assistant: () => undefined } }, { name: 'helper', provides: { assistant: (editor) => ({ ask: (what) => { window.asked = { ...what, same: editor.store === window.a.store }; } }) } }] }";
 		await open(page, { note: NOTE, options: helpers });
-		await page.getByRole("button", { name: "让 AI 整理" }).click();
+		await press(page, "更多");
+		await page.getByRole("menuitem", { name: "让 AI 整理" }).click();
 		await page.locator(".tt-card textarea").fill("周五下午没有课了");
 		await page.getByRole("button", { name: "交给助手" }).click();
 		const asked = await run(page, (w) => w.asked);

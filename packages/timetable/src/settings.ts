@@ -1,5 +1,6 @@
 /** Two cards about the table as a whole: how it is set up, and the import. */
 import { bar, stepper } from "./card";
+import { icons } from "./icons";
 import {
 	type Found,
 	readSchool,
@@ -27,8 +28,6 @@ export interface SettingsOptions extends LayerOptions {
 	words: Words;
 	table: Timetable;
 	save(table: Timetable): void;
-	/** Leads to the import. */
-	toImport(): void;
 }
 
 export function openSettings(options: SettingsOptions) {
@@ -43,7 +42,6 @@ export function openSettings(options: SettingsOptions) {
 
 	el.innerHTML = `${bar(t("cancel"), t("settings"), `<button type="button" data-do="save">${t("save")}</button>`)}
 	<input class="tt-field" name="title" placeholder="${t("title")}" aria-label="${t("title")}" autocomplete="off" value="${esc(table.name ?? "")}">
-	<button type="button" class="tt-wide" data-do="import">${t("import")}</button>
 	<div class="tt-list">
 		<label class="tt-row"><span>${t("start")}</span><input type="date" name="start" value="${start ?? ""}"></label>
 		<div class="tt-row"><span>${t("length")}</span>${stepper("weeks", weeks, words)}</div>
@@ -61,7 +59,7 @@ export function openSettings(options: SettingsOptions) {
 			.join("")}</span></div>
 	</div>
 	<p class="tt-note" data-start></p>
-	<h3>${t("clock")}</h3><div class="tt-list tt-clock"></div>
+	<div class="tt-list"><button type="button" class="tt-row tt-leads" data-do="clock" aria-expanded="false"><span>${t("clock")}</span><em></em>${icons.down}</button><div class="tt-clock" hidden></div></div>
 	<p class="tt-wrong" role="alert" hidden></p>`;
 	const wrong = el.querySelector(".tt-wrong") as HTMLElement;
 	const draw = () => {
@@ -80,7 +78,19 @@ export function openSettings(options: SettingsOptions) {
 				String(Number(button.dataset.size) === (group ?? 1)),
 			);
 	};
+	let isOpen = false;
+	const openClock = (open: boolean) => {
+		isOpen = open;
+		(el.querySelector(".tt-clock") as HTMLElement).hidden = !open;
+		el.querySelector("[data-do=clock]")?.setAttribute(
+			"aria-expanded",
+			String(open),
+		);
+		layer.place();
+	};
 	const drawClock = () => {
+		(el.querySelector(".tt-leads em") as HTMLElement).textContent =
+			`${periods[0].from}–${periods[periods.length - 1].to}`;
 		(el.querySelector(".tt-clock") as HTMLElement).innerHTML = periods
 			.map(
 				({ from, to }, i) =>
@@ -120,6 +130,11 @@ export function openSettings(options: SettingsOptions) {
 	};
 	el.addEventListener("click", (e) => {
 		const target = e.target as Element;
+		if (target instanceof HTMLInputElement && target.type === "date")
+			// Without the browser's own small button; where it may not, one types.
+			try {
+				target.showPicker?.();
+			} catch {}
 		const by = target.closest<HTMLElement>("[data-by]");
 		if (by)
 			return step(by.parentElement?.dataset.step ?? "", Number(by.dataset.by));
@@ -127,9 +142,8 @@ export function openSettings(options: SettingsOptions) {
 		switch (button?.dataset.do) {
 			case "close":
 				return layer.close();
-			case "import":
-				layer.close();
-				return options.toImport();
+			case "clock":
+				return openClock(!isOpen);
 			case "rows":
 				group = Number(button.dataset.size) === 1 ? undefined : 2;
 				// Half a row cannot be drawn.
@@ -147,6 +161,7 @@ export function openSettings(options: SettingsOptions) {
 				if (bad >= 0) {
 					wrong.textContent = t("badTime", { n: bad + 1 });
 					wrong.hidden = false;
+					openClock(true);
 					return wrong.scrollIntoView({ block: "nearest" });
 				}
 				const { name: _n, start: _s, group: _g, ...rest } = table;

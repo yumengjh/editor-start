@@ -50,12 +50,28 @@ function CustomBody({
 		() => store.registerFocus(id, () => false, true),
 		[store, id],
 	);
-	const first = tap === "select" && !selected && !typing;
+	const unselected = tap !== "content" && !selected && !typing;
+	const first = tap === "select" && unselected;
+	const pointer = useRef("");
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: only notes the focus of the controls inside
 		<div
 			className="fo-blk-body"
 			data-tap={first ? "first" : "through"}
+			// Before what is in it: a tap that selects must not press it as well.
+			onPointerDownCapture={(e) => {
+				pointer.current = e.pointerType;
+			}}
+			onClickCapture={(e) => {
+				if (tap !== "parts" || !unselected || pointer.current !== "touch")
+					return;
+				const { target } = e;
+				if (target instanceof Element && target.closest("[data-live]")) return;
+				e.stopPropagation();
+				e.preventDefault();
+				(document.activeElement as HTMLElement | null)?.blur();
+				store.select([id]);
+			}}
 			onFocus={(e) => {
 				if (!e.target.matches(TYPING)) return;
 				setTyping(true);

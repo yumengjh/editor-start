@@ -780,7 +780,7 @@ export function BlockList(props: Props) {
 				custom &&
 				((store.selectedIds().length === 1 && store.selectedIds()[0] === id) ||
 					e.target.closest(
-						"a, label, summary, [contenteditable]:not([contenteditable=false])",
+						"a, label, summary, [data-live], [contenteditable]:not([contenteditable=false])",
 					))
 			)
 				return;

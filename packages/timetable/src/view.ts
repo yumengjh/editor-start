@@ -5,10 +5,19 @@
  */
 import { openCard } from "./card";
 import { type Compared, compareTimetables } from "./compare";
+import {
+	colorsOf,
+	drawGrid,
+	lessonText,
+	type Placed,
+	placed,
+	rowsOf,
+	type State,
+} from "./grid";
 import { icons } from "./icons";
 import type { Found } from "./import";
 import { withFound } from "./import";
-import { calm, isDark, type Layer } from "./layer";
+import { calm, isDark, type Layer, openMenu } from "./layer";
 import { endOf, lessonsIn, startOf } from "./lessons";
 import { type Translate, translator } from "./locale";
 import {
@@ -33,7 +42,7 @@ import {
 	weekOf,
 } from "./model";
 import { openAsk, openImport, openSettings } from "./settings";
-import { escapeHtml as esc, shortPlace, wordsOf } from "./words";
+import { escapeHtml as esc, wordsOf } from "./words";
 
 export interface TimetableOptions {
 	table: Timetable;
@@ -77,22 +86,9 @@ export interface TimetableView {
 	destroy(): void;
 }
 
-const COLORS = 11;
 /** Widths of its own element, not of the page. */
 const sizeOf = (width: number) =>
 	width >= 1080 ? "l" : width >= 700 ? "m" : "s";
-
-/** `found`: read from a school's page, and not in the table yet. */
-type State = "found" | "new" | "changed" | "gone";
-interface Placed {
-	lesson: Lesson;
-	state?: State;
-	/** Beside others at the same time. */
-	lane: number;
-	lanes: number;
-	/** So many more have no room. */
-	more: number;
-}
 
 export function createTimetable(
 	host: HTMLElement,
@@ -154,19 +150,14 @@ export function createTimetable(
 	/* Drawing                                                         */
 	/* -------------------------------------------------------------- */
 
-	/** By name, in the order the courses are in: next to each other never the same. */
-	const colors = () => {
-		const names = [
-			...new Set(
-				[
-					...table.courses,
-					...fresh(),
-					...(compared()?.gone ?? []).map(({ course }) => course),
-				].map((course) => course.name),
-			),
-		];
-		return (name: string) => `tt-c${names.indexOf(name) % COLORS}`;
-	};
+	const colors = () =>
+		colorsOf(
+			[
+				...table.courses,
+				...fresh(),
+				...(compared()?.gone ?? []).map(({ course }) => course),
+			].map(({ name }) => name),
+		);
 	const shows = (lesson: Lesson) =>
 		!drawn().start || isIn(drawn(), lesson.slot, week);
 	const isPast = (slot: Slot) => {
@@ -177,174 +168,68 @@ export function createTimetable(
 		return minutesOf(endOf(drawn(), slot)) <= time;
 	};
 
-	/** Those at the same time stand beside each other, two at most. */
-	function placedOn(on: number): Placed[] {
-		const lessons = [
-			...lessonsOf(table).map((lesson) => ({
-				lesson,
-				state: compared()?.states.get(keyOf(lesson)) as State | undefined,
-			})),
-			...freshLessons().map((lesson) => ({ lesson, state: "found" as State })),
-			...(compared()?.gone ?? [])
-				// The day may be shorter now.
-				.filter(({ slot }) => slot.to <= table.periods.length)
-				.map((lesson) => ({ lesson, state: "gone" as State })),
-		]
-			.filter(
+	const placedOn = (on: number): Placed[] =>
+		placed(
+			[
+				...lessonsOf(table).map((lesson) => ({
+					lesson,
+					state: compared()?.states.get(keyOf(lesson)) as State | undefined,
+				})),
+				...freshLessons().map((lesson) => ({
+					lesson,
+					state: "found" as State,
+				})),
+				...(compared()?.gone ?? [])
+					// The day may be shorter now.
+					.filter(({ slot }) => slot.to <= table.periods.length)
+					.map((lesson) => ({ lesson, state: "gone" as State })),
+			].filter(
 				({ lesson, state }) =>
 					lesson.slot.day === on && (state || shows(lesson)),
-			)
-			.sort((a, b) => a.lesson.slot.from - b.lesson.slot.from);
-		const placed: Placed[] = [];
-		let group: Placed[] = [];
-		let end = 0;
-		const finish = () => {
-			const lanes = Math.min(2, Math.max(0, ...group.map((p) => p.lane)) + 1);
-			const over = group.filter((p) => p.lane > 1).length;
-			for (const item of group) {
-				if (item.lane > 1) continue;
-				placed.push({ ...item, lanes, more: item.lane === 1 ? over : 0 });
-			}
-			group = [];
-		};
-		for (const item of lessons) {
-			const { from, to } = item.lesson.slot;
-			if (from > end) finish();
-			let lane = 0;
-			while (group.some((p) => p.lane === lane && p.lesson.slot.to >= from))
-				lane++;
-			group.push({ ...item, lane, lanes: 1, more: 0 });
-			end = Math.max(end, to);
-		}
-		finish();
-		return placed;
-	}
+			),
+		);
 
 	const weekday = (on: number, attributes = "") => {
 		const w = words();
 		const date = dayIn(drawn(), week, on);
 		const isToday = date ? date === today() : weekdayOf(today()) === on;
-		return `<button type="button" class="tt-day" data-do="day:${on}" ${isToday ? 'data-today=""' : ""} ${on === day ? 'data-picked=""' : ""} ${attributes}><span>${w.day(on)}</span>${date ? `<b>${dateOf(date).getDate()}</b>` : ""}`;
+		return `<button type="button" class="tt-day" data-live="" data-do="day:${on}" ${isToday ? 'data-today=""' : ""} ${on === day ? 'data-picked=""' : ""} ${attributes}><span>${w.day(on)}</span>${date ? `<b>${dateOf(date).getDate()}</b>` : ""}`;
 	};
-
-	/** The rows of the grid: which period is on which line. */
-	function rowsOf() {
-		const { periods, group = 1 } = drawn();
-		const partOf = (period: number) => {
-			const clock = periods[period - 1].from;
-			return clock < "12:00" ? 0 : clock < "18:00" ? 1 : 2;
-		};
-		const rows: { from: number; to: number; part: number }[] = [];
-		for (let from = 1; from <= periods.length; from += group)
-			rows.push({
-				from,
-				to: Math.min(from + group - 1, periods.length),
-				part: partOf(from),
-			});
-		return rows;
-	}
 
 	function grid(): string {
 		const at = drawn();
 		const w = words();
-		const { t } = w;
-		const { readOnly } = options;
-		const n = columns();
 		const color = colors();
-		const all = Array.from({ length: n }, (_, i) => placedOn(i + 1)).flat();
-		const rows = rowsOf();
-		const night = rows.find((row) => row.part === 2);
-		const folded =
-			!evening &&
-			night !== undefined &&
-			night !== rows[0] &&
-			!all.some(({ lesson }) => lesson.slot.to >= night.from);
-
-		const lines = ["var(--tt-head)"];
-		const line: Record<number, number> = {};
-		const parts: string[] = [];
-		const cells: string[] = [];
-		let gaps = 0;
-		let fold = 0;
-		for (const part of [0, 1, 2]) {
-			const mine = rows.filter((row) => row.part === part);
-			if (!mine.length) continue;
-			lines.push(gaps++ ? "8px" : "4px");
-			if (part === 2 && folded) {
-				lines.push("36px");
-				fold = lines.length;
-				continue;
-			}
-			const first = lines.length + 1;
-			for (const row of mine) {
-				if (row !== mine[0])
-					parts.push(
-						`<i class="tt-line" style="grid-area:${lines.length + 1}/2/auto/-1"></i>`,
-					);
-				const from = lines.length + 1;
-				for (let period = row.from; period <= row.to; period++) {
-					lines.push("var(--tt-row)");
-					line[period] = lines.length;
-				}
-				const span = `${from}/1/${lines.length + 1}/auto`;
-				const label =
-					row.to > row.from ? `${row.from}–${row.to}` : `${row.from}`;
-				cells.push(
-					`<div class="tt-period" style="grid-area:${span}">${label}<small>${at.periods[row.from - 1].from}</small></div>`,
-				);
-				if (readOnly || options.was) continue;
-				for (let on = 1; on <= n; on++)
-					cells.push(
-						`<button type="button" class="tt-cell" tabindex="-1" data-do="cell:${on},${row.from},${row.to}" style="grid-area:${from}/${on + 1}/${lines.length + 1}/auto" aria-label="${esc(t("addAt", { day: w.day(on), period: label }))}">${icons.plus}</button>`,
-					);
-			}
-			parts.unshift(
-				`<i class="tt-part" style="grid-area:${first}/2/${lines.length + 1}/-1"></i>`,
-			);
-		}
-		const last = Object.values(line).length;
+		const count = columns();
 		const isToday = at.start ? thisWeek() === week : true;
-		const on = weekdayOf(today());
-		if (isToday && on <= n)
-			parts.push(
-				`<i class="tt-today" style="grid-area:3/${on + 1}/${line[last] + 1}/auto"></i>`,
-			);
-		const clock = now().getHours() * 60 + now().getMinutes();
-		const running = at.periods.findIndex(
-			({ to }, i) => clock < minutesOf(to) && line[i + 1],
-		);
-		// Before the first one there is no place for it.
-		const begun = clock >= minutesOf(at.periods[0].from);
-		if (isToday && at.start && on <= n && running >= 0 && begun) {
-			const { from, to } = at.periods[running];
-			const part =
-				(clock - minutesOf(from)) / (minutesOf(to) - minutesOf(from));
-			parts.push(
-				`<i class="tt-now" style="grid-area:${line[running + 1]}/${on + 1};margin-top:calc(var(--tt-row)*${Math.max(0, part).toFixed(3)} - 1px)"></i>`,
-			);
-		}
-		const lessons = all.map(({ lesson, state, lane, lanes, more }) => {
-			const { slot, course } = lesson;
-			const beside =
-				lanes > 1
-					? `;width:calc(${100 / lanes}% - 2px);justify-self:${lane ? "end" : "start"}`
-					: "";
-			const say = [
-				state && state !== "found" && t(`is.${state}`),
-				course.name,
-				w.day(slot.day),
-				w.periods(slot),
-				slot.place,
-				w.weeks(at, slot),
-			]
-				.filter(Boolean)
-				.join("，");
-			return `<button type="button" class="tt-course ${color(course.name)}" data-do="${state === "found" ? "fresh" : state === "gone" ? "gone" : "lesson"}:${esc(keyOf(lesson))}" ${state ? `data-new="${state}"` : isPast(slot) ? 'data-past=""' : ""} ${shows(lesson) ? "" : 'data-off=""'} ${lanes > 1 ? 'data-beside=""' : ""} aria-label="${esc(say)}" style="grid-area:${line[slot.from]}/${slot.day + 1}/${line[slot.to] + 1}/auto${beside}"><b>${esc(course.name)}</b>${slot.place ? `<span>${esc(shortPlace(slot.place))}</span>` : ""}${course.teacher ? `<span class="tt-more">${esc(course.teacher)}</span>` : ""}${more ? `<em>+${more}</em>` : ""}</button>`;
+		return drawGrid({
+			at,
+			words: w,
+			count,
+			head: (day, style) => `${weekday(day, `style="${style}"`)}</button>`,
+			lessons: Array.from({ length: count }, (_, i) => placedOn(i + 1)).flat(),
+			lesson({ lesson, state, lanes, more }, style) {
+				const { slot, course } = lesson;
+				const say = [
+					state && state !== "found" && w.t(`is.${state}`),
+					course.name,
+					w.day(slot.day),
+					w.periods(slot),
+					slot.place,
+					w.weeks(at, slot),
+				]
+					.filter(Boolean)
+					.join("，");
+				return `<button type="button" class="tt-course ${color(course.name)}" data-live="" data-do="${state === "found" ? "fresh" : state === "gone" ? "gone" : "lesson"}:${esc(keyOf(lesson))}" ${state ? `data-new="${state}"` : isPast(slot) ? 'data-past=""' : ""} ${shows(lesson) ? "" : 'data-off=""'} ${lanes > 1 ? 'data-beside=""' : ""} aria-label="${esc(say)}" style="${style}">${lessonText(lesson, more ? `<em>+${more}</em>` : "")}</button>`;
+			},
+			today: isToday ? weekdayOf(today()) : undefined,
+			clock:
+				isToday && at.start
+					? now().getHours() * 60 + now().getMinutes()
+					: undefined,
+			evening,
+			cells: !options.readOnly && !options.was,
 		});
-		return `<div class="tt-week" ${at.group ? 'data-grouped=""' : ""} data-count="${n}" data-rows="${last}" data-fixed="${4 + (gaps - 1) * 8 + (folded ? 36 : 0)}" style="grid-template-columns:var(--tt-times) repeat(${n},minmax(0,1fr));grid-template-rows:${lines.join(" ")}">
-		${parts.join("")}${Array.from({ length: n }, (_, i) => `${weekday(i + 1, `style="grid-area:1/${i + 2}"`)}</button>`).join("")}
-		${cells.join("")}${fold ? `<button type="button" class="tt-fold" data-do="evening" style="grid-area:${fold}/2/auto/-1">${t("evening")}${icons.down}</button>` : ""}
-		${lessons.join("")}</div>`;
 	}
 
 	function dayList(): string {
@@ -373,11 +258,12 @@ export function createTimetable(
 						: lesson === next
 							? t("in", { time: w.long(from - clock) })
 							: "";
-				return `${before ? `<div class="tt-gap">${free > 30 ? t("free", { time: w.long(free) }) : ""}</div>` : ""}<button type="button" class="tt-lesson" data-do="lesson:${esc(keyOf(lesson))}" ${isPast(slot) ? 'data-past=""' : ""}><time>${startOf(at, slot)}<small>${endOf(at, slot)}</small></time><span class="tt-about ${color(course.name)}"><b>${esc(course.name)}</b>${slot.place || course.teacher ? `<span>${esc([slot.place, course.teacher].filter(Boolean).join("，"))}</span>` : ""}<span>${w.periods(slot)}，${w.weeks(at, slot)}</span>${state ? `<i>${state}</i>` : ""}</span></button>`;
+				return `${before ? `<div class="tt-gap">${free > 30 ? t("free", { time: w.long(free) }) : ""}</div>` : ""}<button type="button" class="tt-lesson" data-live="" data-do="lesson:${esc(keyOf(lesson))}" ${isPast(slot) ? 'data-past=""' : ""}><time>${startOf(at, slot)}<small>${endOf(at, slot)}</small></time><span class="tt-about ${color(course.name)}"><b>${esc(course.name)}</b>${slot.place || course.teacher ? `<span>${esc([slot.place, course.teacher].filter(Boolean).join("，"))}</span>` : ""}<span>${w.periods(slot)}，${w.weeks(at, slot)}</span>${state ? `<i>${state}</i>` : ""}</span></button>`;
 			})
 			.join("")}</div>`;
 	}
 
+	/** One line, also on a phone: where one is, how it is shown, and what one can do. */
 	function head(): string {
 		const at = drawn();
 		const w = words();
@@ -386,16 +272,22 @@ export function createTimetable(
 		const isNow = thisWeek() === week;
 		const from = dayIn(at, week, 1);
 		const to = dayIn(at, week, columns());
-		const range = from && to ? `${w.date(from)} – ${w.date(to)}` : "";
+		const short = (date: string) =>
+			size === "s"
+				? `${dateOf(date).getMonth() + 1}/${dateOf(date).getDate()}`
+				: w.date(date);
+		const range = from && to ? `${short(from)} – ${short(to)}` : "";
 		const button = (name: string, act: string, icon: string, more = "") =>
-			`<button type="button" class="tt-icon" data-do="${act}" aria-label="${t(name)}" title="${t(name)}" ${more}>${icon}</button>`;
+			`<button type="button" class="tt-icon" data-live="" data-do="${act}" aria-label="${t(name)}" title="${t(name)}" ${more}>${icon}</button>`;
+		const isPlain = Boolean(found || options.was);
+		// Another week than the present one: the way back is in its place.
+		const back = !isNow && thisWeek() !== null;
 		const title = at.start
-			? `<button type="button" class="tt-title" data-do="now" title="${t("toNow")}"><b>${t("week", { week })}</b><small>${esc([at.name, isNow && t("thisWeek"), range].filter(Boolean).join("，"))}</small></button>`
-			: `<div class="tt-title"><b>${esc(at.name ?? t("name"))}</b>${readOnly || found || options.was ? "" : `<button type="button" class="tt-link" data-do="settings">${t("setStart")}</button>`}</div>`;
-		return `<header class="tt-header">${title}
-		${found || options.was ? "" : `<div class="tt-seg tt-modes" role="group" aria-label="${t("view")}">${(["week", "day"] as const).map((m) => `<button type="button" data-do="mode:${m}" aria-pressed="${m === mode}">${t(m === "week" ? "byWeek" : "byDay")}</button>`).join("")}</div>`}
-		${at.start ? `<div class="tt-arrows">${button("previousWeek", "week:-1", icons.back, week <= 1 ? "disabled" : "")}${button("nextWeek", "week:1", icons.next, week >= at.weeks ? "disabled" : "")}</div>` : ""}
-		${readOnly || !actions || found || options.was ? "" : `<div class="tt-actions">${options.onAsk ? button("ask", "ask", icons.spark) : ""}${button("more", "settings", icons.more)}${button("add", "add", icons.plus)}</div>`}</header>`;
+			? `<div class="tt-where">${button("previousWeek", "week:-1", icons.back, week <= 1 ? "disabled" : "")}<button type="button" class="tt-title" data-live="" data-do="now" title="${t("toNow")}"><b>${t("week", { week })}</b><small>${back ? `<i>${t("toNow")}</i>` : ""}<span>${esc(range)}</span></small></button>${button("nextWeek", "week:1", icons.next, week >= at.weeks ? "disabled" : "")}</div>`
+			: `<div class="tt-title"><b>${esc(at.name ?? t("name"))}</b>${readOnly || isPlain ? "" : `<button type="button" class="tt-link" data-live="" data-do="settings">${t("setStart")}</button>`}</div>`;
+		return `${at.start && at.name ? `<p class="tt-name">${esc(at.name)}</p>` : ""}<header class="tt-header">${title}
+		${isPlain ? "" : `<div class="tt-seg tt-modes" role="group" aria-label="${t("view")}">${(["week", "day"] as const).map((m) => `<button type="button" data-live="" data-do="mode:${m}" aria-pressed="${m === mode}">${t(m === "week" ? "byWeek" : "byDay")}</button>`).join("")}</div>`}
+		${readOnly || !actions || isPlain ? "" : `<div class="tt-actions">${button("add", "add", icons.plus)}${button("options", "more", icons.more, 'aria-haspopup="menu"')}</div>`}</header>`;
 	}
 
 	function below(): string {
@@ -413,7 +305,7 @@ export function createTimetable(
 			);
 		const isNew = new Set(fresh().map((course) => course.id));
 		const chip = (course: Course, act: string, state?: State) =>
-			`<button type="button" data-do="${act}:${esc(course.id)}/0" ${state ? `data-new="${state}"` : ""}>${esc(course.name)}<small>${w.weeks(at, { weeks: course.weeks })}</small></button>`;
+			`<button type="button" data-live="" data-do="${act}:${esc(course.id)}/0" ${state ? `data-new="${state}"` : ""}>${esc(course.name)}<small>${w.weeks(at, { weeks: course.weeks })}</small></button>`;
 		const gone = compared()?.loose ?? [];
 		return `${loose.length + gone.length ? `<div class="tt-loose"><span>${t("loose")}</span>${loose.map((course) => (isNew.has(course.id) ? chip(course, "fresh", "found") : chip(course, "loose", compared()?.states.get(`${course.id}/0`)))).join("")}${gone.map((course) => chip(course, "gone", "gone")).join("")}</div>` : ""}
 		${at.lost?.length ? `<div class="tt-lost"><span>${t("lost")}</span>${at.lost.map((line) => `<code>${esc(line)}</code>`).join("")}</div>` : ""}`;
@@ -424,7 +316,7 @@ export function createTimetable(
 		const { t } = words();
 		return table.courses.length || found || options.readOnly || options.was
 			? ""
-			: `<div class="tt-begin"><button type="button" data-do="add">${icons.plus}${t("startEmpty")}</button><button type="button" data-do="import">${icons.table}${t("importEmpty")}</button>${options.onAsk ? `<button type="button" data-do="ask">${icons.spark}${t("ask")}</button>` : ""}</div>`;
+			: `<div class="tt-begin" data-live=""><button type="button" data-do="add">${icons.plus}${t("startEmpty")}</button><button type="button" data-do="import">${icons.table}${t("importEmpty")}</button>${options.onAsk ? `<button type="button" data-do="ask">${icons.spark}${t("ask")}</button>` : ""}</div>`;
 	};
 
 	/** In words what is different, and what the colors mean. */
@@ -460,6 +352,7 @@ export function createTimetable(
 	}
 
 	function draw(slide = 0) {
+		due = false;
 		const at = drawn();
 		week = Math.min(Math.max(week, 1), at.weeks);
 		day = Math.min(day, columns());
@@ -486,17 +379,17 @@ export function createTimetable(
 			freshLessons().length + fresh().filter((c) => !c.times.length).length;
 		root.innerHTML = `<div class="tt-main">${head()}${
 			oneDay
-				? `<div class="tt-days">${Array.from({ length: columns() }, (_, i) => `${weekday(i + 1, `aria-pressed="${i + 1 === day}"`)}<i ${(at.start ? lessonsIn(table, week, i + 1) : lessonsOf(table).filter(({ slot }) => slot.day === i + 1)).length ? "" : 'data-none=""'}></i></button>`).join("")}</div><div class="tt-moves">${dayList()}</div>`
-				: `${empty()}${told()}${grid()}`
+				? `<div class="tt-sheet"><div class="tt-days">${Array.from({ length: columns() }, (_, i) => `${weekday(i + 1, `aria-pressed="${i + 1 === day}"`)}<i ${(at.start ? lessonsIn(table, week, i + 1) : lessonsOf(table).filter(({ slot }) => slot.day === i + 1)).length ? "" : 'data-none=""'}></i></button>`).join("")}</div><div class="tt-moves">${dayList()}</div></div>`
+				: `${empty()}${told()}<div class="tt-sheet">${grid()}</div>`
 		}${below()}${
 			found
-				? `<div class="tt-found"><span>${t("found", { count })}<small>${t("foundHint")}</small></span><button type="button" data-do="none">${t("none")}</button><button type="button" data-do="all">${t("all")}</button></div>`
+				? `<div class="tt-found" data-live=""><span>${t("found", { count })}<small>${t("foundHint")}</small></span><button type="button" data-do="none">${t("none")}</button><button type="button" data-do="all">${t("all")}</button></div>`
 				: ""
 		}</div>${
 			large
 				? `<aside class="tt-side"><h3>${date === today() ? t("today") : w.day(day)}</h3><p>${date ? w.date(date) : ""}${date === today() ? `，${w.day(day)}` : ""}</p>${dayList()}</aside>`
 				: ""
-		}<div class="tt-toast" role="status"></div>`;
+		}<div class="tt-toast" data-live="" role="status"></div>`;
 		fit();
 		const again = root.querySelector(".tt-main");
 		if (again) again.scrollTop = scrolled;
@@ -528,12 +421,13 @@ export function createTimetable(
 		let row = (small ? 54 : 60) * (group > 1 ? 1.25 : 1);
 		const main = root.querySelector<HTMLElement>(".tt-main");
 		if (options.fill && main) {
+			const sheet = el.parentElement as HTMLElement;
 			const top =
-				el.getBoundingClientRect().top -
+				sheet.getBoundingClientRect().top -
 				main.getBoundingClientRect().top +
 				main.scrollTop;
 			const after = [...main.children]
-				.slice([...main.children].indexOf(el) + 1)
+				.slice([...main.children].indexOf(sheet) + 1)
 				.reduce(
 					(sum, child) => sum + child.getBoundingClientRect().height + 10,
 					0,
@@ -544,6 +438,7 @@ export function createTimetable(
 				top -
 				after -
 				Number.parseFloat(style.paddingBottom) -
+				(sheet.offsetHeight - el.offsetHeight) -
 				Number.parseFloat(getComputedStyle(el).getPropertyValue("--tt-head")) -
 				Number(fixed);
 			row = Math.min(
@@ -587,6 +482,25 @@ export function createTimetable(
 		draw();
 		toast(text);
 		options.onChange?.(next);
+	}
+	/** What is seldom wanted, below the button it comes out of. */
+	function more(from: Element) {
+		if (layer) return;
+		const { t } = words();
+		const item = (
+			icon: string,
+			name: string,
+			run: (from: Element) => void,
+		) => ({ icon, label: t(name), run: () => run(from) });
+		from.setAttribute("data-on", "");
+		layer = openMenu({
+			...covering(t("options"), from),
+			items: [
+				...(options.onAsk ? [item(icons.spark, "ask", ask)] : []),
+				item(icons.take, "import", importSchool),
+				item(icons.set, "more", settings),
+			],
+		});
 	}
 	const covering = (label: string, from?: Element | null) => ({
 		home: root,
@@ -651,7 +565,7 @@ export function createTimetable(
 
 	/** The next place on the chosen day where nothing is yet. */
 	function free(): Slot {
-		const rows = rowsOf();
+		const rows = rowsOf(drawn());
 		const pair = (table.group ?? 1) > 1 ? 0 : 1;
 		for (const { from, to } of rows) {
 			const end = Math.min(to + pair, table.periods.length);
@@ -673,7 +587,6 @@ export function createTimetable(
 				({ week, day } = start());
 				draw();
 			},
-			toImport: () => requestAnimationFrame(() => importSchool(from)),
 		});
 	}
 	function importSchool(from?: Element) {
@@ -753,6 +666,8 @@ export function createTimetable(
 				return draw();
 			case "add":
 				return add(from);
+			case "more":
+				return more(from);
 			case "settings":
 				return settings(from);
 			case "import":
@@ -842,6 +757,24 @@ export function createTimetable(
 				shows(lesson),
 		);
 
+	/**
+	 * Between the press and the click that comes of it: what is drawn anew then
+	 * is another element, and the click is lost.
+	 */
+	let pressed = false;
+	let due = false;
+	const release = () => {
+		if (!pressed) return;
+		setTimeout(() => {
+			pressed = false;
+			if (due) draw();
+		});
+	};
+	const redraw = () => {
+		if (pressed) due = true;
+		else draw();
+	};
+
 	/** A click that ends a swipe or a drag is none. */
 	let quiet = false;
 	const onClick = (e: MouseEvent) => {
@@ -857,6 +790,7 @@ export function createTimetable(
 	/** A mouse draws over several cells, a finger pushes the week aside. */
 	const onPointerDown = (e: PointerEvent) => {
 		quiet = false;
+		pressed = true;
 		if (e.button || layer) return;
 		const cell = (e.target as Element).closest<HTMLElement>(".tt-cell");
 		if (e.pointerType === "mouse") {
@@ -1018,25 +952,29 @@ export function createTimetable(
 	if (theme) themed.observe(theme, { attributeFilter: ["data-theme"] });
 	root.addEventListener("click", onClick);
 	root.addEventListener("pointerdown", onPointerDown);
+	addEventListener("pointerup", release, true);
+	addEventListener("pointercancel", release, true);
 	document.addEventListener("keydown", onKey, true);
 
 	return {
 		update(next) {
-			const before = table;
+			const before = options;
+			const was = table;
 			options = { ...options, ...next };
-			if (next.table && next.table !== before) {
+			if (next.table && next.table !== was) {
 				table = next.table;
 				// Changed elsewhere: taking back would take that with it.
 				if (undo && undo.to !== table) undo = null;
 			}
+			// Told of everything each time: only what is different is a reason.
 			if (
-				Object.entries(next).some(
-					([name, value]) =>
-						typeof value !== "function" &&
-						(name !== "table" || value !== before),
-				)
+				table !== was ||
+				(["was", "readOnly", "locale", "fill", "actions"] as const).some(
+					(name) => options[name] !== before[name],
+				) ||
+				!options.onAsk !== !before.onAsk
 			)
-				draw();
+				redraw();
 		},
 		add,
 		settings,
@@ -1049,6 +987,8 @@ export function createTimetable(
 			watcher.disconnect();
 			themed.disconnect();
 			dark.removeEventListener("change", repaint);
+			removeEventListener("pointerup", release, true);
+			removeEventListener("pointercancel", release, true);
 			document.removeEventListener("keydown", onKey, true);
 			root.remove();
 		},
