@@ -24,7 +24,11 @@ export default defineConfig({
 	build: {
 		outDir: "dist",
 		lib: {
-			entry: { index: src("index.ts"), tasks: src("tasks.ts") },
+			entry: {
+				index: src("index.ts"),
+				tasks: src("tasks.ts"),
+				reader: src("reader.ts"),
+			},
 			formats: ["es"],
 		},
 	},

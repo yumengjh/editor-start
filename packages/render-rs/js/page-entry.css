@@ -17,26 +17,6 @@ body {
 	margin: 0;
 	background: var(--ui-paper, #fff);
 }
-/* As wide as the editor's page, and with its room around the text. */
 .folio-view.folio-view {
 	font-size: var(--page-text, 17px);
-}
-.folio-view .fo-preview {
-	box-sizing: border-box;
-	max-width: 52.5rem;
-	margin: 0 auto;
-	padding: 3.5rem 3.25rem 6rem;
-	overflow-wrap: break-word;
-}
-@media (max-width: 720px) {
-	.folio-view .fo-preview {
-		padding: max(1.75rem, var(--fo-safe-top)) max(1.25rem, var(--fo-safe-right))
-			max(4rem, var(--fo-safe-bottom)) max(1.25rem, var(--fo-safe-left));
-	}
-}
-@media print {
-	.folio-view .fo-preview {
-		max-width: none;
-		padding: 0;
-	}
 }

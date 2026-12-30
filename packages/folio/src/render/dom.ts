@@ -37,11 +37,15 @@ export function loadHighlighter(): Promise<Highlighter> {
 	return loading;
 }
 
+/** The language of the page there; "" where it does not say. */
+export const langOf = (root: ParentNode): string =>
+	(root instanceof Element ? root.closest("[lang]") : null)?.getAttribute(
+		"lang",
+	) ?? "";
+
 /** Buttons speak the page's language, Chinese or English. */
-export function isChinese(root: ParentNode): boolean {
-	const el = root instanceof Element ? root.closest("[lang]") : null;
-	return /^zh\b/i.test(el?.getAttribute("lang") ?? "");
-}
+export const isChinese = (root: ParentNode): boolean =>
+	/^zh\b/i.test(langOf(root));
 
 function toolLabels(root: ParentNode): CodeToolLabels {
 	return isChinese(root)
@@ -123,6 +127,8 @@ export function shellMarkup(
 		typography?: Typography;
 		font?: string;
 		emojiFont?: string;
+		locale?: string;
+		page?: boolean;
 		virtual: boolean;
 	},
 ): string {
@@ -132,7 +138,7 @@ export function shellMarkup(
 	const typography = Object.entries(typographyAttributes(options.typography))
 		.map(([name, value]) => (value ? ` ${name}="${value}"` : ""))
 		.join("");
-	return `<div class="${escapeHtml(rootClassName(options.className))}" data-theme="${escapeHtml(options.theme ?? "auto")}" data-scroller="${escapeHtml(scroller)}"${options.font ? ` data-font="${escapeHtml(options.font)}"` : ""}${typography}${emoji ? ' data-emoji-font=""' : ""} data-folio-ssr=""${
+	return `<div class="${escapeHtml(rootClassName(options.className))}" data-theme="${escapeHtml(options.theme ?? "auto")}" data-scroller="${escapeHtml(scroller)}"${options.font ? ` data-font="${escapeHtml(options.font)}"` : ""}${typography}${emoji ? ' data-emoji-font=""' : ""}${options.locale ? ` lang="${escapeHtml(options.locale)}"` : ""}${options.page ? ' data-page=""' : ""} data-folio-ssr=""${
 		style ? ` style="${escapeHtml(style)}"` : ""
 	}><article class="fo-preview${options.virtual ? " fo-preview-virtual" : ""}">${inner}</article></div>`;
 }

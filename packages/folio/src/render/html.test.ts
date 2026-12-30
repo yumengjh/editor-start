@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { parseMarkdown, serializeHtml } from "../markdown";
 import { HtmlSections } from "../markdown/sections";
 import { fromText } from "../model/inline";
 import { createBlock } from "../model/schema";
+import { installPlugin } from "../plugin";
 import { highlightCode } from "../ui/highlight";
 import { renderToHtml } from "./html";
 import { renderShell } from "./shell";
@@ -190,5 +191,80 @@ describe("emoji font on the server", () => {
 		const html = shell('"A";color:red}<b>');
 		expect(html).toContain("--fo-emoji-font:&quot;A&quot;color:redb");
 		expect(html).not.toContain("<b>");
+	});
+});
+
+describe("what a page shows and an export does not", () => {
+	// Not before the others have run: it is there for the whole page.
+	beforeAll(() =>
+		installPlugin({
+			name: "seat",
+			blocks: [
+				{
+					type: "seat",
+					schema: {
+						toHtml: ({ props }) => `<p>${props.row}</p>`,
+						toView: ({ props }, { locale, escapeHtml }) =>
+							`<b lang="${locale}">${escapeHtml(String((props.row as string).trim()))}</b>`,
+					},
+				},
+			],
+			extend: {
+				quote: {
+					toHtml: (html) => `${html}<!--file-->`,
+					toView: (html, _, { locale }) => `${html}<!--${locale}-->`,
+				},
+				heading: { toHtml: (html) => `${html}<!--both-->` },
+			},
+		}),
+	);
+	const blocks = [
+		{ id: "a", type: "seat", props: { row: "<12>" } },
+		{ id: "b", type: "quote", props: {}, content: fromText("q") },
+		{ id: "c", type: "heading", props: { level: 2 }, content: fromText("h") },
+	];
+
+	it("asks a type how it looks, and in which language", () => {
+		const { html } = renderToHtml({ blocks }, { locale: "zh" });
+		expect(html).toContain('<b lang="zh">&lt;12&gt;</b>');
+		expect(html).toContain("<!--zh-->");
+		expect(html).not.toContain("<!--file-->");
+		// Without a word on it, as in an export.
+		expect(html).toContain("<!--both-->");
+		expect(renderToHtml({ blocks }).html).toContain('<b lang="en">');
+	});
+
+	it("leaves what is copied and exported alone", () => {
+		const html = serializeHtml(blocks);
+		expect(html).toContain("<p><12></p>");
+		expect(html).toContain("<!--file-->");
+	});
+
+	it("shows the same in sections", () => {
+		const { sections } = new HtmlSections({ view: { locale: "zh" } }).build(
+			blocks,
+		);
+		expect(sections.map((each) => each.html()).join("\n")).toBe(
+			serializeHtml(blocks, { locale: "zh" }),
+		);
+	});
+
+	it("loses only the block that is damaged", () => {
+		const said = vi.spyOn(console, "error").mockImplementation(() => {});
+		const { html } = renderToHtml({
+			blocks: [{ id: "x", type: "seat", props: {} }, ...blocks],
+		});
+		expect(html).toContain("&lt;12&gt;");
+		expect(said).toHaveBeenCalledTimes(1);
+		said.mockRestore();
+	});
+
+	it("says its language and its width on the root", () => {
+		const shell = (options = {}) =>
+			renderToHtml({ blocks: [] }, { shell: true, ...options }).html;
+		expect(shell()).not.toMatch(/ lang=| data-page/);
+		expect(shell({ locale: "zh", page: true })).toContain(
+			'lang="zh" data-page=""',
+		);
 	});
 });

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
-import { useEditor, useStore } from "../context";
+import { useEditor, useRuntime } from "../context";
 import { readPreview, useKeptPlace } from "../place";
 import { setViewHandle } from "../viewHandles";
 import { elementPort } from "./scrollPort";
@@ -19,7 +19,8 @@ export function VirtualPreview({
 	/** Height rendered beyond the viewport, in viewport heights. */
 	overscan?: { before: number; after: number };
 }) {
-	const store = useStore();
+	const { store, api } = useRuntime();
+	const { locale } = api;
 	const own = useEditor((s) => s.blocks);
 	const indent = useEditor((s) => s.settings.paragraphIndent);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `forHtml` asks the settings about the indent
@@ -43,6 +44,7 @@ export function VirtualPreview({
 			overscan: latest.current.overscan,
 			enhance: (root) => latest.current.enhance(root),
 			indexOfBlock: (id) => store.indexOf(id),
+			locale,
 		});
 		view.current = active;
 		const unregister = setViewHandle(store, "preview", {
@@ -53,7 +55,7 @@ export function VirtualPreview({
 			active.destroy();
 			view.current = null;
 		};
-	}, [store]);
+	}, [store, locale]);
 
 	useLayoutEffect(() => {
 		view.current?.setBlocks(blocks);

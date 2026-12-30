@@ -5,7 +5,8 @@
  */
 import { colorsOf, drawGrid, lessonText, placed } from "./grid";
 import { translator } from "./locale";
-import { dayIn, lessonsOf, type Timetable } from "./model";
+import { dayIn, lessonsOf, type Timetable, toTimetable } from "./model";
+import { timetableSchema } from "./schema";
 import { escapeHtml as esc, wordsOf } from "./words";
 
 /** For `style.css`; its colors follow what is around, as those of the view do. */
@@ -51,3 +52,12 @@ export function timetableHtml(table: Timetable, locale: string): string {
 		},
 	)}</div>${loose.length ? `<div class="tt-loose"><span>${t("loose")}</span>${loose.map((course) => `<span class="tt-chip">${esc(course.name)}<small>${esc(words.weeks(table, { weeks: course.weeks }))}</small></span>`).join("")}</div>` : ""}</section>`;
 }
+
+/** The block, shown on a page as this and not as rows. */
+export const shownSchema = {
+	...timetableSchema,
+	toView: (
+		{ props }: { props: Record<string, unknown> },
+		{ locale }: { locale: string },
+	) => timetableHtml(toTimetable(props), locale),
+};

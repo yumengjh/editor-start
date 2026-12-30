@@ -11,6 +11,7 @@ import {
 	readExtended,
 	type SerializeContext,
 } from "../model/schema";
+import { isLimit } from "../model/tidy";
 import type { Block } from "../model/types";
 import { readFencedBlock } from "./fencedBlock";
 import { escapeLineStarts, parseInline, serializeInline } from "./inline";
@@ -661,7 +662,33 @@ const addIndent = (css: string, own?: string) => {
 export const listKind = (type: string) =>
 	type === "numbered" ? "ol" : type === "todo" ? "task" : "ul";
 
-export function serializeHtml(blocks: Block[]): string {
+/** For a page that shows the document, not for the clipboard or a file: see `toView`. */
+export interface AsView {
+	/** Default "en". */
+	locale?: string;
+}
+
+/** One block. On a page, one that is damaged leaves only its place empty. */
+function htmlOf(
+	schema: BlockSchema,
+	block: Block,
+	view: AsView | undefined,
+): string {
+	if (!view) return schema.toHtml(block, serializeContext);
+	const { locale = "en" } = view;
+	try {
+		return schema.toView
+			? schema.toView(block, { ...serializeContext, locale })
+			: schema.toHtml(block, serializeContext);
+	} catch (error) {
+		if (isLimit(error)) throw error;
+		// Whoever reads the page gets the rest of it.
+		globalThis.console?.error("[folio] a block cannot be shown", error);
+		return schema.list ? "" : "<div></div>";
+	}
+}
+
+export function serializeHtml(blocks: Block[], view?: AsView): string {
 	const out: string[] = [];
 	const stack: Array<{ tag: string; kind: string; indent: number }> = [];
 	const closeLists = (toIndent: number, keep?: string) => {
@@ -695,13 +722,13 @@ export function serializeHtml(blocks: Block[]): string {
 			}
 			const css = blockStyleCss(block);
 			out.push(
-				`<li${css ? ` style="${css}"` : ""}>${schema.toHtml(block, serializeContext)}`,
+				`<li${css ? ` style="${css}"` : ""}>${htmlOf(schema, block, view)}`,
 			);
 			return;
 		}
 		closeLists(0);
 		if (!schema) return;
-		const html = schema.toHtml(block, serializeContext);
+		const html = htmlOf(schema, block, view);
 		const css = blockStyleCss(block);
 		// After the type's own: what was set on this one block counts.
 		out.push(

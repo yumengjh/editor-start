@@ -21,6 +21,7 @@ import { blocksOfMarkdown, hasCodeBlock, outlineOf } from "./content";
 import {
 	enhanceElement,
 	isChinese,
+	langOf,
 	loadedHighlighter,
 	loadHighlighter,
 	ROOT_CLASS,
@@ -162,6 +163,7 @@ class DocumentView implements RenderHandle {
 		this.applyRoot();
 		const rebuild =
 			before.scroller !== settings.scroller ||
+			before.locale !== settings.locale ||
 			(before.highlight !== false) !== (settings.highlight !== false) ||
 			(before.images !== false) !== (settings.images !== false) ||
 			JSON.stringify(before.links) !== JSON.stringify(settings.links) ||
@@ -251,6 +253,10 @@ class DocumentView implements RenderHandle {
 		if (root.className !== name) root.className = name;
 		if (root.dataset.theme !== theme) root.dataset.theme = theme;
 		if (root.dataset.scroller !== kind) root.dataset.scroller = kind;
+		const { locale, page = false } = this.settings;
+		if (locale) root.lang = locale;
+		else root.removeAttribute("lang");
+		root.toggleAttribute("data-page", page);
 		applyTypography(root, this.settings.typography);
 		applyEmojiFont(root, this.settings.emojiFont);
 		applyBodyFont(root, this.settings.font);
@@ -272,6 +278,10 @@ class DocumentView implements RenderHandle {
 		}
 		if (scroller instanceof HTMLElement) return elementPort(scroller);
 		return elementPort(this.root);
+	}
+
+	private get locale(): string {
+		return this.settings.locale ?? (langOf(this.root) || "en");
 	}
 
 	private get highlightOn(): boolean {
@@ -342,7 +352,9 @@ class DocumentView implements RenderHandle {
 			this.view = null;
 			this.article.className = "fo-preview";
 			if (this.adopting !== "full")
-				this.article.innerHTML = serializeHtml(blocks);
+				this.article.innerHTML = serializeHtml(blocks, {
+					locale: this.locale,
+				});
 			this.adopting = null;
 			this.enhance(this.article);
 			this.mode = "full";
@@ -374,6 +386,7 @@ class DocumentView implements RenderHandle {
 					enhance: this.enhance,
 					indexOfBlock: (blockId) => this.indexOf(blockId),
 					adopt,
+					locale: this.locale,
 				});
 				this.mode = "virtual";
 				this.settled();
@@ -384,7 +397,9 @@ class DocumentView implements RenderHandle {
 				console.error("[folio] the sectioned renderer failed to load", error);
 				this.adopting = null;
 				this.article.className = "fo-preview";
-				this.article.innerHTML = serializeHtml(this.drawn());
+				this.article.innerHTML = serializeHtml(this.drawn(), {
+					locale: this.locale,
+				});
 				this.enhance(this.article);
 				this.mode = "full";
 				this.settled();

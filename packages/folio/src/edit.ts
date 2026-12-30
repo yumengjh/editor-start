@@ -21,7 +21,6 @@ export {
 	FILE,
 	FILES,
 	forgiving,
-	isLimit,
 	partsOf,
 } from "./edit/blocks";
 export {
@@ -56,3 +55,4 @@ export {
 } from "./edit/words";
 export type { TaskRules } from "./model/schema";
 export { type StickerProps, stickerProps } from "./model/sticker";
+export { isLimit } from "./model/tidy";

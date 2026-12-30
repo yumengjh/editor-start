@@ -27,6 +27,12 @@ export interface BlockSchema<P extends BlockProps = BlockProps> {
 	toMarkdown(block: Block<P>, ctx: SerializeContext): string;
 	/** Serialize to HTML for export / clipboard. */
 	toHtml(block: Block<P>, ctx: SerializeContext): string;
+	/**
+	 * HTML for a page that shows the document as the editor does, with your
+	 * stylesheet but without your script: the preview and the renderer. Without
+	 * it, `toHtml`, which has to do where there is no stylesheet either.
+	 */
+	toView?(block: Block<P>, ctx: ViewContext): string;
 	/** Block-level Markdown parsers, tried in priority order (higher first). */
 	parsers?: MarkdownBlockParser[];
 	/** Plain-text projection used for counting and search. */
@@ -55,6 +61,11 @@ export interface SerializeContext {
 	inline(runs?: Run[]): string;
 	inlineHtml(runs?: Run[]): string;
 	escapeHtml(text: string): string;
+}
+
+export interface ViewContext extends SerializeContext {
+	/** What words and dates are to be written in: "zh", "en". */
+	locale: string;
 }
 
 export interface ParseContext {
@@ -100,6 +111,8 @@ export interface SchemaExtension<P extends BlockProps = BlockProps> {
 	fromMarkdown?(block: Block<P>): Block<P>;
 	/** `html`: what the type writes. For a list item what is inside the `<li>`. */
 	toHtml?(html: string, block: Block<P>, ctx: SerializeContext): string;
+	/** The same for `toView`. Without it `toHtml` is asked here as well. */
+	toView?(html: string, block: Block<P>, ctx: ViewContext): string;
 	/** `text`: what the type counts as its text, for searching and counting. */
 	plainText?(text: string, block: Block<P>): string;
 	/**
@@ -141,6 +154,14 @@ function extended(schema: BlockSchema): BlockSchema {
 			added.reduce(
 				(html, e) => e.toHtml?.(html, block, ctx) ?? html,
 				schema.toHtml(block, ctx),
+			),
+		toView: (block, ctx) =>
+			added.reduce(
+				(html, e) =>
+					(e.toView
+						? e.toView(html, block, ctx)
+						: e.toHtml?.(html, block, ctx)) ?? html,
+				schema.toView?.(block, ctx) ?? schema.toHtml(block, ctx),
 			),
 		plainText: (block) =>
 			added.reduce((all, e) => e.plainText?.(all, block) ?? all, text(block)),

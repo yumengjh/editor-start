@@ -20,6 +20,10 @@
       "types": "./dist/types/tasks.d.ts",
       "import": "./dist/tasks.js"
     },
+    "./reader": {
+      "types": "./dist/types/reader.d.ts",
+      "import": "./dist/reader.js"
+    },
     "./style.css": "./dist/style.css",
     "./package.json": "./package.json"
   },

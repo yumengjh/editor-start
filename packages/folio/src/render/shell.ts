@@ -32,6 +32,8 @@ const SERVER_HEIGHT = 3000;
 interface FragmentOptions extends EnhanceOptions {
 	/** Maximum leading sections. For a sectioned shell, replaces the height budget. */
 	maxSections?: number;
+	/** As the renderer's; without it "en". */
+	locale?: string;
 }
 
 export interface ShellOptions extends FragmentOptions {
@@ -43,6 +45,7 @@ export interface ShellOptions extends FragmentOptions {
 	typography?: Typography;
 	font?: string;
 	emojiFont?: string;
+	page?: boolean;
 }
 
 export interface RenderHtmlResult {
@@ -54,9 +57,9 @@ export interface RenderHtmlResult {
 
 function renderWhole(
 	blocks: readonly Block[],
-	options: EnhanceOptions,
+	options: FragmentOptions,
 ): RenderHtmlResult {
-	const html = enhanceHtml(serializeHtml(blocks as Block[]), options);
+	const html = enhanceHtml(serializeHtml(blocks as Block[], options), options);
 	return { html, sections: html ? 1 : 0, truncated: false };
 }
 
@@ -65,7 +68,7 @@ function renderSections(
 	options: FragmentOptions,
 	heights?: SectionHeights,
 ): RenderHtmlResult {
-	const { sections } = new HtmlSections().build(blocks);
+	const { sections } = new HtmlSections({ view: options }).build(blocks);
 	const max = options.maxSections;
 	const limit =
 		max === undefined

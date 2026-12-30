@@ -1,43 +1,8 @@
 /** Blocks of any document, however broken, in the shape the core relies on. */
-import { type Block, getSchema } from "../core";
+import type { Block } from "../core";
 import { MarkdownCache } from "../markdown";
 import { imageAlign, imageWidth } from "../model/media";
-
-/** Deeper than anyone nests a list; the core counts up to the number given. */
-const MAX_LEVEL = 100;
-
-/** A list item with a level and a start that the core can count with. */
-function tidy(block: Block): Block {
-	if (!getSchema(block.type)?.list) return block;
-	const { indent, start, ...rest } = block.props;
-	const props: Block["props"] = rest;
-	const level = typeof indent === "number" ? Math.trunc(indent) : 0;
-	props.indent = Math.min(MAX_LEVEL, Math.max(0, level));
-	if (start !== null && typeof start !== "object") props.start = start;
-	return { ...block, props };
-}
-
-/** A table that says nothing about its columns, which the core counts on. */
-function aligned(block: Block): Block {
-	const rows = block.props.rows as unknown[][] | undefined;
-	const { align } = block.props;
-	if (
-		block.type !== "table" ||
-		Array.isArray(align) ||
-		!Array.isArray(rows?.[0])
-	)
-		return block;
-	return {
-		...block,
-		props: { ...block.props, align: rows[0].map(() => null) },
-	};
-}
-
-/** Out of time, memory or stack: that is not about one block. */
-export const isLimit = (error: unknown): boolean =>
-	!(error instanceof Error) ||
-	error instanceof RangeError ||
-	error.name === "InternalError";
+import { isLimit, tidied } from "../model/tidy";
 
 /**
  * A block whose props are not what its type needs, as one of a type the
@@ -51,7 +16,7 @@ const foreign = (block: Block): Block => ({
 
 /** One broken block must not hide the others. */
 export function forgiving<T>(input: Block[], write: (blocks: Block[]) => T): T {
-	const blocks = input.map((block) => aligned(tidy(block)));
+	const blocks = input.map(tidied);
 	try {
 		return write(blocks);
 	} catch (error) {
@@ -118,7 +83,7 @@ export class Parts {
 		const ready = blocks.map((block) => {
 			let made = this.ready.get(block);
 			if (!made) {
-				made = aligned(tidy(asPicture(block)));
+				made = tidied(asPicture(block));
 				this.ready.set(block, made);
 			}
 			return made;

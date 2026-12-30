@@ -67,136 +67,188 @@
 /* Of one lightness and strength, only the hue is another. Not oklch(): the
    WebView of older phones does not know it. */
 .tt-c0 {
-	--c: #cdecff;
-	--i: #064172;
-	--pc: #ecf5fe;
-	--pi: #586e85;
+	--day: #cdecff;
+	--day-ink: #064172;
+	--day-pale: #ecf5fe;
+	--day-pale-ink: #586e85;
+	--night: #234566;
+	--night-ink: #d5eeff;
+	--night-pale: #262f39;
+	--night-pale-ink: #9dadbe;
 }
 .tt-c1 {
-	--c: #ccf3d8;
-	--i: #004e27;
-	--pc: #ecf7ef;
-	--pi: #577460;
+	--day: #ccf3d8;
+	--day-ink: #004e27;
+	--day-pale: #ecf7ef;
+	--day-pale-ink: #577460;
+	--night: #1f4d32;
+	--night-ink: #d5f5de;
+	--night-pale: #253129;
+	--night-pale-ink: #9db1a3;
 }
 .tt-c2 {
-	--c: #ffdfc6;
-	--i: #662e00;
-	--pc: #fdf1ea;
-	--pi: #816553;
+	--day: #ffdfc6;
+	--day-ink: #662e00;
+	--day-pale: #fdf1ea;
+	--day-pale-ink: #816553;
+	--night: #5f371b;
+	--night-ink: #ffe4cf;
+	--night-pale: #372b23;
+	--night-pale-ink: #bba699;
 }
 .tt-c3 {
-	--c: #f0dfff;
-	--i: #4c2f69;
-	--pc: #f6f1fc;
-	--pi: #726581;
+	--day: #f0dfff;
+	--day-ink: #4c2f69;
+	--day-pale: #f6f1fc;
+	--day-pale-ink: #726581;
+	--night: #4b3860;
+	--night-ink: #f2e4ff;
+	--night-pale: #302b37;
+	--night-pale-ink: #afa6ba;
 }
 .tt-c4 {
-	--c: #ffd9df;
-	--i: #6a2433;
-	--pc: #feeff1;
-	--pi: #846166;
+	--day: #ffd9df;
+	--day-ink: #6a2433;
+	--day-pale: #feeff1;
+	--day-pale-ink: #846166;
+	--night: #62313a;
+	--night-ink: #ffdfe4;
+	--night-pale: #38292b;
+	--night-pale-ink: #bda3a6;
 }
 .tt-c5 {
-	--c: #bdf4f6;
-	--i: #004e54;
-	--pc: #e8f7f8;
-	--pi: #4c7476;
+	--day: #bdf4f6;
+	--day-ink: #004e54;
+	--day-pale: #e8f7f8;
+	--day-pale-ink: #4c7476;
+	--night: #004d51;
+	--night-ink: #c9f5f7;
+	--night-pale: #213132;
+	--night-pale-ink: #96b1b2;
 }
 .tt-c6 {
-	--c: #f3e8bf;
-	--i: #503e00;
-	--pc: #f7f4e8;
-	--pi: #746c4e;
+	--day: #f3e8bf;
+	--day-ink: #503e00;
+	--day-pale: #f7f4e8;
+	--day-pale-ink: #746c4e;
+	--night: #4e420d;
+	--night-ink: #f4ecca;
+	--night-pale: #312e21;
+	--night-pale-ink: #b0ab96;
 }
 .tt-c7 {
-	--c: #dde6ff;
-	--i: #313974;
-	--pc: #f0f3ff;
-	--pi: #646a86;
+	--day: #dde6ff;
+	--day-ink: #313974;
+	--day-pale: #f0f3ff;
+	--day-pale-ink: #646a86;
+	--night: #383f67;
+	--night-ink: #e2eaff;
+	--night-pale: #2a2d39;
+	--night-pale-ink: #a5aabe;
 }
 .tt-c8 {
-	--c: #dfefc7;
-	--i: #344800;
-	--pc: #f1f6ea;
-	--pi: #667154;
+	--day: #dfefc7;
+	--day-ink: #344800;
+	--day-pale: #f1f6ea;
+	--day-pale-ink: #667154;
+	--night: #3a491c;
+	--night-ink: #e4f1d1;
+	--night-pale: #2b3024;
+	--night-pale-ink: #a6ae9a;
 }
 .tt-c9 {
-	--c: #ffdaf4;
-	--i: #612750;
-	--pc: #fbeff7;
-	--pi: #7e6274;
+	--day: #ffdaf4;
+	--day-ink: #612750;
+	--day-pale: #fbeff7;
+	--day-pale-ink: #7e6274;
+	--night: #5b334e;
+	--night-ink: #ffe0f5;
+	--night-pale: #362a31;
+	--night-pale-ink: #b9a4b1;
 }
 .tt-c10 {
-	--c: #ffdbd2;
-	--i: #6b261d;
-	--pc: #fef0ed;
-	--pi: #84625c;
+	--day: #ffdbd2;
+	--day-ink: #6b261d;
+	--day-pale: #fef0ed;
+	--day-pale-ink: #84625c;
+	--night: #62332c;
+	--night-ink: #ffe1da;
+	--night-pale: #382a27;
+	--night-pale-ink: #bda4a0;
 }
-[data-dark] .tt-c0 {
-	--c: #234566;
-	--i: #d5eeff;
-	--pc: #262f39;
-	--pi: #9dadbe;
+.tt-c0,
+.tt-c1,
+.tt-c2,
+.tt-c3,
+.tt-c4,
+.tt-c5,
+.tt-c6,
+.tt-c7,
+.tt-c8,
+.tt-c9,
+.tt-c10 {
+	--c: var(--day);
+	--i: var(--day-ink);
+	--pc: var(--day-pale);
+	--pi: var(--day-pale-ink);
 }
-[data-dark] .tt-c1 {
-	--c: #1f4d32;
-	--i: #d5f5de;
-	--pc: #253129;
-	--pi: #9db1a3;
+/* `data-dark` is set by the view, which knows any page's colors. Where there is
+   no script, the theme around it says so. */
+[data-dark]
+	:is(
+		.tt-c0,
+		.tt-c1,
+		.tt-c2,
+		.tt-c3,
+		.tt-c4,
+		.tt-c5,
+		.tt-c6,
+		.tt-c7,
+		.tt-c8,
+		.tt-c9,
+		.tt-c10
+	),
+[data-theme="dark"]
+	[data-still]
+	:is(
+		.tt-c0,
+		.tt-c1,
+		.tt-c2,
+		.tt-c3,
+		.tt-c4,
+		.tt-c5,
+		.tt-c6,
+		.tt-c7,
+		.tt-c8,
+		.tt-c9,
+		.tt-c10
+	) {
+	--c: var(--night);
+	--i: var(--night-ink);
+	--pc: var(--night-pale);
+	--pi: var(--night-pale-ink);
 }
-[data-dark] .tt-c2 {
-	--c: #5f371b;
-	--i: #ffe4cf;
-	--pc: #372b23;
-	--pi: #bba699;
-}
-[data-dark] .tt-c3 {
-	--c: #4b3860;
-	--i: #f2e4ff;
-	--pc: #302b37;
-	--pi: #afa6ba;
-}
-[data-dark] .tt-c4 {
-	--c: #62313a;
-	--i: #ffdfe4;
-	--pc: #38292b;
-	--pi: #bda3a6;
-}
-[data-dark] .tt-c5 {
-	--c: #004d51;
-	--i: #c9f5f7;
-	--pc: #213132;
-	--pi: #96b1b2;
-}
-[data-dark] .tt-c6 {
-	--c: #4e420d;
-	--i: #f4ecca;
-	--pc: #312e21;
-	--pi: #b0ab96;
-}
-[data-dark] .tt-c7 {
-	--c: #383f67;
-	--i: #e2eaff;
-	--pc: #2a2d39;
-	--pi: #a5aabe;
-}
-[data-dark] .tt-c8 {
-	--c: #3a491c;
-	--i: #e4f1d1;
-	--pc: #2b3024;
-	--pi: #a6ae9a;
-}
-[data-dark] .tt-c9 {
-	--c: #5b334e;
-	--i: #ffe0f5;
-	--pc: #362a31;
-	--pi: #b9a4b1;
-}
-[data-dark] .tt-c10 {
-	--c: #62332c;
-	--i: #ffe1da;
-	--pc: #382a27;
-	--pi: #bda4a0;
+@media (prefers-color-scheme: dark) {
+	[data-theme="auto"]
+		[data-still]
+		:is(
+			.tt-c0,
+			.tt-c1,
+			.tt-c2,
+			.tt-c3,
+			.tt-c4,
+			.tt-c5,
+			.tt-c6,
+			.tt-c7,
+			.tt-c8,
+			.tt-c9,
+			.tt-c10
+		) {
+		--c: var(--night);
+		--i: var(--night-ink);
+		--pc: var(--night-pale);
+		--pi: var(--night-pale-ink);
+	}
 }
 .tt,
 .tt-layer {

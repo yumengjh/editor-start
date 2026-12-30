@@ -29,6 +29,7 @@ import "@yumg/yueboard/style.css";
 | `@yumg/yueboard/vue` | 上面全部，加 `<YueBoard />` |
 | `@yumg/yueboard/block` | 只有编辑器块 `boardBlock`，画板本身打开时才下载 |
 | `@yumg/yueboard/render` | 只有 `boardToSvg`、`readBoard`、`emptyBoard`，不含编辑代码 |
+| `@yumg/yueboard/reader` | `boardReader()`，让只读渲染器认得画板，不含编辑代码 |
 | `@yumg/yueboard/style.css` | 样式，需要自己引入 |
 
 ### 原生 JS
@@ -156,13 +157,13 @@ defineBlock(boardBlock({ label: "blocks.board" }));
 
 **导出的 HTML** 里是一个内联 SVG，不需要引入样式。
 
-**只读渲染器**（`@yumg/yueditor/render`、`render-react`、`render-vue`、`render-server`）不需要视图，只注册数据结构：
+**只读渲染器**（`@yumg/yueditor/render`、`render-react`、`render-vue`、`render-server`）不需要视图，只登记怎么读、怎么画，不带编辑代码，服务端也能用：
 
 ```ts
-import { registerSchema } from "@yumg/yueditor/core";
-import { boardBlock } from "@yumg/yueboard/block";
+import { installPlugin } from "@yumg/yueditor/core";
+import { boardReader } from "@yumg/yueboard/reader";
 
-registerSchema(boardBlock().schema);
+installPlugin(boardReader()); // 块类型改过名字的，写在参数里
 ```
 
 ## 全屏打开

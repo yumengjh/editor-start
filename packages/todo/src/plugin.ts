@@ -12,6 +12,7 @@ import { messages } from "./locale";
 import { readMarks, writeMarks } from "./markdown";
 import { datePanel, labelOf } from "./panel";
 import { taskRules } from "./rules";
+import { showFacts } from "./still";
 import {
 	dueGroup,
 	dueOf,
@@ -223,6 +224,7 @@ export function todoPlugin(options: TodoPluginOptions = {}) {
 				toMarkdown: writeMarks,
 				fromMarkdown: readMarks,
 				toHtml: writeMarks,
+				toView: showFacts,
 				tasks: taskRules,
 				className: (block: TodoBlock) =>
 					isImportant(block) ? "yt-important" : "",

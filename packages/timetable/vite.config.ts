@@ -27,7 +27,7 @@ export default defineConfig({
 			entry: {
 				index: src("index.ts"),
 				lessons: src("lessons.ts"),
-				still: src("still.ts"),
+				reader: src("reader.ts"),
 			},
 			formats: ["es"],
 		},

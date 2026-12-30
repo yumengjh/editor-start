@@ -3,7 +3,8 @@
 import { icons } from "./icons";
 import { messages, type Translate } from "./locale";
 import { type Timetable, toTimetable } from "./model";
-import { TYPE, timetableSchema } from "./schema";
+import { TYPE } from "./schema";
+import { shownSchema } from "./still";
 import { createTimetable, type TimetableOptions } from "./view";
 
 /** Whichever plugin of the editor is one. */
@@ -133,8 +134,8 @@ export function timetablePlugin(options: TimetablePluginOptions = {}) {
 		blocks: [
 			{
 				type: TYPE,
-				defaults: timetableSchema.defaults,
-				schema: timetableSchema,
+				defaults: shownSchema.defaults,
+				schema: shownSchema,
 				render: draw,
 				/** Its buttons and lessons answer at once, the rest selects. */
 				tap: "parts" as const,

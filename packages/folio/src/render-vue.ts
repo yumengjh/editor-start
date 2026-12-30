@@ -70,6 +70,8 @@ export const FolioView = defineComponent({
 		},
 		font: String,
 		emojiFont: String,
+		locale: String,
+		page: { type: Boolean, default: undefined },
 		paragraphIndent: String as PropType<ParagraphIndent>,
 		// `null`: any value (an element is not a plain Object to Vue).
 		scroller: {
@@ -94,6 +96,8 @@ export const FolioView = defineComponent({
 			typography: props.typography,
 			font: props.font,
 			emojiFont: props.emojiFont,
+			locale: props.locale,
+			page: props.page,
 			paragraphIndent: props.paragraphIndent,
 			scroller: props.scroller,
 			...(props.markdown !== undefined

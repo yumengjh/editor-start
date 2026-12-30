@@ -29,3 +29,13 @@ export function factsHtml(block: TodoBlock, locale: string): string {
 		? `<span class="yt-facts" data-still="">${parts.join("")}</span>`
 		: "";
 }
+
+/** For `toView`: once, however many have added it. */
+export function showFacts(
+	html: string,
+	block: TodoBlock,
+	{ locale }: { locale: string },
+): string {
+	const facts = factsHtml(block, locale);
+	return html.endsWith(facts) ? html : html + facts;
+}

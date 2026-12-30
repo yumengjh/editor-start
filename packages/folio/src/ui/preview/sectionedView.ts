@@ -62,6 +62,8 @@ export interface SectionedViewOptions {
 	 * replaced.
 	 */
 	adopt?: boolean;
+	/** Of what the blocks write themselves: "zh", "en" (default). */
+	locale?: string;
 }
 
 interface Mounted {
@@ -103,7 +105,7 @@ interface Mounted {
  * - `enhance` runs only on mounted sections.
  */
 export class SectionedView {
-	private readonly cache = new HtmlSections();
+	private readonly cache: HtmlSections;
 	private readonly heights: SectionHeights;
 	private readonly window: PreviewWindow;
 	private readonly article: HTMLElement;
@@ -130,6 +132,7 @@ export class SectionedView {
 		if (!view) throw new Error("SectionedView needs a document with a window");
 		this.article = article;
 		this.enhance = options.enhance;
+		this.cache = new HtmlSections({ view: { locale: options.locale } });
 		this.blocks = options.blocks;
 		if (options.adopt) {
 			this.adoptable = new Map();

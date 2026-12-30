@@ -23,6 +23,17 @@ export type RenderContent =
 export interface RenderSettings {
 	/** Default "auto": follows the OS. */
 	theme?: RenderTheme;
+	/**
+	 * What blocks write their own words and dates in, "zh" or "en", as the
+	 * editor's `locale`; also the `lang` of the root. Default: the `lang` around
+	 * it, on a server "en".
+	 */
+	locale?: string;
+	/**
+	 * As wide as the editor's page, with its room around the text: for a page
+	 * that is only the document. Default false: as wide as what it is in.
+	 */
+	page?: boolean;
 	/** Extra class names on the renderer's root element (`.folio-view`). */
 	className?: string;
 	/**

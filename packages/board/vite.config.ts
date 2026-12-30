@@ -45,6 +45,7 @@ export default defineConfig(({ mode }) =>
 							react: src("react.tsx"),
 							vue: src("vue.ts"),
 							render: src("render.ts"),
+							reader: src("reader.ts"),
 						},
 						formats: ["es"],
 					},

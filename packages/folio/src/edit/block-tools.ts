@@ -5,8 +5,8 @@
  */
 import { allSchemas, type Block, getSchema } from "../core";
 import type { TaskRules } from "../model/schema";
+import { isLimit } from "../model/tidy";
 import type { BlockTool } from "../model/tool";
-import { isLimit } from "./blocks";
 import { Wrong, wrong } from "./look";
 import { DOCUMENT_TOOLS, type DocumentTool, type ToolSchema } from "./tools";
 

@@ -34,6 +34,10 @@
       "types": "./dist/types/render.d.ts",
       "import": "./dist/render.js"
     },
+    "./reader": {
+      "types": "./dist/types/reader.d.ts",
+      "import": "./dist/reader.js"
+    },
     "./style.css": "./dist/style.css",
     "./iife": "./dist/yueboard.iife.js",
     "./package.json": "./package.json"

@@ -70,7 +70,10 @@ fn plugins_look_as_in_the_editor() {
     );
     assert!(body.contains("data-block=\"board\"") && body.contains("便签上的字"), "{body}");
     assert!(body.contains("fo-tk-") || body.contains("tk-keyword"), "{body}");
-    assert!(html.contains("[data-theme=auto] .tt-c0") || html.contains("[data-theme=\"auto\"] .tt-c0"));
+    // Dark without a script.
+    assert!(
+        html.contains("[data-theme=auto] [data-still]") || html.contains("[data-theme=\"auto\"] [data-still]")
+    );
 }
 
 #[test]

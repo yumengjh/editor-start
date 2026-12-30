@@ -1,4 +1,5 @@
 import { type ParagraphIndent, withParagraphIndent } from "../markdown";
+import { tidied } from "../model/tidy";
 import type { Block } from "../model/types";
 import { highlightCode } from "../ui/highlight";
 import { blocksOfMarkdown } from "./content";
@@ -29,7 +30,7 @@ export function renderToHtml(
 ): RenderHtmlResult {
 	const blocks = withParagraphIndent(
 		input.markdown === undefined
-			? (input.blocks as Block[])
+			? (input.blocks as Block[]).map(tidied)
 			: blocksOfMarkdown(input.markdown),
 		options.paragraphIndent,
 	);

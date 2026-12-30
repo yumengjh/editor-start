@@ -17,16 +17,11 @@ const editor = resolve(process.argv[2] ?? here("../../folio"));
 
 /** Only where there is the editor, or a script. */
 const EDITOR =
-	/\.(folio(?![\w-])|folio-layer|fo-(rich|table-block|blk|tb|ln|code-(tools|block|area))|tt-layer|yt-(dates|chip|quick|finished))/;
+	/\[data-dark\]|\.(folio(?![\w-])|folio-layer|fo-(rich|table-block|blk|tb|ln|code-(tools|block|area))|tt-layer|yt-(dates|chip|quick|finished))/;
 const PAGE = /\.(folio-view|fo-preview)/;
-/** `[data-dark]` is set by the plugin's script: here the page's theme says it, or the system. */
-const inTheme = (selector, theme) => {
-	const plain = selector.replace("[data-dark]", "").trim();
-	return `[data-theme="${theme}"] ${plain}`;
-};
 const forPage = {
 	postcssPlugin: "for-page",
-	Once(root, { AtRule }) {
+	Once(root) {
 		root.walkRules((rule) => {
 			if (rule.parent.type === "atrule" && /keyframes$/.test(rule.parent.name))
 				return;
@@ -35,17 +30,6 @@ const forPage = {
 			);
 			if (!kept.length) return rule.remove();
 			rule.selectors = kept;
-			if (!rule.selector.includes("[data-dark]")) return;
-			const auto = rule.clone({
-				selectors: kept.map((each) => inTheme(each, "auto")),
-			});
-			rule.selectors = kept.map((each) => inTheme(each, "dark"));
-			const media = new AtRule({
-				name: "media",
-				params: "(prefers-color-scheme: dark)",
-			});
-			media.append(auto);
-			rule.after(media);
 		});
 		root.walkAtRules((rule) => {
 			if (rule.nodes && !rule.nodes.some((node) => node.type !== "comment"))

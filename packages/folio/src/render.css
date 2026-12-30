@@ -358,6 +358,28 @@
 	background: var(--fo-sel);
 }
 
+/* `page`: as wide as the editor's page, with its room around the text. */
+.folio-view[data-page] > .fo-preview {
+	box-sizing: border-box;
+	max-width: 52.5rem;
+	margin: 0 auto;
+	padding: 3.5rem 3.25rem 6rem;
+	overflow-wrap: break-word;
+}
+@media (max-width: 720px) {
+	.folio-view[data-page] > .fo-preview {
+		padding: max(1.75rem, var(--fo-safe-top, 0px))
+			max(1.25rem, var(--fo-safe-right, 0px))
+			max(4rem, var(--fo-safe-bottom, 0px))
+			max(1.25rem, var(--fo-safe-left, 0px));
+	}
+}
+@media print {
+	.folio-view[data-page] > .fo-preview {
+		max-width: none;
+		padding: 0;
+	}
+}
 .folio-view[data-font]:not([data-font="sans"]) {
 	font-family: var(--fo-font-body, var(--fo-font-sans));
 }

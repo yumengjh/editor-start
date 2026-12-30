@@ -80,6 +80,8 @@ function serverMarkup(props: FolioViewProps): string {
 		typography: props.typography,
 		font: props.font,
 		emojiFont: props.emojiFont,
+		locale: props.locale,
+		page: props.page,
 	}).html;
 }
 

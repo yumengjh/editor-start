@@ -20,9 +20,9 @@
       "types": "./dist/types/lessons.d.ts",
       "import": "./dist/lessons.js"
     },
-    "./still": {
-      "types": "./dist/types/still.d.ts",
-      "import": "./dist/still.js"
+    "./reader": {
+      "types": "./dist/types/reader.d.ts",
+      "import": "./dist/reader.js"
     },
     "./style.css": "./dist/style.css",
     "./package.json": "./package.json"

@@ -114,7 +114,7 @@ Fri 3-4 | 体育 | 操场 | | | 带球拍
 - 哪几周写 `1-8,10`，单双周加 `odd`、`even`，不写是每周。
 - 内容里的 `|` 写成 `\|`。没有读懂的行留着，画在表的下面，写回去时还在。
 - 导出 HTML 是一张普通的表格，一行一次课，贴到哪里都看得懂。
-- 没有脚本的网页要画出来的那张表，用 `timetableHtml(table, "zh")`（从 `@yumg/yuetimetable/still` 导入）加上 `style.css`：整学期的课都在，每节写着哪几周，没有“今天”。[Rust 渲染的网页](../render-rs/README.md)就是用它。
+- 编辑器的预览和只读渲染器里是画出来的那张表：整学期的课都在，每节写着哪几周，没有“今天”，深浅色跟着页面。只显示、不编辑的页面用很小的入口 `@yumg/yuetimetable/reader`，服务端也能用：`installPlugin(timetableReader)`（`installPlugin` 从 `@yumg/yueditor/core` 导入），再引入 `style.css`。只要那张表，用同一个入口的 `timetableHtml(table, "zh")`。
 
 ## 数据函数
 

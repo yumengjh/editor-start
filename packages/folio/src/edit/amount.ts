@@ -1,6 +1,6 @@
 /** How much there is in a document, for statistics: nobody has to count by reading. */
 import { type Block, countWords, plainTextOf } from "../core";
-import { isLimit } from "./blocks";
+import { isLimit } from "../model/tidy";
 
 /** A block, as far as it is counted. */
 export interface Passage {

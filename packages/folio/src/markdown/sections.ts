@@ -21,7 +21,7 @@
 import { getSchema, indentOf, isListBlock } from "../model/schema";
 import { floats } from "../model/sticker";
 import type { Block } from "../model/types";
-import { listKind, serializeHtml } from "./index";
+import { type AsView, listKind, serializeHtml } from "./index";
 
 export interface SectionOptions {
 	/** A section has at least this many blocks where the document allows. Default 6. */
@@ -30,6 +30,8 @@ export interface SectionOptions {
 	max?: number;
 	/** One allowed cut point in about `spread` becomes a boundary. Default 12. */
 	spread?: number;
+	/** As a page shows them; without it, as they are exported. */
+	view?: AsView;
 }
 
 const DEFAULTS = { min: 6, max: 48, spread: 12 } as const;
@@ -119,7 +121,10 @@ export class HtmlSection {
 	html(): string {
 		if (this.text === null) {
 			this.owner.generations++;
-			this.text = serializeHtml(this.blocks as Block[]);
+			this.text = serializeHtml(
+				this.blocks as Block[],
+				this.owner.options.view,
+			);
 		}
 		return this.text;
 	}
@@ -154,7 +159,7 @@ export class HtmlSections {
 	generations = 0;
 	private cache = new WeakMap<Block, HtmlSection>();
 
-	constructor(private readonly options: SectionOptions = {}) {}
+	constructor(readonly options: SectionOptions = {}) {}
 
 	build(blocks: readonly Block[]): SectionLayout {
 		const starts = sectionStarts(blocks, this.options);
