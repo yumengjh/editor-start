@@ -278,6 +278,13 @@
 	:is(.fo-block-list, .fo-md-source, .fo-preview) {
 	padding-bottom: max(var(--fg-bottom), 40vh);
 }
+/* The end of the text can be scrolled to above a panel that floats over it. */
+.folio[data-skin="float-glass"][data-side="floating"]:not(
+		[data-layout="compact"]
+	) .fo-stage
+	.fo-block-list {
+	padding-bottom: max(var(--fg-bottom), 70vh);
+}
 @media (pointer: coarse) {
 	.folio[data-skin="float-glass"]:not([data-layout="compact"])
 		.fo-stage
@@ -2919,7 +2926,7 @@
 	border-radius: 11px;
 	background-clip: padding-box;
 }
-.folio[data-skin="float-glass"] .fo-versions-row.is-split {
+.folio[data-skin="float-glass"] .fo-versions-row:is(.is-split, [data-floats]) {
 	border: 0;
 }
 .folio[data-skin="float-glass"]
