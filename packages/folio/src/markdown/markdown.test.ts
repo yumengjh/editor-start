@@ -223,6 +223,19 @@ describe("block markdown", () => {
 			"<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>",
 		);
 	});
+
+	it("keeps to-dos and bullets in lists of their own", () => {
+		const tags = (source: string) =>
+			serializeHtml(parseMarkdown(source))
+				.replace(/<input[^>]*>|\n/g, "")
+				.replace(/ class="task-list"/g, "!");
+		expect(tags("- [ ] a\n- b\n- [x] c\n")).toBe(
+			"<ul!><li> a</li></ul><ul><li>b</li></ul><ul!><li> c</li></ul>",
+		);
+		expect(tags("- a\n  - [ ] b\n  - c\n- d\n")).toBe(
+			"<ul><li>a<ul!><li> b</li></ul><ul><li>c</li></ul></li><li>d</li></ul>",
+		);
+	});
 });
 
 describe("styles", () => {

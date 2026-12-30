@@ -1,0 +1,157 @@
+use std::time::Instant;
+
+use serde_json::{json, Value};
+use yueditor_render::{version, Document, Failure, Font, Look, Renderer, Skin, Theme};
+
+fn page(blocks: &Value) -> String {
+    page_as(blocks, |_| {})
+}
+
+fn page_as(blocks: &Value, change: impl FnOnce(&mut Document)) -> String {
+    let blocks = blocks.to_string();
+    let mut document = Document { blocks: &blocks, title: "周末 <去> 山里", ..Document::default() };
+    change(&mut document);
+    Renderer::new(&[]).unwrap().page(&document).unwrap()
+}
+
+/// What is inside of `<body>`.
+fn body(page: &str) -> &str {
+    &page[page.find("<article").unwrap()..page.find("</article>").unwrap()]
+}
+
+#[test]
+fn a_page_stands_by_itself() {
+    let html = page(&json!([
+        { "id": "a", "type": "heading", "props": { "level": 1 }, "content": [{ "text": "周末去山里" }] },
+        { "id": "b", "type": "paragraph", "props": {}, "content": [
+            { "text": "早上" }, { "text": "七点", "marks": { "bold": true } }, { "text": " & <出发>" },
+        ] },
+        { "id": "c", "type": "image", "props": { "src": "1", "alt": "山" } },
+        { "id": "d", "type": "attachment", "props": { "src": "2", "name": "清单.csv" } },
+    ]));
+    assert!(html.starts_with("<!DOCTYPE html>\n<html lang=\"zh\">"));
+    assert!(html.contains("<title>周末 &lt;去&gt; 山里</title>"));
+    assert!(html.contains("<body data-skin=\"float-glass\" data-theme=\"auto\""));
+    assert!(html.contains(">周末去山里</h1>"));
+    assert!(html.contains("<strong>七点</strong> &amp; &lt;出发&gt;"));
+    // Files beside the page.
+    assert!(html.contains("src=\"1\"") && html.contains("href=\"2\""), "{}", body(&html));
+    // Nothing runs, and nothing is fetched for the look of it.
+    let lower = html.to_lowercase();
+    for never in ["<script", "@import", "url(http", "<link", "javascript:"] {
+        assert!(!lower.contains(never), "{never}");
+    }
+    // Of the editor only what a page needs.
+    for never in [".fo-blk", ".fo-table-block", ".tt-layer", "[data-dark]"] {
+        assert!(!html.contains(never), "{never}");
+    }
+}
+
+#[test]
+fn plugins_look_as_in_the_editor() {
+    let html = page(&json!([
+        { "id": "a", "type": "todo", "props": { "checked": false, "due": "2027-03-01", "time": "09:30", "important": true },
+          "content": [{ "text": "交作业" }] },
+        { "id": "b", "type": "timetable", "props": {
+            "name": "课程表", "start": "2027-03-01", "weeks": 16,
+            "periods": [{ "from": "08:00", "to": "08:45" }, { "from": "08:55", "to": "09:40" }],
+            "courses": [{ "id": "c", "name": "高等数学", "times": [{ "day": 1, "from": 1, "to": 2, "weeks": "1-8", "place": "A101" }] }],
+        } },
+        { "id": "c", "type": "board", "props": { "data": { "elements": [
+            { "id": "e", "type": "sticky", "x": 0, "y": 0, "w": 160, "h": 160, "text": "便签上的字" },
+        ] } } },
+        { "id": "d", "type": "code", "props": { "language": "js", "code": "const a = 1;" } },
+    ]));
+    let body = body(&html);
+    assert!(body.contains("2027年3月1日 09:30") && body.contains("yt-star"), "{body}");
+    assert!(
+        body.contains("class=\"tt\" data-still") && body.contains("高等数学") && body.contains("A101"),
+        "{body}"
+    );
+    assert!(body.contains("data-block=\"board\"") && body.contains("便签上的字"), "{body}");
+    assert!(body.contains("fo-tk-") || body.contains("tk-keyword"), "{body}");
+    assert!(html.contains("[data-theme=auto] .tt-c0") || html.contains("[data-theme=\"auto\"] .tt-c0"));
+}
+
+#[test]
+fn looks_as_it_is_told() {
+    let look: Look = serde_json::from_value(json!({
+        "theme": "dark", "skin": "plain", "font": "kai", "textSize": 20, "spacing": false,
+    }))
+    .unwrap();
+    assert_eq!((look.theme, look.skin, look.font), (Theme::Dark, Skin::Plain, Font::Kai));
+    let blocks = json!([{ "id": "a", "type": "paragraph", "props": {}, "content": [{ "text": "Hello 你好" }] }]);
+    let html = page_as(&blocks, |document| {
+        document.look = look;
+        document.language = "en";
+    });
+    assert!(html.contains("<html lang=\"en\">") && html.contains("<body data-theme=\"dark\""));
+    assert!(html.contains("--page-text:20px"));
+    assert!(html.contains("data-font=\"kai\"") && html.contains("data-autospace=\"off\""));
+    assert!(serde_json::from_value::<Look>(json!({ "font": "url(x)" })).is_err());
+    // Whatever is there of numbers.
+    let html = page_as(&blocks, |document| document.look.text_size = f32::INFINITY);
+    assert!(html.contains("--page-text:17px"));
+}
+
+#[test]
+fn what_a_document_holds_does_nothing() {
+    let html = page(&json!([
+        { "id": "\"><script>alert(1)</script>", "type": "paragraph", "props": { "align": "x;position:fixed" },
+          "content": [{ "text": "<script>alert(1)</script>" }, { "text": "x", "marks": { "link": "javascript:alert(1)" } }] },
+        { "id": "b", "type": "image", "props": { "src": "javascript:alert(1)", "alt": "\"onerror=\"alert(1)" } },
+        { "id": "c", "type": "<img src=x onerror=alert(1)>", "props": {} },
+        { "id": "d", "type": "timetable", "props": { "name": "<img src=x>", "courses": [{ "id": "x", "name": "<b>", "times": [] }] } },
+        { "id": "e", "type": "code", "props": { "language": "</code><script>", "code": "</code><script>" } },
+        // Damaged: the others are there all the same.
+        { "id": "f", "type": "code", "props": {} },
+    ]));
+    let body = body(&html);
+    assert!(!body.contains("<script") && !body.contains("<img src=x"), "{body}");
+    assert!(body.contains("&lt;script&gt;alert(1)&lt;/script&gt;"), "{body}");
+    assert!(!body.contains("href=\"javascript") && !body.contains("src=\"javascript"), "{body}");
+}
+
+#[test]
+fn takes_scripts_of_an_application() {
+    let own = "yueditorPage.installPlugin({ name: 'poll', blocks: [{ type: 'poll', schema: {
+        type: 'poll', content: false, defaults: () => ({}), toMarkdown: () => '', toHtml: ({ props }) => `<p>${Number(props.votes)} 票</p>`,
+    } }] });";
+    let renderer = Renderer::new(&[own]).unwrap();
+    let blocks = json!([{ "id": "a", "type": "poll", "props": { "votes": 3 } }]).to_string();
+    let html = renderer.page(&Document { blocks: &blocks, ..Document::default() }).unwrap();
+    assert!(html.contains("<p>3 票</p>"));
+}
+
+#[test]
+fn what_cannot_be_read_ends_there() {
+    let renderer = Renderer::new(&[]).unwrap();
+    let make = |blocks: &str| renderer.page(&Document { blocks, ..Document::default() });
+    assert_eq!(make("[] , \"look\": 1"), Err(Failure::Failed));
+    assert_eq!(make("{"), Err(Failure::Failed));
+    assert!(make("[]").is_ok());
+}
+
+/// As long as a book: it has to come out, and soon enough to wait for.
+#[test]
+fn a_long_document() {
+    let text = "这一段是用来试长度的，里面有 Latin words 和数字 123，也有**不是**标记的星号。".repeat(3);
+    let blocks: Vec<Value> = (0..10_000)
+        .map(|i| match i % 10 {
+            0 => json!({ "id": format!("b{i}"), "type": "heading", "props": { "level": 2 }, "content": [{ "text": format!("第 {i} 节") }] }),
+            9 => json!({ "id": format!("b{i}"), "type": "code", "props": { "language": "ts", "code": "const a: number = 1;\n".repeat(10) } }),
+            _ => json!({ "id": format!("b{i}"), "type": "paragraph", "props": {}, "content": [{ "text": text }] }),
+        })
+        .collect();
+    let blocks = Value::from(blocks).to_string();
+    let renderer = Renderer::new(&[]).unwrap();
+    let begun = Instant::now();
+    let html = renderer.page(&Document { blocks: &blocks, ..Document::default() }).unwrap();
+    println!("{} KB of blocks, {} KB of page in {:?}", blocks.len() >> 10, html.len() >> 10, begun.elapsed());
+    assert!(html.contains("第 9990 节"));
+}
+
+#[test]
+fn has_a_version() {
+    assert_eq!(version().len(), 16);
+}

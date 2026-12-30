@@ -24,6 +24,7 @@
     "./tokens.css": "./dist/tokens.css",
     "./ui.css": "./dist/ui.css",
     "./editor.css": "./dist/editor.css",
+    "./reader.css": "./dist/reader.css",
     "./package.json": "./package.json"
   },
   "sideEffects": [

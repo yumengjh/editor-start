@@ -13,18 +13,14 @@
  * It only relies on the shape `defineBlock` expects, so neither package
  * depends on the other.
  */
-import { type BoardData, isTextual, readBoard } from "./core/model";
-import { boardToSvg, escapeXml } from "./core/svg";
+import { escapeXml } from "./core/svg";
 import { messagesFor } from "./locale";
 import type { OpenBoardOptions } from "./open";
 import type { BoardTheme } from "./options";
+import { type BoardBlockProps, boardSchema, pictureOf } from "./schema";
 import { icons } from "./ui/icons";
 
-/**
- * What the block keeps in the document. Not an interface: those cannot be
- * passed as the editor's `Record<string, unknown>`.
- */
-export type BoardBlockProps = { data: BoardData | null };
+export type { BoardBlockProps };
 
 /** The parts of the editor's block context that are used here. */
 export interface BoardBlockContext {
@@ -55,26 +51,6 @@ export interface BoardBlockOptions
 
 const loadBoard = () => import("./open");
 
-const pictures = new WeakMap<object, string>();
-
-/** The drawing for a page; `currentColor` follows the page's theme. */
-function pictureOf(data: unknown): string {
-	if (typeof data !== "object" || data === null) return "";
-	let svg = pictures.get(data);
-	if (svg === undefined) {
-		const board = readBoard(data);
-		svg = board.elements.length
-			? boardToSvg(board, { ink: "currentColor", padding: 12 }).replace(
-					"<svg ",
-					// Inline, so that exported HTML needs no stylesheet.
-					'<svg style="display:block;max-width:100%;max-height:36rem;height:auto;margin:0 auto" ',
-				)
-			: "";
-		pictures.set(data, svg);
-	}
-	return svg;
-}
-
 export function boardBlock(options: BoardBlockOptions = {}) {
 	const { type = "board", label, ...boardOptions } = options;
 	const texts = () => messagesFor(options.locale, options.messages);
@@ -82,23 +58,7 @@ export function boardBlock(options: BoardBlockOptions = {}) {
 	return {
 		type,
 		defaults: (): BoardBlockProps => ({ data: null }),
-		schema: {
-			type,
-			content: false,
-			defaults: (): BoardBlockProps => ({ data: null }),
-			// On one line: a drawing is not for reading in the source.
-			toMarkdown: (block: { props: BoardBlockProps }) =>
-				`\`\`\`block:${type}\n${JSON.stringify({ props: block.props })}\n\`\`\``,
-			toHtml: (block: { props: BoardBlockProps }) =>
-				`<figure data-block="${escapeXml(type)}" style="margin:1em 0">${pictureOf(block.props.data)}</figure>`,
-			// Notes and labels count as text and can be searched for.
-			plainText: (block: { props: BoardBlockProps }) =>
-				readBoard(block.props.data)
-					.elements.filter(isTextual)
-					.map((el) => el.text)
-					.filter(Boolean)
-					.join("\n"),
-		},
+		schema: boardSchema(type),
 		render(el: HTMLElement, first: BoardBlockContext) {
 			let ctx = first;
 			let open = false;

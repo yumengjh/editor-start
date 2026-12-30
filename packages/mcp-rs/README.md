@@ -459,5 +459,6 @@ cargo fmt
 ```
 
 - `js/core.js` 是编辑器核心打成的一个文件，直接编进程序。`js/tools.json` 和 `js/context-tools.json` 是和助手共用的工具，从编辑器生成，不手改。编辑器改了 Markdown、对比、大纲的写法或这些工具，或者改了 `js/` 里别的文件，要先构建编辑器，再运行 `node js/build.mjs` 和 `node js/fixture.mjs`，结果一起提交。
+- 运行脚本的引擎、线程和上限在 [`yueditor-script`](../script-rs/README.md)，这里只写装哪几段、一次最多多久（64 MB、2 秒）。
 - `tests/fixtures/library.json` 是编辑器自己的同步在真的服务端上留下的，加密格式变了才要重做，见 `make.mjs`。
 - `Cargo.toml` 里让依赖在测试时也优化：QuickJS 不优化要慢很多，长文的测试会碰到 2 秒的限制，时过时不过。

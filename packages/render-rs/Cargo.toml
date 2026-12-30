@@ -1,0 +1,19 @@
+[package]
+name = "yueditor-render"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+description = "Documents of Yueditor as whole pages of HTML, made in a Rust program by the editor's own renderer. No Node, no browser, no scripts in the page."
+license = "MIT"
+include = ["src", "js/page.js", "js/page.css", "README.md"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+yueditor-script = { path = "../script-rs" }
+
+# Without this the interpreter is much slower in tests than it really
+# is, and runs into its own limit of time.
+[profile.dev.package."*"]
+opt-level = 3

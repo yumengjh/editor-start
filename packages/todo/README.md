@@ -138,4 +138,5 @@ createEditor(el, { plugins: [todo], messages: { todo: { important: "加星" } } 
 
 - 发出提醒。这要靠系统通知，由宿主来做，日期和钟点可以用 `collectTasks` 取到。
 - 重复的待办，做完自动排下一次。
+- 在没有脚本的网页上收起已完成的。日期和星标有，见 [Rust 渲染的网页](../render-rs/README.md)。
 - 只在完整编辑器里可用，模块化入口（`@yumg/yueditor/modular`）没有插件。

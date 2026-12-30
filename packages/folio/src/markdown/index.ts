@@ -657,14 +657,18 @@ const addIndent = (css: string, own?: string) => {
 		: css;
 };
 
+/** To-dos and bullets are lists of their own: only the ones have a mark to draw. */
+export const listKind = (type: string) =>
+	type === "numbered" ? "ol" : type === "todo" ? "task" : "ul";
+
 export function serializeHtml(blocks: Block[]): string {
 	const out: string[] = [];
-	const stack: Array<{ tag: string; indent: number }> = [];
+	const stack: Array<{ tag: string; kind: string; indent: number }> = [];
 	const closeLists = (toIndent: number, keep?: string) => {
 		while (stack.length) {
 			const top = stack[stack.length - 1];
 			if (top.indent < toIndent) break;
-			if (top.indent === toIndent && top.tag === keep) break;
+			if (top.indent === toIndent && top.kind === keep) break;
 			out.push(`</li></${top.tag}>`);
 			stack.pop();
 		}
@@ -674,8 +678,9 @@ export function serializeHtml(blocks: Block[]): string {
 		const schema = getSchema(block.type);
 		if (schema?.list) {
 			const indent = indentOf(block);
-			const tag = block.type === "numbered" ? "ol" : "ul";
-			closeLists(indent, tag);
+			const kind = listKind(block.type);
+			const tag = kind === "ol" ? "ol" : "ul";
+			closeLists(indent, kind);
 			const top = stack[stack.length - 1];
 			if (top && top.indent === indent) {
 				out.push("</li>");
@@ -684,9 +689,9 @@ export function serializeHtml(blocks: Block[]): string {
 					tag === "ol" && ordinals[index] !== 1
 						? ` start="${ordinals[index]}"`
 						: "";
-				const cls = block.type === "todo" ? ' class="task-list"' : "";
+				const cls = kind === "task" ? ' class="task-list"' : "";
 				out.push(`<${tag}${start}${cls}>`);
-				stack.push({ tag, indent });
+				stack.push({ tag, kind, indent });
 			}
 			const css = blockStyleCss(block);
 			out.push(

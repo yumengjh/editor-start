@@ -11,13 +11,20 @@ function emitStyles(): Plugin {
 	return {
 		name: "float-glass-emit-styles",
 		generateBundle() {
-			const parts = ["tokens.css", "ui.css", "editor.css"].map((fileName) => ({
-				fileName,
-				source: readFileSync(src(fileName), "utf8"),
-			}));
-			const all = parts.map((part) => part.source).join("\n");
-			for (const part of [...parts, { fileName: "style.css", source: all }])
-				this.emitFile({ type: "asset", ...part });
+			const read = (name: string) => readFileSync(src(name), "utf8");
+			const reader = read("reader.css");
+			const parts = {
+				"tokens.css": read("tokens.css"),
+				"ui.css": read("ui.css"),
+				"editor.css": `${reader}\n${read("editor.css")}`,
+			};
+			const files = {
+				...parts,
+				"reader.css": reader,
+				"style.css": Object.values(parts).join("\n"),
+			};
+			for (const [fileName, source] of Object.entries(files))
+				this.emitFile({ type: "asset", fileName, source });
 		},
 	};
 }

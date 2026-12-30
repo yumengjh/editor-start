@@ -220,6 +220,8 @@ createEditor("#editor", { plugins: [todo, agent], skin: floatGlass });
 - **`packages/server/`**：文档服务核心 `@yumg/yueditor-server`，给编辑器提供增量同步、冲突检测、服务端版本与恢复。它不是一个后端应用，而是一组嵌进宿主后端的函数：Web 标准的 `Request → Response` 处理器，可挂到 Hono、Express 等框架上，存储可用内存、SQLite（`node:sqlite`）或 PostgreSQL，鉴权由宿主决定。接入方式见 [packages/server/README.md](packages/server/README.md)。
 - **`packages/server-rs/`**：同一个文档服务核心的 Rust 实现 `yueditor-server`（尚未发布到 crates.io），协议和 SQLite 的表与上面相同，给 Rust 后端和内存小的服务器用。路由接在 axum 上，也可以不用 axum；还能存大文件（服务器的目录或 S3），端到端加密的同步要用它；还没有服务端版本和 PostgreSQL。见 [packages/server-rs/README.md](packages/server-rs/README.md)。
 - **`packages/mcp-rs/`**：让 AI agent 通过 MCP 读文档的 Rust 包 `yueditor-mcp`（尚未发布到 crates.io），和上面的服务核心一起嵌进后端，每把密钥有自己的权限，文档加密时也能用。能读、能提出改动等人接受，也能用你的说明、记忆和技能。见 [packages/mcp-rs/README.md](packages/mcp-rs/README.md) 和[设计](docs/design/2026-12-25-mcp.md)。
+- **`packages/render-rs/`**：在 Rust 后端里把文档变成一整页 HTML 的包 `yueditor-render`（尚未发布到 crates.io），给公开的页面用，不需要 Node 或浏览器。跑的是编辑器自己的渲染代码和样式，所以和编辑器里一个样子，有深色，页面里没有脚本。见 [packages/render-rs/README.md](packages/render-rs/README.md)。
+- **`packages/script-rs/`**：上面两个 Rust 包共用的底层 `yueditor-script`：用 QuickJS 运行编辑器的脚本，有内存和时间的上限。见 [packages/script-rs/README.md](packages/script-rs/README.md)。
 - **`src/`**：基于 TanStack Start 模板的演示站。它像普通项目一样通过 `@folio/editor/react` 引入编辑器（`src/components/EditorPage.tsx`；`@folio/editor` 是指向 `packages/folio/src` 的别名），并负责路由、SEO、页面主题和语言切换。中文站点在 `/`，英文站点在 `/en`；文档自动保存在浏览器的 IndexedDB。`/board` 是单独使用的画板（`src/routes/board.tsx`），编辑器的 `/` 菜单里也有画板。整站有两种外观：浮岛和编辑器自带的，首页在右上角“⋯”里的“外观”切换，别的页面是调色板按钮，选择记在浏览器里（`src/lib/skin.ts`，第一次打开用哪种是里面的 `FIRST_SKIN`）；网址加 `?skin=float-glass` 或 `?skin=default` 可以临时指定。
 
 编辑器不使用组件库，图标全部为内联 SVG，样式完全隔离（类名带 `fo-` 前缀）。
@@ -421,6 +423,7 @@ pnpm dev                 # http://localhost:3000
 | `cd packages/agent && pnpm build` | 构建标记和对话的插件（ESM、样式和类型声明） |
 | `cd packages/float-glass && pnpm build` | 构建主题包（ESM、样式和类型声明） |
 | `cd packages/server-rs && cargo test` | Rust 服务核心的单元测试；先 `cargo build --release --example serve`，`pnpm test` 就会连同与 TypeScript 核心的对照测试一起跑，否则跳过 |
+| `cd packages/render-rs && node js/build.mjs && cargo test` | 重新打包 Rust 渲染用的脚本和样式，再测。改了渲染、浮岛的只读样式，或者课程表、待办、画板的样子以后都要做，先构建编辑器；结果一起提交 |
 | `pnpm typecheck` | TypeScript 检查 |
 | `pnpm check` | Biome 检查（格式化可用 `pnpm biome check --write`） |
 | `pnpm test:e2e` | Playwright（需先 `pnpm exec playwright install chromium`），含 ESM 分包、CDN 单文件和慢网下载失败检查。默认测编辑器自带的外观，`E2E_SKIN=float-glass` 用浮岛再测一遍，`E2E_BROWSER=webkit` 用 Safari 的内核测（先 `pnpm exec playwright install webkit`） |

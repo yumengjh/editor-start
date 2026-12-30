@@ -13,17 +13,13 @@
 //! The scripts have no network, no files and no timers. What a document holds
 //! is only ever data to them.
 
-use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
-use std::rc::Rc;
-use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use rquickjs::{Context, Ctx, Exception, Function, Object, Runtime, TypedArray, Value};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Map};
+use yueditor_script::{Failure, Scripts, Setup};
 use yueditor_server::{Error, ErrorCode, Result};
 
 use crate::picture::Cut;
@@ -42,9 +38,6 @@ pub const TIMETABLE: &str = include_str!("../js/timetable.js");
 
 const MAX_MEMORY: usize = 64 << 20;
 const MAX_TIME: Duration = Duration::from_secs(2);
-/// Of a thread, and how much of it the scripts may use.
-const STACK: usize = 4 << 20;
-const MAX_STACK: usize = 1 << 20;
 /// As deep as `serde_json` reads.
 const MAX_DEPTH: usize = 128;
 const THREADS: usize = 2;
@@ -168,13 +161,7 @@ pub enum Applied {
 ///
 /// Every call blocks: not for the threads of an async runtime.
 pub struct Script {
-    jobs: Sender<Job>,
-}
-
-struct Job {
-    function: &'static str,
-    input: String,
-    answer: Sender<Result<String>>,
+    scripts: Scripts,
 }
 
 impl Script {
@@ -185,18 +172,16 @@ impl Script {
 
     /// Each needs about 5 MB once it had something to do, and at most 64.
     pub fn with_threads(threads: usize, extra: Option<&str>) -> Result<Self> {
-        let (jobs, waiting) = channel();
-        let waiting = Arc::new(Mutex::new(waiting));
-        let extra: Option<Arc<str>> = extra.map(Arc::from);
-        for _ in 0..threads.max(1) {
-            let (waiting, extra) = (waiting.clone(), extra.clone());
-            std::thread::Builder::new()
-                .name("yueditor-script".into())
-                .stack_size(STACK)
-                .spawn(move || work(&waiting, extra.as_deref()))
-                .map_err(Error::internal)?;
-        }
-        let script = Self { jobs };
+        let scripts = Scripts::new(Setup {
+            name: "yueditor-script",
+            scripts: std::iter::once(CORE).chain(extra).map(Into::into).collect(),
+            global: "yueditor",
+            threads,
+            memory: MAX_MEMORY,
+            time: MAX_TIME,
+            rest: None,
+        });
+        let script = Self { scripts: scripts.map_err(failed)? };
         // Plugins that do not load are found out now, not by the first agent.
         script.markdown(&[])?;
         Ok(script)
@@ -442,11 +427,18 @@ impl Script {
     }
 
     fn call<T: DeserializeOwned>(&self, function: &'static str, input: Json) -> Result<T> {
-        let (answer, answered) = channel();
-        let gone = || Error::internal("the thread of the scripts is gone");
-        self.jobs.send(Job { function, input: input.to_string(), answer }).map_err(|_| gone())?;
-        let output = answered.recv().map_err(|_| gone())??;
+        let output = self.scripts.call(function, input.to_string()).map_err(failed)?;
         serde_json::from_str(&output).map_err(|_| unexpected())
+    }
+}
+
+fn failed(failure: Failure) -> Error {
+    match failure {
+        Failure::TooLarge => Error::new(ErrorCode::TooLarge, failure.to_string()),
+        Failure::Load(0) => Error::internal("the core of the editor does not load"),
+        Failure::Load(_) => Error::internal("the plugins do not load"),
+        Failure::Failed => Error::internal("the core of the editor failed"),
+        Failure::Threads => Error::internal(failure.to_string()),
     }
 }
 
@@ -600,106 +592,4 @@ fn copy_fields<'a>(fields: &'a Map<String, Json>, depth: usize, swap: Swap<'a, '
         Ok((name.clone(), copied?))
     };
     fields.iter().map(field).collect()
-}
-
-fn work(waiting: &Mutex<Receiver<Job>>, extra: Option<&str>) {
-    let mut engine = None;
-    loop {
-        let job = waiting.lock().unwrap_or_else(PoisonError::into_inner).recv();
-        let Ok(Job { function, input, answer }) = job else { return };
-        let result = match engine.take().map_or_else(|| Engine::new(extra), Ok) {
-            Ok(ready) => {
-                let result = ready.call(function, input);
-                // One that failed may be out of memory, or stopped halfway.
-                if result.is_ok() {
-                    engine = Some(ready);
-                }
-                result
-            }
-            Err(error) => Err(error),
-        };
-        // Whoever asked may be gone.
-        let _ = answer.send(result);
-    }
-}
-
-struct Engine {
-    context: Context,
-    /// When what runs has to be done.
-    end: Rc<Cell<Instant>>,
-}
-
-impl Engine {
-    fn new(extra: Option<&str>) -> Result<Self> {
-        let runtime = Runtime::new().map_err(Error::internal)?;
-        runtime.set_memory_limit(MAX_MEMORY);
-        runtime.set_max_stack_size(MAX_STACK);
-        let end = Rc::new(Cell::new(Instant::now() + MAX_TIME));
-        let until = end.clone();
-        runtime.set_interrupt_handler(Some(Box::new(move || Instant::now() >= until.get())));
-        let context = Context::full(&runtime).map_err(Error::internal)?;
-        let engine = Self { context, end };
-        engine.run("the core of the editor does not load", |ctx| {
-            ctx.globals().set("native", native(ctx)?)?;
-            ctx.eval::<(), _>(CORE)
-        })?;
-        if let Some(extra) = extra {
-            engine.run("the plugins do not load", |ctx| ctx.eval::<(), _>(extra))?;
-        }
-        Ok(engine)
-    }
-
-    fn call(&self, function: &str, input: String) -> Result<String> {
-        self.run("the core of the editor failed", |ctx| {
-            let core: Object = ctx.globals().get("yueditor")?;
-            // Read from its bytes: as a string in there it would count twice.
-            let input = ctx.json_parse(input)?;
-            let output: Value = core.get::<_, Function>(function)?.call((input,))?;
-            ctx.json_stringify(output)?.map_or_else(|| Ok(String::new()), |json| json.to_string())
-        })
-    }
-
-    /// What went wrong is said without the words of the script: they may
-    /// quote the document.
-    fn run<T>(&self, failed: &str, body: impl FnOnce(&Ctx) -> rquickjs::Result<T>) -> Result<T> {
-        self.end.set(Instant::now() + MAX_TIME);
-        self.context.with(|ctx| {
-            body(&ctx).map_err(|error| {
-                let late = Instant::now() >= self.end.get();
-                if late || is_limit(&ctx, &error) {
-                    Error::new(ErrorCode::TooLarge, "the document is too large to be read")
-                } else {
-                    Error::internal(failed)
-                }
-            })
-        })
-    }
-}
-
-/// Out of memory, or of stack.
-fn is_limit(ctx: &Ctx, error: &rquickjs::Error) -> bool {
-    if !error.is_exception() {
-        return matches!(error, rquickjs::Error::Allocation);
-    }
-    let thrown = ctx.catch();
-    // Without the memory for an error it throws null.
-    let message = thrown.as_exception().and_then(Exception::message);
-    thrown.is_null() || matches!(message.as_deref(), Some("out of memory" | "Maximum call stack size exceeded"))
-}
-
-/// What `js/globals.js` makes the missing globals of.
-fn native<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
-    fn random(ctx: Ctx<'_>, length: usize) -> rquickjs::Result<TypedArray<'_, u8>> {
-        // As much as a browser gives at once.
-        let mut bytes = vec![0; length.min(65536)];
-        getrandom::fill(&mut bytes).map_err(|_| Exception::throw_message(&ctx, "no randomness"))?;
-        TypedArray::new(ctx, bytes)
-    }
-    fn encode(ctx: Ctx<'_>, text: String) -> rquickjs::Result<TypedArray<'_, u8>> {
-        TypedArray::new(ctx, text)
-    }
-    let native = Object::new(ctx.clone())?;
-    native.set("random", Function::new(ctx.clone(), random)?)?;
-    native.set("encode", Function::new(ctx.clone(), encode)?)?;
-    Ok(native)
 }

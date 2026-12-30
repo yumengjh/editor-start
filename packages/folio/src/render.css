@@ -472,6 +472,24 @@
 .fo-preview :is(ul, ol) + .sticker-free + :is(ul, ol) {
 	margin-top: -0.25em;
 }
+/* To-dos and bullets after each other look like one list. */
+.fo-preview .task-list + ul,
+.fo-preview ul + .task-list {
+	margin-top: -0.25em;
+}
+.fo-preview li::marker {
+	color: var(--fo-text-2);
+}
+/* Done. The line would go through what is in it, too: that keeps its own. */
+.fo-preview .task-list > li:has(> input:checked) {
+	color: var(--fo-text-3);
+}
+.fo-preview .task-list > li:has(> input:checked):not(:has(> :is(ul, ol))) {
+	text-decoration: line-through;
+}
+.fo-preview .task-list > li > :is(ul, ol) {
+	color: var(--fo-text);
+}
 .fo-preview .task-list {
 	list-style: none;
 	padding-left: 0.4em;
@@ -711,32 +729,64 @@
 .fo-preview .sticker:not(.sticker-free) {
 	margin: 0.5em 0;
 }
-.fo-preview .attachment a {
-	display: inline-flex;
-	align-items: center;
-	max-width: 100%;
-	padding: 0.5rem 0.85rem;
+/* A card as in the editor, all of it the link. */
+.fo-preview .attachment {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	min-height: 3.4rem;
+	padding: 0.5rem 0.9rem 0.5rem 3.6rem;
 	border: 1px solid var(--fo-border);
 	border-radius: 10px;
 	background: var(--fo-bg-1);
+	line-height: 1.4;
+}
+.fo-preview .attachment a {
+	overflow: hidden;
 	color: var(--fo-text);
+	font-size: 0.875rem;
 	text-decoration: none;
-	overflow-wrap: anywhere;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 .fo-preview .attachment a::before {
 	content: "📎";
-	margin-right: 0.5em;
+	position: absolute;
+	top: calc(50% - 1.15rem);
+	left: 0.6rem;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 2.4rem;
+	height: 2.3rem;
+	border-radius: 7px;
+	background: color-mix(in srgb, var(--fo-primary) 11%, transparent);
+	color: var(--fo-primary);
+	font-size: 0.6875rem;
+	font-weight: 600;
+	text-transform: uppercase;
 }
-.fo-preview .attachment a:hover {
-	border-color: var(--fo-primary);
+.fo-preview .attachment a[data-ext]::before {
+	content: attr(data-ext);
+}
+.fo-preview .attachment a::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
 }
 .fo-preview .attachment span {
 	color: var(--fo-text-3);
-	font-size: 0.8125rem;
+	font-size: 0.75rem;
 }
 .fo-preview img {
 	max-width: 100%;
 	border-radius: 8px;
+}
+/* In the middle, where the image is narrower than the text. */
+.fo-preview figure > img {
+	margin-inline: auto;
 }
 .fo-preview .sticker img {
 	border-radius: 0;
@@ -747,27 +797,45 @@
 	font-size: 0.8125rem;
 	text-align: center;
 }
+/* With the picture of its kind before it, as in the editor. */
 .fo-preview .callout {
-	margin: 0.8em 0;
-	padding: 0.6rem 1rem;
+	--fo-callout-fg: var(--fo-callout-note-fg);
+	--fo-callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8.5'/%3E%3Cpath d='M12 11v5M12 8v.01'/%3E%3C/svg%3E");
+	display: flex;
+	gap: 0.55rem;
+	margin: 0.5em 0;
+	padding: 0.6rem 0.9rem 0.6rem 0.7rem;
 	border-radius: 10px;
 	background: var(--fo-callout-note);
-	border-left: 3px solid var(--fo-callout-note-fg);
+}
+.fo-preview .callout::before {
+	content: "";
+	flex: none;
+	width: 1.6rem;
+	height: calc(var(--lh, 1.75) * 1em);
+	background: var(--fo-callout-fg);
+	-webkit-mask: var(--fo-callout-icon) center / 17px no-repeat;
+	mask: var(--fo-callout-icon) center / 17px no-repeat;
 }
 .fo-preview .callout p {
+	flex: 1;
+	min-width: 0;
 	margin: 0;
 }
 .fo-preview .callout-tip {
+	--fo-callout-fg: var(--fo-callout-tip-fg);
+	--fo-callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 17.5h6M10 21h4'/%3E%3Cpath d='M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V17h5.2v-1.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z'/%3E%3C/svg%3E");
 	background: var(--fo-callout-tip);
-	border-left-color: var(--fo-callout-tip-fg);
 }
 .fo-preview .callout-warning {
+	--fo-callout-fg: var(--fo-callout-warning-fg);
+	--fo-callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.3 4.2L2.8 17.5A2 2 0 0 0 4.5 20.5h15a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0zM12 9.5v4M12 16.8v.01'/%3E%3C/svg%3E");
 	background: var(--fo-callout-warning);
-	border-left-color: var(--fo-callout-warning-fg);
 }
 .fo-preview .callout-danger {
+	--fo-callout-fg: var(--fo-callout-danger-fg);
+	--fo-callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8.2 3h7.6L21 8.2v7.6L15.8 21H8.2L3 15.8V8.2zM12 8v5M12 16v.01'/%3E%3C/svg%3E");
 	background: var(--fo-callout-danger);
-	border-left-color: var(--fo-callout-danger-fg);
 }
 .fo-preview table {
 	margin: 0.8em 0;

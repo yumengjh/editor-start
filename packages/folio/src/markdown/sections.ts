@@ -21,7 +21,7 @@
 import { getSchema, indentOf, isListBlock } from "../model/schema";
 import { floats } from "../model/sticker";
 import type { Block } from "../model/types";
-import { serializeHtml } from "./index";
+import { listKind, serializeHtml } from "./index";
 
 export interface SectionOptions {
 	/** A section has at least this many blocks where the document allows. Default 6. */
@@ -210,23 +210,23 @@ export function topLevelElementOf(
 	local: number,
 ): number {
 	let element = -1;
-	const stack: Array<{ tag: string; indent: number }> = [];
+	const stack: Array<{ kind: string; indent: number }> = [];
 	for (let i = 0; i <= local && i < blocks.length; i++) {
 		const block = blocks[i];
 		const schema = getSchema(block.type);
 		if (schema?.list) {
 			const indent = indentOf(block);
-			const tag = block.type === "numbered" ? "ol" : "ul";
+			const kind = listKind(block.type);
 			while (stack.length) {
 				const top = stack[stack.length - 1];
-				if (top.indent < indent || (top.indent === indent && top.tag === tag))
+				if (top.indent < indent || (top.indent === indent && top.kind === kind))
 					break;
 				stack.pop();
 			}
 			const top = stack[stack.length - 1];
 			if (!top || top.indent !== indent) {
 				if (!stack.length) element++;
-				stack.push({ tag, indent });
+				stack.push({ kind, indent });
 			}
 			continue;
 		}

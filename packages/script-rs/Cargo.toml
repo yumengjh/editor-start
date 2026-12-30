@@ -1,0 +1,17 @@
+[package]
+name = "yueditor-script"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+description = "Runs the scripts of Yueditor in a Rust program: QuickJS on threads of its own, with limits of memory and time, no network and no files."
+license = "MIT"
+include = ["src", "README.md"]
+
+[dependencies]
+getrandom = { version = "0.4", features = ["std"] }
+rquickjs = "0.15"
+
+# Without this the interpreter is much slower in tests than it really
+# is, and runs into its own limit of time.
+[profile.dev.package."*"]
+opt-level = 3

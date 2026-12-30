@@ -2,7 +2,7 @@
  * What `script.rs` runs: the editor's own functions, for blocks as plain data.
  * Files are addresses in them already, and what comes back goes out as JSON.
  */
-import "./globals.js";
+import "../../script-rs/js/globals.js";
 import { EditorStore, plainTextOf } from "@yumg/yueditor/core";
 import { renderToHtml } from "@yumg/yueditor/render-server";
 import { amountOf, askBlocks as ask, blockTools as offered, cutOf, edit as doEdits, forgiving, isLimit, isNameless, outlined, partsOf, stickerProps, Wrong, wordsFound } from "@yumg/yueditor/edit";

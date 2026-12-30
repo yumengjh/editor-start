@@ -578,9 +578,10 @@ registerSchema<AttachmentProps>({
 	toHtml: (b) => {
 		const name = escapeHtml(attachmentName(b.props));
 		const size = formatBytes(b.props.size);
+		const [, kind] = /\.(\w{1,5})$/.exec(attachmentName(b.props)) ?? [];
 		return `<p class="attachment"><a href="${escapeHtml(
 			safeFileHref(b.props.src),
-		)}" download="${name}">${name}</a>${size ? ` <span>${size}</span>` : ""}</p>`;
+		)}" download="${name}"${kind ? ` data-ext="${kind}"` : ""}>${name}</a>${size ? ` <span>${size}</span>` : ""}</p>`;
 	},
 });
 

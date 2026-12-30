@@ -158,7 +158,7 @@ describe("HTML output", () => {
 			size: 2048,
 		});
 		expect(serializeHtml([block])).toBe(
-			`<p class="attachment"><a href="${bytes}" download="a&quot;b.txt">a&quot;b.txt</a> <span>2 KB</span></p>`,
+			`<p class="attachment"><a href="${bytes}" download="a&quot;b.txt" data-ext="txt">a&quot;b.txt</a> <span>2 KB</span></p>`,
 		);
 		expect(renderToHtml({ blocks: [block] }).html).toContain(`href="${bytes}"`);
 	});
