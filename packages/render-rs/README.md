@@ -82,4 +82,18 @@ let renderer = Renderer::new(&["yueditorPage.installPlugin({ name: 'poll', block
 - `js/page.js` 和 `js/page.css` 是打包出来的，编进程序，不手改。改了编辑器的渲染、浮岛的 `tokens.css` 或 `reader.css`、三个插件的样子以后，先构建编辑器，再运行 `node js/build.mjs`，结果一起提交。
 - `build.mjs` 会去掉只有编辑器用的样式，并把课程表的 `[data-dark]`（编辑器里由脚本设）改成跟随页面主题和系统的规则。
 - 选 QuickJS 而不是用 Rust 重写：每一种块都写两遍，以后每次改都要改两处，迟早不一致。
+- **样子先改渲染包**（`packages/folio` 的 `renderToHtml` 和 `render.css`）、浮岛的 `reader.css` 或那个插件自己的包，这样预览、导出、`<FolioView>` 和这里一起变。这里只放引擎、上限和外层的网页。现在还有几样只在这里，网页里的渲染器没有：课程表画成表、待办的日期和星标、页面的宽度和边距、课程表的深色、坏掉的块只丢它自己。打算移过去，见[设计](../../docs/design/2026-12-29-issues.md#公开的笔记谁来出-html)。
+
+### 和 Node 比
+
+QuickJS 是一个很小的 JS 引擎，编进 Rust 程序里，不是另外的进程；没有文件、网络和 npm，只跑这一个文件。2026-12-30 在 Apple M5、macOS 上用同一个 `page.js` 量的，都包括启动：
+
+| | QuickJS 在 Rust 里 | Node 24 |
+| --- | --- | --- |
+| 程序大小 | 2 MB，连渲染代码 | 115 MB，不连代码 |
+| 两块的小文档，整个进程的内存 | 6 MB | 54 MB |
+| 一万块，整个进程的内存 | 55–60 MB | 127 MB |
+| 一万块，渲染 | 0.23 秒 | 0.03 秒 |
+
+省的是内存和部署，不是时间：它没有 JIT，长文慢好几倍。公开时只渲染一次，所以划算；每次访问都要渲染的话，应该重新比。Bun 没有量。
 - 测试：`cargo test`，包括文档里夹带的脚本和危险的链接、坏掉的块、一万块的长文。
