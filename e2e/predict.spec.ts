@@ -22,7 +22,21 @@ interface Body {
 }
 async function begin(
 	page: Page,
-	{ on = true, says = NEXT }: { on?: boolean; says?: string } = {},
+	{
+		on = true,
+		says = NEXT,
+		has = {},
+		models = [OWN],
+		gate,
+	}: {
+		on?: boolean;
+		says?: string | string[];
+		/** More that was chosen in the settings. */
+		has?: Record<string, unknown>;
+		models?: unknown[];
+		/** Each answer waits for it. */
+		gate?: () => Promise<void>;
+	} = {},
 ) {
 	const bodies: Body[] = [];
 	await page.route(
@@ -30,13 +44,21 @@ async function begin(
 			/^https?:$/.test(protocol) && hostname !== "127.0.0.1",
 		(route) => route.abort(),
 	);
-	await page.route(`${MODEL}/**`, (route) => {
+	await page.route(`${MODEL}/**`, async (route) => {
+		const text = Array.isArray(says)
+			? says[bodies.length % says.length]
+			: says;
 		bodies.push(route.request().postDataJSON() as Body);
 		const piece = (delta: unknown, finish: string | null) =>
 			`data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", created: 1, model: "m-1", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+		try {
+			await gate?.();
+		} catch {
+			return route.fulfill({ status: 400, json: { error: "no" } });
+		}
 		return route.fulfill({
 			contentType: "text/event-stream",
-			body: `${piece({ role: "assistant", content: says }, null)}${piece({}, "stop")}data: [DONE]\n\n`,
+			body: `${piece({ role: "assistant", content: text }, null)}${piece({}, "stop")}data: [DONE]\n\n`,
 		});
 	});
 	await page.addInitScript(
@@ -46,9 +68,9 @@ async function begin(
 					localStorage.setItem(key, JSON.stringify(value));
 		},
 		{
-			"trial-connections": [OWN],
+			"trial-connections": models,
 			"yueditor.agent.use": { id: OWN.id, thinking: "off" },
-			...(on && { "yueditor.agent.predict": { on: true, pause: 400 } }),
+			...(on && { "yueditor.agent.predict": { on: true, pause: 400, ...has } }),
 		},
 	);
 	await page.goto("/trial#mark");
@@ -146,6 +168,111 @@ test.describe("on a computer", () => {
 		expect(bodies).toHaveLength(1);
 	});
 
+	test("the button asks at once, also where it is off, and again for others", async ({
+		page,
+	}) => {
+		let go = () => {};
+		const bodies = await begin(page, {
+			on: false,
+			says: [NEXT, "在家看书也不错。"],
+			gate: () => new Promise((done) => (go = done)),
+		});
+		await write(page, "今天");
+		const button = page.locator('[data-item="agentPredict"]:visible');
+		await page.keyboard.press("ArrowLeft");
+		await button.click();
+		// Something happens, and the caret is where the words will be.
+		await expect(paragraph(page)).toHaveAttribute("data-suggesting", "");
+		await expect(paragraph(page)).toBeFocused();
+		await expect.poll(() => bodies.length).toBe(1);
+		go();
+		await offers(page, NEXT);
+		await expect(page.locator("[data-suggesting]")).toHaveCount(0);
+		await button.click();
+		await expect.poll(() => bodies.length).toBe(2);
+		expect(JSON.stringify(bodies[1])).toContain(NEXT);
+		go();
+		await offers(page, "在家看书也不错。");
+		await page.keyboard.press("Tab");
+		await expect(paragraph(page)).toHaveText("今天在家看书也不错。");
+		// By itself nothing comes.
+		await page.waitForTimeout(900);
+		expect(bodies).toHaveLength(2);
+	});
+
+	test("the button says what is wrong, and tries again", async ({ page }) => {
+		let works = false;
+		await begin(page, {
+			on: false,
+			gate: async () => {
+				if (!works) throw new Error("no answer");
+			},
+		});
+		await page.locator("table .fo-rich, td [contenteditable]").first().click();
+		await page.keyboard.press("ControlOrMeta+Shift+Enter");
+		await expect(
+			page.getByText("先把光标放到要接着写的那一段里"),
+		).toBeVisible();
+		await write(page);
+		await page.keyboard.press("ControlOrMeta+Shift+Enter");
+		await expect(page.getByText(/^模型没有答上来/)).toBeVisible();
+		await expect(paragraph(page)).toHaveText(WROTE);
+		works = true;
+		await page.getByRole("button", { name: "再试一次" }).last().click();
+		await offers(page, NEXT);
+	});
+
+	test("→ takes it and the next follows, where one chose that", async ({
+		page,
+	}) => {
+		await begin(page, {
+			says: ["一起去走走。", "然后回家。"],
+			has: { arrow: true, goesOn: true, pause: 3000 },
+		});
+		await write(page);
+		await offers(page, "一起去走走。");
+		await page.keyboard.press("ArrowRight");
+		await expect(paragraph(page)).toHaveText(`${WROTE}一起去走走。`);
+		// Sooner than the pause of three seconds.
+		await expect(ghost(page)).toHaveAttribute("data-suggestion", "然后回家。", {
+			timeout: 2500,
+		});
+	});
+
+	test("the settings are kept, and go back to the usual ones", async ({
+		page,
+	}) => {
+		await begin(page);
+		await page.locator('[data-item="agentChat"]:visible').click();
+		const side = page.locator(".fo-side");
+		await side.getByRole("button", { name: "设置", exact: true }).click();
+		await side.getByRole("button", { name: /^自动预测/ }).click();
+		const pause = side.getByRole("slider", { name: "停多久算停笔" });
+		await expect(pause).toHaveAttribute("aria-valuetext", "0.4 秒");
+		await pause.focus();
+		await page.keyboard.press("ArrowRight");
+		await expect(pause).toHaveAttribute("aria-valuetext", "0.5 秒");
+		await side.getByRole("switch", { name: "标题里也给" }).check();
+		await side.getByRole("textbox", { name: "写法上的要求" }).fill("口语一点");
+		const kept = () =>
+			page.evaluate(() =>
+				JSON.parse(localStorage.getItem("yueditor.agent.predict") ?? "{}"),
+			);
+		await expect
+			.poll(kept)
+			.toMatchObject({
+				pause: 500,
+				where: ["lists", "quotes", "headings"],
+				style: "口语一点",
+			});
+		await side.getByRole("button", { name: "恢复默认的设置" }).click();
+		await side.getByRole("button", { name: "再按一次恢复" }).click();
+		await expect
+			.poll(kept)
+			.toMatchObject({ on: true, pause: 600, where: ["lists", "quotes"], style: "" });
+		await expect(pause).toHaveAttribute("aria-valuetext", "0.6 秒");
+	});
+
 	test("Tab still indents where nothing is offered", async ({ page }) => {
 		await begin(page);
 		// In a list, where that is what one wants of it.
@@ -192,12 +319,13 @@ test.describe("on a computer", () => {
 		const side = page.locator(".fo-side");
 		await side.getByRole("button", { name: "设置", exact: true }).click();
 		await side.getByRole("button", { name: /^自动预测/ }).click();
-		const toggle = side.getByRole("switch", { name: /^打开自动预测/ });
+		const toggle = side.getByRole("switch", { name: /^停笔时自动给/ });
 		await expect(toggle).not.toBeChecked();
 		await expect(side.getByText("会发给下面选的模型")).toBeVisible();
-		await expect(side.getByRole("combobox")).toHaveCount(0);
+		// When it comes by itself is of no use before.
+		await expect(side.getByRole("slider")).toHaveCount(1);
 		await toggle.check();
-		await expect(side.getByRole("combobox")).toHaveCount(3);
+		await expect(side.getByRole("slider")).toHaveCount(3);
 		await write(page);
 		await offers(page, NEXT);
 		await expect(side.getByText("今天问了 1 次")).toBeVisible();
@@ -235,6 +363,16 @@ test.describe("on a phone", () => {
 		await page.touchscreen.tap(at.x + 24, at.y);
 		await expect(paragraph(page)).toHaveText(`${WROTE}，${NEXT}`);
 		// The caret stays, and the keyboard with it.
+		await expect(paragraph(page)).toBeFocused();
+	});
+
+	test("a button above the keyboard asks at once", async ({ page }) => {
+		await begin(page, { on: false });
+		await paragraph(page).tap();
+		await page.keyboard.press("ControlOrMeta+a");
+		await page.keyboard.type("今天");
+		await page.locator('[data-item="agentPredictText"]:visible').tap();
+		await offers(page, NEXT);
 		await expect(paragraph(page)).toBeFocused();
 	});
 });

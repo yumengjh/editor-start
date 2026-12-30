@@ -9,7 +9,18 @@ export interface SuggestPlace {
 	blockId: string;
 	/** All of that block. */
 	text: string;
+	/**
+	 * The user asked for it (`suggestNow`), and did not only stop writing. Again,
+	 * while words are shown: for others than these.
+	 */
+	wanted?: { insteadOf?: string };
 }
+
+/**
+ * What came of `suggestNow`. "nowhere": the caret is in no text that could go
+ * on. "left": it was of no use any more when it came.
+ */
+export type Suggested = "shown" | "nothing" | "failed" | "nowhere" | "left";
 
 export interface Suggester {
 	/** How long nothing was written before it is asked, in ms. Asked each time. */
@@ -23,6 +34,10 @@ export interface Suggester {
 		place: SuggestPlace,
 		signal: AbortSignal,
 	): Promise<string | null> | string | null;
+	/** Asked each time: the arrow to the right takes all of it, too. Default false. */
+	arrow?(): boolean;
+	/** Ask again at once when all of it was taken, without a pause. Default false. */
+	goesOn?(): boolean;
 	/** `whole`: nothing of it is left. Else it was one word. */
 	onAccept?(part: string, whole: boolean): void;
 	/**
@@ -38,4 +53,9 @@ export interface SuggestAPI {
 	 * there is one caret. Returns a function that ends it.
 	 */
 	suggestWith(suggester: Suggester): () => void;
+	/**
+	 * Asks now, without waiting for a pause: for a button. The caret goes to the
+	 * end of its block, where the words are shown. Dots stand there meanwhile.
+	 */
+	suggestNow(): Promise<Suggested>;
 }

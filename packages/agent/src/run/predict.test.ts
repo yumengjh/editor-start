@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Suggester } from "../editor";
 import type { DocBlock } from "../types";
 import type { Job } from "./host";
-import { around, cleaned, createPredict } from "./predict";
+import { around, cleaned, createPredict, PREDICT_DEFAULTS } from "./predict";
 import { connection } from "./talk.fixture";
 
 const block = (id: string, text: string, type = "paragraph"): DocBlock =>
@@ -65,6 +65,7 @@ describe("when it is asked", () => {
 	function begin(
 		answer: (job: Job) => Promise<void> | void,
 		stored: Record<string, unknown> = { on: true },
+		models = [connection, { ...connection, id: "small" }],
 	) {
 		const kept = new Map<string, unknown>([["yueditor.agent.predict", stored]]);
 		let suggester: Suggester | null = null;
@@ -109,8 +110,8 @@ describe("when it is asked", () => {
 				},
 				probe: async () => null,
 			}),
-			connections: () => [connection, { ...connection, id: "small" }],
-			current: () => connection,
+			connections: () => models,
+			current: () => models[0] ?? null,
 			today: () => "2026-12-30",
 			spend,
 			tell() {},
@@ -122,8 +123,13 @@ describe("when it is asked", () => {
 			kept,
 			on: () => suggester !== null,
 			pause: () => suggester?.pause(),
-			ask: (words = text) =>
-				suggester?.suggest({ blockId: "a", text: words }, signal()),
+			ask: (words = text, wanted?: { insteadOf?: string }) =>
+				suggester?.suggest({ blockId: "a", text: words, wanted }, signal()),
+			said: () => ({
+				arrow: suggester?.arrow?.(),
+				goesOn: suggester?.goesOn?.(),
+			}),
+			system: () => jobs.at(-1)?.system,
 			title: () =>
 				suggester?.suggest(
 					{ blockId: "h", text: "一个很长很长的标题" },
@@ -215,13 +221,85 @@ describe("when it is asked", () => {
 		it.accept();
 		expect(it.pause()).toBe(600);
 	});
+	it("writes as much, and in the way, that was chosen", async () => {
+		const long = `${"走".repeat(60)}。${"看".repeat(60)}。`;
+		const it = begin(says(long), { on: true, style: "口语一点" });
+		expect(await it.ask()).toBe(`${"走".repeat(60)}。`);
+		expect(it.system()).toContain("at most one sentence");
+		expect(it.system()).toContain("口语一点");
+		it.predict.set({ length: "sentences" });
+		expect(await it.ask(`${text}我们`)).toBe(long);
+		expect(it.jobs.at(-1)).toMatchObject({ connection: { maxTokens: 512 } });
+	});
+	it("only where it is wanted, and from as many letters on", async () => {
+		const it = begin(says("出去走走。"));
+		it.predict.set({ where: ["headings"], from: 2 });
+		expect(await it.title()).toBe("出去走走。");
+		expect(await it.ask("今天")).toBe("出去走走。");
+	});
+	it("as patient as one says, and not slower where one does not want that", async () => {
+		const it = begin(
+			({ signal }) =>
+				new Promise((_, reject) =>
+					signal.addEventListener("abort", () => reject(new Error())),
+				),
+			{ on: true, waits: 8, slows: false, arrow: true, goesOn: true },
+		);
+		let over = false;
+		const asked = Promise.resolve(it.ask()).then(() => {
+			over = true;
+		});
+		await vi.advanceTimersByTimeAsync(7900);
+		expect(over).toBe(false);
+		await vi.advanceTimersByTimeAsync(100);
+		await asked;
+		expect(over).toBe(true);
+		for (let i = 0; i < 6; i++) it.dismiss();
+		expect(it.pause()).toBe(600);
+		expect(it.said()).toEqual({ arrow: true, goesOn: true });
+	});
+	it("with the button also where it is off, short, or used up", async () => {
+		const it = begin(says("出去走走。"), { limit: 50 });
+		it.kept.set("yueditor.agent.predicted", { day: "2026-12-30", asks: 50 });
+		expect(it.on()).toBe(false);
+		await it.predict.now();
+		expect(it.on()).toBe(true);
+		expect(it.pause()).toBe(Number.POSITIVE_INFINITY);
+		expect(it.said().goesOn).toBe(false);
+		expect(await it.ask("今天")).toBeNull();
+		expect(await it.ask("今天", {})).toBe("出去走走。");
+		// Another one, and the model is told what was there.
+		await it.ask("今天", { insteadOf: "出去走走。" });
+		expect(it.jobs).toHaveLength(2);
+		expect(JSON.stringify(it.jobs[1].messages)).toContain("出去走走。");
+		expect(it.predict.last()).toMatchObject({ letters: 5 });
+	});
+	it("without a model says that there is none", async () => {
+		const it = begin(says("好"), {}, []);
+		expect(await it.predict.now()).toBe("none");
+		expect(it.on()).toBe(false);
+	});
+	it("says so when there was no answer to the button", async () => {
+		const it = begin(fails);
+		await expect(it.ask(text, {})).rejects.toThrow();
+		expect(it.predict.state()).toBe("ready");
+	});
 	it("takes nothing from a store that makes no sense", () => {
 		const it = begin(says("好"), { on: 1, pause: 3, limit: "x", not: [4] });
-		expect(it.predict.options()).toEqual({
-			on: false,
-			pause: 600,
-			limit: 300,
-			not: [],
+		expect(it.predict.options()).toEqual(PREDICT_DEFAULTS);
+		const other = begin(says("好"), {
+			waits: 99,
+			from: -1,
+			length: "toString",
+			where: ["headings", "nowhere"],
+			style: "短".repeat(900),
+			arrow: "yes",
+			before: 7,
+		});
+		expect(other.predict.options()).toEqual({
+			...PREDICT_DEFAULTS,
+			where: ["headings"],
+			style: "短".repeat(500),
 		});
 	});
 });

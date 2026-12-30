@@ -1153,9 +1153,13 @@ Vue 里写 `<FolioView :markdown="body" scroller="window" @ready="onReady" />`�
 
 用 `defineBlock` 注册的自定义块照常输出它的 `toHtml`。内置块的属性在生成 HTML 前会先校验：标题级别只取 1–6，提示框类型和表格对齐只取内置值，表格的合并范围不超出表格，单元格背景只取十六进制颜色，链接和图片地址过滤 `javascript:` 等协议（包括夹带空白和控制字符的写法），`data:` 只允许图片，以及浏览器只会下载、不会打开的附件。自定义块的 `toHtml` 和自定义按钮的图标由注册方自己负责转义，渲染器不会再处理。
 
+样子和编辑器里一致，不只是颜色：提示框前面有图标，做完的待办变灰、划线（要支持 `:has()` 的浏览器），附件是整行的卡片，整块都能点，比正文窄的图片居中。待办和它后面的项目符号各是一个列表。
+
 **服务端渲染**：`<FolioView>` 在服务端输出正文。虚拟化启用时，它先输出若干段，并用估算高度的占位元素代表其余内容。浏览器接管视口内的服务端段。高亮器在浏览器按需下载。若需要在 React 服务端 HTML 中生成高亮，可先 `await loadHighlighter()`（从 `render-react` 导入），否则浏览器会在接管时补上高亮。
 
 原生渲染从 `@yumg/yueditor/render-server` 导入 `renderToHtml`。设置 `shell: true`，将返回的 `.html` 写入容器，然后在浏览器中用相同的内容和虚拟化设置调用 `renderDocument`（从 `@yumg/yueditor/render` 导入）。服务端入口同步生成高亮，段键与客户端一致。
+
+后端是 Rust 的，用 [`yueditor-render`](../render-rs/README.md)：同一份渲染代码，直接得到带样式的一整页，不需要 Node。
 
 ```ts
 import { renderToHtml } from "@yumg/yueditor/render-server";
@@ -1253,6 +1257,7 @@ React 中通过 `ref` 获取，原生用法由 `createEditor` 返回（另有 `u
 | `setHidden(owner, ids)`、`isHidden(id)` | 不显示一些块，文档不变（见“隐藏块”） |
 | `refresh()` | 文档以外的东西变了，让插槽和按钮重新算一次 |
 | `openSide(panel)`、`closeSide()`、`getSide()` | 正文旁边一直开着的面板，见[一直开着的侧面板](#一直开着的侧面板) |
+| `suggestNow()` | 不等停笔，马上问一次，给按钮用 |
 | `suggestWith(suggester)` | 停笔时在光标后面用浅色字给出后面的话，见[接着写的建议](#接着写的建议) |
 | `getRange()`、`placeAt(x, y)`、`annotate(owner, list)`、`pick(picking)` | 选中了哪里、某一点是哪里、在文字上和旁边显示东西、只指不写，见[在文字旁边显示东西](#在文字旁边显示东西) |
 | `isReadOnly()`、`locale`、`t(key, vars?)` | 是否只读、语言、翻译 |
@@ -1663,6 +1668,7 @@ defineBlock<{ src: string }>({
 | `tap` | 触屏上点一下 |
 | --- | --- |
 | `"select"`（默认） | 先选中整块，再点才操作内容 |
+| `"parts"` | 写了 `data-live` 的元素（和它里面的）第一下就有反应，点别处是选中。适合看得见按钮的大块，例如课程表。能滑动的一直能滑 |
 | `"content"` | 直接操作内容，适合勾选、计数这类点了就要生效的块。控件旁边要留出空白，点空白处选中；或者在 `render` 里自己调用 `ctx.select()` |
 
 直接用 `registerBlockView(type, View, { tap })` 注册时规则相同。
@@ -1789,6 +1795,7 @@ createEditor("#editor", { plugins: [review] });
 | `sizes` | `(editor) => { size, label }[]`：有名字的字号，如“四号” | 排在原来的字号前面 |
 | `messages` | 各语言的文案 | `{ zh: { … }, en: { … } }`，用 `t("分组.键")` 读取；宿主的 `messages`、`translate` 优先，没有当前语言时用英文 |
 | `buttons` | 按钮 | 见[按钮](#按钮) |
+| `settings` | 编辑器的设置面板最下面加几行，`{ label, value?(editor), open(editor) }`：名字、现在是什么（一两个词）、点了打开自己的设置。面板先关上。不是往文档里加东西的，放这里，不要放进 `/` 和“＋” | |
 | `panels` | 面板 | 见[面板](#面板) |
 | `slash` | 做一件事的 `/` 菜单项 | `{ id, label, icon, keywords, group, hint, run(editor) }`，也在手机的“＋”面板里。执行时打的 `/…` 已经去掉，光标在原处。插入块的菜单项不写在这里，由块自己的 `slash` 提供。`group` 写 `"structure"`（整理长文档的东西，如目录、题注）时，手机的“＋”面板分成“常用、结构、内容”三组，见[手机的“＋”面板](#手机的面板分组) |
 | `inputRules` | 打字时的转换 | 见[输入规则](#输入规则与粘贴) |
@@ -2224,6 +2231,8 @@ setup(editor) {
 		},
 		onAccept(part, whole) {}, // whole：全部接受了；否则是一个词
 		onDismiss(why) {}, // "written"：自己打出了一样的字；"left"：不要
+		arrow: () => false, // 可选：→ 也全部接受
+		goesOn: () => false, // 可选：全部接受以后马上再问
 	});
 }
 ```
@@ -2233,6 +2242,7 @@ setup(editor) {
 - 打的字和建议开头一样时，建议变短，不重新问。写了别的、光标移走、切到后台、撤销或别处改了这一段，就消失，还没回来的 `signal` 会中止。
 - **不是文档的一部分**：不保存、不计字数、不复制，`getMarkdown()` 里也没有。接受以后才写进去，是单独的一步撤销，但不会触发下一次提问。
 - 同时只有一个，后来的换掉前面的；返回的函数去掉自己的。
+- **`editor.suggestNow()` 马上问一次**，给按钮用：光标移到这一段的末尾，等的时候显示“…”，空的段落也行。插件的 `suggest` 收到 `wanted`，已经显示着一句时 `wanted.insteadOf` 是那一句，意思是换一个。返回 `"shown"`、`"nothing"`（没有给）、`"failed"`（`suggest` 抛了错）、`"nowhere"`（光标不在能接的地方）、`"left"`（等的时候人已经走开）。`pause()` 返回 `Infinity` 就是只有按按钮才问。
 - 换颜色：`.fo-rich[data-suggestion]::after`，默认是 `--fo-text-3`。
 
 助手的[自动预测](../agent/README.md#设置)就是这样做的，为什么见[设计](../../docs/design/2026-12-29-prediction.md)。

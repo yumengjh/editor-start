@@ -2,6 +2,16 @@
 export const messages = {
 	en: {
 		agent: {
+			predict: {
+				title: "Suggest what comes next",
+				failed:
+					"The model did not answer. Look at the network, or take a faster model",
+				nothing: "Nothing comes to mind. Write a few more words",
+				nowhere: "Put the caret into the paragraph that is to go on",
+				none: "There is no model for this yet",
+				again: "Try again",
+				set: "Choose one",
+			},
 			mark: "Mark",
 			markBlock: "Mark this block",
 			data: {
@@ -284,26 +294,61 @@ export const messages = {
 				writing: "While you write",
 				predict: {
 					title: "Suggest what comes next",
-					text: "When you stop writing at the end of a paragraph, it offers a few more words in light letters. Tab takes them, Ctrl or ⌘ with → takes one word, Esc or writing on leaves them. On a phone, tap them.",
-					on: "Suggest words",
+					text: "Words that could come next, in light letters at the end of a paragraph. Tab takes them, Ctrl or ⌘ with → one word, Esc or writing on leaves them. On a phone, tap them. The button in the toolbar asks at once, and pressed again for others.",
+					on: "Whenever you stop writing",
 					onNote:
-						"The text around the caret, about 1,800 characters, is sent to the model each time you stop",
+						"The text around the caret, up to {{count}} characters, is sent to the model below at every pause. When this is off, only when you press the button",
 					here: "In this document",
 					model: "Model for this",
-					modelNote:
-						"Take a small, fast one that does not think first. What takes longer than 3 seconds is not shown.",
+					modelNote: "Take a small, fast one that does not think first.",
+					when: "When",
 					pause: "After a pause of",
+					from: "When a paragraph has",
+					atOnce: "anything in it",
+					letters: "{{count}} characters",
+					places: {
+						lists: "In lists and to-dos",
+						quotes: "In quotes and callouts",
+						headings: "In headings",
+					},
+					slows: "Less often when you do not want it",
+					slowsNote:
+						"After five that you did not take it waits twice as long, until you take one",
+					take: "Taking it",
+					arrow: "→ takes all of it, too",
+					goesOn: "Go on right after",
+					goesOnNote:
+						"The next words follow as soon as you took some. It asks more often",
+					what: "What it writes",
+					length: "How much at once",
+					lengths: {
+						words: "A few words",
+						sentence: "One sentence",
+						sentences: "Two or three sentences",
+						paragraph: "A paragraph",
+					},
+					before: "It reads before the caret",
+					after: "It reads after the caret",
+					nothing: "Nothing",
+					style: "How it should write",
+					stylePlace:
+						"Such as: plain words, short sentences, no exclamation marks",
+					cost: "Time and cost",
+					waits: "Give up after",
 					seconds: "{{count}} s",
 					limit: "Times a day, at most",
 					times: "{{count}} times",
 					endless: "No limit",
+					last: "The last one took {{seconds}} s, {{count}} characters.",
+					usual: "Back to the usual settings",
+					usualSure: "Press again to go back",
 					device: "All of this is only for this device.",
 					again: "Try again",
 					state: {
 						ready:
 							"Asked {{count}} times today. What it cost is under “Usage”.",
 						spent:
-							"Asked {{count}} times today, as many as you allowed. It goes on tomorrow.",
+							"Asked {{count}} times today, as many as you allowed. By itself it goes on tomorrow; the button still works.",
 						failing:
 							"It did not answer three times in a row, or took too long, and has stopped.",
 						none: "There is no model yet. Add one first.",
@@ -890,6 +935,15 @@ export const messages = {
 	},
 	zh: {
 		agent: {
+			predict: {
+				title: "预测后面的话",
+				failed: "模型没有答上来，检查一下网络，或换一个快一点的模型",
+				nothing: "想不出接什么，再写几个字试试",
+				nowhere: "先把光标放到要接着写的那一段里",
+				none: "还没有选预测用的模型",
+				again: "再试一次",
+				set: "去选",
+			},
 			mark: "标记",
 			markBlock: "标记这一块",
 			data: {
@@ -1163,23 +1217,57 @@ export const messages = {
 				writing: "写字的时候",
 				predict: {
 					title: "自动预测",
-					text: "在一段的末尾停笔时，用浅色字给出后面的话。按 Tab 接受，按 Ctrl 或 ⌘ 加 → 只要一个词，按 Esc 或接着写就是不要。手机上点一下浅色字接受。",
-					on: "打开自动预测",
-					onNote: "每次停笔，光标附近约 1800 个字会发给下面选的模型",
+					text: "在一段的末尾用浅色字给出后面的话。按 Tab 接受，按 Ctrl 或 ⌘ 加 → 只要一个词，按 Esc 或接着写就是不要。手机上点一下浅色字接受。工具栏里的按钮马上给一次，再按就换一个。",
+					on: "停笔时自动给",
+					onNote:
+						"每次停笔，光标附近最多 {{count}} 个字会发给下面选的模型。关着时，只有按工具栏的按钮才发",
 					here: "这一篇也用",
 					model: "用哪个模型",
-					modelNote:
-						"选小的、快的、不会先想很久的。超过 3 秒没有写出来就不显示。",
+					modelNote: "选小的、快的、不会先想很久的。",
+					when: "什么时候给",
 					pause: "停多久算停笔",
+					from: "这一段写满多少字才开始",
+					atOnce: "有字就行",
+					letters: "{{count}} 字",
+					places: {
+						lists: "列表和待办里也给",
+						quotes: "引用和提示框里也给",
+						headings: "标题里也给",
+					},
+					slows: "老是不要就少给",
+					slowsNote: "连着五次没有接受，停笔要多等一倍的时间，接受一次就恢复",
+					take: "怎么接受",
+					arrow: "按 → 也全部接受",
+					goesOn: "接受以后马上接着给",
+					goesOnNote: "不用再停笔，会多问几次",
+					what: "写什么",
+					length: "一次给多少",
+					lengths: {
+						words: "几个字",
+						sentence: "一句",
+						sentences: "两三句",
+						paragraph: "一小段",
+					},
+					before: "看光标前面",
+					after: "看光标后面",
+					nothing: "不看",
+					style: "写法上的要求",
+					stylePlace: "例如：口语一点，句子短，不用感叹号",
+					cost: "时间和花费",
+					waits: "等多久没写完就算了",
 					seconds: "{{count}} 秒",
 					limit: "每天最多问几次",
 					times: "{{count}} 次",
 					endless: "不限",
+					last: "最近一次用了 {{seconds}} 秒，给了 {{count}} 个字。",
+					usual: "恢复默认的设置",
+					usualSure: "再按一次恢复",
 					device: "这一页只对这台设备有效。",
 					again: "再试试",
 					state: {
 						ready: "今天问了 {{count}} 次，花了多少在“用量”里看。",
-						spent: "今天问了 {{count}} 次，到你定的上限了，明天接着用。",
+						spent:
+							"今天问了 {{count}} 次，到你定的上限了。自动给的明天继续，按钮还能用。",
 						failing: "连着三次没有回答，或者太慢，先停下了。",
 						none: "还没有模型，先添加一个。",
 					},

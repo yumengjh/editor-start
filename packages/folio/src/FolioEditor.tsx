@@ -726,6 +726,7 @@ function EditorRoot({
 			annotate: (owner, list) => annotations.set(owner, list),
 			pick: (picking) => annotations.pick(picking),
 			suggestWith: (suggester) => suggestions.with(suggester),
+			suggestNow: () => suggestions.now(),
 			openSide: (panel) => side.open(panel, handle),
 			closeSide: () => side.close(),
 			getSide: () => side.getName(),
@@ -1476,8 +1477,9 @@ function Header(props: {
 						button={<Icons.Sliders size={17} />}
 						title={t("settings.title")}
 					>
-						{() => (
+						{(close) => (
 							<SettingsPanel
+								onLeave={close}
 								toolbar={props.hasToolbar}
 								emojiFont={props.emojiFont}
 								typography={props.typography}

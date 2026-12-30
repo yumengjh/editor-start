@@ -124,6 +124,21 @@ test("a picture is in the document first, and then only its address", async ({ p
 	expect(github.sent).toHaveLength(1);
 });
 
+test("its settings are with those of the editor, and not where one adds blocks", async ({ page }) => {
+	await open(page);
+	await page.getByRole("button", { name: "设置" }).first().click();
+	const row = page.locator(".fo-setting-leads", { hasText: "图片存放" });
+	await expect(row).toContainText("GitHub");
+	await row.click();
+	await expect(page.locator(".im-panel")).toBeVisible();
+	await expect(row).toHaveCount(0);
+	await run(page, "a.focus('end')");
+	await page.keyboard.press("Enter");
+	await page.keyboard.type("/图");
+	await expect(page.locator(".fo-menu, .fo-slash").getByText("图片", { exact: true }).first()).toBeVisible();
+	await expect(page.locator(".fo-menu, .fo-slash").getByText("图片存放")).toHaveCount(0);
+});
+
 test("without a place of one's own nothing leaves the document", async ({ page }) => {
 	const github = await open(page, { setUp: false });
 	await paste(page);

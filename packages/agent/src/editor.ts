@@ -11,12 +11,22 @@ import type { DocBlock, Place } from "./types";
 export interface Suggester {
 	pause(): number;
 	suggest(
-		place: { blockId: string; text: string },
+		place: {
+			blockId: string;
+			text: string;
+			/** The user pressed a button for it. */
+			wanted?: { insteadOf?: string };
+		},
 		signal: AbortSignal,
 	): Promise<string | null> | string | null;
+	arrow?(): boolean;
+	goesOn?(): boolean;
 	onAccept?(part: string, whole: boolean): void;
 	onDismiss?(why: "written" | "left"): void;
 }
+
+/** What came of asking for it with a button. */
+export type Suggested = "shown" | "nothing" | "failed" | "nowhere" | "left";
 
 /** What was decided about changes that were shown. */
 export interface Decision {
@@ -126,6 +136,7 @@ export interface AgentEditor {
 	pick(picking: Picking | null): void;
 	/** Of an editor before it could: undefined. */
 	suggestWith?(suggester: Suggester): () => void;
+	suggestNow?(): Promise<Suggested>;
 	/** The stickers of the user, where the application has some. */
 	readonly stickers?: {
 		packs(): Promise<StickerPack[]> | StickerPack[];

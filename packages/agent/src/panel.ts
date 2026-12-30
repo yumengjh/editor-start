@@ -305,6 +305,32 @@ export class Conversation {
 		});
 	}
 
+	/** Its page in the panel, from elsewhere. */
+	async show(page: "settings" | "predict") {
+		this.openPanel(false);
+		const ready = await this.ready();
+		if (ready) ready.loaded.viewOf(ready.context.talk).go({ at: page });
+	}
+
+	/** Words that could come next, at once: pressed again, others. */
+	async predict() {
+		const { editor, bottom } = this.session;
+		const say = (key: string, page?: boolean) =>
+			bottom.notice({
+				text: editor.t(`agent.predict.${key}`),
+				action: editor.t(page ? "agent.predict.set" : "agent.predict.again"),
+				run: () => void (page ? this.show("predict") : this.predict()),
+				end() {},
+			});
+		const ready = await this.ready();
+		if (this.ended) return;
+		if (!ready) return say("failed");
+		await this.host?.whenRead;
+		const came = await ready.context.talk.predict.now();
+		if (this.ended || came === "shown" || came === "left") return;
+		say(came, came === "none");
+	}
+
 	/** Something is asked in the conversation from elsewhere on the page. */
 	async ask(what: { text: string; prompt?: string }) {
 		this.openPanel(false);

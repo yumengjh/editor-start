@@ -6,6 +6,10 @@ export const icons = {
 	mark: icon(
 		'<circle cx="12" cy="9.3" r="5.5"/><path d="m11 7.9 1.4-1v4.9M4.5 19.3h2.8M10.6 19.3h2.8M16.7 19.3h2.8"/>',
 	),
+	/** Words, and behind the caret those that could come next. */
+	predict: icon(
+		'<path d="M4 9h7M4 15h4.5"/><path d="M14 5.5v13M12.2 5.5h3.6M12.2 18.5h3.6"/><path d="M18.5 9h.01M21 9h.01M18.5 15h.01" stroke-width="2.4"/>',
+	),
 	/** All marks, one below the other. */
 	list: icon(
 		'<circle cx="6" cy="7" r="1.6"/><circle cx="6" cy="12" r="1.6"/><circle cx="6" cy="17" r="1.6"/><path d="M11 7h8.5M11 12h8.5M11 17h8.5"/>',

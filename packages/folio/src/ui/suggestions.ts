@@ -1,10 +1,11 @@
 import { readCaret } from "../dom/caret";
 import { textOf } from "../model/inline";
 import type { EditorStore } from "../store/store";
-import type { Suggester, SuggestPlace } from "../suggest";
+import type { Suggested, Suggester, SuggestPlace } from "../suggest";
 import { richControllers } from "./RichText";
 
 const ATTRIBUTE = "data-suggestion";
+const WAITS = "data-suggesting";
 /** A finger that moved further, or stayed longer, did not tap. */
 const TAP_MOVES = 10;
 const TAP_MS = 500;
@@ -48,7 +49,9 @@ interface Shown {
 export class Suggestions {
 	private suggester: Suggester | null = null;
 	private shown: Shown | null = null;
-	private asked: (SuggestPlace & { off: AbortController }) | null = null;
+	private asked:
+		| (SuggestPlace & { off: AbortController; field: HTMLElement })
+		| null = null;
 	private timer = 0;
 	private composing = false;
 	private touch: { x: number; y: number; at: number } | null = null;
@@ -130,13 +133,17 @@ export class Suggestions {
 		};
 	}
 
-	/** Behind the last letter of a block's own text; null: anywhere else. */
-	private place(): (SuggestPlace & { field: HTMLElement }) | null {
+	/**
+	 * Behind the last letter of a block's own text; null: anywhere else. `empty`:
+	 * also where there is none yet.
+	 */
+	private place(empty = false): (SuggestPlace & { field: HTMLElement }) | null {
 		const root = this.root();
 		const field = document.activeElement;
 		if (!root?.contains(field) || !(field instanceof HTMLElement)) return null;
 		const caret = readCaret(field);
-		if (typeof caret?.position !== "number" || !caret.position) return null;
+		if (typeof caret?.position !== "number") return null;
+		if (!caret.position && !empty) return null;
 		const content = this.store.get(caret.blockId)?.content;
 		const text = content ? textOf(content) : "";
 		if (caret.position !== text.length) return null;
@@ -146,17 +153,22 @@ export class Suggestions {
 	private wrote = () => {
 		if (!this.suggester || this.composing) return;
 		this.check();
-		if (this.shown) return;
+		// Asked for already with what was just written: this comes a moment later
+		// than a button that is pressed right after the last letter.
+		if (this.shown || this.asked) return;
 		this.cancel();
-		this.timer = window.setTimeout(this.ask, this.suggester.pause());
+		const pause = this.suggester.pause();
+		// Only when it is asked for.
+		if (Number.isFinite(pause))
+			this.timer = window.setTimeout(() => void this.ask(), pause);
 	};
 
 	/** Whether what is shown, or was asked for, still belongs there. */
 	private check() {
 		if (this.composing || (!this.shown && !this.asked)) return;
-		const place = this.place();
-		if (this.asked && !this.isAt(this.asked, place)) this.cancel();
 		const { shown } = this;
+		const place = this.place(true);
+		if (this.asked && !this.isAt(this.asked, place)) this.cancel();
 		if (!shown) return;
 		const left =
 			place?.field === shown.field && place.blockId === shown.blockId
@@ -171,28 +183,67 @@ export class Suggestions {
 		return place?.blockId === asked.blockId && place.text === asked.text;
 	}
 
-	private ask = async () => {
+	/** For a button. What stands there already is wanted otherwise. */
+	async now(): Promise<Suggested> {
+		if (!this.suggester || this.composing) return "nowhere";
+		const root = this.root();
+		const field = document.activeElement;
+		if (!(field instanceof HTMLElement) || !root?.contains(field))
+			return "nowhere";
+		const caret = readCaret(field);
+		// Not a cell of a table: only what is a block's own text.
+		if (typeof caret?.position !== "number") return "nowhere";
+		const content = this.store.get(caret.blockId)?.content;
+		if (!content) return "nowhere";
+		const insteadOf = this.shown?.text;
+		// It is asked for something else, not turned down.
+		this.hide();
+		this.cancel();
+		if (caret.position !== textOf(content).length)
+			this.store.focus(caret.blockId, "end");
+		return this.ask({ insteadOf });
+	}
+
+	private ask = async (wanted?: SuggestPlace["wanted"]): Promise<Suggested> => {
 		this.timer = 0;
 		const { suggester } = this;
-		const place = this.place();
-		if (!suggester || !place || this.composing || document.hidden) return;
-		if (this.isReadOnly() || this.store.state.slash) return;
-		const { blockId, text } = place;
-		const asked = { blockId, text, off: new AbortController() };
+		const place = this.place(Boolean(wanted));
+		if (!suggester || !place || this.composing || document.hidden)
+			return "nowhere";
+		if (this.isReadOnly() || this.store.state.slash) return "nowhere";
+		const { blockId, text, field } = place;
+		const asked = { blockId, text, field, off: new AbortController() };
 		this.asked = asked;
+		// Whoever pressed a button has to see that something happens.
+		if (wanted) field.setAttribute(WAITS, "");
 		let next: string | null = null;
+		let failed = false;
 		try {
-			next = await suggester.suggest({ blockId, text }, asked.off.signal);
+			next = await suggester.suggest(
+				{ blockId, text, wanted },
+				asked.off.signal,
+			);
 		} catch (error) {
+			failed = true;
 			if (!asked.off.signal.aborted) console.error("[folio]", error);
 		}
-		if (this.asked !== asked) return;
+		field.removeAttribute(WAITS);
+		if (this.asked !== asked) return "left";
 		this.asked = null;
-		const now = this.place();
-		if (!next?.trim() || !now || !this.isAt(asked, now)) return;
+		const now = this.place(Boolean(wanted));
+		if (!now || !this.isAt(asked, now)) return "left";
+		if (failed) return "failed";
+		if (!next?.trim()) return "nothing";
 		this.show({ field: now.field, blockId, base: text, text: next });
 		this.tell();
+		return "shown";
 	};
+
+	/** Without saying that it was not wanted. */
+	private hide() {
+		this.shown?.field.removeAttribute(ATTRIBUTE);
+		this.shown = null;
+	}
 
 	private show(shown: Shown) {
 		this.shown = shown;
@@ -216,6 +267,7 @@ export class Suggestions {
 		window.clearTimeout(this.timer);
 		this.timer = 0;
 		this.asked?.off.abort();
+		this.asked?.field.removeAttribute(WAITS);
 		this.asked = null;
 	}
 
@@ -240,7 +292,10 @@ export class Suggestions {
 		richControllers.get(field)?.insertText(part);
 		this.store.endStep();
 		if (left.trim()) this.show({ ...shown, base: base + part, text: left });
-		suggester?.onAccept?.(part, !left.trim());
+		const whole = !left.trim();
+		suggester?.onAccept?.(part, whole);
+		// Once the editor has written it down.
+		if (whole && suggester?.goesOn?.()) setTimeout(() => void this.ask());
 	}
 
 	private onKey = (event: KeyboardEvent) => {
@@ -252,6 +307,8 @@ export class Suggestions {
 		if (altKey || shiftKey) return;
 		const plain = !metaKey && !ctrlKey;
 		if (key === "Tab" && plain) this.accept(shown.text);
+		else if (key === "ArrowRight" && plain && this.suggester?.arrow?.())
+			this.accept(shown.text);
 		else if (key === "ArrowRight" && !plain) this.accept(firstWord(shown.text));
 		else if (key === "Escape" && plain) this.dismiss();
 		else return;

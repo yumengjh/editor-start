@@ -208,13 +208,16 @@ export function SettingsPanel({
 	toolbar = true,
 	emojiFont,
 	typography = true,
+	onLeave,
 }: {
 	toolbar?: boolean;
 	emojiFont?: string;
 	typography?: Typography;
+	/** A row of a plugin leads elsewhere: to close what this is in. */
+	onLeave?(): void;
 }) {
 	const store = useStore();
-	const { options } = useRuntime();
+	const { options, extras, api } = useRuntime();
 	const settings = useEditor((s) => s.settings);
 	const t = useT();
 	const set = (patch: Partial<Settings>) => store.setSettings(patch);
@@ -309,6 +312,23 @@ export function SettingsPanel({
 			{toggle("focusMode")}
 			{toggle("typewriter")}
 			{toggle("syncScroll")}
+			{extras.plugins
+				.flatMap(({ settings = [] }) => settings)
+				.map(({ label, value, open }) => (
+					<button
+						key={label}
+						type="button"
+						className="fo-toggle-row fo-setting-leads"
+						onClick={() => {
+							onLeave?.();
+							open(api);
+						}}
+					>
+						<span>{t(label)}</span>
+						<span className="fo-setting-value">{value?.(api)}</span>
+						<Icons.ChevronRight size={16} />
+					</button>
+				))}
 		</div>
 	);
 }

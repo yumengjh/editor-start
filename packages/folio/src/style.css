@@ -1064,6 +1064,27 @@ body.fo-dragging-blocks * {
 .fo-blocks[data-single] .fo-tb-paragraph .fo-rich[data-empty]::before {
 	content: attr(data-placeholder);
 }
+/* Words are on their way there; in place of the hint in an empty paragraph. */
+.fo-rich[data-suggestion][data-empty]::before,
+.fo-rich[data-suggesting][data-empty]::before {
+	content: none !important;
+}
+.fo-rich[data-suggesting]:not([data-suggestion])::after {
+	content: "…";
+	margin-left: 0.1em;
+	color: var(--fo-primary);
+	animation: fo-suggesting 1s ease-in-out infinite alternate;
+}
+@keyframes fo-suggesting {
+	from {
+		opacity: 0.35;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.fo-rich[data-suggesting]::after {
+		animation: none;
+	}
+}
 /* What could come next: behind the caret, and not in the document. */
 .fo-rich[data-suggestion]::after {
 	content: attr(data-suggestion);
@@ -3514,6 +3535,22 @@ button.fo-code-lang[aria-expanded="true"] {
 }
 .fo-toggle-row:hover {
 	background: var(--fo-hover);
+}
+.fo-setting-leads {
+	width: 100%;
+	border: 0;
+	background: none;
+	color: inherit;
+	font-family: inherit;
+	text-align: left;
+}
+.fo-setting-leads > span:first-child {
+	flex: 1;
+}
+.fo-setting-leads > svg,
+.fo-setting-value {
+	flex: none;
+	color: var(--fo-text-2);
 }
 .fo-toggle-row input {
 	position: absolute;

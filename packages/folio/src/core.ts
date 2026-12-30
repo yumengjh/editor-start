@@ -93,6 +93,7 @@ export {
 	type Place,
 	type PluginButton,
 	type PluginPanel,
+	type PluginSettings,
 	type PluginSlashItem,
 	type SlotName,
 } from "./plugin";

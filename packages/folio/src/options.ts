@@ -56,7 +56,12 @@ export type {
 export type { OpenSide, SideAPI, SideLook, SidePanel } from "./side";
 export type { Skin, SkinDefaults } from "./skin";
 export type { SelectionStats, TextStats } from "./stats";
-export type { SuggestAPI, Suggester, SuggestPlace } from "./suggest";
+export type {
+	SuggestAPI,
+	Suggested,
+	Suggester,
+	SuggestPlace,
+} from "./suggest";
 export type { Typography, TypographyOptions } from "./typography";
 export type { ImageCompression } from "./ui/fileData";
 export type { IconName } from "./ui/icons";

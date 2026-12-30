@@ -13,6 +13,7 @@ import { messages } from "./locale";
 import { BUTTON, type ChatOptions, Conversation, NAME } from "./panel";
 import { Bottom, type Pointing, startPointing } from "./picking";
 import { partsOf, samePlaces } from "./places";
+import { isPredicting } from "./predicting";
 import { foundPlaces, type Kept, MarkList, placeOf } from "./state";
 import type { Mark, MarkStore, Place } from "./types";
 
@@ -800,6 +801,14 @@ export function createAgent(options: AgentOptions = {}) {
 	const talk = (editor: AgentEditor) => sessionOf(editor)?.chat?.toggle();
 	const isPicking = (editor: AgentEditor) =>
 		Boolean(sessionOf(editor)?.pointing);
+	const predict = (editor: AgentEditor) =>
+		void sessionOf(editor)?.chat?.predict();
+	const predicts = {
+		title: "agent.predict.title",
+		icon: icons.predict,
+		disabled: (editor: AgentEditor) => !canMark(editor),
+		onClick: predict,
+	};
 	const button = {
 		title: "agent.mark",
 		icon: icons.mark,
@@ -914,6 +923,21 @@ export function createAgent(options: AgentOptions = {}) {
 					...(hasChat
 						? [
 								{
+									...predicts,
+									key: "agentPredict",
+									in: { toolbar: { after: "link" } },
+								},
+								{
+									...predicts,
+									key: "agentPredictText",
+									in: {
+										keyboard: {
+											after: "redo",
+											contexts: ["text", "list"] as Context[],
+										},
+									},
+								},
+								{
 									key: BUTTON,
 									title: "agent.chat.title",
 									icon: icons.chat,
@@ -938,6 +962,7 @@ export function createAgent(options: AgentOptions = {}) {
 			"Mod-Alt-ArrowUp": { label: "agent.keys.previous", run: step(-1) },
 			...(hasChat && {
 				"Mod-j": { label: "agent.chat.title", run: talk },
+				"Mod-Shift-Enter": { label: "agent.predict.title", run: predict },
 				"Mod-.": {
 					label: "agent.keys.stop",
 					run: (editor: AgentEditor) =>
@@ -945,6 +970,19 @@ export function createAgent(options: AgentOptions = {}) {
 				},
 			}),
 		},
+		settings: hasChat
+			? [
+					{
+						label: "agent.settings.predict.title",
+						value: (editor: AgentEditor) =>
+							editor.t(
+								`agent.settings.${isPredicting(editor.storage?.device) ? "on" : "off"}`,
+							),
+						open: (editor: AgentEditor) =>
+							void sessionOf(editor)?.chat?.show("predict"),
+					},
+				]
+			: undefined,
 		// What a card and the conversation take themselves.
 		keyHelp: {
 			title: "agent.keys.title",

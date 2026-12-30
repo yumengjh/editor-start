@@ -10,7 +10,18 @@ import {
 import { icons } from "../icons";
 import { accept, agree, holding, isSecret, type Known } from "../run/memory";
 import { KEEPS, undo } from "../run/mind";
-import { LIMITS, PAUSES } from "../run/predict";
+import {
+	AFTERS,
+	BEFORES,
+	LENGTHS,
+	LIMITS,
+	PLACES,
+	PREDICT_DEFAULTS,
+	type PredictOptions,
+	RANGES,
+	STYLE_LIMIT,
+	type Where,
+} from "../run/predict";
 import {
 	GUIDE_LIMIT,
 	MEMORY_LIMIT,
@@ -646,6 +657,46 @@ function drawModelChoice(
 	return { element, update, destroy: () => select?.destroy() };
 }
 
+/** A number to be slid to, with what it means beside its name. */
+function drawSlider(
+	name: string,
+	range: { least: number; most: number; step: number },
+	say: (value: number) => string,
+	change: (value: number) => void,
+) {
+	const field = make("input", "ya-slider");
+	field.type = "range";
+	field.min = String(range.least);
+	field.max = String(range.most);
+	field.step = String(range.step);
+	const shown = make("output", "ya-slider-value");
+	const tell = () => {
+		const text = say(Number(field.value));
+		setText(shown, text);
+		field.setAttribute("aria-valuetext", text);
+		const part =
+			(Number(field.value) - range.least) / (range.most - range.least);
+		field.style.setProperty("--ya-part", `${part * 100}%`);
+	};
+	field.addEventListener("input", tell);
+	// Once it is let go: not at every step on the way.
+	field.addEventListener("change", () => change(Number(field.value)));
+	const label = drawLine(name, field, nextId());
+	return {
+		element: make(
+			"div",
+			"ya-set-row ya-set-slide",
+			make("div", "ya-slider-head", label, shown),
+			field,
+		),
+		set(value: number) {
+			if (document.activeElement === field && field.matches(":active")) return;
+			field.value = String(value);
+			tell();
+		},
+	};
+}
+
 /** Words offered while one writes. */
 function drawPredict(root: HTMLElement, context: ViewContext): Drawn {
 	const { t, talk } = context;
@@ -653,12 +704,8 @@ function drawPredict(root: HTMLElement, context: ViewContext): Drawn {
 	const s = (key: string, vars?: Record<string, string | number>) =>
 		t(`agent.settings.predict.${key}`, vars);
 	const is = predict.options;
-	const on = drawSwitch(
-		s("on"),
-		is().on,
-		(on) => predict.set({ on }),
-		s("onNote"),
-	);
+	const on = drawSwitch(s("on"), is().on, (on) => predict.set({ on }), " ");
+	const sent = on.element.querySelector(".ya-set-note") as HTMLElement;
 	const here = drawSwitch(s("here"), true, (on) => {
 		const rest = is().not.filter((each) => each !== doc);
 		predict.set({ not: on ? rest : [...rest, doc] });
@@ -670,10 +717,13 @@ function drawPredict(root: HTMLElement, context: ViewContext): Drawn {
 		value: () => is().model,
 		change: (model) => predict.set({ model }),
 	});
-	const drawNumbers = (
-		name: "pause" | "limit",
-		all: readonly number[],
-		say: (value: number) => string,
+	type Names<T> = {
+		[K in keyof PredictOptions]-?: PredictOptions[K] extends T ? K : never;
+	}[keyof PredictOptions];
+	const drawChoice = <T extends string | number>(
+		name: "limit" | "before" | "after" | "length",
+		all: readonly T[],
+		say: (value: T) => string,
 	) => {
 		const select = drawSelect({
 			label: s(name),
@@ -682,63 +732,169 @@ function drawPredict(root: HTMLElement, context: ViewContext): Drawn {
 				label: say(value),
 			})),
 			value: String(is()[name]),
-			onChange: () => predict.set({ [name]: Number(select.value) }),
+			onChange: () =>
+				predict.set({
+					[name]: all.find((value) => String(value) === select.value),
+				}),
 		});
-		return {
-			select,
-			element: make(
-				"div",
-				"ya-line ya-set-wide",
-				drawLine(s(name), select.field, nextId()),
-				select.element,
-			),
-		};
+		const element = make(
+			"div",
+			"ya-line ya-set-wide",
+			drawLine(s(name), select.field, nextId()),
+			select.element,
+		);
+		return { select, element };
 	};
-	const pause = drawNumbers("pause", PAUSES, (value) =>
+	const slider = (name: keyof typeof RANGES, say: (value: number) => string) =>
+		drawSlider(s(name), RANGES[name], say, (value) =>
+			predict.set({ [name]: value }),
+		);
+	const toggle = (name: Exclude<Names<boolean>, "on">, note = "") =>
+		drawSwitch(s(name), is()[name], (on) => predict.set({ [name]: on }), note);
+	const pause = slider("pause", (value) =>
 		s("seconds", { count: value / 1000 }),
 	);
-	const limit = drawNumbers("limit", LIMITS, (value) =>
+	const from = slider("from", (value) =>
+		value ? s("letters", { count: value }) : s("atOnce"),
+	);
+	const waits = slider("waits", (value) => s("seconds", { count: value }));
+	const length = drawChoice(
+		"length",
+		Object.keys(LENGTHS) as (keyof typeof LENGTHS)[],
+		(value) => s(`lengths.${value}`),
+	);
+	const before = drawChoice("before", BEFORES, (value) =>
+		s("letters", { count: value }),
+	);
+	const after = drawChoice("after", AFTERS, (value) =>
+		value ? s("letters", { count: value }) : s("nothing"),
+	);
+	const limit = drawChoice("limit", LIMITS, (value) =>
 		value ? s("times", { count: value }) : s("endless"),
 	);
+	const places = (Object.keys(PLACES) as Where[]).map((place) => ({
+		place,
+		...drawSwitch(s(`places.${place}`), is().where.includes(place), (on) => {
+			const rest = is().where.filter((each) => each !== place);
+			predict.set({ where: on ? [...rest, place] : rest });
+		}),
+	}));
+	const arrow = toggle("arrow");
+	const goesOn = toggle("goesOn", s("goesOnNote"));
+	const slows = toggle("slows", s("slowsNote"));
+	const style = drawArea(s("style"), is().style, s("stylePlace"));
+	style.maxLength = STYLE_LIMIT;
+	style.rows = 3;
+	let timer = 0;
+	const keepStyle = () => {
+		window.clearTimeout(timer);
+		timer = 0;
+		if (style.value !== is().style) predict.set({ style: style.value });
+	};
+	style.addEventListener("input", () => {
+		window.clearTimeout(timer);
+		timer = window.setTimeout(keepStyle, 600);
+	});
+	style.addEventListener("blur", keepStyle);
 	const state = make("p", "ya-note-line");
 	state.setAttribute("role", "status");
-	const again = drawButton(s("again"), () => predict.set({}));
-	const more = make(
+	const went = make("p", "ya-note-line");
+	const retry = make(
 		"div",
-		"ya-set-there ya-set-wide",
-		model.element,
-		make("p", "ya-note-line", s("modelNote")),
+		"ya-buttons",
+		drawButton(s("again"), () => predict.set({})),
+	);
+	const usual = drawSure(s("usual"), s("usualSure"), () => {
+		const { on, not, model } = is();
+		predict.set({ ...PREDICT_DEFAULTS, on, not, model });
+		style.value = "";
+	});
+	const when = drawGroup(
+		s("when"),
 		pause.element,
-		limit.element,
-		state,
-		make("div", "ya-buttons", again),
+		from.element,
+		...places.map(({ element }) => element),
+		slows.element,
 	);
 	root.append(
 		make("p", "ya-soft", s("text")),
 		drawGroup("", on.element, here.element),
-		more,
+		make(
+			"div",
+			"ya-set-there ya-set-wide",
+			model.element,
+			make("p", "ya-note-line", s("modelNote")),
+			state,
+			went,
+			retry,
+		),
+		when,
+		drawGroup(s("take"), arrow.element, goesOn.element),
+		make(
+			"div",
+			"ya-set-there ya-set-wide",
+			make("p", "ya-set-name", s("what")),
+			length.element,
+			before.element,
+			after.element,
+			make(
+				"div",
+				"ya-line ya-set-wide",
+				drawLine(s("style"), style, nextId()),
+				style,
+			),
+		),
+		drawGroup(s("cost"), waits.element),
+		make("div", "ya-set-there ya-set-wide", limit.element),
+		make("div", "ya-buttons ya-set-wide", usual),
 		make("p", "ya-soft ya-set-end", s("device")),
 	);
 	const update = () => {
 		const options = is();
 		on.field.checked = options.on;
-		more.hidden = !options.on;
+		setText(sent, s("onNote", { count: options.before + options.after }));
 		// Which document it is has to be known, to leave it out.
 		here.element.hidden = !options.on || !doc;
 		here.field.checked = !options.not.includes(doc);
+		// With the button alone there are no pauses to wait for.
+		when.hidden = !options.on;
+		goesOn.element.hidden = !options.on;
 		model.update();
+		pause.set(options.pause);
+		from.set(options.from);
+		waits.set(options.waits);
+		length.select.value = options.length;
+		before.select.value = String(options.before);
+		after.select.value = String(options.after);
+		limit.select.value = String(options.limit);
+		for (const { place, field } of places)
+			field.checked = options.where.includes(place);
+		arrow.field.checked = options.arrow;
+		goesOn.field.checked = options.goesOn;
+		slows.field.checked = options.slows;
+		if (!timer && document.activeElement !== style) style.value = options.style;
 		const now = predict.connection() ? predict.state() : "none";
-		again.hidden = now !== "failing";
+		retry.hidden = now !== "failing";
 		state.toggleAttribute("data-bad", now !== "ready");
 		setText(state, s(`state.${now}`, { count: predict.today() }));
+		const last = predict.last();
+		went.hidden = !last;
+		if (last)
+			setText(
+				went,
+				s("last", {
+					seconds: (last.took / 1000).toFixed(1),
+					count: last.letters,
+				}),
+			);
 	};
 	update();
 	return {
 		update,
 		destroy() {
+			if (timer) keepStyle();
 			model.destroy();
-			pause.select.destroy();
-			limit.select.destroy();
+			for (const { select } of [length, before, after, limit]) select.destroy();
 		},
 	};
 }

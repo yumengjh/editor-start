@@ -130,6 +130,8 @@ export interface BlockDefinition<P extends BlockProps = BlockProps>
 	 * block, so that it can be moved and deleted on a phone; the next ones reach
 	 * its content. `"content"`: every tap does. Leave room beside the controls
 	 * then, or call `ctx.select()`; the block cannot be selected otherwise.
+	 * `"parts"`: what you draw with the attribute `data-live` answers the first
+	 * tap, for buttons that are in plain sight; a tap on the rest selects.
 	 */
 	tap?: BlockTap;
 	/** Entry in the "/" menu; false to hide it. */
@@ -354,6 +356,15 @@ export type KeyCommand = (
  * `plugins` option. Create it once, outside of rendering; the same object can
  * serve several editors, and keeps what belongs to one of them in `setup`.
  */
+/** A row of the editor's settings. */
+export interface PluginSettings {
+	/** Message key or literal text. */
+	label: string;
+	/** How it stands there now, in a word or two; asked whenever it is shown. */
+	value?(editor: FolioAPI): string | undefined;
+	open(editor: FolioAPI): void;
+}
+
 export interface FolioPlugin {
 	/** Unique, e.g. "todo". */
 	name: string;
@@ -456,6 +467,11 @@ export interface FolioPlugin {
 	provides?: {
 		[Name in keyof Services]?: (editor: FolioAPI) => Services[Name] | undefined;
 	};
+	/**
+	 * Rows at the end of the editor's settings, each leading to the plugin's own.
+	 * A host with a page of settings of its own can take them from there.
+	 */
+	settings?: PluginSettings[];
 	/** After every change of the document. */
 	onChange?(change: EditorChange, editor: FolioAPI): void;
 	/** Once for each editor, before it is first seen. Return how to clean up. */

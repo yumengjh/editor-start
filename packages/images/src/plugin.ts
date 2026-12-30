@@ -20,8 +20,11 @@ export interface ImageEditor extends Parts {
 export interface ImageHostingOptions {
 	/** In the order they are offered in: `[github(), s3()]`, or your own. */
 	providers: readonly ImageProvider[];
-	/** Offer the panel in the "/" menu and on the phone's "+". Default true. */
-	menu?: boolean;
+	/**
+	 * A row for it in the editor's settings. Default true; false for a host that
+	 * has a page of its own (`drawSettings`), or a button (`openSettings`).
+	 */
+	settings?: boolean;
 }
 
 const NAME = "images";
@@ -52,7 +55,10 @@ export type ImageHostingPlugin = ReturnType<typeof imageHosting>;
  * createEditor("#editor", { plugins: [imageHosting({ providers: [github(), s3()] })] });
  * ```
  */
-export function imageHosting({ providers, menu = true }: ImageHostingOptions) {
+export function imageHosting({
+	providers,
+	settings = true,
+}: ImageHostingOptions) {
 	const hostings = new WeakMap<object, Hosting>();
 	const sessions = new WeakMap<object, Session>();
 	const sessionOf = (editor: ImageEditor) => sessions.get(editor.store);
@@ -243,21 +249,19 @@ export function imageHosting({ providers, menu = true }: ImageHostingOptions) {
 				onClick: (editor: ImageEditor) => void takeBack(editor),
 			},
 		],
-		slash: menu
+		// Nothing that is put into a document: so not in the menu for that.
+		settings: settings
 			? [
 					{
-						id: "imageHosting",
 						label: "images.title",
-						icon: icons.send,
-						group: "advanced" as const,
-						keywords: [
-							...messages.zh.images.keywords.split(" "),
-							...messages.en.images.keywords.split(" "),
-						],
-						run: open,
+						value: (editor: ImageEditor) => {
+							const { chosen } = hostingOf(editor);
+							return chosen ? chosen.name : editor.t("images.inDocument");
+						},
+						open,
 					},
 				]
-			: [],
+			: undefined,
 		onChange(change: Change, editor: ImageEditor) {
 			sessionOf(editor)?.changed(change);
 		},
