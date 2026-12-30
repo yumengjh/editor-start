@@ -338,7 +338,8 @@ test.describe("on a computer", () => {
 
 test.describe("on a phone", () => {
 	const { defaultBrowserType: _, ...pixel } = devices["Pixel 7"];
-	test.use(pixel);
+	// As narrow as most phones are.
+	test.use({ ...pixel, viewport: { width: 390, height: 844 } });
 
 	test("a tap on the light letters takes them, beside them it does not", async ({
 		page,
@@ -374,5 +375,124 @@ test.describe("on a phone", () => {
 		await page.locator('[data-item="agentPredictText"]:visible').tap();
 		await offers(page, NEXT);
 		await expect(paragraph(page)).toBeFocused();
+	});
+
+	const bar = (page: Page) =>
+		page.locator(".fo-dock-items:not([data-side])").last();
+	const button = (page: Page, name: string) =>
+		bar(page).getByRole("button", { name, exact: true });
+	/** Asked for with the button, and there. */
+	async function asked(page: Page, options: Parameters<typeof begin>[1] = {}) {
+		const bodies = await begin(page, { on: false, ...options });
+		await paragraph(page).tap();
+		await page.keyboard.press("ControlOrMeta+a");
+		await page.keyboard.type("今天");
+		const ask = page.locator('[data-item="agentPredictText"]:visible');
+		// It is there without sliding the toolbar.
+		const { x, width } = (await ask.boundingBox()) ?? { x: 0, width: 0 };
+		expect(x + width).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
+		await ask.tap();
+		return bodies;
+	}
+
+	test("what was asked for is taken word by word, on the toolbar", async ({
+		page,
+	}) => {
+		await asked(page);
+		await offers(page, NEXT);
+		await expect(bar(page).locator("[data-word]")).toHaveCount(4);
+		await expect(button(page, "插入")).toHaveCount(0);
+		await page.waitForTimeout(450);
+		const word = button(page, "只接受一个词");
+		const before = await word.boundingBox();
+		// What a word is in Chinese, the browser says.
+		const words = await page.evaluate(
+			(text) =>
+				[
+					...new Intl.Segmenter(undefined, { granularity: "word" }).segment(
+						text,
+					),
+				].map(({ segment }) => segment),
+			NEXT,
+		);
+		await word.tap();
+		await expect(paragraph(page)).toHaveText(`今天${words[0]}`);
+		await offers(page, words.slice(1).join(""));
+		// In the same place, to be pressed again at once.
+		expect(await word.boundingBox()).toEqual(before);
+		await word.tap();
+		await expect(paragraph(page)).toHaveText(`今天${words[0]}${words[1]}`);
+		await button(page, "全部接受").tap();
+		await expect(paragraph(page)).toHaveText(`今天${NEXT}`);
+		// The buttons of before, and the keyboard never went.
+		await expect(bar(page).locator("[data-word]")).toHaveCount(0);
+		await expect(button(page, "插入")).toBeVisible();
+		await expect(paragraph(page)).toBeFocused();
+	});
+
+	test("on the toolbar one asks for another, or for none", async ({ page }) => {
+		let answer = () => {};
+		let waits = false;
+		const bodies = await asked(page, {
+			says: [NEXT, "下雨了，带把伞。"],
+			gate: () =>
+				waits
+					? new Promise<void>((done) => {
+							answer = done;
+						})
+					: Promise.resolve(),
+		});
+		await offers(page, NEXT);
+		await page.waitForTimeout(450);
+		waits = true;
+		await button(page, "换一个说法").tap();
+		// Meanwhile the buttons stay, and one can still think better of it.
+		await expect(button(page, "全部接受")).toBeDisabled();
+		await expect(button(page, "不要这个建议")).toBeEnabled();
+		await expect.poll(() => bodies.length).toBe(2);
+		answer();
+		await offers(page, "下雨了，带把伞。");
+		await button(page, "不要这个建议").tap();
+		await expect(ghost(page)).toHaveCount(0);
+		await expect(bar(page).locator("[data-word]")).toHaveCount(0);
+		await expect(paragraph(page)).toHaveText("今天");
+	});
+
+	test("writing on brings the usual buttons back", async ({ page }) => {
+		await asked(page);
+		await offers(page, NEXT);
+		await expect(bar(page).locator("[data-word]")).toHaveCount(4);
+		await page.keyboard.type("，");
+		await expect(bar(page).locator("[data-word]")).toHaveCount(0);
+		await expect(ghost(page)).toHaveCount(0);
+	});
+
+	test("what comes by itself leaves the toolbar alone until one asks", async ({
+		page,
+	}) => {
+		const bodies = await begin(page);
+		await paragraph(page).tap();
+		await page.keyboard.press("ControlOrMeta+a");
+		await page.keyboard.type(WROTE);
+		await offers(page, NEXT);
+		await expect(bar(page).locator("[data-word]")).toHaveCount(0);
+		await page.locator('[data-item="agentPredictText"]:visible').tap();
+		await expect(bar(page).locator("[data-word]")).toHaveCount(4);
+		// The same words: nothing more was asked for.
+		await offers(page, NEXT);
+		expect(bodies).toHaveLength(1);
+	});
+
+	test("two quick presses do not take what was not seen yet", async ({
+		page,
+	}) => {
+		await begin(page);
+		await paragraph(page).tap();
+		await page.keyboard.press("ControlOrMeta+a");
+		await page.keyboard.type(WROTE);
+		await offers(page, NEXT);
+		await page.locator('[data-item="agentPredictText"]:visible').tap();
+		await button(page, "全部接受").evaluate((it: HTMLElement) => it.click());
+		await expect(paragraph(page)).toHaveText(WROTE);
 	});
 });

@@ -43,14 +43,25 @@ interface Shown {
 	/** What the block says without it. */
 	base: string;
 	text: string;
+	/** It was asked for on a phone: what can be done with it has the toolbar. */
+	bar?: boolean;
 }
+
+/** What the phone's toolbar has buttons for: words, or a wait for them. */
+export type SuggestionBar = "" | "offers" | "waits";
+/** The buttons come where others were: what was meant for those is none for these. */
+const BAR_MS = 300;
 
 /** Asks a plugin for what could come next, and shows it behind the caret. */
 export class Suggestions {
 	private suggester: Suggester | null = null;
 	private shown: Shown | null = null;
 	private asked:
-		| (SuggestPlace & { off: AbortController; field: HTMLElement })
+		| (SuggestPlace & {
+				off: AbortController;
+				field: HTMLElement;
+				bar: boolean;
+		  })
 		| null = null;
 	private timer = 0;
 	private composing = false;
@@ -58,6 +69,13 @@ export class Suggestions {
 	/** Said once: every time would be in the way of whoever listens. */
 	private told: HTMLElement | null = null;
 	private off: (() => void) | null = null;
+	/** The toolbars that have buttons for it. */
+	private bars = 0;
+	/** All of it was taken, and the next is about to be asked for. */
+	private goesOn = false;
+	private bar: SuggestionBar = "";
+	private since = 0;
+	private listeners = new Set<() => void>();
 
 	constructor(
 		private readonly store: EditorStore,
@@ -84,6 +102,51 @@ export class Suggestions {
 		this.told = null;
 	}
 
+	/* ------------------------- the phone's toolbar ------------------------ */
+
+	readonly subscribe = (listener: () => void) => {
+		this.listeners.add(listener);
+		return () => void this.listeners.delete(listener);
+	};
+	readonly getBar = () => this.bar;
+
+	/** There is a toolbar with buttons for it, until this is called back. */
+	attach(): () => void {
+		this.bars++;
+		return () => void this.bars--;
+	}
+
+	/** After anything that could make a difference to it. */
+	private settle() {
+		const next: SuggestionBar = this.composing
+			? ""
+			: this.shown?.bar
+				? "offers"
+				: this.asked?.bar || this.goesOn
+					? "waits"
+					: "";
+		if (next === this.bar) return;
+		if (!this.bar) this.since = performance.now();
+		this.bar = next;
+		for (const listener of [...this.listeners]) listener();
+	}
+
+	/** One of its buttons was pressed. */
+	press(what: "all" | "word" | "another" | "none") {
+		if (!this.bar || performance.now() - this.since < BAR_MS) return;
+		if (what === "none") {
+			this.goesOn = false;
+			this.dismiss();
+			return this.settle();
+		}
+		const { shown } = this;
+		if (!shown) return;
+		if (what === "all") this.accept(shown.text);
+		else if (what === "word") this.accept(firstWord(shown.text));
+		else if (this.suggester?.another) this.suggester.another();
+		else void this.now();
+	}
+
 	private listen() {
 		const root = this.root();
 		if (!root) return;
@@ -100,6 +163,7 @@ export class Suggestions {
 				this.cancel();
 				// It may be there again after the word.
 				this.shown?.field.removeAttribute(ATTRIBUTE);
+				this.settle();
 			},
 			{ signal },
 		);
@@ -107,6 +171,7 @@ export class Suggestions {
 			"compositionend",
 			() => {
 				this.composing = false;
+				this.settle();
 				later();
 			},
 			{ signal },
@@ -195,25 +260,48 @@ export class Suggestions {
 		if (typeof caret?.position !== "number") return "nowhere";
 		const content = this.store.get(caret.blockId)?.content;
 		if (!content) return "nowhere";
+		// Only the light letters so far: first there is what to do with them.
+		if (this.bars && this.shown && !this.shown.bar) {
+			this.show({ ...this.shown, bar: true });
+			return "shown";
+		}
 		const insteadOf = this.shown?.text;
+		// The buttons stay for the next words.
+		this.goesOn = Boolean(this.shown?.bar);
 		// It is asked for something else, not turned down.
 		this.hide();
 		this.cancel();
 		if (caret.position !== textOf(content).length)
 			this.store.focus(caret.blockId, "end");
-		return this.ask({ insteadOf });
+		return this.ask({ insteadOf }, this.bars > 0);
 	}
 
-	private ask = async (wanted?: SuggestPlace["wanted"]): Promise<Suggested> => {
+	private ask = async (
+		wanted?: SuggestPlace["wanted"],
+		bar = false,
+	): Promise<Suggested> => {
+		try {
+			return await this.askFor(wanted, bar);
+		} finally {
+			this.settle();
+		}
+	};
+
+	private async askFor(
+		wanted: SuggestPlace["wanted"],
+		bar: boolean,
+	): Promise<Suggested> {
 		this.timer = 0;
+		this.goesOn = false;
 		const { suggester } = this;
 		const place = this.place(Boolean(wanted));
 		if (!suggester || !place || this.composing || document.hidden)
 			return "nowhere";
 		if (this.isReadOnly() || this.store.state.slash) return "nowhere";
 		const { blockId, text, field } = place;
-		const asked = { blockId, text, field, off: new AbortController() };
+		const asked = { blockId, text, field, bar, off: new AbortController() };
 		this.asked = asked;
+		this.settle();
 		// Whoever pressed a button has to see that something happens.
 		if (wanted) field.setAttribute(WAITS, "");
 		let next: string | null = null;
@@ -234,10 +322,10 @@ export class Suggestions {
 		if (!now || !this.isAt(asked, now)) return "left";
 		if (failed) return "failed";
 		if (!next?.trim()) return "nothing";
-		this.show({ field: now.field, blockId, base: text, text: next });
+		this.show({ field: now.field, blockId, base: text, text: next, bar });
 		this.tell();
 		return "shown";
-	};
+	}
 
 	/** Without saying that it was not wanted. */
 	private hide() {
@@ -248,6 +336,7 @@ export class Suggestions {
 	private show(shown: Shown) {
 		this.shown = shown;
 		shown.field.setAttribute(ATTRIBUTE, shown.text);
+		this.settle();
 	}
 
 	private tell() {
@@ -269,6 +358,7 @@ export class Suggestions {
 		this.asked?.off.abort();
 		this.asked?.field.removeAttribute(WAITS);
 		this.asked = null;
+		this.settle();
 	}
 
 	private dismiss(why: "written" | "left" = "left") {
@@ -277,13 +367,14 @@ export class Suggestions {
 		if (!shown) return;
 		this.shown = null;
 		shown.field.removeAttribute(ATTRIBUTE);
+		this.settle();
 		this.suggester?.onDismiss?.(why);
 	}
 
 	private accept(part: string) {
 		const { shown, suggester } = this;
 		if (!shown) return;
-		const { field, base, text } = shown;
+		const { field, base, text, bar = false } = shown;
 		const left = text.slice(part.length);
 		this.shown = null;
 		field.removeAttribute(ATTRIBUTE);
@@ -294,8 +385,12 @@ export class Suggestions {
 		if (left.trim()) this.show({ ...shown, base: base + part, text: left });
 		const whole = !left.trim();
 		suggester?.onAccept?.(part, whole);
-		// Once the editor has written it down.
-		if (whole && suggester?.goesOn?.()) setTimeout(() => void this.ask());
+		if (whole && suggester?.goesOn?.()) {
+			this.goesOn = bar;
+			// Once the editor has written it down.
+			setTimeout(() => void this.ask(undefined, bar));
+		}
+		this.settle();
 	}
 
 	private onKey = (event: KeyboardEvent) => {

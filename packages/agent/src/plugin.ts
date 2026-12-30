@@ -932,7 +932,8 @@ export function createAgent(options: AgentOptions = {}) {
 									key: "agentPredictText",
 									in: {
 										keyboard: {
-											after: "redo",
+											// Within reach without sliding, and undo stays where it was.
+											after: "undo",
 											contexts: ["text", "list"] as Context[],
 										},
 									},

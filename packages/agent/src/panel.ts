@@ -471,6 +471,7 @@ export class Conversation {
 				settle: (id) => session.settle(id),
 				open: (id) => session.openMark(id),
 			},
+			onAnother: () => void this.predict(),
 			// The buttons at the bottom are about what one has open.
 			onShown: (mark) => {
 				const [block] = this.host?.talk.waitsFor(mark) ?? [];

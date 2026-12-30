@@ -21,6 +21,8 @@ export interface Suggester {
 	): Promise<string | null> | string | null;
 	arrow?(): boolean;
 	goesOn?(): boolean;
+	/** Others were asked for, on the phone's toolbar. */
+	another?(): void;
 	onAccept?(part: string, whole: boolean): void;
 	onDismiss?(why: "written" | "left"): void;
 }

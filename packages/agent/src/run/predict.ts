@@ -257,6 +257,7 @@ export function createPredict({
 	today,
 	spend,
 	tell,
+	another,
 }: {
 	editor: Pick<AgentEditor, "getBlocks" | "suggestWith" | "suggestNow">;
 	doc: string;
@@ -268,6 +269,8 @@ export function createPredict({
 	today(): string;
 	spend(connection: Connection, usage: Usage): void;
 	tell(): void;
+	/** To ask with `now`, and to say what went wrong. */
+	another?(): void;
 }) {
 	let options = optionsOf(device?.get(PREDICT));
 	let off: (() => void) | null = null;
@@ -363,6 +366,7 @@ export function createPredict({
 				: Number.POSITIVE_INFINITY,
 		arrow: () => options.arrow,
 		goesOn: () => isOn() && options.goesOn,
+		another,
 		async suggest({ blockId, text, wanted }, signal) {
 			const by = connection();
 			if (!by) return null;

@@ -41,6 +41,14 @@ export const en = {
 	suggestion: {
 		key: "Suggested words. Press Tab to accept.",
 		tap: "Suggested words. Tap them to accept.",
+		all: "All",
+		allLong: "Accept all",
+		word: "Word",
+		wordLong: "Accept one word",
+		another: "Another",
+		anotherLong: "Suggest something else",
+		none: "No",
+		noneLong: "Dismiss the suggestion",
 	},
 	slash: {
 		empty: "No matching blocks",

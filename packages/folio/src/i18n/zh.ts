@@ -43,6 +43,14 @@ export const zh: Messages = {
 	suggestion: {
 		key: "有建议，按 Tab 接受",
 		tap: "有建议，点一下接受",
+		all: "全部",
+		allLong: "全部接受",
+		word: "一个词",
+		wordLong: "只接受一个词",
+		another: "换一个",
+		anotherLong: "换一个说法",
+		none: "不要",
+		noneLong: "不要这个建议",
 	},
 	slash: {
 		empty: "没有匹配的块",

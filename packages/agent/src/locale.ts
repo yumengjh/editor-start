@@ -294,7 +294,7 @@ export const messages = {
 				writing: "While you write",
 				predict: {
 					title: "Suggest what comes next",
-					text: "Words that could come next, in light letters at the end of a paragraph. Tab takes them, Ctrl or ⌘ with → one word, Esc or writing on leaves them. On a phone, tap them. The button in the toolbar asks at once, and pressed again for others.",
+					text: "Words that could come next, in light letters at the end of a paragraph. Tab takes them, Ctrl or ⌘ with → one word, Esc or writing on leaves them. The button in the toolbar asks at once, and pressed again for others. On a phone, tap the letters to take them all; after the button, the toolbar has all, one word, another and none.",
 					on: "Whenever you stop writing",
 					onNote:
 						"The text around the caret, up to {{count}} characters, is sent to the model below at every pause. When this is off, only when you press the button",
@@ -1217,7 +1217,7 @@ export const messages = {
 				writing: "写字的时候",
 				predict: {
 					title: "自动预测",
-					text: "在一段的末尾用浅色字给出后面的话。按 Tab 接受，按 Ctrl 或 ⌘ 加 → 只要一个词，按 Esc 或接着写就是不要。手机上点一下浅色字接受。工具栏里的按钮马上给一次，再按就换一个。",
+					text: "在一段的末尾用浅色字给出后面的话。按 Tab 接受，按 Ctrl 或 ⌘ 加 → 只要一个词，按 Esc 或接着写就是不要。工具栏里的按钮马上给一次，再按就换一个。手机上点一下浅色字是全部接受；按过按钮，工具栏上有全部、一个词、换一个、不要。",
 					on: "停笔时自动给",
 					onNote:
 						"每次停笔，光标附近最多 {{count}} 个字会发给下面选的模型。关着时，只有按工具栏的按钮才发",

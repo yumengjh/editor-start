@@ -2129,14 +2129,24 @@
 		background 0.18s,
 		scale 0.4s var(--ui-spring);
 }
-/* As wide as leaves half a button at the end of most phones: there is more. */
+/* Eight of them on most phones, and a part of the next: there is more. Not
+   narrower: a finger needs that much. */
 .folio-layer[data-skin="float-glass"] .fo-dock-items .fo-icon-btn {
-	min-width: 48px;
+	min-width: 44px;
 	height: 40px;
 	border-radius: 20px;
 }
 .folio-layer[data-skin="float-glass"] .fo-dock svg {
 	stroke-width: 1.7;
+}
+.folio-layer[data-skin="float-glass"] .fo-dock-bar .fo-icon-btn[data-word] {
+	font-size: 16px;
+}
+.folio-layer[data-skin="float-glass"]
+	.fo-dock-bar
+	.fo-icon-btn[data-word="all"] {
+	background: var(--ui-tint);
+	color: var(--ui-accent);
 }
 /* As large as in the iPhone's Notes; the editor draws them at 22px. */
 .folio-layer[data-skin="float-glass"] .fo-dock-items svg {

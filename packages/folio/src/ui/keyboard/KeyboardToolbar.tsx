@@ -134,6 +134,14 @@ const ALIGNS: [Align, IconComponent][] = [
 	["justify", Icons.AlignJustify],
 ];
 
+/** What to do with the words that are offered. */
+const WORDS = {
+	takeAll: "all",
+	takeWord: "word",
+	takeOther: "another",
+	takeNone: "none",
+} as const;
+
 /** Until the keyboard has come up, or is known not to. */
 const KEYBOARD_WAIT_MS = 600;
 /** It may close and open again as the focus moves. */
@@ -231,6 +239,13 @@ export default function KeyboardToolbar({
 		() => runtime.side.getName() !== null && isSheet(),
 		() => false,
 	);
+	const { suggestions } = runtime;
+	const suggestion = useSyncExternalStore(
+		suggestions.subscribe,
+		suggestions.getBar,
+		() => "" as const,
+	);
+	useEffect(() => suggestions.attach(), [suggestions]);
 	/** There is something to act on. */
 	const review = useReview()?.view;
 	// Drawn as changes: one decides on them, with buttons in the same place.
@@ -695,13 +710,15 @@ export default function KeyboardToolbar({
 			? "source"
 			: blocksSelected
 				? "block"
-				: format.focused && !format.collapsed
-					? "selection"
-					: type === "table" || type === "code"
-						? type
-						: LISTS.includes(type)
-							? "list"
-							: "text";
+				: suggestion
+					? "suggestion"
+					: format.focused && !format.collapsed
+						? "selection"
+						: type === "table" || type === "code"
+							? type
+							: LISTS.includes(type)
+								? "list"
+								: "text";
 	const list = placeItems(
 		(typeof items === "object" ? items[context] : undefined) ??
 			DEFAULT_KEYBOARD_TOOLBAR[context],
@@ -1099,6 +1116,19 @@ export default function KeyboardToolbar({
 					onPanel={(name) => panels.open(name, {})}
 				/>
 			);
+		const word = WORDS[item as keyof typeof WORDS];
+		if (word)
+			return context === "suggestion" ? (
+				<BarButton
+					label={t(`suggestion.${word}Long`)}
+					word={word}
+					// While one waits there is only this to be done with it.
+					disabled={suggestion === "waits" && word !== "none"}
+					onClick={() => suggestions.press(word)}
+				>
+					{t(`suggestion.${word}`)}
+				</BarButton>
+			) : null;
 		if (item === "lineColor") {
 			const now = code();
 			return now ? (
@@ -1240,15 +1270,17 @@ export default function KeyboardToolbar({
 				context={context}
 				onPull={pullDown ? hide : undefined}
 			>
-				<BarButton
-					label={t("toolbar.insert")}
-					expanded={panel === "insert"}
-					onClick={() =>
-						panel === "insert" ? showKeys() : openPanel("insert")
-					}
-				>
-					<Icons.Plus size={24} />
-				</BarButton>
+				{context === "suggestion" ? null : (
+					<BarButton
+						label={t("toolbar.insert")}
+						expanded={panel === "insert"}
+						onClick={() =>
+							panel === "insert" ? showKeys() : openPanel("insert")
+						}
+					>
+						<Icons.Plus size={24} />
+					</BarButton>
+				)}
 				{list.map((item) => (
 					<Fragment key={typeof item === "object" ? item.key : item}>
 						{renderItem(item)}
@@ -1417,12 +1449,13 @@ const ORDER: Record<KeyboardToolbarContext, number> = {
 	source: 0,
 	text: 1,
 	list: 2,
-	table: 3,
-	code: 4,
-	selection: 5,
-	block: 6,
+	suggestion: 3,
+	table: 4,
+	code: 5,
+	selection: 6,
+	block: 7,
 	/** Not in the strip: it has a place of its own. */
-	rest: 7,
+	rest: 8,
 };
 
 /**
@@ -1672,10 +1705,13 @@ function BarButton({
 	on,
 	expanded,
 	disabled,
+	word,
 	onClick,
 	children,
 }: {
 	label: string;
+	/** It is written out, and this is its name. */
+	word?: string;
 	on?: boolean;
 	/** It opens a panel, which is open or not. */
 	expanded?: boolean;
@@ -1690,6 +1726,7 @@ function BarButton({
 			aria-label={label}
 			aria-pressed={on}
 			aria-expanded={expanded}
+			data-word={word}
 			disabled={disabled}
 			onMouseDown={keepFocus}
 			onClick={onClick}

@@ -38,6 +38,11 @@ export interface Suggester {
 	arrow?(): boolean;
 	/** Ask again at once when all of it was taken, without a pause. Default false. */
 	goesOn?(): boolean;
+	/**
+	 * Others were asked for on the phone's toolbar. Without it the editor asks as
+	 * for `suggestNow`; with it the plugin does, to say as well what went wrong.
+	 */
+	another?(): void;
 	/** `whole`: nothing of it is left. Else it was one word. */
 	onAccept?(part: string, whole: boolean): void;
 	/**

@@ -2031,6 +2031,22 @@ button.fo-code-lang[aria-expanded="true"] {
 	color: var(--fo-text);
 	touch-action: pan-x;
 }
+/* Written out: what these do is not to be told by an icon. */
+.fo-dock-bar .fo-icon-btn[data-word] {
+	flex: 1 0 auto;
+	max-width: 7.5rem;
+	padding: 0 10px;
+	font-size: 15px;
+	white-space: nowrap;
+}
+.fo-dock-bar .fo-icon-btn[data-word="all"] {
+	background: var(--fo-accent-soft);
+	color: var(--fo-primary);
+	font-weight: 600;
+}
+.fo-dock-bar .fo-icon-btn[data-word]:disabled {
+	opacity: 0.4;
+}
 /* The strip gets the touch: it can be pulled and slid from here too. */
 .fo-dock-bar .fo-icon-btn:disabled {
 	pointer-events: none;

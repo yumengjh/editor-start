@@ -129,6 +129,8 @@ export interface TalkOptions {
 	onGo?(): void;
 	/** What was asked for at a mark is there to be seen. */
 	onShown?(mark: string): void;
+	/** Other words were asked for, on the phone's toolbar. */
+	onAnother?(): void;
 }
 
 type Ask = Parameters<Talk["send"]>[0];
@@ -1411,6 +1413,7 @@ export function createTalk(options: TalkOptions) {
 		spend: (connection, usage) =>
 			void spendBeside(connection, "predict", usage),
 		tell: () => tell(),
+		another: options.onAnother,
 	});
 
 	const remember = () => device?.set(CHOICE, { id: using, thinking });

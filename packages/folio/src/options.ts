@@ -261,7 +261,9 @@ export type KeyboardToolbarContext =
 	/** The Markdown source editor. */
 	| "source"
 	/** Neither caret nor selection, and no keyboard: `restingToolbar`. */
-	| "rest";
+	| "rest"
+	/** Words are offered behind the caret, for which one pressed a button. */
+	| "suggestion";
 /** Built-in buttons of the keyboard toolbar; "format" opens the style panel. */
 export type KeyboardToolbarItemName =
 	| "format"
@@ -326,7 +328,12 @@ export type KeyboardToolbarItemName =
 	| "selectAll"
 	/** Opens the kinds of block to turn the current or selected blocks into. */
 	| "turnInto"
-	| "delete";
+	| "delete"
+	/** What to do with the words that are offered: only in "suggestion". */
+	| "takeAll"
+	| "takeWord"
+	| "takeOther"
+	| "takeNone";
 export type KeyboardToolbarItem =
 	| KeyboardToolbarItemName
 	| CustomItem
@@ -485,6 +492,7 @@ export const DEFAULT_KEYBOARD_TOOLBAR: KeyboardToolbarItems = {
 	],
 	// Only what needs no caret.
 	rest: ["todo", "find", "copyAll", "undo", "redo"],
+	suggestion: ["takeAll", "takeWord", "takeOther", "takeNone"],
 };
 
 /** One tab of the emoji panel. */
