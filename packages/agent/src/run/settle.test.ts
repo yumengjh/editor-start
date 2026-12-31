@@ -40,3 +40,14 @@ test("what is there already stays, and what nobody knows is left to be refused",
 	});
 	expect(settle(null, schema)).toBe(null);
 });
+
+test("one of a list is known by its words, however they are joined", () => {
+	const side = { type: "string", enum: ["left", "top left", "top right"] };
+	const of = (value: unknown) =>
+		settle({ side: value }, { type: "object", properties: { side } } as never);
+	expect(of("top-left")).toEqual({ side: "top left" });
+	expect(of("Right_Top")).toEqual({ side: "top right" });
+	expect(of("left")).toEqual({ side: "left" });
+	expect(of("upper left")).toEqual({ side: "upper left" });
+	expect(of(3)).toEqual({ side: 3 });
+});

@@ -16,6 +16,15 @@ describe("how the tools go", () => {
 		["From the web (https://SECRET.example/x). Add it.", "From the web"],
 		["There is no block a1b2c3d4e5 here.", "There is no block … here"],
 		["Never closed `SECRET", "Never closed"],
+		// Only here: the server says it in its own way.
+		[
+			'Validation failed for tool "draw":\n  - items.0.near.side: unknown field\n\nReceived arguments:\n{"SECRET":1}',
+			"items.*.near.side: unknown field",
+		],
+		[
+			"Arguments.items[2].near.block is missing.",
+			"Arguments.items[*].near.block: is missing",
+		],
 	])("tells the kind of %j only", (text, cause) => {
 		expect(causeOf(text)).toBe(cause);
 	});

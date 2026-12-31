@@ -252,6 +252,20 @@ it("goes to an edge of the page, or a corner of it", async () => {
 	expect(wrong.text).toContain("`left`, `center` or `right`");
 });
 
+it("puts a sticker beside another one that lies over the text", async () => {
+	const { run, now } = open([paragraph("a", "标题"), paragraph("b", "一行字")]);
+	const add = (near: object, side: string) =>
+		run("add_sticker", { sticker: "s", width: 8, near, side });
+	await add({ page: true }, "center");
+	const one = now().find(({ type }) => type === "sticker");
+	const { text, wrong } = await add({ block: one?.id }, "right");
+	expect(wrong, text).toBeUndefined();
+	const two = now().find(
+		({ id, type }) => type === "sticker" && id !== one?.id,
+	);
+	expect(Number(two?.props.x) - Number(one?.props.x)).toBeGreaterThan(0.07);
+});
+
 it("says which cell that is, for one that counted a row wrong", async () => {
 	const words = ["日期", "事情", "周六", "爬山", "周日", ""];
 	const table = paragraph("t", words.join(""));

@@ -120,6 +120,23 @@ const picture = (id: string): DocBlock => ({
 	},
 });
 
+it("knows the note as it is by other names than none, and says where there is no file", async () => {
+	const { run, read } = open([paragraph("p", "现在的字")], {
+		versions: versions({ v: [paragraph("p", "以前的字")] }),
+	});
+	for (const version of ["latest", "Current", ""])
+		expect(JSON.stringify(await read("read_note", { version }))).toContain(
+			"现在的字",
+		);
+	expect(JSON.stringify(await read("read_note", { version: "v" }))).toContain(
+		"以前的字",
+	);
+	expect(await run("read_note", { version: "v9" })).toMatchObject({
+		wrong: true,
+	});
+	expect((await run("get_file", { block: "p" })).text).toContain("only text");
+});
+
 describe("pictures and stickers", () => {
 	it("cuts a picture where it is, with all that is said about it", async () => {
 		const asked: unknown[] = [];

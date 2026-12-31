@@ -332,10 +332,19 @@ export async function beside(
 	// One on a line of its own leaves that line: the rest moves up.
 	const rest = blocks.filter(({ id }) => id !== self);
 	const layout = await desk.measure({ blocks: rest, around: [near.block] });
-	const found = layout.find(near);
+	// Beside something that lies over the text itself: that is a place as well.
+	const lying = layout.get(near.block);
+	const boxes = lying?.floats
+		? [...lying.parts.map(({ box }) => box), ...lying.solids]
+		: [];
+	if (lying?.floats && !boxes.length) return `${near.block} is not to be seen.`;
+	const it = boxes.length ? around(boxes) : undefined;
+	if (it && near.page) near = { block: layout.at(it.y + it.h / 2), page: true };
+	const found =
+		it && !near.page
+			? { block: "", lines: [it], box: it, from: 0, to: 0 }
+			: layout.find(near);
 	if (typeof found === "string") return found;
-	if (layout.get(near.block)?.floats)
-		return "This lies over the text itself. Say which words it is to be `near`.";
 	const other = await desk.measure({
 		blocks: rest,
 		around: [near.block],

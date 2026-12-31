@@ -63,6 +63,7 @@ export interface Placed {
 	line: number;
 	floats: boolean;
 	parts: readonly { id: string; box: Box }[];
+	solids?: readonly Box[];
 }
 export interface DrawPage {
 	layout: {
@@ -634,10 +635,21 @@ class Places {
 		if (!at.block)
 			return wrong("Say a `block`, or an `item` that is drawn, in a place.");
 		const block = this.page.layout.get(at.block);
-		if (block?.floats)
-			return wrong(
-				`${at.block} is drawn over the text itself: name one thing in it with \`item\`.`,
-			);
+		if (block?.floats) {
+			// Beside something drawn, or a sticker: that is a place as well.
+			const boxes = [
+				...block.parts.map(({ box }) => box),
+				...(block.solids ?? []),
+			];
+			if (!boxes.length) return wrong(`${at.block} is not to be seen.`);
+			const part = boundsOf(boxes);
+			if (at.page)
+				return this.of({
+					block: this.page.at(part.y + part.h / 2),
+					page: true,
+				});
+			return { box: part, lines: [part], block: at.block, near: part };
+		}
 		const found = this.page.layout.find({ ...at, block: at.block });
 		if (typeof found === "string") return wrong(found);
 		return {
@@ -702,7 +714,10 @@ function run(
 	);
 	for (const item of items) {
 		if (item.what === "arrow" || item.what === "line") continue;
-		if (!item.near) return wrong(`Say what the ${item.what} is \`near\`.`);
+		if (!item.near)
+			return wrong(
+				`Say what the ${item.what} is \`near\`. If the user named no place: \`"near":{"page":true},"side":"bottom right"\`.`,
+			);
 		const target = places.of(item.near);
 		const { near } = target;
 		const tries = sizesOf(item, item.width && item.width * px).map(
@@ -877,7 +892,7 @@ function change(
 	for (const each of own(args, "edits") as Change[]) {
 		const { side, move, text: words, color, width, remove, svg, plain } = each;
 		let { near } = each;
-		const id = names.idOf(each.item, mine);
+		const id = meantBy(each, mine, names);
 		const drawing = mine.find((it) => it.id === id);
 		const holder = drawing ?? holderOf(mine, id);
 		if (!holder) {
@@ -1103,6 +1118,21 @@ class Names {
 	}
 }
 
+/**
+ * What an edit is about. Ids are long, and are copied wrong now and then: with
+ * one thing drawn in the note that one is meant. Nothing is taken away on a guess.
+ */
+function meantBy(
+	{ item, remove }: Pick<Change, "item" | "remove">,
+	mine: readonly Mine[],
+	names: Names,
+): string {
+	const id = names.idOf(item, mine);
+	const isThere = mine.some((it) => it.id === id) || holderOf(mine, id);
+	const isOnly = mine.length === 1 && inkSaid(mine[0].props).length === 1;
+	return !isThere && !remove && isOnly ? mine[0].id : id;
+}
+
 /** For `schema.pageTools` of the editor. */
 export function drawTools(texts: string): DrawTool[] {
 	const names = new Names();
@@ -1208,11 +1238,11 @@ export function drawTools(texts: string): DrawTool[] {
 			around: (args: Record<string, unknown>, mine: readonly Mine[]) => {
 				const edits = own(args, "edits") as Change[];
 				return blocksIn(
-					edits.flatMap(({ item, near }) => {
-						const id = names.idOf(item, mine);
+					edits.flatMap(({ item, near, remove }) => {
+						const id = meantBy({ item, remove }, mine, names);
 						// All of a drawing leaves where it was: that can be far away.
 						const isWhole = mine.some((it) => it.id === id);
-						return near && isWhole ? [near] : [{ item }, near];
+						return near && isWhole ? [near] : [{ item: id }, near];
 					}),
 					mine,
 					names,

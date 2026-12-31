@@ -9,6 +9,22 @@ type Fields = Record<string, unknown>;
 const isFields = (value: unknown): value is Fields =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
 
+const wordsOf = (text: string) =>
+	text
+		.toLowerCase()
+		.split(/[\s_-]+/)
+		.filter(Boolean)
+		.sort()
+		.join(" ");
+/** "Top-Left" or "left top" for "top left": the same words, and only one has them. */
+function oneOf(value: unknown, options: readonly unknown[]): unknown {
+	if (typeof value !== "string" || options.includes(value)) return value;
+	const same = options.filter(
+		(each) => typeof each === "string" && wordsOf(each) === wordsOf(value),
+	);
+	return same.length === 1 ? same[0] : value;
+}
+
 /**
  * Arguments that were put one level too deep, where they belong: models write
  * `near: { block, side }` for `near: { block }, side`. What it means is plain,
@@ -21,6 +37,7 @@ export function settle(args: unknown, schema: Schema): unknown {
 		const { items } = schema;
 		return items ? args.map((each) => settle(each, items)) : args;
 	}
+	if (schema.enum) return oneOf(args, schema.enum);
 	const { properties } = schema;
 	if (!isFields(args) || !properties) return args;
 	const own: Fields = {};

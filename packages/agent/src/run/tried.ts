@@ -41,6 +41,15 @@ export const SHOWS_DAYS = 30;
 const MOST_WHY = 8;
 const LONGEST = 120;
 
+/**
+ * Arguments that do not fit say the same in every case but for the line with
+ * which one it was: `items.*.near.side: unknown field`. Names of arguments, not
+ * what was written in them.
+ */
+const NOT_FITTING =
+	/^Validation failed for tool [^\n]*\n\s*- ([\w.$-]+): ([^\n"`“]+)/;
+const NOT_RIGHT = /^(Arguments[\w.[\]]*) ([^\n"`“.:]+)/;
+
 const CLOSES: Record<string, string> = { "`": "`", '"': '"', "“": "”" };
 /**
  * How an error begins, as far as every one of its kind says the same: what a
@@ -48,6 +57,10 @@ const CLOSES: Record<string, string> = { "`": "`", '"': '"', "“": "”" };
  * after a colon. As `cause` in packages/mcp-rs/src/http.rs.
  */
 export function causeOf(text: string): string {
+	const [, path, problem] =
+		NOT_FITTING.exec(text) ?? NOT_RIGHT.exec(text) ?? [];
+	if (path)
+		return `${path.replace(/\d+/g, "*")}: ${problem.trim()}`.slice(0, LONGEST);
 	let said = "";
 	let end = "";
 	for (const c of text) {

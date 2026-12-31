@@ -349,6 +349,38 @@ it("goes where it is to be from however far away, and measures only there", () =
 	]);
 });
 
+it("knows the only thing that is drawn, whatever its id was copied as", () => {
+	const [{ props }] = drawn([
+		{ what: "note", text: "Ask", near: { block: "b" } },
+	]);
+	const mine = [{ id: "ink", props }];
+	const run = (edit: object) =>
+		change.run({ edits: [edit] }, pageOf(TEXTS, props), mine);
+	const edit = { item: "inc", near: { block: "c" } };
+	expect(run(edit)).toMatchObject({ changed: [{ block: "ink" }] });
+	expect(change.around({ edits: [edit] }, mine)).toEqual(["c"]);
+	// But takes nothing away on a guess.
+	expect(run({ item: "inc", remove: true })).toContain("nothing drawn with");
+});
+
+it("puts something beside what is drawn, also by the id of its block", () => {
+	const [{ props }] = drawn([
+		{ what: "note", text: "Ask", near: { block: "b" } },
+	]);
+	const mine = [{ id: "ink", props }];
+	const [note] = props.elements as unknown as Box[];
+	const made = draw.run(
+		{ items: [{ what: "text", text: "2 l", near: { block: "ink" } }] },
+		pageOf(TEXTS, props),
+		mine,
+	);
+	if (typeof made === "string") throw new Error(made);
+	const [{ beside, props: put }] = made.added ?? [];
+	expect(beside).not.toBe("ink");
+	const [text] = put.elements as unknown as Box[];
+	expect(text.x).toBeGreaterThanOrEqual(note.x + note.w);
+});
+
 it("refuses what is too plain, and draws the examples of its skill", async () => {
 	const of = (svg: string, more = {}) => [
 		{ what: "doodle", svg, near: { block: "a" }, ...more },

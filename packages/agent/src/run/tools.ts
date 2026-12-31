@@ -115,6 +115,8 @@ const integer = (
 });
 const id = string(128);
 const number = integer(1);
+/** What stands for the note as it is, where the id of a version belongs. */
+const NOW = /^(current|latest|newest|now|head|none|null)$/i;
 const mark = {
 	anyOf: [number, array(number, 1)],
 	description: "The number or numbers of the marks this is for.",
@@ -1081,7 +1083,9 @@ export function makeTools(desk: Desk): Tool[] {
 		version: unknown,
 		signal: AbortSignal,
 	): Promise<DocBlock[] | Result> {
-		if (!version || !versions) return desk.blocks();
+		// Models fill it in for what is there now, too.
+		if (!versions || !version || NOW.test(String(version)))
+			return desk.blocks();
 		const blocks = await versions.blocks(version as string);
 		goOn(signal);
 		return (
@@ -1662,6 +1666,12 @@ export function makeTools(desk: Desk): Tool[] {
 				const block = blocks.find(({ id }) => id === args.block);
 				if (!block) return notFound("There is no block with this id.");
 				const src = filesOf(block)[(args.index as number | undefined) ?? 0];
+				if (src === undefined && !filesOf(block).length)
+					return wrong(
+						floats(block) || !hasText(block)
+							? "There is no file in this block. `read_note` says in words what is in it, and `look_at_page` where it is; what is drawn cannot be looked at as a picture."
+							: "There is no file in this block, only text: `read_note` has it.",
+					);
 				if (src === undefined)
 					return wrong(
 						"There is no such file in this block. `list_files` has those that are there.",
