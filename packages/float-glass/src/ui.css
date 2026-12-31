@@ -30,6 +30,14 @@
 	font: 400 15px / 1.35 var(--ui-font);
 	-webkit-font-smoothing: antialiased;
 }
+[data-liquid="on"]:not([data-glass="off"]) .ui-glass {
+	box-shadow: var(--ui-lit);
+}
+/* Only buttons on it, nothing to read. */
+[data-liquid="on"]:not([data-glass="off"]) .ui-layer .ui-glass {
+	--ui-glass: var(--ui-clear);
+	--ui-blur: blur(9px) saturate(2);
+}
 /* As weak as one class, so that each part's own rules below win. */
 :is(
 		.ui-btn,
@@ -158,7 +166,7 @@
 }
 @media (hover: hover) {
 	.ui-btn:hover:not(:disabled) {
-		background: var(--ui-fill);
+		background: var(--ui-hover);
 	}
 }
 .ui-btn[aria-expanded="true"] {
@@ -166,8 +174,8 @@
 	color: var(--ui-accent);
 }
 .ui-btn:active:not(:disabled) {
-	background: var(--ui-press);
-	scale: 0.9;
+	background: var(--ui-down);
+	scale: var(--ui-down-scale, 0.9);
 }
 /* The one filled button of a screen. */
 .ui-done {
@@ -321,8 +329,144 @@
 		transform 0.46s var(--ui-glide),
 		opacity 0.1s;
 }
-.ui-popover::-webkit-scrollbar {
+:is(.ui-popover, .ui-popover-scroll)::-webkit-scrollbar {
 	display: none;
+}
+
+/* A menu and its button are one piece of glass: the button's island grows into
+   it, and it shrinks back. Its items follow the glass, but are not stretched. */
+.ui-popover-menu {
+	display: flex;
+	overflow: visible;
+	transform: scale(
+		var(--from-x, var(--from, 0.2)),
+		var(--from-y, var(--from, 0.2))
+	);
+	transition:
+		transform 0.3s var(--ui-menu-back),
+		opacity 0.11s 0.1s;
+}
+.ui-popover-menu[data-open] {
+	transition:
+		transform 0.44s var(--ui-menu-out),
+		opacity 0.09s;
+}
+/* Pulled by the finger. */
+.ui-popover-menu[data-held] {
+	transition: opacity 0.09s;
+}
+.ui-popover-scroll {
+	position: relative;
+	flex: auto;
+	min-width: 0;
+	overflow: auto;
+	overscroll-behavior: contain;
+	border-radius: inherit;
+	scrollbar-width: none;
+	opacity: 0;
+	transition: opacity 0.15s;
+}
+[data-open] > .ui-popover-scroll {
+	opacity: 1;
+	transition: opacity 0.2s 0.05s;
+}
+/* All of it is in sight: a finger slides over the items. */
+.ui-popover-scroll[data-still] {
+	touch-action: none;
+}
+[data-menu="away"] {
+	transform: scale(1.28);
+	opacity: 0;
+	pointer-events: none;
+	transition:
+		transform 0.3s cubic-bezier(0.2, 0.8, 0.3, 1),
+		opacity 0.13s 0.02s;
+}
+[data-menu="back"] {
+	transition:
+		transform 0.4s var(--ui-spring) 0.09s,
+		opacity 0.12s 0.07s;
+}
+/* A finger that holds it goes on to the menu: it is not for scrolling. */
+[data-hold] {
+	touch-action: none;
+}
+
+/* Glass that bends what lies behind it (glass.ts), over the frosted one. */
+.ui-lens {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	opacity: 0;
+	pointer-events: none;
+}
+[data-lens] > .ui-lens {
+	opacity: 1;
+}
+[data-lens="late"] > .ui-lens {
+	transition: opacity 0.18s;
+}
+[data-lens="on"] {
+	background: none;
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+}
+/* Rounder with it, and wherever the page wants clearer glass, so that a menu has
+   one shape on every device: the items are pills, evenly within the glass. */
+[data-liquid="on"]:not([data-glass="off"]) .ui-popover-menu,
+.ui-popover-menu.ui-liquid {
+	border-radius: 28px;
+}
+[data-liquid="on"]:not([data-glass="off"])
+	.ui-popover-menu
+	:is(.ui-item, .ui-light:not(.ui-light-tile)),
+.ui-liquid :is(.ui-item, .ui-light:not(.ui-light-tile)) {
+	border-radius: 22px;
+}
+[data-liquid="on"]:not([data-glass="off"])
+	.ui-popover-menu
+	:is(.ui-menu-tile, .ui-light-tile),
+.ui-liquid :is(.ui-menu-tile, .ui-light-tile) {
+	border-radius: 18px;
+}
+
+/* What lies under the finger or the mouse in a menu: a small piece of glass that
+   glides from item to item. Two of them, a row's and a tile's, always in the
+   same place; one is seen. slide.ts moves them. */
+.ui-light {
+	position: absolute;
+	z-index: -1;
+	top: 0;
+	left: 0;
+	overflow: hidden;
+	border-radius: 13px;
+	background: var(--ui-light);
+	transform-origin: 0 0;
+	opacity: 0;
+	pointer-events: none;
+	transition:
+		transform 0.3s cubic-bezier(0.22, 1.12, 0.36, 1),
+		opacity 0.16s;
+}
+.ui-light[data-on] {
+	opacity: 1;
+	transition-duration: 0.3s, 0.09s;
+}
+/* The shine stays inside of it, wider than high. */
+.ui-light > i {
+	position: absolute;
+	top: -48px;
+	left: -95px;
+	width: 190px;
+	height: 96px;
+	background: radial-gradient(closest-side, var(--ui-light-shine), transparent);
+}
+.ui-light-tile > i {
+	top: -60px;
+	left: -60px;
+	width: 120px;
+	height: 120px;
 }
 @keyframes ui-grow {
 	from {
@@ -335,6 +479,8 @@
 	}
 }
 .ui-menu {
+	position: relative;
+	z-index: 0;
 	width: 238px;
 	padding: 6px 0;
 }
@@ -359,8 +505,8 @@
 .ui-menu-tiles {
 	display: grid;
 	grid-template-columns: repeat(4, 1fr);
-	gap: 4px;
-	padding: 4px 10px;
+	gap: 2px;
+	padding: 2px 6px;
 }
 .ui-menu-tile {
 	display: flex;
@@ -369,9 +515,8 @@
 	justify-content: center;
 	gap: 5px;
 	min-width: 0;
-	height: 58px;
-	border-radius: 13px;
-	background: var(--ui-fill);
+	height: 62px;
+	border-radius: 16px;
 	font-size: 12px;
 	line-height: 1;
 	white-space: nowrap;
@@ -394,7 +539,7 @@
 .ui-item {
 	display: flex;
 	align-items: center;
-	gap: 10px;
+	gap: 12px;
 	width: calc(100% - 12px);
 	min-height: 44px;
 	margin: 0 6px;
@@ -412,6 +557,21 @@
 .ui-item svg {
 	flex: none;
 }
+/* In front of the name, as in the menus of iOS: empty where there is no icon. */
+.ui-item-lead {
+	flex: none;
+	display: grid;
+	place-items: center;
+	width: 24px;
+}
+.ui-item-lead svg {
+	width: 21px;
+	height: 21px;
+}
+.ui-menu-tile svg {
+	width: 25px;
+	height: 25px;
+}
 @media (hover: hover) {
 	.ui-item:hover:not(:disabled) {
 		background: var(--ui-fill);
@@ -419,6 +579,13 @@
 }
 .ui-item:is(:active:not(:disabled), :focus-visible) {
 	background: var(--ui-press);
+}
+/* The light says it already. */
+.ui-menu[data-slides] .ui-item:is(:hover, :active):not(:focus-visible) {
+	background: none;
+}
+.ui-menu[data-slides] .ui-menu-tile:active {
+	background: none;
 }
 /* A mouse needs less than a finger. */
 @media (pointer: fine) {

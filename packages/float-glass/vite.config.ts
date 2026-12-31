@@ -37,7 +37,14 @@ export default defineConfig({
 	build: {
 		outDir: "dist",
 		lib: {
-			entry: { index: src("index.ts"), react: src("react.tsx") },
+			entry: {
+				index: src("index.ts"),
+				react: src("react.tsx"),
+				glass: src("glass.ts"),
+				panels: src("panels.ts"),
+				bend: src("bend.ts"),
+				light: src("light.ts"),
+			},
 			formats: ["es"],
 		},
 		rollupOptions: {

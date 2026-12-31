@@ -2108,6 +2108,11 @@ button.fo-code-lang[aria-expanded="true"] {
 	color: var(--fo-text);
 	touch-action: pan-x;
 }
+/* The finger is on the button, not on its icon: that may be drawn anew while a
+   panel opens, and the rest of the touch would go to one that is gone. */
+:is(.fo-dock-bar, .fo-rest) .fo-icon-btn > * {
+	pointer-events: none;
+}
 /* Only these four are there: each gets a share of the row, to be hit easily. */
 .fo-dock-bar .fo-icon-btn[data-word] {
 	flex: 1 0 auto;

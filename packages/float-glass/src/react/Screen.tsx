@@ -1,11 +1,37 @@
-import type { ReactNode } from "react";
+import type { PointerEvent, ReactNode } from "react";
+import { hold } from "../slide";
 import { drawIcon, type IconSource } from "./Icon";
 import { useUi } from "./UiProvider";
+
+interface Opens {
+	/**
+	 * It opens a `Menu`: holding it does so too, and the finger can go on to an
+	 * item without being lifted.
+	 */
+	menu?: boolean;
+	onClick(button: HTMLButtonElement): void;
+}
+const held = ({ menu, onClick }: Opens) =>
+	menu
+		? {
+				"aria-haspopup": "menu" as const,
+				"data-hold": "",
+				onPointerDown(e: PointerEvent<HTMLButtonElement>) {
+					const button = e.currentTarget;
+					hold(e, () => onClick(button));
+				},
+			}
+		: null;
 
 export function IconButton(props: {
 	icon: IconSource;
 	label: string;
 	disabled?: boolean;
+	/**
+	 * It opens a `Menu`: holding it does so too, and the finger can go on to an
+	 * item without being lifted.
+	 */
+	menu?: boolean;
 	/** Gets the button, for what opens from it. */
 	onClick(button: HTMLButtonElement): void;
 }) {
@@ -16,6 +42,7 @@ export function IconButton(props: {
 			aria-label={props.label}
 			title={props.label}
 			disabled={props.disabled}
+			{...held(props)}
 			// Text being written keeps its caret and keyboard.
 			onMouseDown={(e) => e.preventDefault()}
 			onClick={(e) => props.onClick(e.currentTarget)}
@@ -31,6 +58,8 @@ export function TextButton(props: {
 	icon?: IconSource;
 	danger?: boolean;
 	disabled?: boolean;
+	/** As for `IconButton`. */
+	menu?: boolean;
 	onClick(button: HTMLButtonElement): void;
 }) {
 	return (
@@ -38,6 +67,7 @@ export function TextButton(props: {
 			type="button"
 			className={`ui-btn ui-text${props.danger ? " ui-danger" : ""}`}
 			disabled={props.disabled}
+			{...held(props)}
 			onClick={(e) => props.onClick(e.currentTarget)}
 		>
 			{props.icon ? drawIcon(props.icon, 22) : null}

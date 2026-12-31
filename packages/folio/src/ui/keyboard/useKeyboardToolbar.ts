@@ -5,7 +5,12 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
-import type { EmojiGroup, FolioOptions, StickerOptions } from "../../options";
+import type {
+	EmojiGroup,
+	FolioOptions,
+	KeyboardPanelHooks,
+	StickerOptions,
+} from "../../options";
 import { retryableImport } from "../lazyImport";
 import { keyboardViewport } from "./viewport";
 
@@ -13,6 +18,8 @@ export interface KeyboardToolbarProps {
 	items: FolioOptions["keyboardToolbar"];
 	/** Panels open above the toolbar instead of in the keyboard's place. */
 	popover: boolean;
+	/** What the page does with those itself. */
+	hooks?: KeyboardPanelHooks;
 	/** Pulled down, the toolbar puts the keyboard away. */
 	pullDown: boolean;
 	/** A short toolbar stays while the keyboard is away. */

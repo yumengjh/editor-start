@@ -650,6 +650,28 @@ export interface VersionsOptions {
 	onClose?(): void;
 }
 
+/** A finger that is still down, in CSS pixels of the window. */
+export interface PanelFinger {
+	/** `pointerId` of its events. */
+	id: number;
+	x: number;
+	y: number;
+}
+
+/** What a page does itself with the popovers of the keyboard toolbar. */
+export interface KeyboardPanelHooks {
+	/**
+	 * A press on the button of a panel, while none is open: the page still looks
+	 * as it will behind the panel. `name` is the panel's `data-panel`.
+	 */
+	press?(name: string): void;
+	/**
+	 * It opens, already in its place. `finger` opened it by holding its button
+	 * and may go on to something in it. What this returns runs as it closes.
+	 */
+	open?(panel: HTMLElement, finger?: PanelFinger): undefined | (() => void);
+}
+
 export interface FolioOptions {
 	/* ------------------------------- content ------------------------------- */
 	/** Initial Markdown. */
@@ -764,6 +786,11 @@ export interface FolioOptions {
 	 * keyboard's place too.
 	 */
 	keyboardPanels?: "keyboard" | "popover";
+	/**
+	 * For what CSS cannot do with those popovers, such as choosing in them with
+	 * the finger that opened them. Not called for panels in the keyboard's place.
+	 */
+	onKeyboardPanel?: KeyboardPanelHooks;
 	/**
 	 * Pulling that toolbar down with a finger puts the keyboard away, like its
 	 * last button. Default true.

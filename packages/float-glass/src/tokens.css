@@ -24,6 +24,9 @@
 	--ui-push: cubic-bezier(0.32, 0.72, 0, 1);
 	/* Back into its button. */
 	--ui-leave: cubic-bezier(0.4, 0, 0.7, 0.2);
+	/* A menu, out of its button and back. */
+	--ui-menu-out: cubic-bezier(0.32, 1.18, 0.4, 1);
+	--ui-menu-back: cubic-bezier(0.35, 0.1, 0.2, 1);
 	--ui-emoji:
 		"Apple Color Emoji", "Noto Color Emoji", "Segoe UI Emoji", sans-serif;
 	--ui-font:
@@ -65,6 +68,32 @@
 	/* Greys on top of either: resting, pressed, the raised part of a switch. */
 	--ui-fill: rgb(118 118 128 / 0.13);
 	--ui-press: rgb(118 118 128 / 0.2);
+	/* A button under the mouse, and pressed. */
+	--ui-hover: var(--ui-fill);
+	--ui-down: var(--ui-press);
+	/* On glass that is touched, behind what is on it: the color of the tool or the
+	   item under the pointer; the light on an item (slide.ts); and that along a
+	   bar, its middle and what is around it (light.ts). A page makes the light
+	   stronger with --ui-light-level on <html>. */
+	--ui-light-tone: rgb(70 74 104 / 0.14);
+	--ui-light: var(--ui-light-tone);
+	--ui-light-shine: rgb(
+		255 255 255 /
+		calc(0.45 + 0.2 * var(--ui-light-level, 1))
+	);
+	--ui-light-core: #fff;
+	--ui-light-halo: rgb(255 255 255 / calc(0.45 * var(--ui-light-level, 1)));
+	--ui-shine: rgb(255 255 255 / 0.42);
+	--ui-shine-edge: rgb(255 255 255 / 0.98);
+	--ui-shine-width: 1.5px;
+	/* Glass one sees more through, with data-liquid="on": islands with buttons,
+	   and what has more to read. */
+	/* A little silver, always: on pure white, the light would not be seen. */
+	--ui-clear: rgb(228 230 238 / 0.72);
+	--ui-clear-menu: rgb(255 255 255 / 0.56);
+	/* On white paper a white edge is not seen: a thin grey one around it. */
+	--ui-clear-edge: rgb(30 35 60 / 0.16);
+	--ui-clear-shade: rgb(40 40 70 / 0.26);
 	--ui-raised: #fff;
 	--ui-line: rgb(60 60 67 / 0.16);
 	/* Behind a question that has to be answered. */
@@ -95,6 +124,25 @@
 	--ui-shadow: 0 8px 30px rgb(0 0 0 / 0.42), 0 1px 4px rgb(0 0 0 / 0.3);
 	--ui-fill: rgb(118 118 128 / 0.28);
 	--ui-press: rgb(118 118 128 / 0.42);
+	--ui-light-tone: rgb(255 255 255 / 0.12);
+	--ui-light: var(--ui-light-tone);
+	--ui-light-shine: rgb(
+		255 255 255 /
+		calc(0.08 + 0.1 * var(--ui-light-level, 1))
+	);
+	--ui-light-core: rgb(
+		255 255 255 /
+		calc(0.1 + 0.13 * var(--ui-light-level, 1))
+	);
+	--ui-light-halo: rgb(255 255 255 / calc(0.1 * var(--ui-light-level, 1)));
+	--ui-shine: transparent;
+	/* As thin and quiet as in Apple Notes: nothing shines inside of it. */
+	--ui-shine-edge: rgb(255 255 255 / 0.12);
+	--ui-shine-width: 1px;
+	--ui-clear: rgb(44 44 50 / 0.5);
+	--ui-clear-menu: rgb(44 44 50 / 0.58);
+	--ui-clear-edge: transparent;
+	--ui-clear-shade: transparent;
 	--ui-raised: #6a6a70;
 	--ui-line: rgb(235 235 245 / 0.16);
 	--ui-veil: rgb(0 0 0 / 0.42);
@@ -116,6 +164,25 @@
 		--ui-shadow: 0 8px 30px rgb(0 0 0 / 0.42), 0 1px 4px rgb(0 0 0 / 0.3);
 		--ui-fill: rgb(118 118 128 / 0.28);
 		--ui-press: rgb(118 118 128 / 0.42);
+		--ui-light-tone: rgb(255 255 255 / 0.12);
+		--ui-light: var(--ui-light-tone);
+		--ui-light-shine: rgb(
+			255 255 255 /
+			calc(0.08 + 0.1 * var(--ui-light-level, 1))
+		);
+		--ui-light-core: rgb(
+			255 255 255 /
+			calc(0.1 + 0.13 * var(--ui-light-level, 1))
+		);
+		--ui-light-halo: rgb(255 255 255 / calc(0.1 * var(--ui-light-level, 1)));
+		--ui-shine: transparent;
+		/* As thin and quiet as in Apple Notes: nothing shines inside of it. */
+		--ui-shine-edge: rgb(255 255 255 / 0.12);
+		--ui-shine-width: 1px;
+		--ui-clear: rgb(44 44 50 / 0.5);
+		--ui-clear-menu: rgb(44 44 50 / 0.58);
+		--ui-clear-edge: transparent;
+		--ui-clear-shade: transparent;
 		--ui-raised: #6a6a70;
 		--ui-line: rgb(235 235 245 / 0.16);
 		--ui-veil: rgb(0 0 0 / 0.42);
@@ -123,6 +190,28 @@
 	}
 }
 
+/* Liquid glass: data-liquid="on" on the element or around it. Clearer, with a
+   lit edge as thick glass has it. Bending the page needs a picture of it, and
+   is glass.ts. */
+[data-liquid="on"] [data-skin="float-glass"],
+[data-skin="float-glass"][data-liquid="on"] {
+	--ui-glass: var(--ui-clear-menu);
+	--ui-blur: blur(13px) saturate(2);
+	--ui-lit:
+		inset var(--ui-shine-width) var(--ui-shine-width) calc(
+			var(--ui-shine-width) -
+			0.5px
+		)
+		calc(1px - var(--ui-shine-width)) var(--ui-shine-edge),
+		inset calc(-1 * var(--ui-shine-width)) calc(-1 * var(--ui-shine-width))
+		calc(var(--ui-shine-width) - 0.5px) calc(1px - var(--ui-shine-width))
+		var(--ui-shine-edge),
+		inset 0 0 10px 2px var(--ui-shine),
+		inset 0 -5px 10px -6px var(--ui-clear-shade), 0 0 0 0.5px var(
+			--ui-clear-edge
+		),
+		var(--ui-shadow);
+}
 /* Without glass: data-glass="off" on the element or around it, and the
    system's "reduce transparency". */
 [data-glass="off"] [data-skin="float-glass"],
@@ -135,4 +224,11 @@
 		--ui-glass: var(--ui-solid);
 		--ui-blur: none;
 	}
+}
+/* light.ts lies over this glass now: no second grey under a tool or an item. */
+[data-light] {
+	--ui-hover: transparent;
+	--ui-down: transparent;
+	--ui-down-scale: 1;
+	--ui-light: transparent;
 }

@@ -1210,6 +1210,7 @@ function EditorRoot({
 					<keyboardBar.Toolbar
 						items={props.keyboardToolbar}
 						popover={props.keyboardPanels === "popover"}
+						hooks={props.onKeyboardPanel}
 						pullDown={props.keyboardPullDown !== false}
 						rests={
 							keyboardBar.replaces &&

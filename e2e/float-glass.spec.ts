@@ -626,6 +626,32 @@ test.describe("on a desktop", () => {
 		await expect(island).toHaveCSS("background-color", "rgb(255, 255, 255)");
 	});
 
+	test("a page that asks for liquid glass gets clearer islands, not without glass", async ({
+		page,
+	}) => {
+		await open(page);
+		const island = page.locator(".fo-topbar-group").first();
+		const look = () =>
+			island.evaluate((el) => {
+				const { backgroundColor, backdropFilter, boxShadow } =
+					getComputedStyle(el);
+				return [backgroundColor, backdropFilter, boxShadow];
+			});
+		const set = (name: string, value: string) =>
+			page.evaluate(([name, value]) => {
+				document.documentElement.dataset[name] = value;
+			}, [name, value]);
+		const frosted = await look();
+		await set("liquid", "on");
+		const liquid = await look();
+		expect(liquid[0]).toBe("rgba(228, 230, 238, 0.72)");
+		expect(liquid[1]).toContain("blur(9px)");
+		expect(liquid[2]).not.toBe(frosted[2]);
+		await set("glass", "off");
+		await expect(island).toHaveCSS("backdrop-filter", "none");
+		await expect(island).toHaveCSS("background-color", "rgb(255, 255, 255)");
+	});
+
 	test("version history is in the look, and comes back to the text", async ({
 		page,
 	}) => {

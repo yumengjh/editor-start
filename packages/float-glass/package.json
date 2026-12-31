@@ -20,6 +20,22 @@
       "types": "./dist/types/react.d.ts",
       "import": "./dist/react.js"
     },
+    "./glass": {
+      "types": "./dist/types/glass.d.ts",
+      "import": "./dist/glass.js"
+    },
+    "./bend": {
+      "types": "./dist/types/bend.d.ts",
+      "import": "./dist/bend.js"
+    },
+    "./light": {
+      "types": "./dist/types/light.d.ts",
+      "import": "./dist/light.js"
+    },
+    "./panels": {
+      "types": "./dist/types/panels.d.ts",
+      "import": "./dist/panels.js"
+    },
     "./style.css": "./dist/style.css",
     "./tokens.css": "./dist/tokens.css",
     "./ui.css": "./dist/ui.css",

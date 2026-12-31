@@ -2,10 +2,12 @@ import {
 	createContext,
 	type ReactNode,
 	useContext,
+	useEffect,
 	useMemo,
 	useRef,
 	useState,
 } from "react";
+import type { LiquidGlass } from "../glass";
 
 /** What lies over the pages: one popover or dialog at a time. */
 export interface Overlay {
@@ -43,6 +45,8 @@ export interface UiLabels {
 interface Ui extends Pick<Overlays, "show" | "close"> {
 	labels: UiLabels;
 	edgeSwipeBack: boolean;
+	glass?: LiquidGlass;
+	onStep?(): void;
 }
 
 const ENGLISH: UiLabels = { back: "Back", cancel: "Cancel", close: "Close" };
@@ -61,9 +65,16 @@ export function UiProvider(props: {
 	 * rows leave that edge alone. Default false.
 	 */
 	edgeSwipeBack?: boolean;
+	/**
+	 * Menus are of glass that bends what lies behind it: `liquidGlass()` of
+	 * `@yumg/float-glass/glass`. Default: frosted glass, drawn by the browser.
+	 */
+	glass?: LiquidGlass;
+	/** A finger went on to another item of a menu: for a tick to be felt. */
+	onStep?(): void;
 	children?: ReactNode;
 }) {
-	const { labels, edgeSwipeBack = false } = props;
+	const { labels, edgeSwipeBack = false, glass, onStep } = props;
 	const own = useOwnOverlays();
 	const { overlay, show, close } = props.overlays ?? own;
 	const back = labels?.back ?? ENGLISH.back;
@@ -75,9 +86,31 @@ export function UiProvider(props: {
 			close,
 			labels: { back, cancel, close: shut },
 			edgeSwipeBack,
+			glass,
+			onStep,
 		}),
-		[show, close, back, cancel, shut, edgeSwipeBack],
+		[show, close, back, cancel, shut, edgeSwipeBack, glass, onStep],
 	);
+	useEffect(() => {
+		if (!glass) return;
+		// After what the app is busy with as it starts.
+		const timer = window.setTimeout(() => glass.warm(), 1000);
+		return () => window.clearTimeout(timer);
+	}, [glass]);
+	const covered = overlay !== null;
+	useEffect(() => {
+		if (!glass || covered) return;
+		// Before a menu is there: the page as it is now is what lies behind it.
+		const press = (e: PointerEvent) => {
+			const button = (e.target as Element | null)?.closest?.(
+				'[aria-haspopup="menu"]:not(:disabled)',
+			);
+			if (button) glass.prepare();
+			else glass.forget();
+		};
+		document.addEventListener("pointerdown", press, true);
+		return () => document.removeEventListener("pointerdown", press, true);
+	}, [glass, covered]);
 	return (
 		<UiContext.Provider value={ui}>
 			<OpenContext.Provider value={overlay}>

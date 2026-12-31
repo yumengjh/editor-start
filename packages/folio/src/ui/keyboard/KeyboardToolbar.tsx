@@ -24,6 +24,7 @@ import { TABLE_OPTION_NAMES, tableOption } from "../../model/table";
 import { markOf } from "../../model/textStyles";
 import {
 	DEFAULT_KEYBOARD_TOOLBAR,
+	type KeyboardPanelHooks,
 	type KeyboardToolbarContext,
 	type KeyboardToolbarItem,
 	type KeyboardToolbarItemName,
@@ -84,6 +85,7 @@ import {
 	noteInsert,
 } from "./insertTabs";
 import { useResting, useRestRoom } from "./resting";
+import { heldFinger, useHold } from "./useHold";
 import type { KeyboardToolbarProps } from "./useKeyboardToolbar";
 import { keyboardViewport as viewport } from "./viewport";
 
@@ -151,7 +153,7 @@ const BESIDE = 160;
 /** As long as styles may take to move the toolbar away. */
 const LEAVE_MS = 320;
 /** The same for a popover. */
-const POPOVER_LEAVE_MS = 260;
+const POPOVER_LEAVE_MS = 320;
 /** With less room above the toolbar, a panel goes where the keyboard is. */
 const POPOVER_ROOM = 240;
 /** A sliding keyboard reports its height again within this time. */
@@ -184,6 +186,7 @@ export default function KeyboardToolbar({
 	emojis,
 	stickers,
 	popover,
+	hooks,
 	pullDown,
 	rests,
 }: KeyboardToolbarProps) {
@@ -1106,6 +1109,10 @@ export default function KeyboardToolbar({
 		}
 	};
 
+	/** With a panel open, the page does not look as it does without. */
+	const press = (name: string) => {
+		if (popover && !popovers.length) hooks?.press?.(name);
+	};
 	const renderItem = (item: KeyboardToolbarItem) => {
 		if (typeof item === "object")
 			return (
@@ -1147,7 +1154,12 @@ export default function KeyboardToolbar({
 		if (!found) return null;
 		const [Icon, label, run, state] = found;
 		return (
-			<BarButton label={label} onClick={run} {...state}>
+			<BarButton
+				label={label}
+				onClick={run}
+				onPress={() => press(item as string)}
+				{...state}
+			>
 				<Icon size={22} />
 			</BarButton>
 		);
@@ -1224,6 +1236,7 @@ export default function KeyboardToolbar({
 					<BarButton
 						label={t("toolbar.insert")}
 						expanded={panel === "insert"}
+						onPress={() => press("insert")}
 						onClick={() => {
 							if (panel) return setPanel(null);
 							if (!popover) return openPanel("insert");
@@ -1253,6 +1266,7 @@ export default function KeyboardToolbar({
 										name={name}
 										open={floats && name === panel}
 										bar={restBar}
+										hooks={hooks}
 									>
 										{panelContent(name)}
 									</Popover>
@@ -1276,6 +1290,7 @@ export default function KeyboardToolbar({
 					<BarButton
 						label={t("toolbar.insert")}
 						expanded={panel === "insert"}
+						onPress={() => press("insert")}
 						onClick={() =>
 							panel === "insert" ? showKeys() : openPanel("insert")
 						}
@@ -1300,7 +1315,12 @@ export default function KeyboardToolbar({
 				</BarButton>
 			</Bar>
 			{popovers.map((name) => (
-				<Popover key={name} name={name} open={floats && name === panel}>
+				<Popover
+					key={name}
+					name={name}
+					open={floats && name === panel}
+					hooks={hooks}
+				>
 					{panelContent(name)}
 				</Popover>
 			))}
@@ -1406,7 +1426,7 @@ function Bar({
 			}}
 			// Sideways the browser scrolls, and sends pointercancel.
 			onPointerMove={(e) => {
-				if (!from.current || !e.isPrimary) return;
+				if (!from.current || !e.isPrimary || heldFinger()) return;
 				const bar = e.currentTarget;
 				const down = e.clientY - from.current.y;
 				if (down < PULL || down < Math.abs(e.clientX - from.current.x)) {
@@ -1551,15 +1571,19 @@ function Popover({
 	name,
 	open,
 	bar: other,
+	hooks,
 	children,
 }: {
 	name: string;
 	open: boolean;
+	hooks?: KeyboardPanelHooks;
 	/** The bar with its button, if that is not in the dock. */
 	bar?: RefObject<HTMLElement | null>;
 	children: ReactNode;
 }) {
 	const ref = useRef<HTMLDivElement>(null);
+	const given = useRef(hooks);
+	given.current = hooks;
 	useLayoutEffect(() => {
 		const el = ref.current;
 		const dock = el?.closest(".fo-dock");
@@ -1599,8 +1623,12 @@ function Popover({
 		// The first look is the small one, so that there is a way to go.
 		el.getBoundingClientRect();
 		el.setAttribute("data-open", "");
+		const done = given.current?.open?.(el, heldFinger() ?? undefined);
 		window.addEventListener("resize", place);
-		return () => window.removeEventListener("resize", place);
+		return () => {
+			window.removeEventListener("resize", place);
+			done?.();
+		};
 	}, [open, other]);
 	return (
 		<div ref={ref} className="fo-dock-popover" data-panel={name} inert={!open}>
@@ -1708,6 +1736,7 @@ function BarButton({
 	expanded,
 	disabled,
 	word,
+	onPress,
 	onClick,
 	children,
 }: {
@@ -1718,11 +1747,15 @@ function BarButton({
 	/** It opens a panel, which is open or not. */
 	expanded?: boolean;
 	disabled?: boolean;
+	/** A finger is on the button of a panel. */
+	onPress?(): void;
 	onClick(): void;
 	children: ReactNode;
 }) {
+	const hold = useHold(onClick, expanded);
 	return (
 		<button
+			ref={hold.button}
 			type="button"
 			className={`fo-icon-btn${on || expanded ? " on" : ""}`}
 			aria-label={label}
@@ -1730,8 +1763,14 @@ function BarButton({
 			aria-expanded={expanded}
 			data-word={word}
 			disabled={disabled}
+			onPointerDown={(e) => {
+				if (expanded === false) onPress?.();
+				hold.onPointerDown(e);
+			}}
 			onMouseDown={keepFocus}
-			onClick={onClick}
+			onClick={() => {
+				if (!hold.justOpened()) onClick();
+			}}
 		>
 			{children}
 		</button>

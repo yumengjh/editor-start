@@ -2,11 +2,13 @@ import {
 	type FormEvent,
 	type KeyboardEvent,
 	type ReactNode,
+	type RefObject,
 	useEffect,
 	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
+import { slide } from "../slide";
 import { drawIcon, Icon, type IconSource } from "./Icon";
 import { inert } from "./inert";
 import { IconButton } from "./Screen";
@@ -22,7 +24,7 @@ export function OverlayHost() {
 	if (overlay && overlay !== shown) setShown(overlay);
 	useEffect(() => {
 		if (overlay || !shown) return;
-		const timer = window.setTimeout(() => setShown(null), 260);
+		const timer = window.setTimeout(() => setShown(null), 320);
 		return () => window.clearTimeout(timer);
 	}, [overlay, shown]);
 	if (!shown) return null;
@@ -63,20 +65,67 @@ export const at = (x: number, y: number): Anchor => ({
 
 const EDGE = 8;
 
+const byFinger = () => matchMedia("(pointer: coarse)").matches;
+
+/**
+ * The island a menu grows out of, as the same piece of glass. Not with a mouse,
+ * which would find something else under it, nor one that is wider than the menu.
+ */
+function islandOf(anchor: Anchor, width: number) {
+	if (!anchor.button?.isConnected || !byFinger()) return null;
+	const island = anchor.button.closest<HTMLElement>(".ui-layer .ui-glass");
+	return island && island.offsetWidth <= width ? island : null;
+}
+/** Where it lies, also while it is drawn larger on its way out. */
+function boxOf(el: HTMLElement) {
+	const { left, top, width, height } = el.getBoundingClientRect();
+	const { offsetWidth: w, offsetHeight: h } = el;
+	return {
+		left: left + (width - w) / 2,
+		top: top + (height - h) / 2,
+		width: w,
+		height: h,
+		scale: width / w || 1,
+	};
+}
+
+const returning = new WeakMap<HTMLElement, number>();
+/** Out of sight while its menu is open: "away", then "back". */
+function setAway(island: HTMLElement, away: boolean) {
+	window.clearTimeout(returning.get(island));
+	island.dataset.menu = away ? "away" : "back";
+	if (away) return;
+	const timer = window.setTimeout(() => delete island.dataset.menu, 520);
+	returning.set(island, timer);
+}
+
+interface PopoverProps {
+	anchor: Anchor;
+	label: string;
+	children?: ReactNode;
+}
+
 /**
  * Grows out of the middle of its button, from about the button's size, and
  * goes back there. To be given to `show()`.
  */
-export function Popover({
+export function Popover(props: PopoverProps) {
+	return <Place {...props} />;
+}
+
+function Place({
 	anchor,
 	label,
 	children,
-}: {
-	anchor: Anchor;
-	label: string;
-	children?: ReactNode;
+	menu,
+	root: given,
+}: PopoverProps & {
+	/** Takes the place of its button's island, and moves as a menu does. */
+	menu?: "frosted" | "liquid";
+	root?: RefObject<HTMLDivElement | null>;
 }) {
-	const root = useRef<HTMLDivElement>(null);
+	const own = useRef<HTMLDivElement>(null);
+	const root = given ?? own;
 	const { overlay, close } = useOverlays();
 	const open = overlay !== null;
 
@@ -96,6 +145,7 @@ export function Popover({
 				height: seen ? seen.offsetTop + seen.height : window.innerHeight,
 			};
 			const point = !t.width;
+			const island = menu ? islandOf(anchor, el.offsetWidth) : null;
 			const gap = point ? 4 : 12;
 			// Not under the clock, which a page reaches up to.
 			const safe = getComputedStyle(el).getPropertyValue("--ui-safe-top");
@@ -104,6 +154,40 @@ export function Popover({
 			el.style.maxHeight = `${screen.height - clear - EDGE}px`;
 			// Not getBoundingClientRect: that one is scaled while it grows.
 			const { offsetWidth: w, offsetHeight: h } = el;
+			if (island && anchor.button) {
+				const i = boxOf(island);
+				const button = anchor.button.getBoundingClientRect();
+				const middle = i.left + i.width / 2;
+				const under = screen.height - i.top - EDGE >= i.top + i.height - clear;
+				const left = Math.max(
+					EDGE,
+					Math.min(
+						middle > screen.width / 2 ? i.left + i.width - w : i.left,
+						screen.width - w - EDGE,
+					),
+				);
+				const top = Math.max(
+					clear,
+					Math.min(
+						under ? i.top : i.top + i.height - h,
+						screen.height - h - EDGE,
+					),
+				);
+				// Where the button is without what the island is drawn larger by.
+				const x = middle + (button.left + button.width / 2 - middle) / i.scale;
+				el.style.left = `${left}px`;
+				el.style.top = `${top}px`;
+				el.style.transformOrigin = `${x - left}px ${i.top + i.height / 2 - top}px`;
+				el.style.setProperty(
+					"--from-x",
+					`${Math.min(0.5, (button.width / i.scale + 18) / w)}`,
+				);
+				el.style.setProperty(
+					"--from-y",
+					`${Math.min(0.5, (i.height + 14) / h)}`,
+				);
+				return;
+			}
 			const up = t.top - gap - clear;
 			const down = screen.height - t.top - t.height - gap;
 			const below = down >= up || (point && down >= h + EDGE);
@@ -141,14 +225,23 @@ export function Popover({
 			window.removeEventListener("resize", place);
 			window.visualViewport?.removeEventListener("resize", place);
 		};
-	}, [anchor]);
+	}, [anchor, menu, root]);
+
+	useLayoutEffect(() => {
+		const el = root.current;
+		if (!open || !menu || !el) return;
+		const island = islandOf(anchor, el.offsetWidth);
+		if (!island) return;
+		setAway(island, true);
+		return () => setAway(island, false);
+	}, [open, anchor, menu, root]);
 
 	useLayoutEffect(() => {
 		const el = root.current;
 		// The small look first, so that there is a way to go.
 		el?.getBoundingClientRect();
 		el?.toggleAttribute("data-open", open);
-	}, [open]);
+	}, [open, root]);
 
 	useEffect(() => {
 		const { button } = anchor;
@@ -161,7 +254,7 @@ export function Popover({
 		// Without the ring that typing a name would leave on it.
 		if (!open && root.current?.contains(document.activeElement))
 			anchor.button?.focus({ focusVisible: false } as FocusOptions);
-	}, [open, anchor]);
+	}, [open, anchor, root]);
 
 	useEffect(() => {
 		if (!open) return;
@@ -196,13 +289,13 @@ export function Popover({
 		};
 		document.addEventListener("keydown", onKey, true);
 		return () => document.removeEventListener("keydown", onKey, true);
-	}, [open, close]);
+	}, [open, close, root]);
 
 	return (
 		// biome-ignore lint/a11y/useSemanticElements: not a group of form fields
 		<div
 			ref={root}
-			className="ui-glass ui-popover"
+			className={`ui-glass ui-popover${menu ? " ui-popover-menu" : ""}${menu === "liquid" ? " ui-liquid" : ""}`}
 			role="group"
 			aria-label={label}
 			onMouseDown={(e) => {
@@ -249,81 +342,157 @@ export function Menu(props: {
 	/** Plain lines at the end. */
 	foot?: ReactNode;
 }) {
-	const { close } = useUi();
+	const { close, glass, onStep } = useUi();
+	const open = useOverlays().overlay !== null;
+	const root = useRef<HTMLDivElement>(null);
+	const scroller = useRef<HTMLDivElement>(null);
+	const menu = useRef<HTMLDivElement>(null);
+	const lens = useRef<HTMLCanvasElement>(null);
+	const step = useRef(onStep);
+	step.current = onStep;
+	/** Room in front of the names, for all or for none: they begin on one line. */
+	const lead = props.groups.some((group) =>
+		group.some((item) => item.icon || item.checked !== undefined),
+	);
 	const press = (item: MenuItem) => (item.opens ? item.run() : close(item.run));
+
+	useEffect(() => {
+		if (!open || !root.current || !scroller.current || !menu.current) return;
+		const [row, tile] =
+			menu.current.querySelectorAll<HTMLElement>(":scope > .ui-light");
+		return slide(
+			{
+				root: root.current,
+				scroller: scroller.current,
+				menu: menu.current,
+				lights: [row, tile],
+			},
+			() => step.current?.(),
+		);
+	}, [open]);
+
+	useLayoutEffect(() => {
+		const [el, canvas] = [root.current, lens.current];
+		if (!glass || !el || !canvas) return;
+		let there = true;
+		const since = performance.now();
+		const { offsetLeft: x, offsetTop: y, offsetWidth, offsetHeight } = el;
+		const island = islandOf(props.anchor, offsetWidth);
+		const picture = glass.take();
+		void picture
+			.draw(canvas, {
+				x,
+				y,
+				width: offsetWidth,
+				height: offsetHeight,
+				radius: Number.parseFloat(getComputedStyle(el).borderTopLeftRadius),
+				dark: getComputedStyle(el).colorScheme.includes("dark"),
+				island: island && boxOf(island),
+			})
+			.then((drawn) => {
+				// Late, it comes softly over the frosted glass that is there already.
+				if (drawn && there)
+					el.dataset.lens = performance.now() - since < 40 ? "on" : "late";
+			});
+		return () => {
+			there = false;
+			picture.end();
+		};
+	}, [glass, props.anchor]);
+
 	return (
-		<Popover anchor={props.anchor} label={props.label}>
-			<div
-				className="ui-menu"
-				role="menu"
-				data-wide={props.tiles?.length || props.onBack ? "" : undefined}
-			>
-				{props.onBack ? (
-					<button
-						type="button"
-						role="menuitem"
-						className="ui-item ui-menu-back"
-						onClick={props.onBack}
-					>
-						<Icon name="back" size={16} />
-						<span>{props.label}</span>
-					</button>
-				) : null}
-				{props.head ? <div className="ui-menu-head">{props.head}</div> : null}
-				{props.tiles?.length ? (
-					// biome-ignore lint/a11y/useSemanticElements: not a group of form fields
-					<div className="ui-menu-tiles" role="group">
-						{props.tiles.map((item) => (
-							<button
-								key={item.label}
-								type="button"
-								{...roleOf(item)}
-								className="ui-menu-tile"
-								disabled={item.disabled}
-								onClick={() => press(item)}
-							>
-								{item.icon ? drawIcon(item.icon, 22) : null}
-								<span>{item.label}</span>
-							</button>
-						))}
-					</div>
-				) : null}
-				{props.groups.map((group, i) => (
-					// biome-ignore lint/a11y/useSemanticElements: not a group of form fields
-					<div key={group[0]?.label} role="group">
-						{i || props.head || props.onBack || props.tiles?.length ? (
+		<Place
+			anchor={props.anchor}
+			label={props.label}
+			root={root}
+			menu={glass ? "liquid" : "frosted"}
+		>
+			{glass ? <canvas ref={lens} className="ui-lens" /> : null}
+			<div ref={scroller} className="ui-popover-scroll">
+				<div
+					ref={menu}
+					className="ui-menu"
+					role="menu"
+					data-wide={props.tiles?.length || props.onBack ? "" : undefined}
+				>
+					{/* What lies under the finger: slide.ts moves it. */}
+					<i className="ui-light" aria-hidden="true">
+						<i />
+					</i>
+					<i className="ui-light ui-light-tile" aria-hidden="true">
+						<i />
+					</i>
+					{props.onBack ? (
+						<button
+							type="button"
+							role="menuitem"
+							className="ui-item ui-menu-back"
+							onClick={props.onBack}
+						>
+							<Icon name="back" size={16} />
+							<span>{props.label}</span>
+						</button>
+					) : null}
+					{props.head ? <div className="ui-menu-head">{props.head}</div> : null}
+					{props.tiles?.length ? (
+						// biome-ignore lint/a11y/useSemanticElements: not a group of form fields
+						<div className="ui-menu-tiles" role="group">
+							{props.tiles.map((item) => (
+								<button
+									key={item.label}
+									type="button"
+									{...roleOf(item)}
+									className="ui-menu-tile"
+									disabled={item.disabled}
+									onClick={() => press(item)}
+								>
+									{item.icon ? drawIcon(item.icon, 25) : null}
+									<span>{item.label}</span>
+								</button>
+							))}
+						</div>
+					) : null}
+					{props.groups.map((group, i) => (
+						// biome-ignore lint/a11y/useSemanticElements: not a group of form fields
+						<div key={group[0]?.label} role="group">
+							{i || props.head || props.onBack || props.tiles?.length ? (
+								<hr />
+							) : null}
+							{group.map((item) => (
+								<button
+									key={item.label}
+									type="button"
+									{...roleOf(item)}
+									className={`ui-item${item.danger ? " ui-danger" : ""}`}
+									disabled={item.disabled}
+									onClick={() => press(item)}
+								>
+									{lead ? (
+										<i className="ui-item-lead">
+											{item.checked ? (
+												<Icon name="check" size={21} />
+											) : item.icon ? (
+												drawIcon(item.icon, 21)
+											) : null}
+										</i>
+									) : null}
+									{item.emoji ? (
+										<i className="ui-emoji ui-small">{item.emoji}</i>
+									) : null}
+									<span>{item.label}</span>
+								</button>
+							))}
+						</div>
+					))}
+					{props.foot ? (
+						<>
 							<hr />
-						) : null}
-						{group.map((item) => (
-							<button
-								key={item.label}
-								type="button"
-								{...roleOf(item)}
-								className={`ui-item${item.danger ? " ui-danger" : ""}`}
-								disabled={item.disabled}
-								onClick={() => press(item)}
-							>
-								{item.emoji ? (
-									<i className="ui-emoji ui-small">{item.emoji}</i>
-								) : null}
-								<span>{item.label}</span>
-								{item.checked ? (
-									<Icon name="check" size={20} />
-								) : item.icon ? (
-									drawIcon(item.icon, 20)
-								) : null}
-							</button>
-						))}
-					</div>
-				))}
-				{props.foot ? (
-					<>
-						<hr />
-						<div className="ui-menu-foot">{props.foot}</div>
-					</>
-				) : null}
+							<div className="ui-menu-foot">{props.foot}</div>
+						</>
+					) : null}
+				</div>
 			</div>
-		</Popover>
+		</Place>
 	);
 }
 

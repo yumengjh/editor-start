@@ -13,6 +13,10 @@
 | `reader.css` | 只读文档的外观（`.folio-view` 和预览），要先有 `tokens.css`；`editor.css` 里已经包括，直接引 `src` 里的也一样 | 只有文档、没有编辑器的页面，例如 [Rust 渲染的网页](../render-rs/README.md) |
 | `@yumg/float-glass` | `floatGlass`（编辑器的 `skin`）、`icons`、`iconSvg()` | |
 | `@yumg/float-glass/react` | React 组件，需要 React 18.2 以上 | |
+| `@yumg/float-glass/glass` | 菜单的液态玻璃，要由应用提供截图 | |
+| `@yumg/float-glass/bend` | 玻璃直接折射页面，不用截图，只有 Chrome、Edge 这类浏览器能用 | |
+| `@yumg/float-glass/light` | 工具栏和按钮上跟着鼠标或手指走的扫光 | |
+| `@yumg/float-glass/panels` | `slidingPanels()`，编辑器手机工具栏的面板怎么跟着手指 | |
 
 没有别的依赖，样式不会自动导入。
 
@@ -74,6 +78,23 @@ fitSafeArea(); // 返回一个函数，调用后停止
 
 光标从一种内容移到另一种（正文、列表、表格、代码块……）时，工具栏换一整排按钮。旧的一排横着滑出去，新的一排紧跟着滑进来，像同一条长工具栏在滚动：越具体的内容越靠右，回到正文就往回滑。时长 380ms，用 `--ui-push`；中途又换回来时从当前位置返回。写在 `.fo-dock-items` 的 `transition` 上，自己的样式里改成 `transition: none` 就直接换掉。
 
+### 手机工具栏的面板
+
+键盘工具栏的“＋”这些面板，也能像菜单一样滑着选。外观对象里只有数据，所以要另外给编辑器一项：
+
+```ts
+import { floatGlass } from "@yumg/float-glass";
+import { slidingPanels } from "@yumg/float-glass/panels";
+
+createEditor(el, { skin: floatGlass, onKeyboardPanel: slidingPanels() });
+```
+
+- 按住“＋”不松手，滑到一格再松开就插入；也能滑到下面的标签上换一组。高亮跟着手指，拖出面板时面板被拉长，但不会往下压到工具栏。面板放不下、要滚动时，在面板里滑是滚动，从“＋”按住滑进来的仍然可以选。
+- `slidingPanels({ glass, onStep })`：`glass` 是下面的 `liquidGlass()`，和 `UiProvider` 用同一个就行；`onStep` 在换到另一项时调用。只有“＋”的面板有折射：别的面板一打开就会滚动或改动后面的文字，静止的截图马上就不对了。
+- 整个应用只建一份，不要每次渲染都新建。
+- 工具栏本身折射不了，文字一直在它下面滚。它靠 `data-liquid` 变得像玻璃，见下面。
+- 不写 `onKeyboardPanel` 时，面板的样子和动画不变，只是不能滑选。
+
 ### React
 
 ```tsx
@@ -108,9 +129,9 @@ function Notes() {
 
 | 组件 | 用来做什么 |
 | --- | --- |
-| `UiProvider` | 包在应用外面。`labels` 是组件自己会说的三个词，默认英文；`edgeSwipeBack` 表示从左边缘滑动会返回，列表行会让开那一条 |
+| `UiProvider` | 包在应用外面。`labels` 是组件自己会说的三个词，默认英文；`edgeSwipeBack` 表示从左边缘滑动会返回，列表行会让开那一条；`glass` 让菜单变成液态玻璃，见下面；`onStep` 在手指滑到菜单的另一项时调用，可以用来轻轻一震 |
 | `Screen` `Islands` `BottomBar` | 页面和浮在上面的岛：左上返回、右上操作、底部一排。`Screen` 加 `bare` 就不画大标题，只留给读屏软件 |
-| `IconButton` `TextButton` `Icon` | 圆形图标按钮、带文字的按钮、图标 |
+| `IconButton` `TextButton` `Icon` | 圆形图标按钮、带文字的按钮、图标。打开菜单的按钮加 `menu`：按住也能打开，手指不松开直接滑到一项；这时在按钮上不能滚动页面 |
 | `Menu` `Popover` `Confirm` | 交给 `show()` 打开。位置由 `from(按钮)` 或 `at(x, y)` 决定；确认框用 `show(<Confirm … />, { modal: true })`。菜单里能打勾的项写 `checked`，没打勾时写 `false`，读屏软件才知道它是开关。`tiles` 是最上面一排四个的图标格子，放最常用的，字不超过四个；`onBack` 给原位换上来的下一级加一行返回 |
 | `Sheet` | 在窗口中间显示一段要读的内容，例如快捷键列表：会滚动，按 `Esc`、点旁边或点叉关闭，焦点回到原处。用 `show(<Sheet title="…">…</Sheet>, { modal: true })`；按键用 `<kbd className="ui-key">` |
 | `Segments` | 几个里面选一个 |
@@ -118,6 +139,82 @@ function Notes() {
 | `toast()` | 顶部的提示条，可以带一个“撤销”。返回 `{ open, close() }`：还在不在、提前收走；要改内容就再调用一次，重新计时 |
 
 弹层默认由 `UiProvider` 保管。想让返回键先关掉弹层的应用，自己传 `overlays={{ overlay, show, close }}`，把它们接到浏览器的历史记录上，鱼忘的 `src/App.tsx` 和 `src/app/router.ts` 就是这样做的。`show` 和 `close` 要一直是同一个函数。
+
+### 菜单和液态玻璃
+
+触屏上，菜单盖住它的按钮长出来，手指在上面滑动时高亮跟着走，松手选中；用鼠标时在按钮下面打开。规定和数值在 `docs/design/float-glass-ui.md` 16.2.1，不需要设置。
+
+菜单默认是毛玻璃。应用能给出当前页面的截图时，可以换成边缘会折射的液态玻璃：
+
+```tsx
+import { liquidGlass } from "@yumg/float-glass/glass";
+
+// 整个窗口现在的样子，一个 Blob；截不到就给 null。宽度有屏幕像素的一半就够。
+const glass = liquidGlass(() => app.pictureOfThePage());
+
+<UiProvider glass={glass} onStep={() => app.tick()}>
+```
+
+**更透的外观不需要截图**，任何浏览器和桌面应用都能用：在 `<html>` 上写 `data-liquid="on"`，所有浮起来的东西（应用的按钮和菜单、编辑器的工具栏和菜单）一起变。`data-glass="off"` 和系统的“降低透明度”优先。
+
+| 变量 | 作用 | 浅色 / 深色 |
+| --- | --- | --- |
+| `--ui-clear` | 只有按钮的岛和工具栏的底色，模糊 9px | 银灰 72%，扫光才看得见 / 深灰 50% |
+| `--ui-clear-menu` | 有字要读的菜单和面板的底色，模糊 13px | 白 56% / 深灰 58% |
+| `--ui-lit` | 发亮的边、下沿的暗部和阴影，整条 `box-shadow` | |
+| `--ui-shine-edge`、`--ui-shine-width` | 那条边的颜色和粗细 | 白 98%、1.5px / 白 12%、1px |
+
+**扫光**：一道光跟着鼠标或手指走，在工具栏上照到两边的好几个按钮，在菜单里照在当前那一行；指针下面的按钮或菜单项有自己的底色，会滑到下一个。玻璃其余的地方不变。按下工具栏时整条微微鼓起，触屏上手指按着才有。
+
+```ts
+import { lightGlass } from "@yumg/float-glass/light";
+
+const stop = lightGlass(".ui-layer .ui-glass, .fo-format-toolbar, .fo-dock-bar", {
+	together: ".fo-split-btn", // 有几个按钮、但算一个工具的
+});
+```
+
+- 触摸到哪条工具栏，就在它里面、图标下面放一层，离开后拿掉，图标不会被光冲淡。那块玻璃要有 `backdrop-filter` 或别的层叠上下文；光在的时候带 `data-light`，按钮自己的底色让开。菜单不用传进来，它自带滑动高亮和光
+- 触屏上，手指按下的地方亮起来，松手后光在原处慢慢暗下去，轻点也看得见；手指滑动工具栏时光跟着手指。玻璃按下去会鼓起、顺着手指变形、松手弹两下；用的是 `scale` 和 `translate`，不碰工具栏自己的 `transform`。
+- 手指从按钮滑进它打开的菜单，按钮上的光熄灭，菜单自带的接着亮。
+- **强度**：在 `<html>` 上设 `--ui-light-level`，默认 1，只改光，不改底色。
+
+**可以拔掉**：`light`、`bend`、`glass`、`panels` 都是可选的，编辑器和菜单不依赖它们。
+
+| 去掉什么 | 变成什么样 |
+| --- | --- |
+| 上面四个入口，和 `<html>` 上的 `data-liquid` | 普通的浮岛：毛玻璃，按钮用普通的悬停和按下效果 |
+| 再去掉编辑器的 `skin: floatGlass` | 编辑器自带的界面，功能都在 |
+
+页面自己用了 `ui-*` 组件的，不能去掉整个包，只能去掉第一行那些。
+
+折射是另一层，和更透的外观各自可用。有两条路，按运行的地方选一条，不要同时用：
+
+| | `bendGlass()`（`/bend`） | `liquidGlass()`（`/glass`） |
+| --- | --- | --- |
+| 能用的地方 | Chrome、Edge、Windows 桌面应用的 WebView2 | 能截图的应用，例如 iPhone 和 Mac 应用（WebKit） |
+| 折射什么 | 页面本身，滚动时也跟着变，工具栏也行 | 打开那一刻的截图，只有菜单和“＋”的面板 |
+| 怎么做 | SVG 滤镜放进 `backdrop-filter` | WebGL 2 |
+
+```ts
+import { bendGlass, canBend } from "@yumg/float-glass/bend";
+
+// 现在和以后出现的、匹配的元素都折射；不支持的浏览器返回 null。
+const stop = bendGlass(".ui-glass, .fo-format-toolbar");
+stop?.();
+```
+
+- 它只认有 `backdrop-filter` 的元素，不知道那是菜单还是工具栏；`data-glass="off"` 时没有模糊，也就不折射。选择器里不要写互相嵌套的玻璃。
+- Safari 接受这种写法但什么都不画，`CSS.supports` 也问不出来，所以 `canBend()` 看浏览器的名字。
+- 每种大小做一张位移图，重复打开的菜单直接用上次的；没人用的最多留 12 张。
+
+`liquidGlass()` 的规则：
+
+
+- 网页读不到自己的画面，所以只有能截图的应用能用，例如 iOS 和 Mac 的 `WKWebView.takeSnapshot`。普通网页不传 `glass`。
+- 按在带 `menu` 或 `aria-haspopup="menu"` 的按钮上时截一次。别的按钮打开的菜单仍是毛玻璃；普通按钮要有折射，就写上 `aria-haspopup="menu"`。
+- 截图还没到、失败或没有 WebGL 2，先显示毛玻璃，不会等。
+- `glass` 要一直是同一个对象，不要每次渲染都新建。
 
 组件只管自己的外观和手势，页面之间怎么切换、数据放哪里由应用决定。
 

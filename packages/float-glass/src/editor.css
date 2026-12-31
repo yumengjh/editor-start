@@ -94,8 +94,8 @@
 }
 :is(.folio, .folio-layer)[data-skin="float-glass"]
 	.fo-icon-btn:active:not(:disabled) {
-	background: var(--ui-press);
-	scale: 0.9;
+	background: var(--ui-down);
+	scale: var(--ui-down-scale, 0.9);
 }
 /* Being on is a tint; what opened a menu is gray, its icon in the accent. */
 :is(.folio, .folio-layer)[data-skin="float-glass"] .fo-icon-btn.on {
@@ -161,7 +161,7 @@
 @media (hover: hover) {
 	:is(.folio, .folio-layer)[data-skin="float-glass"]
 		.fo-icon-btn:hover:not(:disabled, .on, [aria-expanded="true"]) {
-		background: var(--ui-fill);
+		background: var(--ui-hover);
 		color: var(--ui-ink);
 	}
 	:is(.folio, .folio-layer)[data-skin="float-glass"]
@@ -577,7 +577,7 @@
 	transform: rotate(45deg);
 }
 .folio[data-skin="float-glass"] .fo-insert-btn:hover:not(:disabled) {
-	background: var(--ui-fill);
+	background: var(--ui-hover);
 }
 .folio[data-skin="float-glass"] .fo-insert-btn:active:not(:disabled) {
 	background: var(--ui-press);
@@ -611,7 +611,7 @@
 	transition: background-color 0.18s;
 }
 .folio[data-skin="float-glass"] .fo-split-btn:hover:not(.disabled) {
-	background: var(--ui-fill);
+	background: var(--ui-hover);
 	box-shadow: none;
 }
 .folio[data-skin="float-glass"]
@@ -1473,7 +1473,7 @@
 :is(.folio, .folio-layer)[data-skin="float-glass"]
 	.fo-inline-toolbar
 	.fo-split-btn:hover {
-	background: var(--ui-fill);
+	background: var(--ui-hover);
 	box-shadow: none;
 }
 :is(.folio, .folio-layer)[data-skin="float-glass"]
@@ -2347,8 +2347,12 @@
 	border-radius: 26px;
 	scrollbar-width: none;
 	transition:
-		transform 0.2s var(--ui-leave),
-		opacity 0.16s 0.03s;
+		transform 0.3s var(--ui-menu-back),
+		opacity 0.11s 0.1s;
+}
+/* Opened by a held finger, which goes on to one of its tiles. */
+.folio-layer[data-skin="float-glass"] .fo-dock-popover[data-still] {
+	touch-action: none;
 }
 /* These change the text: its line stays in view between them and the top. */
 .folio-layer[data-skin="float-glass"]
@@ -2360,8 +2364,104 @@
 }
 .folio-layer[data-skin="float-glass"] .fo-dock-popover[data-open] {
 	transition:
-		transform 0.46s var(--ui-glide),
-		opacity 0.1s;
+		transform 0.44s var(--ui-menu-out),
+		opacity 0.09s;
+}
+/* Pulled by the finger. */
+.folio-layer[data-skin="float-glass"] .fo-dock-popover[data-held] {
+	transition: opacity 0.09s;
+}
+/* Glass that bends what lies behind it, and what lies under the finger:
+   panels.ts, with the values of the menus in ui.css. */
+.folio-layer[data-skin="float-glass"] .fg-lens {
+	position: absolute;
+	z-index: -2;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	opacity: 0;
+	pointer-events: none;
+}
+.folio-layer[data-skin="float-glass"] [data-lens] > .fg-lens {
+	opacity: 1;
+}
+.folio-layer[data-skin="float-glass"] [data-lens="late"] > .fg-lens {
+	transition: opacity 0.18s;
+}
+.folio-layer[data-skin="float-glass"]
+	.fo-dock
+	.fo-dock-popover[data-lens="on"] {
+	background: none;
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+}
+/* With data-liquid="on" the page wants clearer glass (tokens.css). What scrolls
+   under a toolbar cannot be bent in time: a lit edge says it instead. */
+[data-liquid="on"]:not([data-glass="off"])
+	:is(.folio, .folio-layer)[data-skin="float-glass"] {
+	--fg-island: var(--ui-lit);
+}
+[data-liquid="on"]:not([data-glass="off"])
+	:is(.folio, .folio-layer)[data-skin="float-glass"]
+	:is(.fo-dock-bar, .fo-dock-popover, .fo-dock-panel, .fo-rest) {
+	box-shadow: var(--ui-lit);
+}
+/* Only buttons on it, nothing to read. */
+[data-liquid="on"]:not([data-glass="off"])
+	:is(.folio, .folio-layer)[data-skin="float-glass"]
+	:is(
+		.fo-dock-bar,
+		.fo-rest,
+		.fo-format-toolbar,
+		.fo-topbar-group,
+		.fo-corner,
+		.fo-inline-toolbar
+	) {
+	--ui-glass: var(--ui-clear);
+	--ui-blur: blur(9px) saturate(2);
+}
+/* A pressed tool is a small piece of glass that swells. */
+[data-liquid="on"]:not([data-glass="off"])
+	:is(.folio, .folio-layer)[data-skin="float-glass"]
+	:is(.fo-dock-items, .fo-rest)
+	.fo-icon-btn:active:not(:disabled) {
+	background: var(--ui-light);
+	scale: 1.12;
+}
+.folio-layer[data-skin="float-glass"] .fg-light {
+	position: absolute;
+	z-index: -1;
+	top: 0;
+	left: 0;
+	overflow: hidden;
+	border-radius: 18px;
+	background: var(--ui-light);
+	transform-origin: 0 0;
+	opacity: 0;
+	pointer-events: none;
+	transition:
+		transform 0.3s cubic-bezier(0.22, 1.12, 0.36, 1),
+		opacity 0.16s;
+}
+.folio-layer[data-skin="float-glass"] .fg-light[data-on] {
+	opacity: 1;
+	transition-duration: 0.3s, 0.09s;
+}
+.folio-layer[data-skin="float-glass"] .fg-light > i {
+	position: absolute;
+	top: -60px;
+	left: -60px;
+	width: 120px;
+	height: 120px;
+	background: radial-gradient(closest-side, var(--ui-light-shine), transparent);
+}
+/* The light says it already. */
+.folio-layer[data-skin="float-glass"] [data-slides]
+	.fo-dock-grid
+	button:active
+	.fo-dock-tile {
+	background: var(--ui-fill);
+	scale: none;
 }
 .folio-layer[data-skin="float-glass"] .fo-dock-popover::-webkit-scrollbar {
 	display: none;

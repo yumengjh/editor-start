@@ -20,7 +20,11 @@
       "@yumg/yueditor/versions": ["./packages/folio/src/versions.ts"],
       "@yumg/pi-mcp/*": ["./node_modules/@earendil-works/pi-mcp/dist/*"],
       "@yumg/float-glass": ["./packages/float-glass/src/index.ts"],
-      "@yumg/float-glass/react": ["./packages/float-glass/src/react.tsx"]
+      "@yumg/float-glass/react": ["./packages/float-glass/src/react.tsx"],
+      "@yumg/float-glass/glass": ["./packages/float-glass/src/glass.ts"],
+      "@yumg/float-glass/bend": ["./packages/float-glass/src/bend.ts"],
+      "@yumg/float-glass/light": ["./packages/float-glass/src/light.ts"],
+      "@yumg/float-glass/panels": ["./packages/float-glass/src/panels.ts"]
     },
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["vite/client"],
