@@ -29,6 +29,7 @@ import {
 	type Search,
 	type Server,
 	type Skill,
+	type SkillFile,
 	type Suggestion,
 	type Tidied,
 } from "../run/settings";
@@ -350,7 +351,7 @@ export function drawSettings(
 		page.at === "settings"
 			? t("agent.settings.title")
 			: page.at === "skill"
-				? (page.name ?? t("agent.settings.skills.write"))
+				? titleOfSkill(context, page.name)
 				: page.at === "server"
 					? (talk.settings.get("server", page.id ?? "")?.name ??
 						t("agent.settings.servers.addTitle"))
@@ -495,7 +496,7 @@ function drawHome(root: HTMLElement, context: ViewContext): Drawn {
 				? waits(all.filter(({ waits }) => waits).length, count(all.length))
 				: s("off"),
 		);
-		skills.say(waits(of("skill"), count(settings.skills().length)));
+		skills.say(waits(of("skill"), count(talk.skills().length)));
 		predict.say(s(talk.predict.options().on ? "on" : "off"));
 		web.say(s(`web.how.${search}`));
 		servers.say(count(settings.servers().filter(({ on }) => on).length));
@@ -1315,6 +1316,7 @@ function drawSkills(root: HTMLElement, context: ViewContext): Drawn {
 	const group = drawGroup("");
 	const rows = group.lastElementChild as HTMLElement;
 	const none = make("p", "ya-soft ya-none", s("none"));
+	const others = drawGroup(s("brought"));
 	const asked = drawSuggestions(context, "skill", notice);
 	const drop = make("p", "ya-drop", s("drop"));
 	drop.hidden = true;
@@ -1325,6 +1327,7 @@ function drawSkills(root: HTMLElement, context: ViewContext): Drawn {
 		asked.element,
 		group,
 		none,
+		others,
 		drop,
 	);
 	const has = (event: DragEvent) =>
@@ -1348,15 +1351,20 @@ function drawSkills(root: HTMLElement, context: ViewContext): Drawn {
 	});
 	const update = drawWhen(
 		() =>
-			settings
-				.skills()
-				.map(({ name, description, auto }) => ({ name, description, auto })),
+			talk.skills().map(({ name, description, auto, brought }) => ({
+				name,
+				title: brought ? t(brought.title) : name,
+				description: brought ? t(brought.hint) : description,
+				auto,
+				isOwn: !brought,
+			})),
 		(all) => {
-			none.hidden = all.length > 0;
-			group.hidden = !all.length;
-			putRows(
-				rows,
-				...all.map(({ name, description, auto }) =>
+			const own = all.filter(({ isOwn }) => isOwn);
+			none.hidden = own.length > 0;
+			group.hidden = !own.length;
+			others.hidden = own.length === all.length;
+			const draw = (some: typeof all) =>
+				some.map(({ name, title, description, auto }) =>
 					pressable(
 						make(
 							"button",
@@ -1364,7 +1372,7 @@ function drawSkills(root: HTMLElement, context: ViewContext): Drawn {
 							make(
 								"span",
 								"ya-set-words",
-								make("span", "", name),
+								make("span", "", title),
 								make(
 									"span",
 									"ya-set-note ya-set-two",
@@ -1377,7 +1385,11 @@ function drawSkills(root: HTMLElement, context: ViewContext): Drawn {
 						),
 						() => view.go({ at: "skill", name }),
 					),
-				),
+				);
+			putRows(rows, ...draw(own));
+			putRows(
+				others.lastElementChild as HTMLElement,
+				...draw(all.filter(({ isOwn }) => !isOwn)),
 			);
 		},
 	);
@@ -1387,6 +1399,12 @@ function drawSkills(root: HTMLElement, context: ViewContext): Drawn {
 	};
 	updateAll();
 	return { update: updateAll };
+}
+
+function titleOfSkill({ t, talk }: ViewContext, name?: string) {
+	if (name === undefined) return t("agent.settings.skills.write");
+	const brought = talk.skills().find((it) => it.name === name)?.brought;
+	return brought ? t(brought.title) : name;
 }
 
 function drawSkill(
@@ -1400,25 +1418,32 @@ function drawSkill(
 	const s = (key: string, vars?: Record<string, string | number>) =>
 		t(`agent.settings.skills.${key}`, vars);
 	const back = () => view.go({ at: "skills" });
-	const old = name === undefined ? null : settings.get("skill", name);
+	const own = name === undefined ? null : settings.get("skill", name);
+	// One that came with a tool: what is changed of it is the user's own.
+	const offered = own ? null : talk.skills().find((it) => it.name === name);
+	const old =
+		own ?? (offered && { ...offered, body: "", files: [] as SkillFile[] });
 	const field = drawArea(s("source"), old ? "" : s("sample"));
 	field.classList.add("ya-area-tall", "ya-area-code");
 	const notice = drawNotice();
 	let source = old ? "" : field.value;
 	const tools = import("../run/skills");
-	if (old)
-		void tools.then(({ writeSkill }) => {
-			source = writeSkill(old);
+	const whole = own ? Promise.resolve(own) : offered?.load();
+	void whole
+		?.then(async (skill) => {
+			source = (await tools).writeSkill(skill);
 			if (!field.value) field.value = source;
-		});
+		})
+		.catch(() => notice.say({ text: s("notThere"), bad: true }));
 	const save = drawButton(t("agent.settings.save"), async () => {
 		const { readSkill } = await tools;
-		const read = readSkill(field.value, old?.files ?? []);
+		const files = (await whole)?.files ?? [];
+		const read = readSkill(field.value, files);
 		if ("key" in read) return notice.say(troubleOf(context, read));
 		const skill: Skill = { ...read };
 		if (old) {
 			// The switch counts, where the text does not say something new of it.
-			const before = readSkill(source, old.files);
+			const before = readSkill(source, files);
 			const now = settings.get("skill", old.name);
 			if (now && !("key" in before) && before.auto === read.auto)
 				skill.auto = now.auto;
@@ -1427,22 +1452,34 @@ function drawSkill(
 			return notice.say({ text: s("taken", { name: skill.name }), bad: true });
 		if (!(await settings.set("skill", skill.name, skill)))
 			return notice.say({ text: t("agent.settings.full"), bad: true });
-		if (old && old.name !== skill.name)
-			await settings.set("skill", old.name, null);
+		if (own && own.name !== skill.name)
+			await settings.set("skill", own.name, null);
 		back();
 	});
 	const buttons = make("div", "ya-buttons", save);
 	if (old) {
-		root.append(make("p", "ya-soft", old.description));
+		root.append(
+			make(
+				"p",
+				"ya-soft",
+				offered?.brought ? t(offered.brought.hint) : old.description,
+			),
+		);
 		for (const [key, text] of [
-			["needs", old.compatibility],
-			["license", old.license],
+			["needs", own?.compatibility],
+			["license", own?.license],
 		])
 			if (text) root.append(make("p", "ya-soft", s(key as string, { text })));
 		const auto = drawSwitch(
 			s("auto"),
 			old.auto,
 			async (on) => {
+				if (!own) {
+					const { off = [] } = settings.options();
+					const rest = off.filter((each) => each !== old.name);
+					await settings.setOptions({ off: on ? rest : [...rest, old.name] });
+					return;
+				}
 				const now = settings.get("skill", old.name);
 				if (now) await settings.set("skill", old.name, { ...now, auto: on });
 				const { writeSkill } = await tools;
@@ -1469,7 +1506,8 @@ function drawSkill(
 		buttons.append(
 			drawButton(s("export"), async () => {
 				const { packSkill } = await tools;
-				const now = settings.get("skill", old.name) ?? old;
+				const now = settings.get("skill", old.name) ?? (await whole);
+				if (!now) return;
 				saveFile(
 					`${old.name}.zip`,
 					packSkill(now) as Uint8Array<ArrayBuffer>,
@@ -1480,13 +1518,14 @@ function drawSkill(
 	}
 	const label = make("p", "ya-set-name ya-set-source", s("source"));
 	root.append(label, field, notice.element, buttons);
-	if (old)
+	if (offered) root.append(make("p", "ya-soft ya-set-end", s("change")));
+	if (own)
 		root.append(
 			drawSure(
 				t("agent.settings.remove"),
 				t("agent.settings.removeSure"),
 				() => {
-					void settings.set("skill", old.name, null);
+					void settings.set("skill", own.name, null);
 					back();
 				},
 			),

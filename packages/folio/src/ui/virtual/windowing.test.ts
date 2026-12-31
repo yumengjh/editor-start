@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { floatsAtEnds } from "./ends";
 import { FenwickHeights } from "./fenwick";
 import {
 	alignOffset,
@@ -33,6 +34,14 @@ describe("windowing", () => {
 		expect(visibleRange(heights, 0, 30)).toEqual({ from: 1, to: 5 });
 		const collapsed = FenwickHeights.filled(3, 0);
 		expect(visibleRange(collapsed, -5, 10)).toEqual({ from: 0, to: 0 });
+	});
+
+	it("finds what lies over the text at both ends", () => {
+		const at = (rows: string) =>
+			floatsAtEnds(rows.length, (i) => rows[i] === "~");
+		expect(at("~~a~b~")).toEqual([0, 1, 5]);
+		expect(at("a~b")).toEqual([]);
+		expect(at("~~")).toEqual([0, 1]);
 	});
 
 	it("applies asymmetric overscan and keeps a sufficient window", () => {

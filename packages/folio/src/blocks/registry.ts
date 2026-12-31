@@ -51,6 +51,8 @@ export type ComparedProps<P extends BlockProps = BlockProps> =
 	BlockViewProps<P> & {
 		/** As it was; without it the block is new. */
 		was?: Block<P>;
+		/** Only this one of the two, the other being beside it. */
+		side?: "before" | "after";
 		/** Goes on writing in what is proposed. Not there where that cannot be. */
 		onUpdate?: (props: Partial<P>) => void;
 	};

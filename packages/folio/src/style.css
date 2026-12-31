@@ -5634,6 +5634,15 @@ button.fo-code-lang[aria-expanded="true"] {
 .fo-versions-row.is-current {
 	--fo-float-line: var(--fo-primary);
 }
+/* Of several in one the colors are to be told apart, also where one is at it. */
+.fo-versions-row .fo-blk[data-floats] [data-float-box][data-float-state] {
+	--fo-float-line: var(--fo-float);
+}
+.fo-versions-row.is-current
+	.fo-blk[data-floats]
+	[data-float-box][data-float-state]:not([data-float-state="was"]) {
+	outline-width: 3px;
+}
 /* How it was: behind what it becomes, and less so. */
 .fo-versions-floats > .is-removed {
 	--fo-float: var(--fo-ver-del);
@@ -5646,8 +5655,38 @@ button.fo-code-lang[aria-expanded="true"] {
 	outline-width: 1.5px;
 	opacity: 0.4;
 }
-.fo-versions-row.is-removed .fo-blk[data-floats] .fo-sticker-picture {
+.fo-versions-row.is-removed
+	.fo-blk[data-floats]
+	:is(.fo-sticker-picture, [data-float-picture]) {
 	opacity: 0.5;
+}
+/* One that shows its changes itself: what became of each part of it. */
+.fo-blk[data-floats] [data-float-box][data-float-state="added"] {
+	--fo-float: var(--fo-ver-add);
+	--fo-float-bg: var(--fo-ver-add-bg);
+	--fo-float-mark: "+";
+}
+.fo-blk[data-floats] [data-float-box][data-float-state="modified"] {
+	--fo-float: var(--fo-ver-mod);
+	--fo-float-bg: var(--fo-ver-mod-bg);
+	--fo-float-mark: "~";
+}
+.fo-blk[data-floats]
+	[data-float-box]:is([data-float-state="removed"], [data-float-state="was"]) {
+	--fo-float: var(--fo-ver-del);
+	--fo-float-bg: var(--fo-ver-del-bg);
+	--fo-float-mark: "−";
+}
+.fo-versions-row .fo-blk[data-floats] [data-float-box][data-float-state="was"] {
+	--fo-float-line: color-mix(in srgb, var(--fo-ver-del) 40%, transparent);
+	--fo-float-bg: transparent;
+	--fo-float-mark: none;
+}
+:is(.fo-versions-row, .fo-versions-cell).is-modified
+	.fo-blk[data-floats]
+	[data-float-box][data-float-state="was"] {
+	outline-style: dashed;
+	outline-width: 1.5px;
 }
 .fo-blk[data-floats][data-coming] [data-float-box] {
 	outline-style: dashed;
@@ -5678,6 +5717,14 @@ button.fo-code-lang[aria-expanded="true"] {
 .fo-versions-row[data-floats]::after {
 	content: none;
 }
+/* In two columns as well: the frame around it says it all. */
+.fo-versions-row[data-floats] > .fo-versions-cell {
+	padding-block: 0;
+	border-block: 0;
+	background: none;
+	box-shadow: none;
+}
+.fo-versions-row[data-floats] > .fo-versions-cell > .fo-versions-mark,
 .fo-versions-row[data-floats] > .fo-versions-mark,
 [data-floats] > :is(.fo-review-frame, .fo-review-tells) {
 	display: none;

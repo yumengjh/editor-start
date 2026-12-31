@@ -3,6 +3,7 @@
  * nothing of the view, for it also runs where there is no page (the renderer
  * for Rust servers runs it in QuickJS).
  */
+import { describe } from "./core/describe";
 import { type BoardData, isTextual, readBoard } from "./core/model";
 import { boardToSvg, escapeXml } from "./core/svg";
 
@@ -43,6 +44,12 @@ export const boardSchema = (type: string) => ({
 		`\`\`\`block:${type}\n${JSON.stringify({ props: block.props })}\n\`\`\``,
 	toHtml: (block: Block) =>
 		`<figure data-block="${escapeXml(type)}" style="margin:1em 0">${pictureOf(block.props.data)}</figure>`,
+	describe: (block: Block) => {
+		const { elements } = readBoard(block.props.data);
+		return elements.length
+			? [{ text: "A board, with these on it:" }, ...describe(elements)]
+			: [];
+	},
 	// Notes and labels count as text and can be searched for.
 	plainText: (block: Block) =>
 		readBoard(block.props.data)

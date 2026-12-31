@@ -1,4 +1,5 @@
-import { boundsOfAll } from "../core/geometry";
+import { boundsOfAll, type Rect } from "../core/geometry";
+import { type InkState, inkChanges } from "./compare";
 import {
 	type Ink,
 	itemSvg,
@@ -7,7 +8,8 @@ import {
 	readInk,
 	sheetAttributes,
 } from "./data";
-import type { InkBlockContext } from "./editor";
+import type { InkBlockContext, PageWords } from "./editor";
+import { layInk, unlaid } from "./lay";
 
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -16,7 +18,11 @@ class Drawing {
 	private readonly sheets: SVGSVGElement[] = [];
 	private drawn = new Map<string, { svg: string; node: SVGGElement }>();
 
-	constructor(private readonly host: HTMLElement) {}
+	constructor(
+		private readonly host: HTMLElement,
+		/** The sheets come right after it, or first. */
+		private readonly after: Element | null = null,
+	) {}
 
 	show(ink: Ink) {
 		const layers = layersOf(ink.elements);
@@ -32,10 +38,14 @@ class Drawing {
 		let sheet = this.sheets[i];
 		if (!sheet) {
 			sheet = document.createElementNS(SVG, "svg");
+			// Fainter where all of it is gone.
+			sheet.dataset.floatPicture = "";
 			const before = this.sheets[i - 1];
 			this.host.insertBefore(
 				sheet,
-				before ? before.nextSibling : this.host.firstChild,
+				before || this.after
+					? ((before ?? this.after)?.nextSibling ?? null)
+					: this.host.firstChild,
 			);
 			this.sheets[i] = sheet;
 		}
@@ -76,28 +86,95 @@ class Drawing {
 	}
 }
 
-/** What the block draws in the text: nothing of it answers a press. */
-export function drawInk(el: HTMLElement, first: InkBlockContext) {
-	/** What one sees of it, for the frames of a review or a note. */
+/** A frame of the editor's goes around it. */
+function frame(state?: InkState) {
 	const box = document.createElement("span");
 	box.className = "yb-page-box";
 	box.dataset.floatBox = "";
+	if (state) box.dataset.floatState = state;
+	return box;
+}
+
+function place(box: HTMLElement, { x, y, w, h }: Rect, width: number) {
+	// A level line has no height, and one has to be divided by it.
+	const share = (value: number, least = Number.NEGATIVE_INFINITY) =>
+		String(Math.max(value, least) / width);
+	box.style.setProperty("--w", `${width / 16}em`);
+	box.style.setProperty("--x", share(x));
+	box.style.setProperty("--y", share(y));
+	box.style.setProperty("--ww", share(w, 1));
+	box.style.setProperty("--hh", share(h, 1));
+}
+
+const wordsAre = (ink: Ink, words: PageWords | null) =>
+	words && ink.elements.length ? layInk(ink, words) : unlaid(ink);
+
+/** What the block draws in the text: nothing of it answers a press. */
+export function drawInk(el: HTMLElement, first: InkBlockContext) {
+	/** What one sees of it, for the frames of a review or a note. */
+	const box = frame();
 	el.classList.add("yb-page-ink");
 	el.append(box);
 	const drawing = new Drawing(el);
-	const show = (ctx: InkBlockContext) => {
-		const ink = readInk(ctx.block.props);
+	let { props } = first.block;
+	const show = (words: PageWords | null) => {
+		const ink = wordsAre(readInk(props), words);
 		drawing.show(ink);
 		const bounds = boundsOfAll(ink.elements, ink.lookup);
-		const share = (value: number) => String(value / ink.width);
 		box.hidden = !bounds;
-		if (!bounds) return;
-		box.style.setProperty("--w", `${ink.width / 16}em`);
-		box.style.setProperty("--x", share(bounds.x));
-		box.style.setProperty("--y", share(bounds.y));
-		box.style.setProperty("--ww", share(bounds.w));
-		box.style.setProperty("--hh", share(bounds.h));
+		if (bounds) place(box, bounds, ink.width);
 	};
-	show(first);
-	return { update: show };
+	show(null);
+	return {
+		update(ctx: InkBlockContext) {
+			props = ctx.block.props;
+			show(null);
+		},
+		follow: show,
+	};
+}
+
+/**
+ * What changes in a drawing, item by item: what is new, changed and gone each has
+ * its frames, and what is gone or was elsewhere is drawn faintly behind the rest.
+ * In two columns each shows its own.
+ */
+export function compareInk(el: HTMLElement, first: InkBlockContext) {
+	if (!first.was) return drawInk(el, first);
+	const behind = document.createElement("div");
+	behind.className = "yb-page-was";
+	el.classList.add("yb-page-ink");
+	el.append(behind);
+	const old = new Drawing(behind);
+	const drawing = new Drawing(el, behind);
+	let ctx = first;
+	const show = (words: PageWords | null) => {
+		const { block, was, side } = ctx;
+		const now = readInk(block.props);
+		const before = readInk(was?.props ?? {});
+		const [laidBefore, laidNow] = [before, now].map((ink) =>
+			wordsAre(ink, words),
+		);
+		const { left, frames } = inkChanges(before, now, laidBefore, laidNow);
+		drawing.show(side === "before" ? laidBefore : laidNow);
+		old.show({ ...laidBefore, elements: side ? [] : left });
+		for (const box of el.querySelectorAll(":scope > .yb-page-box"))
+			box.remove();
+		for (const { state, bounds } of frames) {
+			const isOld = state === "removed" || state === "was";
+			if (side && isOld !== (side === "before")) continue;
+			// Beside the other it is not faint: it is the one that changes.
+			const box = frame(side && state === "was" ? "modified" : state);
+			place(box, bounds, (isOld ? laidBefore : laidNow).width);
+			el.append(box);
+		}
+	};
+	show(null);
+	return {
+		update(next: InkBlockContext) {
+			ctx = next;
+			show(null);
+		},
+		follow: show,
+	};
 }

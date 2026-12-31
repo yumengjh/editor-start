@@ -3,7 +3,7 @@
  * depends on the other.
  */
 import type { BoardTheme } from "../options";
-import type { InkProps } from "./data";
+import type { AtWords, InkProps } from "./data";
 
 export interface EditorBlock {
 	id: string;
@@ -13,6 +13,31 @@ export interface EditorBlock {
 
 export interface InkBlockContext {
 	block: { id: string; props: InkProps };
+	/** For a comparison: as it was, and which of the two is asked for. */
+	was?: { props: InkProps };
+	side?: "before" | "after";
+}
+
+interface Box {
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+}
+/** From the old place to that on this page, for what is between `from` and `to`. */
+export interface Move {
+	sx: number;
+	sy: number;
+	dx: number;
+	dy: number;
+	from?: number;
+	to?: number;
+}
+/** What the page knows of its words, from the line of a block on. */
+export interface PageWords {
+	readonly width: number;
+	at(box: Box, over?: boolean): AtWords;
+	follow(at: AtWords, bounds: Box): Move[];
 }
 
 export interface PageCover {
@@ -30,6 +55,7 @@ export interface OpenedPage {
 	readonly text: HTMLElement;
 	readonly scroller: HTMLElement;
 	floatAt(y: number): { index: number; line: number };
+	words(place: { index: number; line: number }): PageWords;
 	readonly zoom: number;
 	magnify(zoom: number, at?: { x: number; y: number }): void;
 	scrollBy(x: number, y: number): boolean;

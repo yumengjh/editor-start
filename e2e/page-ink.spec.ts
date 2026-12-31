@@ -1,5 +1,10 @@
 import { readFileSync } from "node:fs";
 import { devices, expect, type Page, test } from "@playwright/test";
+import {
+	createFetchHandler,
+	createServerCore,
+} from "../packages/server/src/index";
+import { createMemoryStorage } from "../packages/server/src/storage/memory";
 
 /*
  * A plugin takes over the page (`editor.openCover()`), tried with one made up
@@ -23,13 +28,29 @@ async function open(
 		options = "{ plugins: [pageInk()] }",
 		head = "",
 		height = "100vh",
+		sync = undefined as ((request: Request) => Promise<Response>) | undefined,
 	} = {},
 ) {
 	page.on("pageerror", (error) => {
 		throw error;
 	});
 	const glass = process.env.E2E_SKIN === "float-glass";
-	await page.route("http://folio.test/**", (route) => {
+	await page.route("http://folio.test/**", async (route) => {
+		const asked = route.request();
+		if (sync && new URL(asked.url()).pathname.startsWith("/sync/")) {
+			const answer = await sync(
+				new Request(asked.url(), {
+					method: asked.method(),
+					headers: await asked.allHeaders(),
+					body: asked.postData(),
+				}),
+			);
+			return route.fulfill({
+				status: answer.status,
+				headers: Object.fromEntries(answer.headers),
+				body: await answer.text(),
+			});
+		}
 		const [, dir, file] =
 			new URL(route.request().url()).pathname.match(
 				/^\/(?:(board|glass)\/)?(.*)$/,
@@ -723,12 +744,15 @@ test.describe("drawing over the text with a finger", () => {
 		await draw(page, wide.x + wide.width - 200, wide.y + 100, 230);
 		await finish(page);
 		await page.setViewportSize({ width: 390, height: 664 });
-		const text = await textBox(page);
-		const box = await page.locator("[data-ink]").first().boundingBox();
-		expect((box?.x ?? 0) - text.x).toBeCloseTo(
-			(text.width * (wide.width - 202)) / wide.width,
-			-1,
-		);
+		// It follows the words, which takes a moment after the text is laid out.
+		await expect(async () => {
+			const text = await textBox(page);
+			const box = await page.locator("[data-ink]").first().boundingBox();
+			expect((box?.x ?? 0) - text.x).toBeCloseTo(
+				(text.width * (wide.width - 202)) / wide.width,
+				-1,
+			);
+		}).toPass({ timeout: 3000 });
 		expect(
 			await page
 				.locator("[data-scroller]")
@@ -965,11 +989,15 @@ test.describe("what a board has, over the text", () => {
 		// Both are at a fraction of a pixel, and not at the same one.
 		const sizes = (all: typeof drawn) =>
 			all.flatMap(([, , w, h]) => [Number(w), Number(h)]);
-		expect(shown.map((it) => it.slice(0, 2))).toEqual(
-			drawn.map((it) => it.slice(0, 2)),
-		);
+		// The free end of an arrow is at its words, which lie a little lower there.
+		const numbers = (all: typeof drawn) =>
+			all.flatMap(([d]) => String(d).match(/-?[\d.]+/g)?.map(Number) ?? []);
+		expect(shown.map(([, font]) => font)).toEqual(drawn.map(([, font]) => font));
+		expect(numbers(shown)).toHaveLength(numbers(drawn).length);
+		for (const [i, value] of numbers(shown).entries())
+			expect(Math.abs(value - numbers(drawn)[i])).toBeLessThan(4);
 		for (const [i, size] of sizes(shown).entries())
-			expect(Math.abs(size - sizes(drawn)[i])).toBeLessThanOrEqual(1);
+			expect(Math.abs(size - sizes(drawn)[i])).toBeLessThan(4);
 		await run(page, (w) => w.a.setMarkdown(w.a.getMarkdown()));
 		expect(await items(page)).toEqual(before);
 	});
@@ -1305,4 +1333,472 @@ test("without the right to write there is ink, and no pen", async ({
 	await page.keyboard.press("ControlOrMeta+Shift+d");
 	await page.waitForTimeout(300);
 	await expect(page.locator(".fo-cover")).toHaveCount(0);
+});
+
+test.describe("what changed in a drawing", () => {
+	/** An item is there from its place; what is drawn is the same for all. */
+	const setInk = (page: Page, items: string) =>
+		page.evaluate(`{
+			const all = window.a.getBlocks();
+			const old = all.find((b) => b.type === "ink");
+			const line = (id, x, y, more) => ({ id, type: "shape", shape: "rect", x, y, w: 60, h: 12, fill: "none", stroke: "auto", strokeWidth: 2, text: "", fontSize: 16, color: "auto", textColor: "auto", align: "center", ...more });
+			const next = { ...(old ?? { id: "ink", type: "ink" }), props: { width: 736, elements: ${items} } };
+			window.a.store.commit(old ? all.map((b) => (b === old ? next : b)) : [...all.slice(0, 1), next, ...all.slice(1)]);
+		}`);
+	const OPTIONS =
+		'{ plugins: [pageInk()], storageKey: "ink-changes", versions: true }';
+	const LINES = Array.from({ length: 24 }, (_, i) => `第 ${i + 1} 行字。`).join(
+		"\n\n",
+	);
+	const BEFORE =
+		'[line("kept", 100, 10), line("gone", 200, 10), line("moved", 300, 10)]';
+	const AFTER =
+		'[line("kept", 100, 10), line("moved", 300, 90), line("new", 420, 10), line("new2", 440, 26)]';
+	const states = (page: Page, within: string) =>
+		page
+			.locator(`${within} [data-float-box]`)
+			.evaluateAll((all) =>
+				all.map((el) => (el as HTMLElement).dataset.floatState),
+			);
+
+	test("the history frames each part of it, in one column and in two", async ({
+		page,
+	}) => {
+		await open(page, { value: LINES, options: OPTIONS });
+		await run(page, (w) => w.a.saveVersion("空"));
+		await setInk(page, BEFORE);
+		await run(page, (w) => w.a.saveVersion("三个"));
+		await setInk(page, AFTER);
+		await run(page, (w) => w.a.openHistory());
+		const history = page.locator(".fo-versions");
+		await history.locator(".fo-versions-item", { hasText: "三个" }).click();
+		const row = history.locator(".fo-versions-row.is-modified");
+		await expect(row).toHaveCount(1);
+		// Two columns: what was on the left, what is now on the right.
+		await history.getByText("双栏", { exact: true }).click();
+		await expect(row.locator(".fo-versions-cell")).toHaveCount(2);
+		expect(await states(page, ".fo-versions-cell.is-base")).toEqual([
+			"modified",
+			"removed",
+		]);
+		expect(await states(page, ".fo-versions-cell.is-target")).toEqual([
+			"modified",
+			"added",
+		]);
+		// No line across the text, and no numbers in it.
+		expect((await row.boundingBox())?.height).toBe(0);
+		await expect(row).toHaveCSS("outline-style", "none");
+		for (const cell of await row.locator(".fo-versions-cell").all()) {
+			expect((await cell.boundingBox())?.height).toBe(0);
+			await expect(cell).toHaveCSS("background-image", "none");
+			await expect(cell).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+			await expect(cell).toHaveCSS("box-shadow", "none");
+		}
+		await expect(row.locator(".fo-versions-badge")).toHaveCount(0);
+		// One column: all of it at once.
+		await history.getByText("单栏", { exact: true }).click();
+		await expect(row.locator(".fo-versions-cell")).toHaveCount(0);
+		expect(await states(page, ".fo-versions-row.is-modified")).toEqual([
+			"was",
+			"removed",
+			"modified",
+			"added",
+		]);
+		await expect(row.locator(".yb-page-was [data-ink]")).toHaveCount(2);
+		// The words that it is over are there, folded or with only the changes.
+		await expect(history.getByText("第 7 行字。")).toBeVisible();
+		await history.getByText("仅看改动").click();
+		await expect(history.locator(".fo-versions-fold")).toHaveCount(0);
+		await expect(history.getByText("第 7 行字。")).toBeVisible();
+		await expect(history.getByText("第 24 行字。")).toHaveCount(0);
+		await expect(row.locator("[data-float-box]")).toHaveCount(4);
+		// All of it is new.
+		await history.locator(".fo-versions-item", { hasText: "空" }).click();
+		await expect(
+			history.locator(".fo-versions-row.is-added [data-float-box]"),
+		).toHaveCount(1);
+	});
+
+	test("at either end of a long text a drawing is drawn", async ({ page }) => {
+		const long = Array.from({ length: 3000 }, (_, i) => `第 ${i} 行。`);
+		await open(page, { value: long.join("\n\n"), options: OPTIONS });
+		await expect(page.locator("li[data-virtual-index]").first()).toBeVisible();
+		await page.evaluate(`{
+			const ink = (id) => ({ id, type: "ink", props: { width: 736, elements: [{ id, type: "sticky", x: 300, y: 0, w: 60, h: 60, text: id, fontSize: 16, color: "yellow", textColor: "auto", align: "center" }] } });
+			window.a.store.commit([ink("top"), ...window.a.getBlocks(), ink("end")]);
+		}`);
+		await expect(page.locator('[data-ink="top"]')).toBeVisible();
+		await run(page, (w) => w.a.store.scrollToBlock(w.a.getBlocks()[3000].id));
+		await expect(page.locator('[data-ink="end"]')).toBeVisible();
+	});
+
+	test("a review shows it in the text, and takes it", async ({ page }) => {
+		await open(page, { value: LINES, options: OPTIONS });
+		await setInk(page, BEFORE);
+		await page.evaluate(`(async () => {
+			const before = window.a.getBlocks().find((b) => b.type === "ink");
+			const elements = [before.props.elements[0], { ...before.props.elements[1], id: "new", x: 500 }];
+			await window.a.review.show([{ id: "s", by: "助手", changes: [{ id: "x", group: "x", before, after: { ...before, props: { ...before.props, elements } } }] }]);
+		})()`);
+		const row = page.locator(".fo-review-row[data-floats]");
+		await expect(row).toHaveCount(1);
+		expect(await states(page, ".fo-review-row")).toEqual([
+			"removed",
+			"removed",
+			"added",
+		]);
+		await page.evaluate("window.a.review.accept()");
+		await expect(row).toHaveCount(0);
+		expect(
+			(await strokes(page)).map(({ id }) => id),
+		).toEqual(["kept", "new"]);
+	});
+});
+
+test.describe("what is drawn around words", () => {
+	const OPTIONS = "{ plugins: [pageInk()] }";
+	const select = (page: Page, words: string) =>
+		page.evaluate((words) => {
+			const all = document.createTreeWalker(
+				document.querySelector(".fo-blocks") as Element,
+				NodeFilter.SHOW_TEXT,
+			);
+			while (all.nextNode()) {
+				const { currentNode: node } = all;
+				const at = node.textContent?.indexOf(words) ?? -1;
+				if (at < 0) continue;
+				node.parentElement
+					?.closest<HTMLElement>("[contenteditable]")
+					?.focus();
+				getSelection()?.setBaseAndExtent(node, at, node, at + words.length);
+				return;
+			}
+		}, words);
+	const written = (page: Page) =>
+		run(page, (w) => w.a.getMarkdown().trim()) as Promise<string>;
+
+	test("goes with the words, and no line moves for it", async ({ page }) => {
+		await open(page, { value: "周五之前要交。\n\n第二段。", options: OPTIONS });
+		const second = page.locator(".fo-blk", { hasText: "第二段" });
+		const before = await second.boundingBox();
+		await select(page, "周五之前");
+		await page.getByRole("button", { name: "手绘" }).click();
+		await page.getByRole("menuitem", { name: "红圈" }).click();
+		const ring = page.locator(".fo-blocks [data-fo-joined]");
+		await expect(ring).toHaveCSS("background-image", /^url\("data:image\/svg/);
+		expect((await second.boundingBox())?.y).toBe(before?.y);
+		expect(await written(page)).toBe(
+			'<span style="--hand: circle red">周五之前</span>要交。\n\n第二段。',
+		);
+		// Bold in the middle: still one ring. Words before it take it along.
+		await select(page, "五之");
+		await page.keyboard.press("ControlOrMeta+b");
+		await expect(ring).toHaveCount(1);
+		await expect(ring).toHaveText("周五之前");
+		const was = await ring.boundingBox();
+		await page.keyboard.press("Home");
+		await page.keyboard.type("在");
+		// At its edge one goes on in it, as with a color.
+		await expect(ring).toContainText("周五之前");
+		expect((await ring.boundingBox())?.y).toBe(was?.y);
+		await page.keyboard.press("Backspace");
+		await run(page, (w) => w.a.setMode("preview"));
+		await expect(
+			page.locator('.fo-preview span[style*="--hand"]'),
+		).toHaveText("周五之前");
+		await run(page, (w) => w.a.setMode("wysiwyg"));
+		await select(page, "周");
+		await page.keyboard.press("ControlOrMeta+a");
+		await page.getByRole("button", { name: "红圈" }).click();
+		await page.getByRole("menuitem", { name: "去掉手绘" }).click();
+		await expect(ring).toHaveCount(0);
+	});
+
+	test("has no menu where nobody wants one, and is still drawn", async ({
+		page,
+	}) => {
+		await open(page, {
+			value: '一个<span style="--hand: wavy blue">词</span>。',
+			options: "{ plugins: [pageInk({ marks: false })] }",
+		});
+		await expect(page.locator(".fo-blocks [data-fo-joined]")).toHaveText("词");
+		await expect(page.locator(".fo-choice-select")).toHaveCount(0);
+	});
+});
+
+/* ------------------------------ other widths ----------------------------- */
+
+const STORY =
+	"周五之前要交季度报告，下周三上午十点在三楼会议室和小李开会，记得带上合同原件和打印好的方案，还有上次会议的记录。";
+const WORDS = ["这是开头的一段。", STORY, "买牛奶", STORY, "结尾。"].join("\n\n");
+
+/** Where these words are, line by line. */
+const placeOf = (page: Page, root: string, text: string) =>
+	page.evaluate(
+		([root, text]) => {
+			const within = document.querySelector(root);
+			if (!within) throw new Error(`no ${root}`);
+			const walker = document.createTreeWalker(within, NodeFilter.SHOW_TEXT);
+			while (walker.nextNode()) {
+				const at = walker.currentNode.textContent?.indexOf(text) ?? -1;
+				if (at < 0) continue;
+				const range = document.createRange();
+				range.setStart(walker.currentNode, at);
+				range.setEnd(walker.currentNode, at + text.length);
+				return [...range.getClientRects()].map(({ x, y, width, height }) => ({
+					x,
+					y,
+					w: width,
+					h: height,
+				}));
+			}
+			throw new Error(`no ${text}`);
+		},
+		[root, text],
+	);
+/** Where the strokes are, as they are seen. */
+const drawnAt = (page: Page, root: string) =>
+	page.evaluate(
+		(root) =>
+			[...document.querySelectorAll(`${root} svg g[data-id]`)].map((el) => {
+				const { x, y, width, height } = el.getBoundingClientRect();
+				return { x, y, w: width, h: height };
+			}),
+		root,
+	);
+type Seen = { x: number; y: number; w: number; h: number };
+/** It is around them, and not much larger. */
+const isAround = (stroke: Seen, words: Seen) => {
+	expect(stroke.x).toBeLessThan(words.x + 2);
+	expect(stroke.x + stroke.w).toBeGreaterThan(words.x + words.w - 2);
+	expect(stroke.w).toBeLessThan(words.w + 30);
+	expect(stroke.y).toBeLessThan(words.y + 4);
+	expect(stroke.y + stroke.h).toBeGreaterThan(words.y + words.h - 4);
+	expect(stroke.h).toBeLessThan(words.h + 24);
+};
+async function circle(page: Page, { x, y, w, h }: Seen) {
+	const at = (i: number) => {
+		const angle = (i / 24) * 2 * Math.PI;
+		return [
+			x + w / 2 - (w / 2 + 6) * Math.cos(angle),
+			y + h / 2 - (h / 2 + 4) * Math.sin(angle),
+		] as const;
+	};
+	await page.mouse.move(...at(0));
+	await page.mouse.down();
+	for (let i = 1; i <= 24; i++) await page.mouse.move(...at(i));
+	await page.mouse.up();
+}
+
+test("what is drawn stays at its words where the text is narrower", async ({
+	page,
+}, info) => {
+	await page.setViewportSize({ width: 1100, height: 800 });
+	await open(page, { value: WORDS });
+	const text = ".fo-blocks";
+	const [room] = await placeOf(page, text, "打印好");
+	const [milk] = await placeOf(page, text, "买牛奶");
+	const long = "小李开会，记得带上合同原件";
+	const [line] = await placeOf(page, text, long);
+	await start(page);
+	await circle(page, room);
+	await draw(page, line.x, line.y + line.h + 1, line.w);
+	// A tick in two strokes, right of the words.
+	await draw(page, milk.x + milk.w + 20, milk.y + 8, 8, 8);
+	await draw(page, milk.x + milk.w + 28, milk.y + 16, 14, -14);
+	await finish(page);
+	const before = await drawnAt(page, text);
+	expect(before).toHaveLength(4);
+	isAround(before[0], room);
+	const doc = await run(page, (w) => JSON.stringify(w.a.getBlocks()));
+
+	for (const width of [390, 560]) {
+		await page.setViewportSize({ width, height: 800 });
+		// The page itself may still be on its way to that width.
+		const check = async (root: string) => {
+			const [now] = await placeOf(page, root, "打印好");
+			const [milkNow] = await placeOf(page, root, "买牛奶");
+			const rows = (await placeOf(page, root, long)).filter(({ w }) => w > 4);
+			expect(await drawnAt(page, root)).toHaveLength(3 + rows.length);
+			const all = await drawnAt(page, root);
+			isAround(all[0], now);
+			// Along every line that its words are on now.
+			rows.forEach((row, i) => {
+				const under = all[1 + i];
+				expect(Math.abs(under.x - row.x)).toBeLessThan(6);
+				expect(Math.abs(under.w - row.w)).toBeLessThan(10);
+				expect(Math.abs(under.y - row.y - row.h)).toBeLessThan(6);
+			});
+			for (const tick of all.slice(-2)) {
+				expect(tick.x).toBeGreaterThan(milkNow.x + milkNow.w);
+				expect(tick.y + tick.h).toBeGreaterThan(milkNow.y - 4);
+				expect(tick.y).toBeLessThan(milkNow.y + milkNow.h + 4);
+			}
+		};
+		await expect(() => check(text)).toPass({ timeout: 5000 });
+		await page.screenshot({ path: info.outputPath(`narrow-${width}.png`) });
+		await run(page, (w) => w.a.setMode("preview"));
+		await page.locator(".fo-preview").waitFor();
+		await expect(() => check(".fo-preview")).toPass({ timeout: 5000 });
+		await page.screenshot({ path: info.outputPath(`preview-${width}.png`) });
+		await run(page, (w) => w.a.setMode("wysiwyg"));
+		await page.locator(text).waitFor();
+	}
+	// To look at it changes nothing.
+	expect(await run(page, (w) => JSON.stringify(w.a.getBlocks()))).toBe(doc);
+	await page.setViewportSize({ width: 1100, height: 800 });
+	await expect
+		.poll(async () =>
+			(await drawnAt(page, text)).map(({ x, y }) => [
+				Math.round(x),
+				Math.round(y),
+			]),
+		)
+		.toEqual(before.map(({ x, y }) => [Math.round(x), Math.round(y)]));
+});
+
+test("what is drawn on a narrow page is at its words on a wide one, and moves with what is written", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 390, height: 800 });
+	await open(page, { value: WORDS });
+	const text = ".fo-blocks";
+	const [room] = await placeOf(page, text, "打印好");
+	await start(page);
+	await circle(page, room);
+	await finish(page);
+	await page.setViewportSize({ width: 1100, height: 800 });
+	const check = async () => {
+		const [now] = await placeOf(page, text, "打印好");
+		await expect
+			.poll(async () => {
+				const [it] = await drawnAt(page, text);
+				return Math.abs(it.x + it.w / 2 - now.x - now.w / 2);
+			})
+			.toBeLessThan(5);
+		const [it] = await drawnAt(page, text);
+		isAround(it, now);
+		return now;
+	};
+	const was = await check();
+	// Words before them in the paragraph: it goes along.
+	const [first] = await placeOf(page, text, "周五之前");
+	await page.mouse.click(first.x + 1, first.y + first.h / 2);
+	await page.keyboard.type("Note: ");
+	const now = await check();
+	expect(now.x).toBeGreaterThan(was.x + 20);
+	// Drawn on again there, all of it is still one circle that can be undone.
+	await start(page);
+	const [milk] = await placeOf(page, text, "买牛奶");
+	await circle(page, milk);
+	await page.keyboard.press("ControlOrMeta+z");
+	await finish(page);
+	expect(await strokes(page)).toHaveLength(1);
+	await check();
+});
+
+test("what is drawn on one device is on the other, at the same words", async ({
+	page,
+	browser,
+}) => {
+	const core = createServerCore({
+		storage: createMemoryStorage(),
+		authorize: () => true,
+	});
+	const handle = createFetchHandler(core, { prefix: "/sync" });
+	const small = await browser.newPage({
+		viewport: { width: 390, height: 800 },
+	});
+	const serve = async (each: Page) => {
+		await open(each, {
+			head: 'import { createHttpSync } from "/sync.js";',
+			value: each === page ? WORDS : "",
+			options:
+				'{ plugins: [pageInk()], storageKey: "both", sync: createHttpSync({ url: "/sync", docId: "a", pushDelay: 50, pullInterval: 300 }) }',
+			sync: handle,
+		});
+	};
+	await page.setViewportSize({ width: 1100, height: 800 });
+	await serve(page);
+	await start(page);
+	const [words] = await placeOf(page, ".fo-blocks", "打印好");
+	await circle(page, words);
+	await finish(page);
+	await run(page, (w) => w.a.sync.flush());
+
+	await serve(small);
+	const isThere = async (each: Page, text: string, i: number) => {
+		const [words] = await placeOf(each, ".fo-blocks", text);
+		const seen = await drawnAt(each, ".fo-blocks");
+		isAround(seen[i], words);
+	};
+	await expect(() => isThere(small, "打印好", 0)).toPass();
+	// Seeing it changes nothing of it.
+	expect(await ink(small)).toEqual(await ink(page));
+
+	// And back: drawn on the small one, while the other is open.
+	await start(small);
+	const [milk] = await placeOf(small, ".fo-blocks", "买牛奶");
+	await circle(small, milk);
+	await finish(small);
+	await expect.poll(async () => (await strokes(page)).length).toBe(2);
+	expect(await ink(page)).toEqual(await ink(small));
+	await expect(() => isThere(page, "打印好", 0)).toPass();
+	await expect(() => isThere(page, "买牛奶", 1)).toPass();
+	await small.close();
+});
+
+test("a picture is one thing: a tap on a part of it takes all of it", async ({
+	page,
+}) => {
+	// Two squares with something in them, as the assistant draws.
+	const part = (id: string, x: number, fill: string) => ({
+		id,
+		size: 8,
+		group: "g",
+		color: "none",
+		fill,
+		x,
+		y: 10,
+		w: 40,
+		h: 40,
+		points: "AA8BgUAAAgUAhUAAAhUA",
+	});
+	const props = {
+		width: 736,
+		about: "a flower",
+		elements: [part("one", 300, "#ff9db8"), part("two", 340, "#ffd34e")],
+	};
+	await open(page, {
+		value: `买牛奶\n\n\`\`\`block:ink\n${JSON.stringify({ props })}\n\`\`\`\n\n${LINES.slice(0, 12).join("\n\n")}`,
+	});
+	await start(page);
+	await pen(page, "lasso").click();
+	const at = async (i: number) => {
+		const box = await page
+			.locator(".fo-blocks svg g[data-id]")
+			.nth(i)
+			.boundingBox();
+		if (!box) throw new Error("not there");
+		return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+	};
+	const from = await at(0);
+	// Inside, where there is no line.
+	await page.mouse.click(from.x, from.y);
+	await expect(page.locator(".yb-page-frame")).toBeVisible();
+	await draw(page, from.x, from.y, 30, 260);
+	await finish(page);
+	const [block, ...others] = (await run(page, (w) =>
+		// biome-ignore lint/suspicious/noExplicitAny: blocks of any plugin
+		w.a.getBlocks().filter((b: any) => b.type === "ink"),
+	)) as { props: typeof props }[];
+	expect(others).toEqual([]);
+	expect(block.props.about).toBe("a flower");
+	expect(block.props.elements.map(({ fill }) => fill)).toEqual([
+		"#ff9db8",
+		"#ffd34e",
+	]);
+	const [one, two] = [await at(0), await at(1)];
+	expect(one.y - from.y).toBeGreaterThan(200);
+	expect(two.x - one.x).toBeCloseTo(40, 0);
 });

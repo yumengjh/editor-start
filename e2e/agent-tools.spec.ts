@@ -415,3 +415,370 @@ test("a timetable is filled in, and more is handed over at it", async ({
 	await acceptAll(page);
 	await expect(table.locator(".tt-course")).toHaveCount(3);
 });
+
+test("a sticker goes beside the words it is for, over none of them", async ({
+	page,
+}) => {
+	await use(page, "replace_note", {
+		markdown: `# 计划\n\n${"这一段很长，写满了好几行，旁边没有地方。".repeat(8)}\n\n- 周五之前交\n- 买牛奶\n\n${"后面又是很长的一段。".repeat(12)}`,
+		why: "x",
+	});
+	await acceptAll(page);
+	const { blocks } = await use(page, "read_note");
+	const [item, milk] = blocks.filter((it: { kind: string }) => it.kind === "bulleted");
+	const made = await use(page, "add_sticker", {
+		sticker: "heart",
+		width: 6,
+		near: { block: item.id, text: "周五之前" },
+		side: "right",
+		why: "x",
+	});
+	const [{ block }] = made.changes;
+	expect(made.page[block]).toBe(
+		"right of “周五之前”, x 21–27 of 100; nothing is covered",
+	);
+	await acceptAll(page);
+	/** Where the sticker is, and the words. */
+	const places = (words: string) =>
+		page.evaluate((words) => {
+			const walker = document.createTreeWalker(
+				document.querySelector(".fo-blocks") as Element,
+				NodeFilter.SHOW_TEXT,
+			);
+			const range = document.createRange();
+			while (walker.nextNode()) {
+				const at = walker.currentNode.textContent?.indexOf(words) ?? -1;
+				if (at < 0) continue;
+				range.setStart(walker.currentNode, at);
+				range.setEnd(walker.currentNode, at + words.length);
+				break;
+			}
+			const [sticker, text] = [
+				document.querySelector(".fo-blocks .fo-sticker-box") as Element,
+				range,
+			].map((it) => it.getBoundingClientRect());
+			return {
+				gap: sticker.left - text.right,
+				down: (sticker.top + sticker.bottom - text.top - text.bottom) / 2,
+			};
+		}, words);
+	const first = await places("周五之前");
+	expect(first.gap).toBeGreaterThan(0);
+	// Not right at them: on a phone the letters after them reach further.
+	expect(first.gap).toBeLessThan(160);
+	// Nor quite in line: there the line above it is a full one.
+	expect(Math.abs(first.down)).toBeLessThan(26);
+	const map = page.locator(".ya-run pre").last();
+	await say(page, `工具 look_at_page ${JSON.stringify({ blocks: [milk.id] })}`);
+	await expect(map).toContainText("sticker over the text");
+	await expect(map).toContainText("“买牛奶”");
+	// To another one: it moves with that from then on.
+	await use(page, "format_blocks", {
+		edits: [{ blocks: [block], near: { block: milk.id } }],
+		why: "x",
+	});
+	await acceptAll(page);
+	const second = await places("买牛奶");
+	expect(second.gap).toBeGreaterThan(0);
+	expect(Math.abs(second.down)).toBeLessThan(26);
+});
+
+/** The letters that cannot be read for what lies on them, as one sees the page. */
+const hidden = (page: Page) =>
+	page.evaluate(() => {
+		const text = document.querySelector(".fo-blocks") as HTMLElement;
+		const parts = [...text.querySelectorAll("[data-id]:not([data-open])")].map(
+			(el) => el.getBoundingClientRect(),
+		);
+		const range = document.createRange();
+		const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
+		let under = "";
+		while (walker.nextNode()) {
+			const node = walker.currentNode;
+			if (node.parentElement?.closest("svg, button")) continue;
+			[...(node.textContent ?? "")].forEach((letter, i) => {
+				range.setStart(node, i);
+				range.setEnd(node, i + 1);
+				const box = range.getBoundingClientRect();
+				const isUnder = parts.some((part) => {
+					const w =
+						Math.min(part.right, box.right) - Math.max(part.left, box.left);
+					const h =
+						Math.min(part.bottom, box.bottom) - Math.max(part.top, box.top);
+					return w > box.width * 0.4 && h > box.height * 0.4;
+				});
+				if (isUnder) under += letter;
+			});
+		}
+		return under;
+	});
+
+test("draws over the text beside words, and changes it again", async ({
+	page,
+}, info) => {
+	await use(page, "replace_note", {
+		markdown: `# 周末\n\n${"这一段很长，写满了好几行，旁边没有地方。".repeat(6)}\n\n- 周五之前交报告\n- 买牛奶\n- 给小李打电话\n\n${"后面又是很长的一段。".repeat(12)}`,
+		why: "x",
+	});
+	await acceptAll(page);
+	const { blocks } = await use(page, "read_note");
+	const [report, milk, call] = blocks.filter(
+		(it: { kind: string }) => it.kind === "bulleted",
+	);
+	const made = await use(page, "draw", {
+		items: [
+			{
+				what: "note",
+				name: "n",
+				text: "记得带会员卡",
+				near: { block: milk.id, text: "买牛奶" },
+			},
+			{
+				what: "arrow",
+				from: { item: "n" },
+				to: { block: call.id, text: "小李" },
+			},
+			{
+				what: "doodle",
+				plain: true,
+				svg: `<g fill="none" stroke-width="2.4"><path d="M50 20 A30 30 0 1 1 49.9 20"/><path d="M38 42 L38 46 M62 42 L62 46"/><path d="M36 60 Q50 74 64 60"/></g>`,
+				color: "orange",
+				width: 6,
+				near: { block: report.id, text: "报告" },
+			},
+		],
+		why: "x",
+	});
+	// A note with its arrow, and the face: two things to accept or not.
+	expect(made.changes).toHaveLength(2);
+	for (const it of Object.values(made.page))
+		expect(it).toContain("nothing is covered");
+	await page.waitForTimeout(2500);
+	await page.screenshot({ path: info.outputPath("draw-review.png") });
+	await acceptAll(page);
+	const note = page.locator('.fo-blocks [data-id]:not([data-open])').first();
+	await expect(note).toBeVisible();
+	await page.screenshot({ path: info.outputPath("draw.png") });
+	// As it was measured: also when what is around it is not marked any more, and
+	// on a page as narrow as that of a phone.
+	await expect.poll(() => hidden(page)).toBe("");
+	const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
+	await page.setViewportSize({ width: 390, height });
+	await expect.poll(() => hidden(page)).toBe("");
+	await page.screenshot({ path: info.outputPath("draw-phone.png") });
+	await page.setViewportSize({ width, height });
+
+	// What reading gives is what it is changed by.
+	const all = (await use(page, "read_note")).blocks as { markdown: string }[];
+	const said = all.map(({ markdown }) => markdown).join("\n");
+	const id = /- \[(\w+)\] note \(yellow\): 记得带会员卡/.exec(said)?.[1];
+	expect(id, said).toBeTruthy();
+	expect(said).toContain("arrow (red) from note");
+	const { page: after } = await use(page, "change_drawing", {
+		edits: [{ item: id, text: "带卡", color: "blue", near: { block: call.id } }],
+		why: "x",
+	});
+	expect(after[id as string]).toContain("nothing is covered");
+	await acceptAll(page);
+	const later = JSON.stringify((await use(page, "read_note")).blocks);
+	expect(later).toContain(`[${id}] note (blue): 带卡`);
+
+	// Around the words themselves: it goes with them.
+	await use(page, "format_blocks", {
+		edits: [{ blocks: [report.id], text: "周五之前", by_hand: "circle" }],
+		why: "x",
+	});
+	await acceptAll(page);
+	await expect(
+		page.locator('.fo-blocks span[style*="--hand: circle"]').first(),
+	).toHaveText("周五之前");
+	await page.screenshot({ path: info.outputPath("draw-after.png") });
+});
+
+test("draws at the corner of a table that was asked for", async ({
+	page,
+}, info) => {
+	const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
+	// First as in a window, then as on a phone, where the table is as wide as
+	// the page and there is nothing on its right.
+	for (const wide of [width, 390]) {
+		// The buttons to accept with are others on a phone.
+		const accept = async () => {
+			await page.setViewportSize({ width, height });
+			await acceptAll(page);
+			await page.setViewportSize({ width: wide, height });
+			await page.waitForTimeout(400);
+		};
+		await use(page, "replace_note", {
+			markdown: `# 行程\n\n${"这一段很长，写满了好几行，下面就是表格。".repeat(4)}\n\n| 时间 | 做什么 | 带什么 |\n| --- | --- | --- |\n| 周六 | 爬山 | 雨伞 |\n| 周日 | 在家看书 | 茶 |\n\n后面还有一段。`,
+			why: "x",
+		});
+		await accept();
+		const { blocks } = await use(page, "read_note");
+		const table = blocks.find((it: { kind: string }) => it.kind === "table");
+		const made = await use(page, "draw", {
+			items: [
+				{
+					what: "doodle",
+					plain: true,
+					text: "一朵花",
+					svg: `<g fill="none" stroke-width="2.4"><path d="M50 30 A10 10 0 1 1 49.9 30"/><path d="M50 30 Q35 5 50 5 Q65 5 50 30 M60 40 Q90 25 90 40 Q90 55 60 40 M50 50 Q65 75 50 75 Q35 75 50 50 M40 40 Q10 55 10 40 Q10 25 40 40"/><path d="M50 60 L50 100"/></g>`,
+					color: "pink",
+					near: { block: table.id },
+					side: "top right",
+				},
+			],
+			why: "x",
+		});
+		expect(JSON.stringify(made.page)).toContain("top right corner");
+		await accept();
+		const seen = async () => {
+			const boxes = await page
+				.locator(".fo-blocks svg g[data-id]")
+				.evaluateAll((all) =>
+					all.map((el) => {
+						const { left, right, top, bottom } = el.getBoundingClientRect();
+						return { left, right, top, bottom };
+					}),
+				);
+			const frame = await page
+				.locator(".fo-blocks table")
+				.first()
+				.evaluate((el) => {
+					const { left, right, top, bottom } = el.getBoundingClientRect();
+					return { left, right, top, bottom };
+				});
+			const x = (boxes[0].left + boxes[0].right) / 2;
+			const top = Math.min(...boxes.map((box) => box.top));
+			const bottom = Math.max(...boxes.map((box) => box.bottom));
+			return {
+				// How far across the table, and whether it is at its upper edge.
+				across: (x - frame.left) / (frame.right - frame.left),
+				isHigh: bottom > frame.top - 14 && top < frame.top + 14,
+				isIn: Math.max(...boxes.map((box) => box.right)) < frame.right + 2,
+			};
+		};
+		const shot = (name: string) =>
+			page.screenshot({ path: info.outputPath(`corner-${wide}-${name}.png`) });
+		await page.waitForTimeout(600);
+		await shot("made");
+		const isThere = async () => {
+			const { across, isHigh, isIn } = await seen();
+			expect(across).toBeGreaterThan(0.75);
+			expect(isHigh && isIn).toBe(true);
+		};
+		await expect(isThere).toPass();
+		// It is at the corner on the other one, too.
+		await page.setViewportSize({ width: wide === 390 ? width : 390, height });
+		await page.waitForTimeout(600);
+		await shot("other");
+		await expect(isThere).toPass();
+	}
+});
+
+// What people say of a place: a cell, an edge of the page, a little further.
+test("goes into a cell, to an edge of the page, and a little further", async ({
+	page,
+}, info) => {
+	await use(page, "replace_note", {
+		markdown: `# 周末\n\n先把家里收拾一下。\n\n| 日期 | 事情 | 谁去 |\n| --- | --- | --- |\n| 周五 | 交报告 | 小李 |\n| 周六 | 野餐 |  |\n\n最后一句话。`,
+		why: "x",
+	});
+	await acceptAll(page);
+	const { blocks } = await use(page, "read_note");
+	const kind = (name: string) =>
+		blocks.find((it: { kind: string }) => it.kind === name);
+	const face = `<g fill="none" stroke-width="3"><circle cx="50" cy="50" r="40"/><path d="M36 60 Q50 74 64 60"/></g>`;
+	const doodle = { what: "doodle", plain: true, svg: face };
+	const made = await use(page, "draw", {
+		items: [
+			{ ...doodle, near: { block: kind("table").id, cell: "C3" } },
+			{ ...doodle, near: { page: true }, side: "top right" },
+			{ what: "note", text: "带伞", near: { page: true }, side: "bottom left" },
+		],
+		why: "x",
+	});
+	const told = Object.values(made.page).join("\n");
+	// Which row and column that is: a model counts one wrong now and then.
+	expect(told).toContain("in the cell C3 (row “周六”, column “谁去”, empty)");
+	expect(told).toContain("on the page, top right");
+	await acceptAll(page);
+	const text = page.locator(".fo-blocks");
+	/** Every drawing, and what it is to be in or at; in percent of the text. */
+	const where = () =>
+		page.evaluate(() => {
+			const text = document.querySelector(".fo-blocks") as HTMLElement;
+			const frame = text.getBoundingClientRect();
+			const of = (el: Element) => {
+				const box = el.getBoundingClientRect();
+				return {
+					left: ((box.left - frame.left) / frame.width) * 100,
+					right: ((box.right - frame.left) / frame.width) * 100,
+					middle: (box.top + box.bottom) / 2,
+					top: box.top,
+					bottom: box.bottom,
+				};
+			};
+			const cells = [...text.querySelectorAll("td, th")];
+			return {
+				cell: of(cells[cells.length - 1]),
+				title: of(text.querySelector(".fo-blk") as Element),
+				drawn: [...text.querySelectorAll("[data-float-picture]")].map((sheet) => {
+					const all = [...sheet.querySelectorAll("[data-ink]")].map(of);
+					return {
+						left: Math.min(...all.map((it) => it.left)),
+						right: Math.max(...all.map((it) => it.right)),
+						middle:
+							(Math.min(...all.map((it) => it.top)) +
+								Math.max(...all.map((it) => it.bottom))) /
+							2,
+					};
+				}),
+			};
+		});
+	await expect(text.locator("[data-float-picture]")).toHaveCount(3);
+	await page.screenshot({ path: info.outputPath("places.png") });
+	const check = async () => {
+		const { cell, title, drawn } = await where();
+		const inCell = drawn.filter(
+			({ left, right, middle }) =>
+				left > cell.left - 2 &&
+				right < cell.right + 2 &&
+				middle > cell.top &&
+				middle < cell.bottom,
+		);
+		expect(inCell).toHaveLength(1);
+		const inCorner = drawn.filter(
+			({ right, middle }) => right > 95 && middle < title.bottom + 20,
+		);
+		expect(inCorner).toHaveLength(1);
+		expect(drawn.filter(({ left }) => left < 4)).toHaveLength(1);
+	};
+	await check();
+	await expect.poll(() => hidden(page)).toBe("");
+
+	// To the left of the page with no more than that; then a little further.
+	const { blocks: now } = await use(page, "read_note");
+	const [first] = now.filter(({ kind }: { kind: string }) => kind === "ink");
+	const move = async (edit: object) => {
+		await use(page, "change_drawing", {
+			edits: [{ item: first.id, ...edit }],
+			why: "x",
+		});
+		await acceptAll(page);
+		return (await where()).drawn[0];
+	};
+	const middle = await move({ side: "center" });
+	expect((middle.left + middle.right) / 2).toBeGreaterThan(40);
+	expect((middle.left + middle.right) / 2).toBeLessThan(60);
+	const further = await move({ move: { x: -10 } });
+	expect(middle.left - further.left).toBeGreaterThan(8);
+	expect(middle.left - further.left).toBeLessThan(12);
+	await move({ side: "top right", near: { page: true } });
+
+	const { height } = page.viewportSize() ?? { height: 860 };
+	await page.setViewportSize({ width: 390, height });
+	await page.waitForTimeout(600);
+	await page.screenshot({ path: info.outputPath("places-phone.png") });
+	await expect(check).toPass();
+});

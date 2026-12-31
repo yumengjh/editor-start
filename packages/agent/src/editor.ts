@@ -2,7 +2,7 @@
  * The parts of the editor that are used here. Only their shape matters: marks
  * by themselves need nothing of the editor's package.
  */
-import type { Cut } from "@yumg/yueditor/edit";
+import type { Cut, MeasureOptions, PageLayout } from "@yumg/yueditor/edit";
 import type { ReviewChange } from "@yumg/yueditor/review";
 import type { EditorStorage } from "@yumg/yueditor/storage";
 import type { DocBlock, Place } from "./types";
@@ -144,6 +144,8 @@ export interface AgentEditor {
 		packs(): Promise<StickerPack[]> | StickerPack[];
 		rename?(id: string, name: string): Promise<void> | void;
 	};
+	/** Where words are on the page. Of an editor before it could: undefined. */
+	measure?(options?: MeasureOptions): Promise<PageLayout>;
 	/** A part of a picture as a new file. Rejects with a `reason`. */
 	cropImage?(src: string, cut: Cut): Promise<File>;
 	/** Whether it keeps earlier versions. The rest is only asked then. */

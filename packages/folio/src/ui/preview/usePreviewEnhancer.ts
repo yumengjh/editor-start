@@ -1,5 +1,7 @@
-import { type RefObject, useCallback, useEffect } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect } from "react";
+import type { Block } from "../../model/types";
 import { useRuntime } from "../context";
+import { Follower } from "../follow";
 import { viewRendered } from "../images";
 import { markImages, onOpenImage } from "../images/rendered";
 import { enhancePreview } from "./enhance";
@@ -30,4 +32,22 @@ export function usePreviewImages(article: RefObject<HTMLElement | null>) {
 		if (!element) return;
 		return onOpenImage(element, (img) => viewRendered(runtime, element, img));
 	}, [runtime, article]);
+}
+
+/** What lies over the text stays at its words; `html` is that of `blocks`. */
+export function useFollower(
+	article: RefObject<HTMLElement | null>,
+	blocks: RefObject<readonly Block[]>,
+	html: string,
+) {
+	// biome-ignore lint/correctness/useExhaustiveDependencies: anew with the HTML
+	useLayoutEffect(() => {
+		const element = article.current;
+		if (!element) return;
+		const follower = new Follower(element, () => [
+			{ element, blocks: blocks.current },
+		]);
+		follower.update();
+		return () => follower.destroy();
+	}, [html]);
 }

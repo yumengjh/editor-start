@@ -6,6 +6,7 @@ import {
 	useRef,
 } from "react";
 import type { BlockLook, ComparedProps, Slots } from "../blocks/registry";
+import { pageWords } from "../layout/words";
 import type { BlockProps } from "../model/types";
 import type {
 	DomBlockContext,
@@ -16,6 +17,7 @@ import type {
 	SlotName,
 } from "../plugin";
 import { useEditor, useRuntime } from "./context";
+import { onTextMoved } from "./follow";
 
 /** Something to type in: a press there takes the focus. */
 const FIELD =
@@ -27,6 +29,26 @@ export function keepCaret(e: MouseEvent) {
 		e.preventDefault();
 }
 
+/** All the text that a block is in: that one writes in, or two to compare. */
+const TEXT = ".fo-blocks, .fo-versions-compare";
+const CELL = ".fo-versions-cell";
+/** Not of the text, though there are words in it. */
+const NOTES = ".fo-versions-sr, .fo-versions-badges, .fo-versions-mark";
+
+/** Of two columns only the one it is in. */
+function otherColumn(host: HTMLElement) {
+	const isFirst = (cell: Element) =>
+		!cell.previousElementSibling?.matches(CELL);
+	const own = host.closest(CELL);
+	return (element: Element) => {
+		if (element.closest(NOTES)) return true;
+		const cell = own && element.closest(CELL);
+		return (
+			Boolean(cell) && isFirst(cell as Element) !== isFirst(own as Element)
+		);
+	};
+}
+
 /** Wrap a DOM render function as a block view, or as a slot of one. */
 export function domView<P extends BlockProps>(
 	slot: DomSlot<P>,
@@ -36,7 +58,7 @@ export function domView<P extends BlockProps>(
 		typeof slot === "function"
 			? { render: slot as DomRender<P>, watch: undefined }
 			: slot;
-	function DomView({ block, readOnly, was, onUpdate }: ComparedProps<P>) {
+	function DomView({ block, readOnly, was, side, onUpdate }: ComparedProps<P>) {
 		const { store, api } = useRuntime();
 		const el = useRef<HTMLDivElement>(null);
 		const instance = useRef<DomBlockInstance<P> | null>(null);
@@ -52,6 +74,7 @@ export function domView<P extends BlockProps>(
 			readOnly,
 			editor: api,
 			...(was && { was }),
+			...(side && { side }),
 			update: (props) =>
 				onUpdate
 					? onUpdate(props)
@@ -62,12 +85,32 @@ export function domView<P extends BlockProps>(
 		});
 		const latest = useRef(ctx);
 		latest.current = ctx;
+		const follow = useRef(() => {
+			const host = el.current;
+			if (!host?.isConnected || !instance.current?.follow) return;
+			const root = host.closest(TEXT);
+			const box = host.getBoundingClientRect();
+			if (!root || !box.width) return;
+			instance.current.follow(
+				pageWords({
+					root,
+					at: host,
+					top: box.top,
+					text: host,
+					isOther: otherColumn(host),
+				}),
+			);
+		});
 
 		useLayoutEffect(() => {
 			const host = el.current;
 			if (!host) return;
 			instance.current = render(host, latest.current()) ?? null;
+			const text = host.closest(TEXT) ?? host;
+			const stop =
+				instance.current?.follow && onTextMoved(text, () => follow.current());
 			return () => {
+				stop?.();
 				instance.current?.destroy?.();
 				instance.current = null;
 				host.replaceChildren();
@@ -77,7 +120,8 @@ export function domView<P extends BlockProps>(
 		// biome-ignore lint/correctness/useExhaustiveDependencies: re-run on block / readOnly changes and what is watched; the context is read from a ref
 		useLayoutEffect(() => {
 			instance.current?.update?.(latest.current());
-		}, [block, was, readOnly, seen]);
+			follow.current();
+		}, [block, was, side, readOnly, seen]);
 
 		return <div ref={el} {...attributes} />;
 	}

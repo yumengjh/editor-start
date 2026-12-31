@@ -1265,6 +1265,7 @@ React 中通过 `ref` 获取，原生用法由 `createEditor` 返回（另有 `u
 | `refresh()` | 文档以外的东西变了，让插槽和按钮重新算一次 |
 | `openSide(panel)`、`closeSide()`、`getSide()` | 正文旁边一直开着的面板，见[一直开着的侧面板](#一直开着的侧面板) |
 | `openCover(cover)`、`closeCover()`、`getCover()` | 插件暂时接管整页，见[盖住正文](#盖住正文) |
+| `measure({ blocks?, around?, width? })` | 在看不见的地方按正文宽度（或 `width`）排一遍，返回每个字、每张图在哪（`PageLayout`）：`find` 几个字的位置，`fit` 在旁边、某个角（`side: "top right"`）或正中（`"center"`）找空地方，放不到要的那一边时带 `missed`，`covers` 会压住什么，`map` 一张文字版的地图。单位是正文宽度的百分之几。`around` 只量这几块前后 |
 | `suggestNow()` | 不等停笔，马上问一次，给按钮用 |
 | `suggestWith(suggester)` | 停笔时在光标后面用浅色字给出后面的话，见[接着写的建议](#接着写的建议) |
 | `getRange()`、`placeAt(x, y)`、`annotate(owner, list)`、`pick(picking)` | 选中了哪里、某一点是哪里、在文字上和旁边显示东西、只指不写，见[在文字旁边显示东西](#在文字旁边显示东西) |
@@ -1632,6 +1633,9 @@ createEditor(el, {
 - `read(value, computed)`：从 CSS 读出要保存的值，不认识就返回 `undefined`。`computed` 为真时，值来自浏览器算出的样式，可能只是页面本来的样子。
 - `draw(value)`：保存的值怎么显示，例如把“仿宋”换成各系统上的字体。带引号、分号、`url()` 的一律不写进页面。
 - `merge(old, chosen)`：选了新的，旧的要不要留一部分，例如选西文字体时留着中文的。
+- `joined: true`：挨着的、值相同的几段包在一起画，中间有几个字加粗也只有一个圈。
+- `tool: { name, schema, read }`：AI 助手和 MCP 的 `format_blocks` 多一个叫 `name` 的参数，例如画笔的 `by_hand`。`read` 返回要存的值，`null` 是去掉，返回文字是说哪里不对。
+- `draw` 也可以返回几个 CSS 属性，和保存的那个一起写；这时 `css` 可以是自己起的名字，例如 `--hand`。图片只能是写在里面的 `url(data:image/svg+xml,…)`。
 - 登记以后整个页面都认得，和块的类型一样。**没有装这个插件时**，编辑器和原来一样：读到不认识的样式会忽略，再保存就没有了，所以同一篇文档要一直带着插件打开。
 
 Markdown 没有下划线、颜色、字号、对齐的语法，Folio 用在其他渲染器里也安全的写法保存，可无损往返：
@@ -1707,6 +1711,46 @@ schema: {
 
 `change(props, args)` 返回改好的整份 `props`，新建时收到的 `props` 是 `null`；`read(props, args)` 返回要告诉它的数据，`args.today` 是用户那里的日期。不对的地方都返回一句话，整个不改。`block`（哪一块）、`new`、`after`、`why` 自动加上，不用写。`said` 是助手里那一步显示的文案，写 `messages` 里的名字。函数只算不写：要不要先审阅由使用的一方决定。**不能用 DOM**，MCP 在服务器上也运行它们。
 
+**里面的数据人和模型都读不懂的块**（笔迹、坐标），在 `schema` 里写 `describe(block)`，返回几句英文 `[{ id?, text }]`。AI 助手和 MCP 读到的是这几句，而不是整段 JSON；原样写回来，块不变。返回空的就照常给 Markdown。
+
+**要把东西放到某几个字旁边的工具**写在 `schema.pageTools`，只给浮着的块、只在有页面的地方用（AI 助手）。和 `tools` 不同的是多一个 `page`：
+
+```ts
+pageTools: [{
+	name: "pin", title: "Pin", about: "Pin a card beside words.",
+	fields: { near: { type: "object", properties: { block: {…}, text: {…} } } }, // 长这样的地方，助手会自动加上“标记几”
+	around: ({ near }) => [near.block], // 先量哪几块附近
+	run({ near }, page, mine) {
+		const box = page.place({ w: 20, h: 8 }, near); // 单位是正文宽度的百分之几。放不了时返回一句话
+		if (typeof box === "string") return box;
+		const at = page.words(box.block, near); // 存进 props，以后用 follow 跟着字走
+		return { added: [{ beside: box.block, props: { …, at }, parts: [] }] };
+	},
+}]
+```
+
+`near` 可以是：
+
+- `{ block, text }`：几个字；不写 `text` 是整块。
+- `{ block, cell: "B2" }`：表格的格子，空的也行，放在它里面。
+- `{ block, page: true }`：那一块的高度上，整页的宽度。
+- 一个 `Box`：已经知道的地方。
+
+`page.place` 的第三个参数里，`side` 是哪一边（`"above"`）、哪个角（`"top right"`）或正中（`"center"`）；放不到那一边时，返回的 `missed` 是原来要的。`page: true` 配四个角而角上有东西时，放在它旁边最近的空处，并带 `corner`：那个角本来的位置，可以用 `layout.covers` 查出那里是什么。`exact: true` 是就放在那里，不找空地方。`page.at(y)` 是这个高度上的块。
+
+`page.layout` 能查字在哪、会压住什么，`page.line(块)` 是新的块从哪条线画起，`page.width` 是正文宽度。`mine` 是文档里已有的这种块。改已有的，返回 `changed`。放好以后，助手会自己量一遍，告诉模型压住了什么。现成的例子：`packages/board/src/page/draw.ts`。
+
+工具要讲究才用得好时，加上 `skill`：一篇教模型怎么做好的说明，太长，不适合每次都带。助手把它当成自带的技能，模型用到时才取，用户能看、能改、能关掉：
+
+```ts
+skill: {
+	name: "fine-drawing", // 小写字母、数字和连字符
+	title: "pageInk.skill", hint: "pageInk.skillHint", // 给人看的，文案的键
+	description: "How to draw a finished little picture. Load it before you draw.", // 给模型看的
+	load: () => import("./skill"), // { body: Markdown, files?: [{ path, text }] }
+},
+```
+
 **含文字的块**设 `schema.content: true`，不用写 `render`：文字由编辑器画，输入法、格式、跨块选择都和内置的块一样。外观用 `className`、`placeholder` 和[插槽](#插槽)：
 
 ```ts
@@ -1737,6 +1781,8 @@ schema: {
 - 编辑器当它不在正文里：不打断有序列表的编号；退格、删除和上下键越过它；虚拟滚动不等它的高度；预览不在它那里把列表切成两段。
 - 自己画成高度 0。HTML 的最外层写 `class="floats"`，预览和只读渲染器的列表间距靠它认。
 - 看得见的那部分（外面包一层也行）标上 `data-float-box`，审阅、版本对比和批注的框、滚动到它，都按它的大小。
+- **跟着字走**：正文宽度不同，换行就不同，只记位置的东西到手机上会偏。放下时用 `openCover` 给的 `words({ index, line }).at(box, over)` 问“这里标的是哪几个字”，把结果原样存进 `props`；`over` 是“它可能标在字上”（圈、划线），否则取旁边最近的字。画的时候在 `render` 返回的对象里写 `follow(words)`：第一次画完、以及以后正文有任何变化时都会叫到，`words.follow(at, bounds)` 说现在该挪到哪（`x * sx + dx`，`y * sy + dy`）；那几个字断成几行时返回几个，各管原来的 `from` 到 `to` 那一段。都是字号 16 时的像素，从块的那条线、正文的左边算起。预览、只读渲染器和测量用 `schema.follow(element, block, words)`，`element` 是你的 `toHtml`。没有脚本的 HTML 不会叫到，`toHtml` 自己要过得去。
+- 看得见的每样东西标上 `data-id`，量位置时就能一样一样地说；看得穿的加 `data-open`（不算压住字），线写 `data-open="line"`。
 - 要放到某个高度，用 `openCover` 给的 `floatAt(y)`，它说该插在哪一块前面、从哪条线画起，见[盖住正文](#盖住正文)。
 
 #### 块里的图片
@@ -2372,6 +2418,7 @@ const page = editor.openCover(cover); // 只读，或没有所见即所得模式
 page.text; // 放着所有块的元素，和正文一样宽
 page.scroller; // 滚动的元素
 page.floatAt(y); // { index, line }：窗口高度 y 处的浮着的块插在第几个、从哪条线画起
+page.words({ index, line }); // 那条线附近的字：某处标的是哪几个、它们现在在哪，见“浮着的块”
 page.magnify(2, { x, y }); // 把文字画大，1 到 8 倍；窗口里的这一点不动，不写是中间
 page.zoom; // 现在放大到几倍
 page.scrollBy(x, y); // 滚动正文；到头了返回 false

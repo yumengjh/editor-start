@@ -34,6 +34,7 @@ import {
 	type TableOption,
 	type TableProps,
 } from "../model/table";
+import { styleTools } from "../model/textStyles";
 
 type Props = Block["props"];
 
@@ -81,6 +82,8 @@ export interface Look {
 	collapsed?: boolean;
 }
 type Name = keyof Look;
+/** What a plugin has for words, by the argument for it. */
+const ofPlugins = () => styleTools() as { name: string }[] as { name: Name }[];
 
 /** Something the agent can put right: it reads the words. */
 export class Wrong extends Error {}
@@ -140,6 +143,13 @@ const takenBy = (block: Block): readonly Name[] =>
 		: block.content
 			? TAKES.text
 			: [];
+/** With those of plugins. */
+const allTakenBy = (block: Block): readonly Name[] => {
+	const takes = takenBy(block);
+	return takes.includes("text")
+		? [...takes, ...ofPlugins().map(({ name }) => name)]
+		: takes;
+};
 
 const HEX = /^#(?:[\da-f]{6}|[\da-f]{8})$/i;
 function colorOf(value: string, names: Record<string, string>) {
@@ -168,6 +178,13 @@ function marksOf(look: Look): [MarkKey, string | true | undefined][] {
 		out.push(["color", colorOf(look.color, TEXT_NAMES)]);
 	if (look.size !== undefined)
 		out.push(["size", look.size ? `${look.size}px` : undefined]);
+	for (const { key, name, read } of styleTools()) {
+		const said = (look as Record<string, unknown>)[name];
+		if (said === undefined) continue;
+		const own = read(said);
+		if (typeof own === "string") wrong(own);
+		else out.push([key, own.value ?? undefined]);
+	}
 	// Last: it is raw text, and leaves nothing of bold and the like.
 	if (look.code !== undefined) out.push(["code", look.code || undefined]);
 	return out;
@@ -339,10 +356,12 @@ function sticker(block: Block, look: Look): Block {
 	if (align === "justify")
 		wrong("Stickers are aligned `left`, `center` or `right`.");
 	if (free && align !== undefined)
-		wrong("A sticker that is placed freely has `x` and `y`, and no `align`.");
+		wrong(
+			"This sticker is placed freely: a small `x` is further left. For `align` say `place` is `line` as well.",
+		);
 	if (!free && [x, y, rotate, behind].some((each) => each !== undefined))
 		wrong(
-			"`x`, `y`, `rotate` and `behind` are for stickers placed freely: say `place` is `free` as well.",
+			"This sticker is on a line of its own: there `align` puts it `left`, `center` or `right`. For `x`, `y`, `rotate` and `behind` say `place` is `free` as well.",
 		);
 	if (align !== undefined) more.align = align === "left" ? undefined : align;
 	if (place && place !== was.place) {
@@ -412,7 +431,7 @@ export function looking(blocks: Block[], look: Look): Block[] {
 	if (names.every((name) => where.includes(name)))
 		wrong("Say what is to be different, such as `color` or `width`.");
 	for (const block of blocks) {
-		const takes = takenBy(block);
+		const takes = allTakenBy(block);
 		const other = names.find((name) => !takes.includes(name));
 		if (other)
 			wrong(
@@ -423,7 +442,10 @@ export function looking(blocks: Block[], look: Look): Block[] {
 	if (words !== undefined) {
 		if (
 			!names.some(
-				(name) => name === "background" || WORDS.some((it) => it === name),
+				(name) =>
+					name === "background" ||
+					WORDS.some((it) => it === name) ||
+					ofPlugins().some((it) => it.name === name),
 			)
 		)
 			wrong("With `text` go looks of words, such as `bold` or `color`.");

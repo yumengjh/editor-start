@@ -36,6 +36,10 @@ export function centerLine(points: readonly InkPoint[]): string {
 		: start + curve(points);
 }
 
+/** All that a stroke goes around, as if its ends were joined. */
+export const insideOf = (points: readonly InkPoint[]): string =>
+	`M${points.map(({ x, y }) => `${f(x)} ${f(y)}`).join("L")}Z`;
+
 /** How wide the stroke is at a point: a half width. */
 const radius = (tool: InkTool, size: number, p: number) =>
 	(size / 2) * (tool === "pencil" ? 0.6 + 0.6 * p : 0.4 + 0.9 * p);

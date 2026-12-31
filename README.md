@@ -336,7 +336,8 @@ packages/board/src/
 ├── index.ts        入口：createBoard、openBoard、数据与导出
 ├── block.ts        入口：编辑器的画板块（点开时才下载画板）
 ├── page.ts         入口：直接在文字上画的插件（按下画笔才下载 page/mode.ts）
-├── page/           画在文字上的东西：数据与 HTML、挂在哪一段、画的时候的手势
+├── page/           画在文字上的东西：数据与 HTML、挂在哪一段、画的时候的手势，lay.ts 跟着字走，
+│                   compare.ts 对照，hand.ts 手绘的圈和线，draw.ts 助手的工具
 ├── react.tsx vue.ts render.ts  入口：组件封装；只生成 SVG，不含编辑代码
 ├── open.ts         openBoard：全屏打开
 ├── core/           纯逻辑：数据模型与检查、笔迹、几何、文字换行、绘制图元、SVG、编辑、撤销栈
@@ -404,6 +405,8 @@ pnpm dev                 # http://localhost:3000
 
 `pnpm-workspace.yaml` 中设置了 `nodeLinker: hoisted` 与 `packageImportMethod: copy`，因为在虚拟机共享目录上 pnpm 默认的符号链接 / 硬链接安装会报 `EIO`。如果项目放在普通磁盘上，可以删除这两行。
 
+在手机和电脑上试同一篇：构建时设 `VITE_SYNC_URL`（例如 `/api/yueditor`），首页的文档就和那里的[服务核心](packages/server/README.md)同步，文字和画的都在内，每 3 秒取一次。不设时只存在各自的浏览器里，线上的演示站就是这样。演示站不带登录，这样构建的不要放到公网。
+
 ## 命令
 
 | 命令 | 作用 |
@@ -465,8 +468,8 @@ pnpm dev                 # http://localhost:3000
 - [移动端键盘工具栏与原生 app 接入](docs/design/2026-12-23-mobile-keyboard-toolbar.md)：网页版的布局、按钮顺序与键盘处理（已实现），原生工具栏的接口与消息协议（设计）
 - [表情的样式、贴纸与图片裁剪](docs/design/2026-12-23-emoji-and-stickers.md)：表情字体的格式、按需下载的分组和各系统的差别；贴纸的数据、操作和面板接口；裁剪、抠图、压缩的做法。
 - [画板（Yueboard）](docs/design/2026-12-23-board.md)：为什么是独立的包、绘制与笔迹的存法、在文档里全屏编辑、有意没做的部分
-- [在文字上画](docs/design/2026-12-30-page-ink.md)：为什么不是画板的一种模式、插件怎么接管整页、笔迹挂在哪一段、手势、试过不行的和已知的不足
-- [助手怎么在文档里画](docs/design/2026-12-30-ai-drawing.md)：设计稿，还没有做。让模型说“在哪句话旁边”，位置由程序算，看不懂图的模型也能用
+- [在文字上画](docs/design/2026-12-30-page-ink.md)：为什么不是画板的一种模式、插件怎么接管整页、笔迹挂在哪一段、换了宽度怎么还对着字、手势、试过不行的和已知的不足
+- [助手怎么在文档里画](docs/design/2026-12-30-ai-drawing.md)：让模型说“在哪句话旁边”，位置由程序算，看不懂图的模型也能用；怎么找空地方、真模型试出来的问题、现状和已知的缺陷
 - [插件接口与待办插件](docs/design/2026-12-24-plugins.md)：为什么给已有的块加内容而不是另做一种、哪些整页生效、插槽和面板怎么摆放、隐藏块的规则、没有采用的做法
 - [在正文里审阅改动](docs/design/2026-12-25-review.md)：改动的格式、为什么不放进文档、原文后来变了怎么办、和虚拟滚动及光标怎么相处
 - [复盘：在正文里审阅改动](docs/design/2026-12-25-review-retro.md)：出过哪些问题、为什么、以后怎么避免

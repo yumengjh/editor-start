@@ -4,7 +4,9 @@
  * given the arguments that are the same for all.
  */
 import { allSchemas, type Block, getSchema } from "../core";
+import type { PageTool } from "../model/pageTool";
 import type { TaskRules } from "../model/schema";
+import { styleTools } from "../model/textStyles";
 import { isLimit } from "../model/tidy";
 import type { BlockTool } from "../model/tool";
 import { Wrong, wrong } from "./look";
@@ -36,6 +38,10 @@ const id = (description: string): ToolSchema => ({
 	maxLength: 128,
 	description,
 });
+
+/** What plugins have for words, as arguments of an item of `format_blocks`. */
+export const styleFields = (): Record<string, ToolSchema> =>
+	Object.fromEntries(styleTools().map(({ name, schema }) => [name, schema]));
 
 /** What the plugins here have for agents. */
 export const blockTools = (): OfferedTool[] =>
@@ -69,6 +75,14 @@ export const blockTools = (): OfferedTool[] =>
 			required: [...required, ...(writes ? ["why"] : [])],
 		};
 	});
+
+/** Those for which there has to be a page, and of which blocks they are. */
+export const pageTools = (): { type: string; tool: PageTool }[] =>
+	allSchemas().flatMap(({ type, pageTools = [] }) =>
+		pageTools
+			.filter(({ name }) => !(name in DOCUMENT_TOOLS))
+			.map((tool) => ({ type, tool: tool as PageTool })),
+	);
 
 /** For the tools about all to-dos of a document; none where nobody knows their dates. */
 export const taskRules = (): TaskRules | undefined => getSchema("todo")?.tasks;

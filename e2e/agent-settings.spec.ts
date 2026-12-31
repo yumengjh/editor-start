@@ -695,7 +695,7 @@ test("switched off, it neither remembers nor is told", async ({ page }) => {
 test("skills are imported from a file and from packages", async ({ page }) => {
 	await open(page);
 	await openSettings(page, "技能");
-	await expect(side(page)).toContainText("还没有技能");
+	await expect(side(page)).toContainText("还没有自己加的技能");
 	await load(page, "随便什么名字.md", skillMd("meeting-notes", "纪要怎么写"));
 	await expect(notice(page)).toContainText("加入了 meeting-notes");
 	await expect(row(page, "meeting-notes")).toContainText("纪要怎么写");
@@ -728,6 +728,41 @@ test("skills are imported from a file and from packages", async ({ page }) => {
 	await expect(row(page, "技能")).toContainText("3 个");
 });
 
+test("the skill that comes with drawing can be read, turned off and changed", async ({
+	page,
+}) => {
+	// The page of the site: there one can draw over the text.
+	await page.goto("/");
+	await openChat(page);
+	await openSettings(page, "技能");
+	const brought = side(page).getByRole("group", { name: "自带的" });
+	await expect(brought).toContainText("不画简笔画");
+	await row(page, "把画画精细").click();
+	await expect(title(page, "把画画精细")).toBeVisible();
+	const source = side(page).getByRole("textbox", { name: "SKILL.md" });
+	await expect(source).toHaveValue(/^---\nname: fine-drawing\n/);
+	await expect(source).toHaveValue(/Never a stick drawing/);
+	// Nothing of it is the user's yet, so there is nothing to take away.
+	await expect(button(page, "去掉")).toHaveCount(0);
+	const auto = side(page).getByRole("switch", { name: "它可以自己用" });
+	await auto.click();
+	await reopen(page);
+	await openSettings(page, "技能");
+	await expect(row(page, "把画画精细")).toContainText("只在打 /fine-drawing");
+
+	// What is changed is a skill of their own, in its place.
+	await row(page, "把画画精细").click();
+	await expect(source).toHaveValue(/fine-drawing/);
+	await source.fill(skillMd("fine-drawing", "我的画法"));
+	await button(page, "存下").click();
+	await expect(row(page, "fine-drawing")).toContainText("我的画法");
+	await expect(brought).toBeHidden();
+	await row(page, "fine-drawing").click();
+	await button(page, "去掉").click();
+	await side(page).getByRole("button", { name: "再点一下就去掉" }).click();
+	await expect(brought).toContainText("把画画精细");
+});
+
 test("what is wrong with a skill is said", async ({ page }) => {
 	await open(page);
 	await openSettings(page, "技能");
@@ -754,7 +789,7 @@ test("what is wrong with a skill is said", async ({ page }) => {
 		await load(page, name, data);
 		await expect(notice(page)).toContainText(words);
 	}
-	await expect(side(page)).toContainText("还没有技能");
+	await expect(side(page)).toContainText("还没有自己加的技能");
 	// What is right in a package is taken all the same.
 	await load(
 		page,
@@ -841,7 +876,7 @@ test("one writes a skill, uses it by its name and removes it", async ({
 	await expect(title(page, "my-report")).toBeVisible();
 	await button(page, "再点一下就去掉").click();
 	await expect(title(page, "技能")).toBeVisible();
-	await expect(side(page)).toContainText("还没有技能");
+	await expect(side(page)).toContainText("还没有自己加的技能");
 	await backToChat(page);
 	await field(page).fill("/my");
 	await expect(side(page).getByRole("option")).toHaveCount(0);

@@ -5,6 +5,8 @@ import type { CodeBlockOptions } from "./code/info";
 import type { CoverAPI, CoverOptions } from "./cover";
 import type { Cut } from "./edit/cut";
 import type { DeepPartial, Messages, Translate } from "./i18n";
+import type { PageLayout } from "./layout/map";
+import type { MeasureOptions } from "./layout/measure";
 import type { ImageOptions } from "./model/media";
 import type { Block, BlockProps, Run, ViewMode } from "./model/types";
 import type { DocumentOutline } from "./outline";
@@ -48,6 +50,28 @@ export type {
 	FloatPlace,
 	OpenCover,
 } from "./cover";
+export type { AtWords, PageWords } from "./layout/follow";
+export type {
+	Box,
+	Corner,
+	Covered,
+	Fit,
+	Found,
+	Near,
+	PageLayout,
+	PlacedBlock,
+	PlacedCell,
+	Side,
+	Where,
+} from "./layout/map";
+export type { MeasureOptions } from "./layout/measure";
+export type {
+	PageBlock,
+	PageMade,
+	PageTool,
+	ToolPage,
+	ToolSkill,
+} from "./model/pageTool";
 export type { DocumentOutline } from "./outline";
 export type { ReviewChange } from "./review/changes";
 export type {
@@ -1083,6 +1107,14 @@ export interface FolioAPI extends AnnotateAPI, CoverAPI, SideAPI, SuggestAPI {
 	 * document; resolves to the `src` for an image block.
 	 */
 	storeImage(file: File): Promise<string>;
+	/**
+	 * Where words and blocks are, what is beside them, and where there is room for
+	 * something: for whoever puts things over the text without a person who points.
+	 * It lays the blocks out unseen, so it does not matter whether they are on the
+	 * screen, or in the document yet (`blocks`), nor which mode is shown; with
+	 * `width`, as a phone shows them. Give `around` in a long document.
+	 */
+	measure(options?: MeasureOptions): Promise<PageLayout>;
 	/** The addresses of the pictures in a block of any type. */
 	getPictures(block: Block): string[];
 	/**

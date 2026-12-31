@@ -4,6 +4,7 @@ import {
 	type SectionLayout,
 } from "../../markdown/sections";
 import type { Block } from "../../model/types";
+import { Follower } from "../follow";
 import type { FenwickHeights } from "../virtual/fenwick";
 import type { IndexRange } from "../virtual/types";
 import { buildSegments, sameRange } from "../virtual/windowing";
@@ -112,6 +113,7 @@ export class SectionedView {
 	private readonly mounted = new Map<string, Mounted>();
 	private readonly spacers: HTMLElement[] = [];
 	private readonly enhance: ((element: HTMLElement) => void) | undefined;
+	private readonly follower: Follower;
 	private adoptable: Map<string, HTMLElement> | null = null;
 	private blocks: readonly Block[];
 	private layout: SectionLayout;
@@ -132,6 +134,12 @@ export class SectionedView {
 		if (!view) throw new Error("SectionedView needs a document with a window");
 		this.article = article;
 		this.enhance = options.enhance;
+		this.follower = new Follower(article, () =>
+			[...this.mounted.values()].map(({ element, section }) => ({
+				element,
+				blocks: section.blocks,
+			})),
+		);
 		this.cache = new HtmlSections({ view: { locale: options.locale } });
 		this.blocks = options.blocks;
 		if (options.adopt) {
@@ -222,6 +230,7 @@ export class SectionedView {
 		if (this.destroyed) return;
 		this.destroyed = true;
 		this.window.disconnect();
+		this.follower.destroy();
 		for (const { element } of this.mounted.values()) element.remove();
 		for (const spacer of this.spacers) spacer.remove();
 		this.mounted.clear();
@@ -300,6 +309,7 @@ export class SectionedView {
 			cursor.remove();
 			cursor = next;
 		}
+		this.follower.update();
 	}
 
 	private spacer(index: number): HTMLElement {

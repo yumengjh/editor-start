@@ -206,9 +206,9 @@ fn export(view: &View<'_>, args: &Args) -> Told<Answer> {
         "text" => script
             .text(&content.blocks)
             .map(|texts| texts.into_iter().map(|(_, text)| text).collect::<Vec<_>>().join("\n")),
-        _ => {
-            script.markdown(&content.blocks).map(|pieces| pieces.into_iter().map(|piece| piece.markdown).collect())
-        }
+        _ => script
+            .whole_markdown(&content.blocks)
+            .map(|pieces| pieces.into_iter().map(|piece| piece.markdown).collect()),
     };
     let whole = whole.map_err(|error| told(&error))?;
     let offset = number(args, "offset", 0);

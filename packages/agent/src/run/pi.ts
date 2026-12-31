@@ -18,6 +18,7 @@ import { clip } from "./context";
 import { explain, type Failure, FetchFailure, plainFetch } from "./fetch";
 import { seesPictures } from "./files";
 import type { Event, Job, Said, Tool, Working } from "./host";
+import { settle } from "./settle";
 import type { Connection } from "./types";
 
 const apis = {
@@ -234,6 +235,8 @@ function agentTool(
 		label: tool.name,
 		description: tool.description,
 		parameters: tool.parameters,
+		prepareArguments: (args) =>
+			settle(args, tool.parameters) as Record<string, unknown>,
 		async execute(_id, args, active) {
 			const current = active ?? signal;
 			current.throwIfAborted();

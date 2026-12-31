@@ -311,23 +311,29 @@ const noop = () => {};
 export function ComparedBlock({
 	block,
 	was,
+	side,
 	index,
 	ordinal,
 	onUpdate,
 }: {
 	block: Block;
 	was?: Block;
+	side?: "before" | "after";
 	index: number;
 	ordinal: number;
 	onUpdate?: (props: Block["props"]) => void;
 }) {
 	const Compared = getCompared(block.type);
 	return Compared ? (
-		<div className={`fo-blk fo-blk-${block.type}`}>
+		<div
+			className={`fo-blk fo-blk-${block.type}`}
+			data-floats={floats(block) ? "" : undefined}
+		>
 			<div className="fo-blk-body">
 				<Compared
 					block={block}
 					was={was}
+					side={side}
 					index={index}
 					ordinal={ordinal}
 					readOnly={!onUpdate}
@@ -533,11 +539,15 @@ export function ModifiedBlock({
 }) {
 	const t = useT();
 	const diff = useMemo(() => diffBlock(before, after), [before, after]);
-	const picture = side === "both" && isPicture(before, after);
-	const compares = picture && Boolean(getCompared(after.type));
+	const looks = isPicture(before, after);
+	const picture = side === "both" && looks;
+	/** It lies over the text: what is said of it would take room that it has not. */
+	const over = floats(before) && floats(after);
+	const compares =
+		(picture || (looks && over)) && Boolean(getCompared(after.type));
 	const named = compares
 		? { ...diff, props: [] }
-		: picture
+		: looks
 			? {
 					...diff,
 					props: diff.props.filter(
@@ -546,13 +556,26 @@ export function ModifiedBlock({
 				}
 			: diff;
 	const badges =
-		side === "base" || quiet ? [] : propBadges(named, before, after, t);
-	if (extra) badges.unshift(extra);
+		side === "base" || quiet || over ? [] : propBadges(named, before, after, t);
+	if (extra && !over) badges.unshift(extra);
 	const shown = side === "base" ? before : after;
 	let body: React.ReactNode;
 	const apart = side === "both" && isRewritten(before, after, diff);
+	if (compares && over)
+		body = (
+			<ComparedBlock
+				block={after}
+				was={before}
+				side={
+					side === "both" ? undefined : side === "base" ? "before" : "after"
+				}
+				index={index}
+				ordinal={ordinal}
+				onUpdate={onUpdate}
+			/>
+		);
 	// It has no height of its own: both are where they are, one over the other.
-	if (side === "both" && (floats(before) || floats(after)))
+	else if (side === "both" && (floats(before) || floats(after)))
 		body = (
 			<div className="fo-versions-floats">
 				<div className="fo-versions-part is-removed">

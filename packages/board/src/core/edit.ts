@@ -10,8 +10,11 @@ import {
 	rotatePoint,
 } from "./geometry";
 import {
+	type BoardColor,
 	type BoardElement,
 	type BoxElement,
+	groupOf,
+	type InkElement,
 	isTextual,
 	type LineElement,
 	type LineEnd,
@@ -190,9 +193,11 @@ export function cloneElements(
 	lookup: Lookup,
 ): BoardElement[] {
 	const ids = new Map(elements.map((el) => [el.id, newId()]));
+	const groups = new Map(elements.map((el) => [groupOf(el), newId()]));
 	return elements.map((el) => {
 		const id = ids.get(el.id) as string;
-		if (el.type !== "line") return { ...el, id };
+		if (el.type !== "line")
+			return { ...el, id, ...(el.group && { group: groups.get(el.group) }) };
 		const line = detach(el, lookup, (to) => !ids.has(to));
 		return {
 			...mapEnds(line, (end) =>
@@ -202,6 +207,10 @@ export function cloneElements(
 		};
 	});
 }
+
+/** A stroke in another color: of one that is filled it is that of the inside. */
+export const inked = (el: InkElement, color: BoardColor): InkElement =>
+	el.fill && el.fill !== "none" ? { ...el, fill: color } : { ...el, color };
 
 export type Order = "front" | "forward" | "backward" | "back";
 

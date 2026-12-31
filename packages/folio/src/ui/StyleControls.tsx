@@ -1,5 +1,6 @@
 import { Fragment, useState } from "react";
 import { BG_COLORS, TEXT_COLORS } from "../model/colors";
+import { drawnStyle } from "../model/textStyles";
 import type { PluginTextStyle } from "../plugin";
 import { useRuntime } from "./context";
 import { Dropdown, keepFocus, MenuItem } from "./Dropdown";
@@ -150,11 +151,19 @@ export function useChoices(of: PluginTextStyle, value: string | undefined) {
 		const label = choices.find((each) => each.value === own)?.label;
 		return label ? t(label) : own;
 	};
-	const property = of.css.replace(/-(\w)/g, (_, letter) =>
-		letter.toUpperCase(),
-	);
 	const show = (own: string) => (
-		<span style={{ [property]: of.draw?.(own) ?? own }}>{labelOf(own)}</span>
+		<span
+			style={Object.fromEntries(
+				Object.entries(drawnStyle(of, own)).map(([css, value]) => [
+					css.startsWith("--")
+						? css
+						: css.replace(/-(\w)/g, (_, letter) => letter.toUpperCase()),
+					value,
+				]),
+			)}
+		>
+			{labelOf(own)}
+		</span>
 	);
 	return { choices, current, labelOf, show };
 }

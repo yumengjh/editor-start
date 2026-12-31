@@ -115,7 +115,11 @@ export function gather(plugins: readonly FolioPlugin[]): Extras {
 	};
 	return {
 		plugins,
-		textStyles: plugins.flatMap((plugin) => plugin.textStyles ?? []),
+		textStyles: plugins.flatMap((plugin) =>
+			(plugin.textStyles ?? []).filter(
+				(style): style is PluginTextStyle => "choices" in style,
+			),
+		),
 		sizes: plugins.find((plugin) => plugin.sizes)?.sizes,
 		looks(type) {
 			const page = [...getLooks(type), ...getLooks("*")];

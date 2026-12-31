@@ -49,6 +49,11 @@ export interface RowOptions {
 	indexOf?: (id: string) => number;
 	/** Leave unchanged blocks out entirely: no context, no folds. */
 	onlyChanges?: boolean;
+	/**
+	 * How many blocks after a change it is drawn over: they are there in any
+	 * case, for without them it lies over nothing. Default 0.
+	 */
+	reach?: (change: BlockChange) => number;
 }
 
 function statusOf(change: BlockChange): RowStatus {
@@ -119,7 +124,9 @@ export function buildRows(
 	const rows: CompareRow[] = [];
 	const changeRows: number[] = [];
 	const entries = target.entries;
+	let down = 0;
 	const pushChange = (change: BlockChange) => {
+		down = Math.max(down, options.reach?.(change) ?? 0);
 		changeRows.push(rows.length);
 		if (change.kind === "removed") {
 			rows.push({
@@ -153,8 +160,14 @@ export function buildRows(
 	};
 	/** Unchanged blocks [from, to), with changes on the given sides. */
 	const flush = (from: number, to: number, before: boolean, after: boolean) => {
-		if (from >= to || options.onlyChanges) return;
-		const head = before ? Math.min(context, to - from) : 0;
+		if (from >= to) return;
+		const under = down;
+		down = 0;
+		if (options.onlyChanges) {
+			pushUnchanged(from, Math.min(from + under, to));
+			return;
+		}
+		const head = before ? Math.min(Math.max(context, under), to - from) : 0;
 		const tail = after ? Math.min(context, to - from - head) : 0;
 		const hidden = to - from - head - tail;
 		const key = `fold:${entries[from + head]?.id}`;

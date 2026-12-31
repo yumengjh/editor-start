@@ -158,6 +158,14 @@ describe("how blocks look", () => {
 			look({ place: "free", x: 80, y: 10, rotate: -15, behind: true }),
 		).toContain('data-sticker="free x=0.8 y=0.1 rotate=-15 behind"');
 		expect(look({ rotate: 5 })).toContain("say `place`");
+		// It is told what does put it to the left.
+		expect(look({ x: 10 })).toContain("`align` puts it `left`");
+		const free = open([sticker({ place: "free", x: 0.5, y: 0.1 })]).look;
+		expect(free({ align: "left" })).toContain("a small `x`");
+		expect(free({ place: "line", width: 30 })).toContain("line center");
+		expect(free({ place: "line", width: 30, align: "left" })).toMatch(
+			/data-sticker="line"/,
+		);
 		expect(look({ width: 2 })).toContain("at least 6");
 	});
 });

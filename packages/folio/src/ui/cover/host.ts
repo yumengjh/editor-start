@@ -1,4 +1,6 @@
 import type { Cover, FloatPlace, OpenCover, Point } from "../../cover";
+import type { PageWords } from "../../layout/follow";
+import { pageWords } from "../../layout/words";
 import type { CoverOptions, FolioAPI } from "../../options";
 import type { EditorStore } from "../../store/store";
 import { floatPlace } from "../floats";
@@ -28,6 +30,24 @@ export class OpenedCover implements OpenCover {
 
 	floatAt(y: number): FloatPlace {
 		return floatPlace(this.host.store, this.text, y);
+	}
+
+	words({ index, line }: FloatPlace): PageWords {
+		const { text } = this;
+		const { blocks } = this.host.store.state;
+		// The nearest one that is on the page, for a long document has only some.
+		let row: Element | null = null;
+		let isAfter = false;
+		for (let off = 0; !row && off < 200; off++) {
+			const find = (at: number) =>
+				blocks[at] &&
+				text.querySelector(`[data-block-id="${CSS.escape(blocks[at].id)}"]`);
+			row = find(index + off) || null;
+			if (row) break;
+			row = find(index - 1 - off) || null;
+			isAfter = row !== null;
+		}
+		return pageWords({ root: text, at: row ?? text, isAfter, top: line, text });
 	}
 
 	get zoom(): number {

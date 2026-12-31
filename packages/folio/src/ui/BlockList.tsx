@@ -11,7 +11,7 @@ import {
 import { readCaret } from "../dom/caret";
 import { isMarkdownFile, type PastePayload, readClipboard } from "../dom/paste";
 import { caretRect } from "../dom/selection";
-import { createBlock, hasContent, newId } from "../model/schema";
+import { createBlock, floats, hasContent, newId } from "../model/schema";
 import type { Block } from "../model/types";
 import { OWN } from "../review/types";
 import {
@@ -48,6 +48,7 @@ import {
 	scrollAtEdge,
 	scrollport,
 } from "./virtual/blockGeometry";
+import { floatsAtEnds } from "./virtual/ends";
 import { ListOrdinalCache } from "./virtual/listOrdinalCache";
 import { useBlockHeights, useVirtualRuntime } from "./virtual/useBlockHeights";
 import { useBlockPins } from "./virtual/useBlockPins";
@@ -1057,6 +1058,9 @@ export function BlockList(props: Props) {
 				menu?.id,
 				slashId,
 				...dragIds,
+				...floatsAtEnds(blocks.length, (i) => floats(blocks[i])).map(
+					(i) => blocks[i].id,
+				),
 			].filter((id): id is string => Boolean(id))
 		: undefined;
 	const heightIndex = store.blockTree;

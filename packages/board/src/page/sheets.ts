@@ -9,9 +9,12 @@ import {
 } from "../core/geometry";
 import { type BoardElement, newId } from "../core/model";
 import {
+	type AtWords,
+	atOf,
 	BASE,
 	INK_TYPE,
-	type InkItem,
+	type Ink,
+	type InkAt,
 	type InkProps,
 	itemsOf,
 	packItem,
@@ -20,7 +23,8 @@ import {
 	readItem,
 	settled,
 } from "./data";
-import type { EditorBlock, OpenedPage } from "./editor";
+import type { EditorBlock, OpenedPage, PageWords } from "./editor";
+import { type Laid, layInk } from "./lay";
 
 /** What is near is kept together, up to that height. */
 const NEAR = 24;
@@ -31,10 +35,10 @@ const TALLEST = 960;
 /** A block of it that is on the page now. */
 interface Here {
 	id: string;
-	elements: readonly BoardElement[];
-	/** Its line, and units of the block to those of the page. */
+	ink: Ink;
+	/** As it lies on this page, from its line on. */
+	laid: Laid;
 	line: number;
-	scale: number;
 }
 
 /** An element of a block, as it is in there. */
@@ -44,7 +48,21 @@ interface Kept {
 	/** The same in the space of the page. */
 	shown: BoardElement;
 	line: number;
-	scale: number;
+	/** How much larger or smaller than in the block. */
+	by: number;
+	/** Its id in what the block draws. */
+	own: string;
+	/** All that it is here: more than itself where a line of the text ends in it. */
+	pieces: readonly string[];
+	/** At which words, if it lies there as it did when it was drawn. */
+	at?: AtWords;
+}
+
+/** What is drawn next to something goes where that goes. */
+interface Cluster {
+	at: AtWords;
+	/** In the space of the page. */
+	box: Rect;
 }
 
 const near = (a: Rect, b: Rect) =>
@@ -55,22 +73,86 @@ const near = (a: Rect, b: Rect) =>
 
 /** It looks different, and is where it was: its numbers stay those of the block. */
 function restyled(kept: BoardElement, now: BoardElement, by: number) {
-	const back = placed(now, by, 0);
+	if (kept.type === "ink" && now.type === "ink") {
+		const { color, fill, tool, size } = now;
+		return { ...kept, color, fill, tool, size };
+	}
+	const back = { ...placed(now, by, 0), id: kept.id };
 	if (back.type === "line")
 		return kept.type === "line" ? { ...back, a: kept.a, b: kept.b } : back;
 	const { x, y, w, h } = kept as Rect & BoardElement;
 	return { ...back, x, y, w, h };
 }
 
-/** Lines and what they are attached to: they have to stay in one block. */
+/** Drawn over the letters it marks, one sees them through it. */
+const isOpen = (el: BoardElement) =>
+	(el.type === "ink" && !el.fill) ||
+	el.type === "line" ||
+	(el.type === "shape" && el.fill === "none");
+/** Not higher than a line of text: it runs along one. */
+const FLAT = 20;
+
+/**
+ * To which words something new belongs. The strokes of a face or of a word that
+ * is written beside the text are to stay together, so they take those of what
+ * they touch; what marks words of its own has these.
+ */
+function atWords(
+	el: BoardElement,
+	box: Rect,
+	line: number,
+	words: PageWords,
+	near: Cluster[],
+): InkAt {
+	const own = { ...box, y: box.y - line };
+	if (el.type === "line") {
+		const whole = words.at(own, true);
+		if (!el.a.to && !el.b.to && whole.over && box.h < FLAT) return whole;
+		const [a, b] = [el.a, el.b].map((end) =>
+			end.to ? null : words.at({ x: end.x, y: end.y - line, w: 0, h: 0 }),
+		);
+		return [a, b];
+	}
+	const at = words.at(own, isOpen(el));
+	const isAlong = at.over && box.h < FLAT;
+	const area = Math.max(1, box.w) * Math.max(1, box.h);
+	const sharing = (other: Rect) =>
+		Math.max(
+			0,
+			Math.min(box.x + box.w, other.x + other.w) - Math.max(box.x, other.x),
+		) *
+		Math.max(
+			0,
+			Math.min(box.y + box.h, other.y + other.h) - Math.max(box.y, other.y),
+		);
+	const found = isAlong
+		? undefined
+		: (near.find((each) => sharing(each.box) > area / 2) ??
+			(at.over
+				? undefined
+				: near.find(
+						(each) => !each.at.over && intersects(inflate(each.box, NEAR), box),
+					)));
+	near.push({ at: found?.at ?? at, box });
+	return found?.at ?? at;
+}
+
+/** Lines and what they are attached to, and a picture: they stay in one block. */
 function linked(elements: readonly BoardElement[]) {
 	const next = new Map<string, Set<string>>();
 	const link = (a: string, b: string) => {
 		const all = next.get(a) ?? new Set();
 		next.set(a, all.add(b));
 	};
+	const groups = new Map<string, string>();
 	for (const el of elements)
-		if (el.type === "line")
+		if (el.type !== "line") {
+			if (!el.group) continue;
+			const first = groups.get(el.group) ?? el.id;
+			groups.set(el.group, first);
+			link(first, el.id);
+			link(el.id, first);
+		} else
 			for (const { to } of [el.a, el.b])
 				if (to !== undefined) {
 					link(el.id, to);
@@ -94,7 +176,7 @@ export class Sheets {
 	private before = new Map<string, BoardElement>();
 	private readonly shown = new WeakMap<
 		BoardElement,
-		{ line: number; scale: number; id: string; el: BoardElement }
+		{ line: number; id: string; el: BoardElement }
 	>();
 
 	constructor(
@@ -118,25 +200,27 @@ export class Sheets {
 
 	/** Every block of it that is on the page now: of a long document, those near. */
 	private here(): Here[] {
-		const { scale, top, width } = this.space();
+		const { scale, top } = this.space();
 		const byId = new Map(
 			this.cover.editor
 				.getBlocks()
-				.filter(({ type }) => type === INK_TYPE)
-				.map((block) => [block.id, block]),
+				.map((block, index) => [block.id, { block, index }] as const)
+				.filter(([, { block }]) => block.type === INK_TYPE),
 		);
 		return [
 			...this.cover.text.querySelectorAll<HTMLElement>(".yb-page-ink"),
 		].flatMap((el) => {
 			const id = el.closest<HTMLElement>("[data-block-id]")?.dataset.blockId;
-			const block = byId.get(id ?? "");
-			if (!block) return [];
+			const found = byId.get(id ?? "");
+			if (!found) return [];
+			const { block, index } = found;
 			const ink = readInk(block.props);
+			const line = el.getBoundingClientRect().top;
 			return {
 				id: block.id,
-				elements: ink.elements,
-				line: (el.getBoundingClientRect().top - top) / scale,
-				scale: Math.min(1, width / scale / ink.width),
+				ink,
+				laid: layInk(ink, this.cover.words({ index, line })),
+				line: (line - top) / scale,
 			};
 		});
 	}
@@ -144,17 +228,25 @@ export class Sheets {
 	/** By their ids here: a block that was copied has the same ones once more. */
 	private kept(): Map<string, Kept> {
 		const all = new Map<string, Kept>();
-		for (const { id: block, elements, line, scale } of this.here()) {
-			const twice = elements.some(({ id }) => all.has(id));
+		for (const { id: block, ink, laid, line } of this.here()) {
+			const twice = laid.elements.some(({ id }) => all.has(id));
 			const named = (id: string) => (twice ? `${id}-${block}` : id);
-			for (const el of elements)
-				all.set(named(el.id), {
-					block,
-					el,
-					shown: this.onPage(el, line, scale, named),
-					line,
-					scale,
-				});
+			for (const el of ink.elements) {
+				const made = laid.pieces.get(el.id) ?? [];
+				const pieces = made.map(({ id }) => named(id));
+				const at = ink.at.get(el.id);
+				for (const piece of made)
+					all.set(named(piece.id), {
+						block,
+						el,
+						shown: this.onPage(piece, line, named),
+						line,
+						by: laid.by.get(piece.id) ?? 1,
+						own: piece.id,
+						pieces,
+						...(piece === el && at && "width" in at && { at }),
+					});
+			}
 		}
 		return all;
 	}
@@ -163,22 +255,16 @@ export class Sheets {
 	private onPage(
 		el: BoardElement,
 		line: number,
-		scale: number,
 		named: (id: string) => string,
 	): BoardElement {
 		const id = named(el.id);
 		const known = this.shown.get(el);
-		if (
-			known?.id === id &&
-			Math.abs(known.line - line) < 0.01 &&
-			known.scale === scale
-		)
-			return known.el;
-		const next = { ...placed(el, scale, line), id };
+		if (known?.id === id && Math.abs(known.line - line) < 0.01) return known.el;
+		const next = { ...placed(el, 1, line), id };
 		if (next.type === "line")
 			for (const end of [next.a, next.b])
 				if (end.to !== undefined) end.to = named(end.to);
-		this.shown.set(el, { line, scale, id, el: next });
+		this.shown.set(el, { line, id, el: next });
 		return next;
 	}
 
@@ -198,7 +284,7 @@ export class Sheets {
 	read(): BoardElement[] {
 		const kept = this.kept();
 		this.places = new Map(
-			[...kept].map(([id, { block, el }]) => [id, { block, id: el.id }]),
+			[...kept].map(([id, { block, own }]) => [id, { block, id: own }]),
 		);
 		const all = [...kept.values()].map(({ shown }) => shown);
 		this.before = new Map(all.map((el) => [el.id, el]));
@@ -236,14 +322,25 @@ export class Sheets {
 				same.set(el.id, el);
 			else for (const id of family(el.id)) moved.add(id);
 		}
+		// What is in pieces here goes, or is elsewhere, as a whole.
+		for (const { pieces } of kept.values()) {
+			if (pieces.length < 2) continue;
+			if (pieces.some((id) => gone.has(id)))
+				for (const id of pieces) {
+					gone.add(id);
+					moved.delete(id);
+				}
+			else if (pieces.some((id) => moved.has(id)))
+				for (const id of pieces) moved.add(id);
+		}
 
 		// What stays in each block, by the ids here; what cannot be read stays too.
 		const order = new Map(next.map((el, i) => [el.id, i]));
 		const lists = new Map<string, { id: string | null; item: unknown }[]>();
 		const names = new Map<string, Map<string, string>>();
-		for (const [id, { block, el }] of kept) {
+		for (const { block, el, pieces } of kept.values()) {
 			const own = names.get(block) ?? new Map();
-			names.set(block, own.set(el.id, id));
+			names.set(block, own.set(el.id, pieces[0]));
 		}
 		const leaves = new Set([...gone, ...moved]);
 		const blocks = this.cover.editor.getBlocks().slice();
@@ -262,13 +359,10 @@ export class Sheets {
 						? null
 						: el.id;
 				if (id !== null && leaves.has(id)) return [];
-				const now = id === null ? undefined : same.get(id);
 				const at = id === null ? undefined : kept.get(id);
+				const now = at?.pieces.map((each) => same.get(each)).find(Boolean);
 				return now && at
-					? {
-							id,
-							item: this.pack(restyled(at.el, now, 1 / at.scale), at.el.id),
-						}
+					? { id, item: packItem(restyled(at.el, now, 1 / at.by), atOf(item)) }
 					: { id, item };
 			});
 			const at = (id: string | null) =>
@@ -286,6 +380,27 @@ export class Sheets {
 		}
 
 		const { scale, top, width } = this.space();
+		const clusters = new Map<string, Cluster[]>();
+		for (const [id, { block, at, shown }] of kept) {
+			if (!at || leaves.has(id)) continue;
+			const own = clusters.get(block) ?? [];
+			own.push({ at, box: boundsOf(shown, lookup) });
+			clusters.set(block, own);
+		}
+		/** They are written down from this line on, each with the words it is at. */
+		const written = (
+			group: readonly BoardElement[],
+			index: number,
+			line: number,
+			near: Cluster[] = [],
+		) => {
+			const words = this.cover.words({ index, line: top + line * scale });
+			return group.map((el) => {
+				const settled = this.settle(el, lookup);
+				const at = atWords(settled, boundsOf(el, lookup), line, words, near);
+				return { id: el.id, item: packItem(placed(settled, 1, -line), at) };
+			});
+		};
 		const fresh: { index: number; block: EditorBlock }[] = [];
 		for (const group of this.groups(next, moved, family, lookup)) {
 			const bounds = unionRects(
@@ -302,17 +417,9 @@ export class Sheets {
 						const own = names.get(target.block);
 						return { id: (el && own?.get(el.id)) ?? null, item };
 					});
+				const index = blocks.findIndex(({ id }) => id === target.block);
 				list.push(
-					...group.map((el) => ({
-						id: el.id,
-						item: this.pack(
-							placed(
-								this.settle(el, lookup),
-								1 / target.scale,
-								-target.line / target.scale,
-							),
-						),
-					})),
+					...written(group, index, target.line, clusters.get(target.block)),
 				);
 				const at = (id: string | null) =>
 					id === null ? -1 : (order.get(id) ?? -1);
@@ -326,11 +433,17 @@ export class Sheets {
 				top + (bounds.y + bounds.h / 2) * scale,
 			);
 			const from = (line - top) / scale;
+			// A picture that goes to another place is still one of the same.
+			const [first] = group;
+			const name = first.type !== "line" && first.group;
+			const old =
+				name &&
+				group.every((el) => el.type !== "line" && el.group === name) &&
+				blocks.find(({ id }) => id === kept.get(first.id)?.block)?.props.about;
 			const props: InkProps = {
 				width: Math.round((width / scale) * 100) / 100,
-				elements: group.map((el) =>
-					this.pack(placed(this.settle(el, lookup), 1, -from)),
-				),
+				...(typeof old === "string" && { about: old }),
+				elements: written(group, index, from).map(({ item }) => item),
 			};
 			fresh.push({
 				index,
@@ -355,9 +468,6 @@ export class Sheets {
 
 	private settle(el: BoardElement, lookup: Lookup) {
 		return el.type === "line" ? settled(el, lookup) : el;
-	}
-	private pack(el: BoardElement, id = el.id): InkItem {
-		return packItem(el.id === id ? el : { ...el, id });
 	}
 
 	/** What goes into one block: what is moved together may be higher than that. */

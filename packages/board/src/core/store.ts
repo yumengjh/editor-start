@@ -1,5 +1,10 @@
 import { type Lookup, lookupIn } from "./geometry";
-import type { BoardBackground, BoardData, BoardElement } from "./model";
+import {
+	type BoardBackground,
+	type BoardData,
+	type BoardElement,
+	groupOf,
+} from "./model";
 
 interface Snapshot {
 	elements: readonly BoardElement[];
@@ -62,6 +67,13 @@ export class BoardStore {
 	}
 	select(ids: Iterable<string>) {
 		const next = new Set([...ids].filter((id) => this.lookup(id)));
+		// Of a picture all of it.
+		const groups = new Set(
+			[...next].map((id) => groupOf(this.lookup(id))).filter(Boolean),
+		);
+		if (groups.size)
+			for (const el of this.now.elements)
+				if (groups.has(groupOf(el))) next.add(el.id);
 		if (
 			next.size === this.picked.size &&
 			[...next].every((id) => this.picked.has(id))

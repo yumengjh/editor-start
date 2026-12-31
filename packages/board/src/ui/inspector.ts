@@ -1,3 +1,4 @@
+import { inked } from "../core/edit";
 import type {
 	BoardColor,
 	BoardElement,
@@ -110,7 +111,11 @@ export class Inspector {
 		if (line || ink) {
 			const { color } = (line ?? ink) as LineElement | InkElement;
 			colorItem(m.style.color, color, INK_COLORS, (el, next) =>
-				el.type === "line" || el.type === "ink" ? { ...el, color: next } : el,
+				el.type === "ink"
+					? inked(el, next)
+					: el.type === "line"
+						? { ...el, color: next }
+						: el,
 			);
 		}
 		if (line) panelItem(m.style.line, icons.stroke, () => this.linePanel(line));

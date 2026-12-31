@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import "../blocks/schemas";
-import { createBlock } from "../model/schema";
+import { createBlock, registerSchema } from "../model/schema";
 import type { Block } from "../model/types";
-import { deleteBlocks, deleteSelectedBlocks } from "./commands";
+import { deleteBlocks, deleteSelectedBlocks, subtreeEnd } from "./commands";
 import { EditorStore } from "./store";
 
 const texts = (store: EditorStore) =>
@@ -69,4 +69,21 @@ describe("after deleting blocks the caret is in one that is shown", () => {
 			expect(focused(store)).toBe(store.state.blocks[1].id);
 		});
 	}
+});
+
+it("has what is beneath an item beneath it, also with a drawing between them", () => {
+	registerSchema({
+		type: "over",
+		content: false,
+		defaults: () => ({}),
+		floats: () => true,
+		toMarkdown: () => "",
+		toHtml: () => "",
+	});
+	const item = (indent: number) => createBlock("bulleted", { indent });
+	const over = createBlock("over");
+	const blocks = [item(0), over, item(1), over, item(0)] as Block[];
+	expect(subtreeEnd(blocks, 0)).toBe(2);
+	expect(subtreeEnd(blocks, 1)).toBe(1);
+	expect(subtreeEnd(blocks, 2)).toBe(2);
 });

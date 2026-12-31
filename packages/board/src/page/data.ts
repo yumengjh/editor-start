@@ -6,6 +6,7 @@
  * in it is drawn from the left end of that line.
  */
 
+import { describe } from "../core/describe";
 import { type Lookup, lineShape, lookupIn, type Point } from "../core/geometry";
 import { pointsOf } from "../core/ink";
 import {
@@ -20,6 +21,24 @@ import { paint } from "../core/paint";
 import { isStandIn } from "../core/standin";
 import { escapeXml, hash, svgPainter } from "../core/svg";
 import { FONT_FAMILY } from "../core/text";
+import type { PageWords } from "./editor";
+import { layInk } from "./lay";
+
+/**
+ * The words that something is at (`AtWords` of the editor, which reads and
+ * writes it): `width` is that of the text where it was drawn.
+ */
+export interface AtWords {
+	width: number;
+	at?: number;
+	text?: string;
+	length?: number;
+	box?: readonly [number, number, number, number];
+	rows?: number;
+	over?: true;
+}
+/** Of a line it can be one for each end; null: that one is attached. */
+export type InkAt = AtWords | readonly [AtWords | null, AtWords | null];
 
 /** A stroke in the document: what goes without saying is left out. */
 export interface InkStroke {
@@ -29,6 +48,10 @@ export interface InkStroke {
 	tool?: "marker" | "pencil";
 	/** Default "auto": the color of the text. */
 	color?: string;
+	/** Of what it goes around. */
+	fill?: string;
+	/** Of a picture that is one thing: the same for all of its strokes. */
+	group?: string;
 	/** In eighths of a pixel, like the points; see `InkElement`. */
 	size: number;
 	x: number;
@@ -44,7 +67,9 @@ export interface InkStroke {
 }
 
 /** A stroke, or a note, a shape, a line, a text or a picture as a board has it. */
-export type InkItem = InkStroke | Exclude<BoardElement, InkElement>;
+export type InkItem = (InkStroke | Exclude<BoardElement, InkElement>) & {
+	at?: InkAt;
+};
 
 /** Not an interface: the editor's props are a `Record<string, unknown>`. */
 export type InkProps = {
@@ -53,6 +78,8 @@ export type InkProps = {
 	 * Where the text is narrower the drawing shrinks with it.
 	 */
 	width: number;
+	/** What it is a picture of, where that was said: nobody can read strokes. */
+	about?: string;
 	/** Bottom to top. */
 	elements: readonly InkItem[];
 };
@@ -70,7 +97,11 @@ const roundEnd = (end: LineEnd): LineEnd => ({
 	y: round(end.y),
 });
 
-export function packItem(el: BoardElement): InkItem {
+export function packItem(el: BoardElement, at?: InkAt): InkItem {
+	const item: InkItem = pack(el);
+	return at ? { ...item, at } : item;
+}
+function pack(el: BoardElement): InkItem {
 	if (el.type === "line")
 		return {
 			...el,
@@ -99,6 +130,8 @@ export function packItem(el: BoardElement): InkItem {
 	};
 	if (el.tool !== "pen") stroke.tool = el.tool;
 	if (el.color !== "auto") stroke.color = el.color;
+	if (el.fill && el.fill !== "none") stroke.fill = el.fill;
+	if (el.group) stroke.group = el.group;
 	if (
 		Math.abs(el.nw - el.w * UNIT) > 0.1 ||
 		Math.abs(el.nh - el.h * UNIT) > 0.1
@@ -136,6 +169,49 @@ export function readItem(value: unknown): BoardElement | null {
 	return el;
 }
 
+const isNumber = (value: unknown): value is number =>
+	typeof value === "number" && Number.isFinite(value);
+function readWords(value: unknown): AtWords | null {
+	if (typeof value !== "object" || value === null) return null;
+	const { width, at, text, length, box, rows, over } = value as AtWords;
+	if (!isNumber(width) || width < 50 || width > 1e4) return null;
+	const isWhole =
+		isNumber(at) &&
+		Math.abs(at) < 1e6 &&
+		typeof text === "string" &&
+		text.length > 0 &&
+		Array.isArray(box) &&
+		box.length === 4 &&
+		box.every(isNumber) &&
+		box[2] > 0 &&
+		box[3] > 0;
+	if (!isWhole) return { width };
+	return {
+		width,
+		at: Math.round(at),
+		text: text.slice(0, 200),
+		...(isNumber(length) &&
+			length > 0 && { length: Math.min(1e5, Math.round(length)) }),
+		box,
+		...(isNumber(rows) && rows > 1 && { rows: Math.min(1e4, rows) }),
+		...(over === true && { over }),
+	};
+}
+const placesRead = new WeakMap<object, InkAt | null>();
+/** At which words the document has it. */
+export function atOf(value: unknown): InkAt | undefined {
+	const raw = (value as { at?: unknown } | null)?.at;
+	if (typeof raw !== "object" || raw === null) return undefined;
+	let at = placesRead.get(raw);
+	if (at === undefined) {
+		at = Array.isArray(raw)
+			? [readWords(raw[0]), readWords(raw[1])]
+			: readWords(raw);
+		placesRead.set(raw, at);
+	}
+	return at ?? undefined;
+}
+
 /** Those of a block; `strokes` is what the first drafts called them. */
 export const itemsOf = (props: Record<string, unknown>): readonly unknown[] => {
 	const all = props.elements ?? props.strokes;
@@ -146,6 +222,8 @@ export interface Ink {
 	width: number;
 	elements: readonly BoardElement[];
 	lookup: Lookup;
+	/** By id: the words that it is at, where that is known. */
+	at: ReadonlyMap<string, InkAt>;
 }
 
 const inks = new WeakMap<object, Ink>();
@@ -155,16 +233,21 @@ export function readInk(props: Record<string, unknown>): Ink {
 		const width = Number(props.width);
 		const ids = new Set<string>();
 		const elements: BoardElement[] = [];
+		const at = new Map<string, InkAt>();
 		for (const value of itemsOf(props)) {
 			const el = readItem(value);
 			if (!el || ids.has(el.id)) continue;
 			ids.add(el.id);
 			elements.push(el);
+			const own = atOf(value);
+			if (own && (el.type === "line" || !Array.isArray(own)))
+				at.set(el.id, own);
 		}
 		ink = {
 			width: width >= 50 && width <= 1e4 ? width : WIDTH,
 			elements,
 			lookup: lookupIn(elements),
+			at,
 		};
 		inks.set(props, ink);
 	}
@@ -180,6 +263,15 @@ const n = (value: number) => String(Math.round(value * 1e4) / 1e4);
 /** The page's own text has other letters, spaces and slants. */
 const PLAIN = `font-family:${escapeXml(FONT_FAMILY)};font-style:normal;letter-spacing:normal;word-spacing:normal;text-indent:0;line-height:normal;white-space:pre`;
 
+/** Whether one sees the text through it: a line does not even take room. */
+const openness = (el: BoardElement) =>
+	el.type === "line"
+		? ' data-open="line"'
+		: (el.type === "ink" && (el.fill ?? "none") === "none") ||
+				(el.type === "shape" && el.fill === "none" && !el.text)
+			? ' data-open=""'
+			: "";
+
 const drawings = new WeakMap<BoardElement, string>();
 /** One of them, with the texture it needs. */
 export function itemSvg(el: BoardElement, lookup: Lookup): string {
@@ -188,7 +280,7 @@ export function itemSvg(el: BoardElement, lookup: Lookup): string {
 		const painter = svgPainter(`yb${hash(el.id)}`, "currentColor");
 		const drawn = painter.draw(paint(el, lookup));
 		const style = isTextual(el) && el.text ? ` style="${PLAIN}"` : "";
-		svg = `${painter.defs()}<g data-id="${escapeXml(el.id)}"${style}>${drawn}</g>`;
+		svg = `${painter.defs()}<g data-id="${escapeXml(el.id)}"${openness(el)}${style}>${drawn}</g>`;
 		// A line depends on what it is attached to, so it is not kept.
 		if (el.type !== "line") drawings.set(el, svg);
 	}
@@ -251,23 +343,50 @@ const wordsOf = (elements: readonly BoardElement[]) =>
 
 /** `floats`: the preview's styles know by it that it is not in the way. */
 export function inkHtml(props: Record<string, unknown>): string {
-	const { width, elements, lookup } = readInk(props);
+	return `<div class="floats" data-block="${INK_TYPE}" style="position:relative;height:0;margin:0">${sheetsHtml(readInk(props))}</div>`;
+}
+
+type Drawn = Pick<Ink, "width" | "elements" | "lookup">;
+function sheetsHtml({ width, elements, lookup }: Drawn) {
 	const sheets = layersOf(elements).map((layer, i) => {
 		const attributes = Object.entries(sheetAttributes(width, layer, i === 0))
 			.map(([name, value]) => `${name}="${escapeXml(value)}"`)
 			.join(" ");
 		return `<svg xmlns="http://www.w3.org/2000/svg" ${attributes}>${layer.elements.map((el) => itemSvg(el, lookup)).join("")}</svg>`;
 	});
-	return `<div class="floats" data-block="${INK_TYPE}" style="position:relative;height:0;margin:0">${sheets.join("")}</div>`;
+	return sheets.join("");
+}
+
+const followed = new WeakMap<HTMLElement, string>();
+/** In a page with a script: what was finished without one goes to its words. */
+function followInk(element: HTMLElement, block: Block, words: PageWords) {
+	const ink = readInk(block.props);
+	const html = sheetsHtml(ink.at.size ? layInk(ink, words) : ink);
+	if ((followed.get(element) ?? sheetsHtml(ink)) === html) return;
+	element.innerHTML = html;
+	followed.set(element, html);
 }
 
 type Block = { props: InkProps };
+
+/** What is in it, in words, with the ids that change it. */
+export function inkSaid(props: Record<string, unknown>) {
+	const { elements, lookup } = readInk(props);
+	const { about } = props;
+	return [
+		...(typeof about === "string" && about
+			? [{ text: `a small drawing of: ${about.slice(0, 200)}` }]
+			: []),
+		...describe(elements, { ids: true, lookup }),
+	];
+}
 
 export const inkSchema = {
 	type: INK_TYPE,
 	content: false,
 	defaults: (): InkProps => ({ width: WIDTH, elements: [] }),
 	floats: () => true,
+	follow: followInk,
 	// On one line: a drawing is not for reading in the source.
 	toMarkdown: (block: Block) =>
 		`\`\`\`block:${INK_TYPE}\n${JSON.stringify({ props: block.props })}\n\`\`\``,
@@ -279,6 +398,12 @@ export const inkSchema = {
 			.map((el) => el.text)
 			.filter(Boolean)
 			.join("\n"),
+	describe: (block: Block) => {
+		const said = inkSaid(block.props);
+		return said.length
+			? [{ text: "Over the text at this place, not a part of it:" }, ...said]
+			: [];
+	},
 	/** One that is still being stored is left alone: what is there is not it. */
 	pictures: {
 		of: (block: Block) =>

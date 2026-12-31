@@ -98,6 +98,7 @@ import { Icons, SkinIcons } from "./ui/icons";
 import { cropImage } from "./ui/images";
 import { useKeyboardToolbar } from "./ui/keyboard/useKeyboardToolbar";
 import { LazyBoundary } from "./ui/LazyPart";
+import { retryableImport } from "./ui/lazyImport";
 import { gather, readPasted } from "./ui/plugins/extras";
 import { LoadingHost } from "./ui/plugins/loading";
 import { PluginHost } from "./ui/plugins/PluginHost";
@@ -133,6 +134,9 @@ import {
 	VIRTUALIZE_DEFAULTS,
 	virtualKey,
 } from "./virtualConfig";
+
+/** Only for who asks where things are. */
+const loadMeasure = retryableImport(() => import("./layout/measure"));
 
 export interface FolioEditorProps extends FolioOptions {
 	style?: CSSProperties;
@@ -803,6 +807,14 @@ function EditorRoot({
 				} finally {
 					storing.current--;
 				}
+			},
+			measure: async ({ blocks, ...options } = {}) => {
+				const { measure } = await loadMeasure();
+				const { current: root } = rootRef;
+				if (!root) throw new Error("The editor is not on the page.");
+				const { forHtml, state } = store;
+				const page = { root, locale: api.locale, forHtml };
+				return measure(page, blocks ?? state.blocks, options);
 			},
 			getPictures: picturesOf,
 			replacePicture: (from, to) => store.replacePicture(from, to),

@@ -5,7 +5,7 @@
 import "../../script-rs/js/globals.js";
 import { EditorStore, plainTextOf } from "@yumg/yueditor/core";
 import { renderToHtml } from "@yumg/yueditor/render-server";
-import { amountOf, askBlocks as ask, blockTools as offered, cutOf, edit as doEdits, forgiving, isLimit, isNameless, outlined, partsOf, stickerProps, Wrong, wordsFound } from "@yumg/yueditor/edit";
+import { amountOf, askBlocks as ask, blockTools as offered, cutOf, edit as doEdits, forgiving, isLimit, isNameless, outlined, partsOf, stickerProps, styleFields as fields, Wrong, wordsFound } from "@yumg/yueditor/edit";
 import { applyChanges, makeChanges } from "@yumg/yueditor/review";
 
 /** For plugins: `yueditor.installPlugin({ name, blocks, extend })`. */
@@ -15,6 +15,8 @@ export const edit = ([blocks, edits]) => doEdits(blocks, edits);
 
 /** The tools that installed blocks bring along, and what those say that read: `told` or `wrong`. */
 export const blockTools = () => offered();
+/** What installed plugins have for words, as arguments of `format_blocks`. */
+export const styleFields = () => fields();
 export const askBlocks = ([blocks, tool, args, id]) => ask(blocks, tool, args, id ?? undefined);
 
 export const cut = ([size, wish]) => cutOf(size, wish);
@@ -24,7 +26,9 @@ export const nameless = (names) => names.map(isNameless);
 export const sticker = stickerProps;
 
 /** The document in Markdown, cut before each block. */
-export const markdown = partsOf;
+export const markdown = (blocks) => partsOf(blocks);
+/** For a file: also what nobody can read, such as the points of a drawing. */
+export const wholeMarkdown = (blocks) => partsOf(blocks, true);
 
 export const text = (blocks) =>
 	blocks.map((block) => {

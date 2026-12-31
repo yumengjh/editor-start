@@ -59,6 +59,7 @@ export {
 	type BlockSchema,
 	createBlock,
 	extendSchema,
+	floats,
 	getSchema,
 	hasContent,
 	indentOf,

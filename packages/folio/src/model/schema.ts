@@ -1,4 +1,6 @@
+import type { PageWords } from "../layout/follow";
 import { textOf } from "./inline";
+import type { PageTool } from "./pageTool";
 import type { BlockTool } from "./tool";
 import type { Block, BlockProps, Run } from "./types";
 
@@ -29,6 +31,13 @@ export interface BlockSchema<P extends BlockProps = BlockProps> {
 	 * the class `floats`, so that the preview knows as well.
 	 */
 	floats?(block: Block<P>): boolean;
+	/**
+	 * Of one that floats: puts what is in `element`, its own HTML, at the words it
+	 * belongs to. Called where a script runs, and again whenever the text there
+	 * moved. What it needs for that, `words.at()`, it has kept in its props. In
+	 * the editor the view does the same (`follow` of what `render` returns).
+	 */
+	follow?(element: HTMLElement, block: Block<P>, words: PageWords): void;
 	/** Serialize to Markdown. List items return only their inline text. */
 	toMarkdown(block: Block<P>, ctx: SerializeContext): string;
 	/** Serialize to HTML for export / clipboard. */
@@ -45,10 +54,29 @@ export interface BlockSchema<P extends BlockProps = BlockProps> {
 	plainText?(block: Block<P>): string;
 	/** The pictures in it, for whoever keeps pictures somewhere else. */
 	pictures?: BlockPictures<P>;
+	/**
+	 * What is in it, in English, for agents: for a block whose Markdown is data
+	 * that nobody can read, such as the points of a drawing. They get this in place
+	 * of the Markdown, and what they give back unchanged is the block as it was;
+	 * they change it with its `tools`. Empty: they get the Markdown.
+	 */
+	describe?(block: Block<P>): Described[];
 	/** What agents can do with such blocks, besides reading and writing its Markdown. */
 	tools?: BlockTool<P>[];
+	/** Those that put something beside words: only where there is a page. */
+	pageTools?: PageTool<P>[];
 	/** Of to-dos, where a plugin gives them more than a tick. */
 	tasks?: TaskRules;
+}
+
+export interface Described {
+	/**
+	 * What its tools call it. Where it is on the page is told as well, if the view
+	 * and `toHtml` have it as `data-id` of an element.
+	 */
+	id?: string;
+	/** In one line: "note (yellow): buy milk". */
+	text: string;
 }
 
 export interface BlockPictures<P extends BlockProps = BlockProps> {

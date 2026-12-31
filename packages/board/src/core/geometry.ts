@@ -106,6 +106,14 @@ export interface LineShape {
 /** Room between a line's end and the element it is attached to. */
 const GAP = 6;
 
+/** Away from an element at each of its sides. */
+const OUT: readonly Point[] = [
+	{ x: 0, y: -1 },
+	{ x: 1, y: 0 },
+	{ x: 0, y: 1 },
+	{ x: -1, y: 0 },
+];
+
 /** Middle of an element's side and the direction that leads away from it. */
 export function sideAnchor(el: BoxElement, side: Side, gap = GAP) {
 	const center = centerOf(el);
@@ -131,7 +139,11 @@ function resolveEnd(end: LineEnd, lookup: Lookup) {
 	const target = end.to === undefined ? undefined : lookup(end.to);
 	return target && target.type !== "line"
 		? sideAnchor(target, end.side ?? 0)
-		: { at: { x: end.x, y: end.y }, out: null };
+		: {
+				at: { x: end.x, y: end.y },
+				out:
+					end.to === undefined && end.side !== undefined ? OUT[end.side] : null,
+			};
 }
 
 /** Where a line runs, with its attached ends in place. */

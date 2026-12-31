@@ -34,6 +34,7 @@ import {
 import { pageInk } from "../../packages/board/src/page";
 import { clipboardPlugin } from "../../packages/clipboard/src/index";
 import type { BenchParams } from "../../packages/folio/bench/types";
+import { createHttpSync } from "../../packages/folio/src/sync";
 import { github } from "../../packages/images/src/github";
 import { imageHosting } from "../../packages/images/src/index";
 import { s3 } from "../../packages/images/src/s3";
@@ -69,6 +70,15 @@ const CLIPBOARD = clipboardPlugin();
 const PAGE_INK = pageInk();
 // A caret that writes, until the editor is there; begun by the script below.
 const LOADING = loadingPlugin();
+
+/**
+ * To try one document on several devices: `VITE_SYNC_URL` of a build is where a
+ * server core is. The site that is online has none, and keeps it in the browser.
+ */
+const SYNC_URL: string | undefined = import.meta.env.VITE_SYNC_URL;
+const SYNC = SYNC_URL
+	? createHttpSync({ url: SYNC_URL, docId: "home", pullInterval: 3000 })
+	: undefined;
 
 const GLOBE = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>`;
 
@@ -364,6 +374,7 @@ export function EditorPage() {
 					stickers={stickers}
 					plugins={plugins}
 					storageKey={bench ? undefined : "folio"}
+					sync={bench ? undefined : SYNC}
 					header={header}
 					toolbar={toolbar}
 					review={review}

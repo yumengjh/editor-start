@@ -194,7 +194,7 @@ impl Server {
                 found.ok_or_else(|| Error::new(ErrorCode::NotFound, "No such file"))
             }),
             script: Arc::new(
-                Script::with_threads(1, Some(&format!("{}\n{}", script::TODOS, script::TIMETABLE))).unwrap(),
+                Script::with_threads(1, Some(&[script::TODOS, script::TIMETABLE, script::BOARD].join("\n"))).unwrap(),
             ),
             keep: Some(disk.clone()),
             ledger: Arc::default(),

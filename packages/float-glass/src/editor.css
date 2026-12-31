@@ -2956,6 +2956,21 @@
 .folio[data-skin="float-glass"] .fo-versions-row-restore {
 	background: var(--ui-fill);
 }
+/* What lies over the text has its frame around itself; its row has no height. */
+.folio[data-skin="float-glass"] .fo-versions-row[data-floats],
+.folio[data-skin="float-glass"]
+	.fo-versions-row[data-floats]
+	> .fo-versions-cell:is(
+		.is-empty,
+		.is-added,
+		.is-removed,
+		.is-modified,
+		.is-moved
+	) {
+	border: 0;
+	outline: none;
+	background: none;
+}
 /* The same changes among the text (editor.review): one frame around all of a
    group, and no tint under words that have their own. */
 .folio[data-skin="float-glass"] .fo-review-row {

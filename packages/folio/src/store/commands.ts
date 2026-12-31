@@ -621,9 +621,15 @@ export function updateBlocks(
 
 /** Index of the last block in `index`'s subtree: the following blocks indented deeper. */
 export function subtreeEnd(blocks: Block[], index: number): number {
+	if (floats(blocks[index])) return index;
 	const base = indentOf(blocks[index]);
 	let end = index;
-	while (end + 1 < blocks.length && indentOf(blocks[end + 1]) > base) end++;
+	for (let i = index + 1; i < blocks.length; i++) {
+		// What lies over the text between two of them ends nothing.
+		if (floats(blocks[i])) continue;
+		if (indentOf(blocks[i]) <= base) break;
+		end = i;
+	}
 	return end;
 }
 

@@ -1,3 +1,4 @@
+import type { PageWords } from "./layout/follow";
 import type { FolioAPI } from "./options";
 
 /**
@@ -70,6 +71,13 @@ export interface OpenCover {
 	 * well, of which only a part is on the page.
 	 */
 	floatAt(y: number): FloatPlace;
+	/**
+	 * The words around the place of a block at `index` whose line is at the height
+	 * `line` of the viewport, as `floatAt` has both: to which of them something
+	 * there belongs, and where it is now. Kept in the block with the drawing, it
+	 * stays at its words on a page of any width.
+	 */
+	words(place: FloatPlace): PageWords;
 	/** How much larger the text is drawn than it is: 1 unless `magnify` is used. */
 	readonly zoom: number;
 	/**

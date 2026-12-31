@@ -1,7 +1,9 @@
 /** What is said and done in a conversation. Plain data: it is stored as it is. */
+
 import type { Place } from "../types";
 import type { Failure } from "./fetch";
 import type { Mind } from "./mind";
+import type { OfferedSkill } from "./offered";
 import type { Predict } from "./predict";
 import type { Service } from "./services";
 import type { ServerTool, Settings } from "./settings";
@@ -405,5 +407,7 @@ export interface Talk {
 	removeChat(id: string): () => void;
 
 	commands(where: "card" | "side"): Command[];
+	/** Those of the user, and those that came with a tool. */
+	skills(): OfferedSkill[];
 	mentions(): Mention[];
 }

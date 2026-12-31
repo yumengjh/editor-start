@@ -26,6 +26,7 @@ import {
 } from "../../versions/integration/rows";
 import { RuntimeContext, useRuntime } from "../context";
 import { shadowRuntime } from "../shadow";
+import { floatsAtEnds } from "../virtual/ends";
 import { FenwickHeights } from "../virtual/fenwick";
 import type { Measurement } from "../virtual/types";
 import { VirtualList, type VirtualListHandle } from "../virtual/VirtualList";
@@ -113,9 +114,13 @@ function preloadHashes(comparison: Comparison, unfolded: boolean): string[] {
 	return hashes;
 }
 
+/** What lies over the text reaches down over so many of the blocks after it. */
+const UNDER = 8;
+
 /** A rough row height until the row is measured. */
 function estimate(row: CompareRow, block: Block | undefined): number {
 	if (row.kind === "fold") return 44;
+	if (floats(block)) return 0;
 	return (
 		estimateBlock(block) +
 		(row.status === "modified" || row.status === "moved" ? 26 : 0)
@@ -191,8 +196,11 @@ const RowView = memo(function RowView({
 }) {
 	const { t } = useRuntime();
 	const { status, change } = row;
+	/** Its row has no height, and nothing beside what lies over the text. */
+	const over = floats(block) && (!before || floats(before));
 	const moved =
 		change &&
+		!over &&
 		(change.kind === "moved" || (change.kind === "modified" && change.moved))
 			? t("versions.movedFrom", { position: change.before.index + 1 })
 			: undefined;
@@ -208,9 +216,7 @@ const RowView = memo(function RowView({
 		<div
 			className={`fo-versions-row is-${status}${current ? " is-current" : ""}${onRestore && change ? " can-restore" : ""}`}
 			data-row-key={row.key}
-			data-floats={
-				floats(block) && (!before || floats(before)) ? "" : undefined
-			}
+			data-floats={over ? "" : undefined}
 			tabIndex={-1}
 		>
 			{status !== "unchanged" ? (
@@ -490,18 +496,25 @@ export function CompareView({
 		[current, controller],
 	);
 	const model = useMemo(() => {
-		if (!current) return null;
+		if (!current || !content) return null;
 		const liveBlocks = current.comparison.target.blocks;
 		return buildRows(current.comparison, {
 			expanded,
 			onlyChanges,
+			reach: (change) =>
+				[
+					"before" in change && content.block("base", change.before.index),
+					"after" in change && content.block("target", change.after.index),
+				].some((block) => block && floats(block))
+					? UNDER
+					: 0,
 			...(preview ? UNFOLDED : {}),
 			indexOf:
 				liveBlocks && liveBlocks === store.state.blocks
 					? (id) => store.indexOf(id)
 					: undefined,
 		});
-	}, [current, expanded, onlyChanges, preview, store]);
+	}, [current, content, expanded, onlyChanges, preview, store]);
 
 	// Row heights: estimates, replaced by measurements kept per row key.
 	const measured = useRef(new Map<string, number>());
@@ -541,6 +554,19 @@ export function CompareView({
 			if (changed) setMeasureRevision((n) => n + 1);
 		},
 		[heights, layoutKey],
+	);
+
+	const ends = useMemo(
+		() =>
+			model && content
+				? floatsAtEnds(model.rows.length, (i) => {
+						const row = model.rows[i];
+						return (
+							row.kind === "block" && floats(content.block(row.side, row.index))
+						);
+					}).map((i) => model.rows[i].key)
+				: [],
+		[model, content],
 	);
 
 	// Contents of rows scrolled into view, loaded after the render that needs them.
@@ -686,8 +712,12 @@ export function CompareView({
 			]);
 		const { change, status } = row;
 		const modified = status === "modified";
+		const over = [leftBlock, rightBlock].every(
+			(block) => !block || floats(block),
+		);
 		const moved =
 			change &&
+			!over &&
 			(change.kind === "moved" || (change.kind === "modified" && change.moved));
 		const cellView = (cell: SplitCell | null, block: Block | null) => {
 			if (!cell || !block)
@@ -721,6 +751,7 @@ export function CompareView({
 			<div
 				className={`fo-versions-row is-split is-${status}${index === currentRow ? " is-current" : ""}`}
 				data-row-key={row.key}
+				data-floats={over ? "" : undefined}
 				tabIndex={-1}
 			>
 				{status !== "unchanged" ? (
@@ -962,6 +993,7 @@ export function CompareView({
 							indexOfKey={(key) => model.indexOfKey.get(String(key)) ?? -1}
 							renderItem={renderRow}
 							heightIndex={heights}
+							pinnedKeys={ends}
 							onMeasure={onMeasure}
 							scrollTarget="self"
 							className="fo-versions-scroller"

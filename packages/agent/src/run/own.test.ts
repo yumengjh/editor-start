@@ -1,6 +1,7 @@
 import { CONTEXT_TOOLS } from "@yumg/yueditor/edit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeServer } from "./mcp.fixture";
+import { skillsWith } from "./offered";
 import { type Around, ownTools } from "./own";
 import {
 	createSettings,
@@ -34,7 +35,7 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-function fixture(store?: SettingStore) {
+function fixture(store?: SettingStore, brought: Around["brought"] = []) {
 	const settings = createSettings(store);
 	const sources: string[] = [];
 	const may = vi.fn<Around["may"]>(async () => true);
@@ -42,6 +43,7 @@ function fixture(store?: SettingStore) {
 	const agrees = vi.fn<Around["agrees"]>(async () => true);
 	const around: Around = {
 		settings,
+		brought,
 		connection,
 		doc: "note",
 		today: () => "2026-12-27",
@@ -198,6 +200,36 @@ describe("skills", () => {
 		const { text: body } = await call("use_skill", { name: "check" });
 		expect(body).toContain("too long");
 		expect(body).not.toContain("bbbbb");
+	});
+
+	it("has those that came with a tool, until the user has their own", async () => {
+		const brought = [
+			{
+				name: "fine",
+				title: "x.title",
+				hint: "x.hint",
+				description: "How it is done",
+				load: async () => ({
+					body: "Do it finely",
+					files: [{ path: "a.svg", text: "<svg/>" }],
+				}),
+			},
+		];
+		const { settings, call, names } = fixture(undefined, brought);
+		expect(names()).toContain("read_skill_file");
+		const { text } = await call("use_skill", { name: "fine" });
+		expect(text).toMatch(/^Do it finely\n[\s\S]*a\.svg/);
+		expect(
+			await call("read_skill_file", { skill: "fine", path: "a.svg" }),
+		).toMatchObject({ text: "<svg/>" });
+		expect(skillsWith(settings, brought)[0].auto).toBe(true);
+		await settings.setOptions({ off: ["fine"] });
+		expect(skillsWith(settings, brought)[0].auto).toBe(false);
+		await settings.set("skill", "fine", skill("fine"));
+		expect((await call("use_skill", { name: "fine" })).text).toBe(
+			"Do as fine says",
+		);
+		expect(skillsWith(settings, brought)).toHaveLength(1);
 	});
 
 	it("says what there is when one is asked for that is not", async () => {

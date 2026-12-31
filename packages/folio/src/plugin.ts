@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import type { BlockTap, BlockViewProps, SlashItem } from "./blocks/registry";
+import type { PageWords } from "./layout/follow";
 import { toFencedJson } from "./markdown";
 import { escapeHtml } from "./model/inline";
 import {
@@ -34,6 +35,12 @@ export interface DomBlockContext<P extends BlockProps = BlockProps> {
 	 * become. Without it the block is new.
 	 */
 	was?: Block<P>;
+	/**
+	 * Only for `compare` of a block that lies over the text (`schema.floats`), in
+	 * two columns: which of the two is drawn here. `block` and `was` are the same
+	 * in both.
+	 */
+	side?: "before" | "after";
 	/** Merge new props into the block (undoable). */
 	update(props: Partial<P>): void;
 	/** Select this block (e.g. on click) so it can be moved / deleted. */
@@ -45,6 +52,11 @@ export interface DomBlockContext<P extends BlockProps = BlockProps> {
 /** Returned by a DOM renderer to receive updates and clean up. */
 export interface DomBlockInstance<P extends BlockProps = BlockProps> {
 	update?(ctx: DomBlockContext<P>): void;
+	/**
+	 * Of a block that lies over the text (`schema.floats`): after each drawing of
+	 * it, and whenever the text moved, by another width or by what was written.
+	 */
+	follow?(words: PageWords): void;
 	destroy?(): void;
 }
 
@@ -122,7 +134,11 @@ export interface BlockDefinition<P extends BlockProps = BlockProps>
 	 * what it was. Without it both are shown, one beside the other. Every press
 	 * reaches it. `ctx.update` goes on writing in what is proposed: it is still
 	 * to be decided on. Say there all that is different: the card beside it then
-	 * tells nothing of the props.
+	 * tells nothing of the props. One that lies over the text is also drawn by it
+	 * in the history. There a frame is around each `[data-float-box]`; to tell
+	 * what happened to a part of it, give each part a box of its own, with
+	 * `data-float-state="added"`, `"removed"`, `"modified"` or `"was"` (where a
+	 * modified one was). The last box is where one is taken to.
 	 */
 	compare?: DomRender<P>;
 	/**
@@ -382,8 +398,11 @@ export interface FolioPlugin {
 	 * `t("todo.today")`. The host's `messages` and `translate` go first.
 	 */
 	messages?: Record<string, Record<string, unknown>>;
-	/** Styles of text that the editor does not have, such as the font. */
-	textStyles?: PluginTextStyle[];
+	/**
+	 * Styles of text that the editor does not have, such as the font. One without
+	 * `choices` has no menu: it is only read, drawn and written.
+	 */
+	textStyles?: (PluginTextStyle | TextStyle)[];
 	/** Sizes of text, in pixels, that have a name: listed before the others. */
 	sizes?(editor: FolioAPI): { size: number; label: string }[];
 	/**

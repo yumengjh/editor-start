@@ -14,6 +14,8 @@ export interface Change {
 	after?: DocBlock;
 	/** Of a new block: the ones it comes between. */
 	beside?: readonly string[];
+	/** It lies over the text, and changes none of it. */
+	floats?: boolean;
 }
 
 export function allowed(
@@ -226,7 +228,7 @@ function painted(rows: unknown, fills: unknown): unknown {
 }
 
 export function check(
-	{ before, after, beside = [] }: Change,
+	{ before, after, beside = [], floats }: Change,
 	scope: Scope,
 	held: ReadonlySet<string>,
 ): string | null {
@@ -237,7 +239,9 @@ export function check(
 	if (scope === "all") return null;
 	if (!before)
 		// A paragraph that is marked as a whole may become several.
-		return beside.some((id) => scope.get(id) === "all")
+		return beside.some((id) =>
+			floats ? scope.has(id) : scope.get(id) === "all",
+		)
 			? null
 			: "只能在整块标记的旁边插入新块，别处需要增加请在回答里说明。";
 	const area = scope.get(before.id);

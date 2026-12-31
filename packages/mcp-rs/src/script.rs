@@ -36,6 +36,11 @@ pub const TODOS: &str = include_str!("../js/todos.js");
 /// where there are both: `concat` with a line break between them.
 pub const TIMETABLE: &str = include_str!("../js/timetable.js");
 
+/// The same for `@yumg/yueboard`: boards, and what is drawn over the text. With
+/// it an agent reads what is on them in words, such as what a note says, and
+/// HTML shows them. Without it they are data, which is long and says nothing.
+pub const BOARD: &str = include_str!("../js/board.js");
+
 const MAX_MEMORY: usize = 64 << 20;
 const MAX_TIME: Duration = Duration::from_secs(2);
 /// As deep as `serde_json` reads.
@@ -190,7 +195,17 @@ impl Script {
     /// The document in Markdown, block by block. In place of a picture or a
     /// file that is in the document there is `![name](yueditor:file/<block id>)`.
     pub fn markdown(&self, blocks: &[Json]) -> Result<Vec<Piece>> {
-        let parts: Vec<String> = self.call("markdown", without_files(blocks)?)?;
+        self.pieces("markdown", blocks)
+    }
+
+    /// The same for a file: with all the data of blocks that `markdown` only
+    /// tells about in words, such as drawings.
+    pub fn whole_markdown(&self, blocks: &[Json]) -> Result<Vec<Piece>> {
+        self.pieces("wholeMarkdown", blocks)
+    }
+
+    fn pieces(&self, as_what: &'static str, blocks: &[Json]) -> Result<Vec<Piece>> {
+        let parts: Vec<String> = self.call(as_what, without_files(blocks)?)?;
         let pieces = each(blocks, parts)?;
         Ok(pieces.map(|(id, kind, markdown)| Piece { id, kind, markdown }).collect())
     }
@@ -254,6 +269,12 @@ impl Script {
     /// The tools for agents that the installed blocks bring along.
     pub fn block_tools(&self) -> Result<Vec<BlockTool>> {
         self.call("blockTools", Json::Null)
+    }
+
+    /// What the installed plugins have for how words look: arguments of an item
+    /// of `format_blocks`, each with its JSON Schema.
+    pub fn style_fields(&self) -> Result<Json> {
+        self.call("styleFields", Json::Null)
     }
 
     /// What such a tool that reads says of the blocks it is for, or of the one

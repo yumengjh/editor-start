@@ -37,6 +37,40 @@ function describeRows(rows: CompareRow[], base: string[], target: string[]) {
 }
 
 describe("compare rows", () => {
+	it("keeps the text that a change lies over, also with only the changes", () => {
+		const blocks = ids("t", 20);
+		const added = (id: string): BlockChange => ({
+			kind: "added",
+			after: at(blocks, id),
+		});
+		const changes = comparison(blocks, blocks, [added("t3"), added("t15")]);
+		const reach = (change: BlockChange) =>
+			change.kind === "added" && change.after.id === "t3" ? 4 : 0;
+		const shown = (onlyChanges: boolean) =>
+			describeRows(
+				buildRows(changes, { reach, onlyChanges }).rows,
+				blocks,
+				blocks,
+			);
+		expect(shown(false)).toEqual([
+			"t0",
+			"t1",
+			"t2",
+			"added:t3",
+			...["t4", "t5", "t6", "t7"],
+			"fold 8-13",
+			"t13",
+			"t14",
+			"added:t15",
+			...["t16", "t17", "t18", "t19"],
+		]);
+		expect(shown(true)).toEqual([
+			"added:t3",
+			...["t4", "t5", "t6", "t7"],
+			"added:t15",
+		]);
+	});
+
 	it("folds unchanged runs around a change, keeping two blocks of context", () => {
 		const blocks = ids("t", 20);
 		const model = buildRows(

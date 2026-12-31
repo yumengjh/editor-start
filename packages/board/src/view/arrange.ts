@@ -27,6 +27,7 @@ import {
 import {
 	type BoardElement,
 	type BoxElement,
+	groupOf,
 	type InkTool,
 	isTextual,
 	type LineElement,
@@ -188,7 +189,12 @@ export class Arranger {
 				const { el, picked } = hit;
 				if (down.shiftKey) {
 					const next = new Set(store.selection);
-					if (picked) next.delete(el.id);
+					if (picked)
+						for (const each of store.selected) {
+							const isMate =
+								groupOf(el) !== undefined && groupOf(each) === groupOf(el);
+							if (each.id === el.id || isMate) next.delete(each.id);
+						}
 					else next.add(el.id);
 					return store.select(next);
 				}

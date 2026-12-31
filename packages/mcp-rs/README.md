@@ -122,6 +122,7 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 读、大纲、导出、文件都可以带 `version`，看那个版本的，还要有 `history.read`。
 
 - **长文分段**：一次最多 40,000 个字符，`next` 是下一段从哪里开始。单独一块就超过时会截断，并在 `cut` 里写明它一共多长，其余的用导出拿。
+- **画板和画在文字上的**写成几句说明，不是坐标：有哪些便笺、形状、连线，写了什么。原样写回去就不变；MCP 不知道字在屏幕上哪里，所以不能在文字旁边画，能圈字（`format_blocks` 的 `by_hand`）。导出的仍是完整数据。
 - **图片写成** `![…](yueditor:file/<块的编号>)`，有宽度或对齐的写成 `<img … width="50%">`，贴纸写成带 `data-sticker` 的 `<img>`，看得到大小和位置；不会把 base64 塞进正文。拿文件要给文档、块和第几个，不能给文件名：同一个用户的任何文件都能用同一把钥匙打开，所以只有在看得到的文档里出现过的才给。设备把 32 KB 以内的图片直接留在块里，更大的单独存成文件，两种拿法一样。
 - **表格**写成 Markdown 的表格。没有写对齐方式（`align`）的也一样；内容实在认不出来的块才退成 JSON。
 - **导出 HTML 会略过编辑器不认识的块**，例如应用自己的画板。略过了哪些写在 `omitted` 里。Markdown 里它们是一段 JSON，不会丢。
@@ -192,7 +193,7 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 | `edit_document` | 把一段原文换成别的，可以几处。原文必须只出现一次，否则告诉它有几处；`all` 是全部换掉 | `blocks.edit` |
 | `replace_words` | 全文按规则换词，多长都行，不用先读：`words` 是几组 `from → to`，同时换。`preview` 只看有几处和例子，不改。可以只换整个词、不分大小写、只换一节，写出在哪些词句、哪些块里不换；代码默认不动。[细节](https://github.com/yumengjh/editor-start/blob/main/docs/design/2026-12-26-agent.md#按规则换词) | `blocks.edit` |
 | `update_blocks` | 按编号改（`set`）、插入、移动、删除。要带读到的 `rev` | `blocks.edit` |
-| `format_blocks` | 改样子，不动文字：字的颜色、背景、字号、粗斜体、链接；段落的对齐、行距、缩进；图片和贴纸的大小、位置；表格的底色、合并、列对齐、表头、边线；代码的语言、换行、行号、行底色。要带 `rev`。[全部对照](https://github.com/yumengjh/editor-start/blob/main/docs/design/2026-12-26-agent.md#人能改的样子工具能不能改) | `blocks.edit` |
+| `format_blocks` | 改样子，不动文字：字的颜色、背景、字号、粗斜体、链接、手绘的圈和线；段落的对齐、行距、缩进；图片和贴纸的大小、位置；表格的底色、合并、列对齐、表头、边线；代码的语言、换行、行号、行底色。要带 `rev`。[全部对照](https://github.com/yumengjh/editor-start/blob/main/docs/design/2026-12-26-agent.md#人能改的样子工具能不能改) | `blocks.edit` |
 | `offer_versions` | 给一块提 2～6 个版本，各有名字，人在正文里看着选一个或都不要。**总是由人选**，权限是直接的也一样 | `blocks.edit` |
 | `append_to_document` | 加在末尾，或某个标题下面的末尾 | `blocks.append` |
 | `replace_document` | 整篇重写，要带 `rev`。内容一样的块还是原来的 | `blocks.replaceAll` |

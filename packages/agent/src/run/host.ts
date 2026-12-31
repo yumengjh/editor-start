@@ -1,5 +1,5 @@
 /** What tools and models have to do with each other, and with the document. */
-import type { Cut } from "@yumg/yueditor/edit";
+import type { Cut, MeasureOptions, PageLayout } from "@yumg/yueditor/edit";
 import type { ReviewChange } from "@yumg/yueditor/review";
 import type { EditorVersion } from "../editor";
 import type { DocBlock, Mark, Place } from "../types";
@@ -59,6 +59,10 @@ export interface Desk {
 	sees: boolean;
 	/** A part of a picture; or what is wrong. Only where the editor can do it. */
 	crop?(src: string, cut: Cut, signal: AbortSignal): Promise<Picture | string>;
+	/** Where words are on the page. Without it nothing is put beside them. */
+	measure?(
+		options: MeasureOptions & { blocks: DocBlock[] },
+	): Promise<PageLayout>;
 	/** Those of the user, where the application has some. */
 	stickers?: Stickers;
 	/** Has a picture made; only where the user has a model for that. */

@@ -13,6 +13,8 @@ export {
 	askBlocks,
 	blockTools,
 	type OfferedTool,
+	pageTools,
+	styleFields,
 	type Told,
 	taskRules,
 } from "./edit/block-tools";
@@ -53,6 +55,32 @@ export {
 	type WordsFound,
 	wordsFound,
 } from "./edit/words";
+export { type AtWords, follow, type PageWords } from "./layout/follow";
+export {
+	around,
+	type Box,
+	type Corner,
+	type Covered,
+	type Fit,
+	type Found,
+	isCorner,
+	type Near,
+	PageLayout,
+	type PlacedBlock,
+	type PlacedCell,
+	type Side,
+	WHERE,
+	type Where,
+} from "./layout/map";
+export type { MeasureOptions } from "./layout/measure";
+export { LayoutWords } from "./layout/words";
+export type {
+	PageBlock,
+	PageMade,
+	PageTool,
+	ToolPage,
+	ToolSkill,
+} from "./model/pageTool";
 export type { TaskRules } from "./model/schema";
 export { type StickerProps, stickerProps } from "./model/sticker";
 export { isLimit } from "./model/tidy";

@@ -18,7 +18,8 @@ import { standInUrl } from "../core/standin";
 import { pageInk } from "../page";
 import { pageInkReader } from "../reader";
 import { type InkProps, inkSchema, layersOf, packItem, readInk } from "./data";
-import type { EditorBlock, OpenedPage } from "./editor";
+import type { EditorBlock, Move, OpenedPage, PageWords } from "./editor";
+import { layInk } from "./lay";
 import { Sheets } from "./sheets";
 
 const stroke = (id: string, more: Partial<InkElement> = {}): InkElement => ({
@@ -42,7 +43,7 @@ const stroke = (id: string, more: Partial<InkElement> = {}): InkElement => ({
 });
 const props = (...elements: BoardElement[]): InkProps => ({
 	width: 736,
-	elements: elements.map(packItem),
+	elements: elements.map((el) => packItem(el)),
 });
 const note = (
 	id: string,
@@ -142,7 +143,15 @@ const box = (top: number, left = 0, width = 736, height = 0) => ({
 });
 
 /** A page with blocks every 100 pixels from 0 on, and ink at given lines. */
-function sheets(blocks: EditorBlock[], lines: Record<string, number> = {}) {
+function sheets(
+	blocks: EditorBlock[],
+	lines: Record<string, number> = {},
+	words = (_at: { index: number; line: number }): PageWords => ({
+		width: 736,
+		at: () => ({ width: 736 }),
+		follow: () => [{ sx: 1, sy: 1, dx: 0, dy: 0 }],
+	}),
+) {
 	Object.assign(globalThis, {
 		getComputedStyle: () => ({ fontSize: "16px" }),
 	});
@@ -163,6 +172,7 @@ function sheets(blocks: EditorBlock[], lines: Record<string, number> = {}) {
 			const n = Math.floor(y / 100);
 			return { index: n, line: n * 100 };
 		},
+		words,
 	};
 	return new Sheets(
 		page as unknown as OpenedPage,
@@ -394,6 +404,129 @@ it("says what pictures it has, and takes another address for one", () => {
 	expect(inkSchema.pictures.of({ props: { ...block.props, ...next } })).toEqual(
 		[src, "https://e.com/c.png"],
 	);
+});
+
+/* ------------------------------- at words ------------------------------- */
+
+const still: Move = { sx: 1, sy: 1, dx: 0, dy: 0 };
+const flat = (id: string) =>
+	stroke(id, {
+		h: 2,
+		nh: 16,
+		points: packPoints([
+			{ x: 0, y: 0, p: 0.5 },
+			{ x: 160, y: 16, p: 0.5 },
+			{ x: 320, y: 0, p: 0.5 },
+		]),
+	});
+const AT = { width: 736, at: 3, text: "买牛奶", box: [10, 0, 40, 20] } as const;
+/** A page whose words are elsewhere now. */
+const elsewhere = (...moves: Move[]): PageWords => ({
+	width: 360,
+	at: () => ({ ...AT, width: 360 }),
+	follow: (at) => (at.text ? moves : [{ ...still, sx: 0.5, sy: 0.5 }]),
+});
+const inkAt = (...elements: BoardElement[]) =>
+	readInk({
+		width: 736,
+		elements: elements.map((el) => packItem(el, { ...AT, over: true })),
+	});
+
+it("reads at which words something is, and nothing that is not that", () => {
+	const at = (value: unknown) =>
+		readInk({ elements: [{ ...packItem(stroke("a")), at: value }] }).at.get(
+			"a",
+		);
+	expect(at(AT)).toEqual(AT);
+	expect(at({ ...AT, over: "yes", box: [1, 2, 0, 4] })).toEqual({ width: 736 });
+	for (const bad of ["x", 3, null, { width: -1 }, [AT, null]])
+		expect(at(bad)).toBeUndefined();
+	const block = {
+		id: "i",
+		type: "ink",
+		props: { width: 736, elements: [packItem(stroke("a"), AT)] },
+	};
+	const [again] = parseMarkdown(serializeMarkdown([block as never]));
+	expect(readInk(again.props).at.get("a")).toEqual(AT);
+});
+
+it("cuts a line of the pen where the line of the text ends", () => {
+	const laid = layInk(
+		inkAt(flat("a"), flat("b")),
+		elsewhere({ ...still, to: 30 }, { ...still, dx: -30, dy: 20, from: 30 }),
+	);
+	const a = laid.pieces.get("a") as InkElement[];
+	expect(a.map(({ id, x, w }) => [id, x, w])).toEqual([
+		["a", 10, 20],
+		["a~1", 0, 20],
+	]);
+	expect(a[1].y).toBe(a[0].y + 20);
+	// The same ones again: nothing is drawn anew.
+	expect(laid.elements).toHaveLength(4);
+	const back = layInk(inkAt(flat("a")), elsewhere(still));
+	expect(back.elements[0]).toMatchObject({ x: 10, w: 40 });
+});
+
+it("makes a frame of a shape larger, for all of its words", () => {
+	const shape = {
+		...note("s", { x: 10, y: 0, w: 40, h: 20 }),
+		type: "shape",
+		kind: "rounded",
+		fill: "none",
+		stroke: "auto",
+		strokeWidth: 2,
+		text: "",
+	} as BoardElement;
+	const { elements } = layInk(
+		inkAt(shape),
+		elsewhere({ ...still, to: 30 }, { ...still, dx: -30, dy: 20, from: 30 }),
+	);
+	expect(elements).toHaveLength(1);
+	expect(elements[0]).toMatchObject({ x: 0, y: 0, w: 30, h: 40 });
+});
+
+it("takes away all of a line that is in pieces here, and moves all of it", () => {
+	const words = () =>
+		elsewhere({ ...still, to: 30 }, { ...still, dx: -30, dy: 20, from: 30 });
+	const blocks = paragraphs(3);
+	blocks.splice(1, 0, {
+		id: "i",
+		type: "ink",
+		props: {
+			width: 736,
+			elements: [flat("a"), stroke("b")].map((el) =>
+				packItem(el, el.id === "a" ? { ...AT, over: true } : { width: 736 }),
+			),
+		},
+	});
+	const page = () => sheets(blocks, { i: 100 }, words);
+	const one = page();
+	const all = one.read();
+	expect(all.map(({ id }) => id)).toEqual(["a", "a~1", "b"]);
+	expect(all[1].type === "ink" && all[1].y).toBe(124);
+	expect(found(one.with(all.filter(({ id }) => id !== "a~1")))).toEqual([
+		[["b", 4]],
+	]);
+	// Another color: it stays one, as it was drawn.
+	const red = page();
+	const next = red
+		.read()
+		.map((el) => (el.id === "a~1" ? { ...el, color: "#ff3b30" as const } : el));
+	const [item] = (inkIn(red.with(next as BoardElement[]))[0].props as InkProps)
+		.elements;
+	expect(item).toEqual({
+		...(blocks[1].props as InkProps).elements[0],
+		color: "#ff3b30",
+	});
+	// Dragged, it is two from then on, each at the words it is at now.
+	const far = page();
+	const down = far.read().map((el) => (el.id === "a" ? { ...el, y: 210 } : el));
+	const out = inkIn(far.with(down as BoardElement[])).flatMap(
+		(block) => (block.props as InkProps).elements,
+	);
+	expect(out.map(({ id }) => id).sort()).toEqual(["a", "a~1", "b"]);
+	for (const each of out)
+		if (each.id !== "b") expect(each.at).toMatchObject({ width: 360 });
 });
 
 /* ------------------------------ the plugin ------------------------------ */

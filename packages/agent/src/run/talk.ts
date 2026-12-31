@@ -32,6 +32,7 @@ import type {
 import { append, type Entry, type Log, toMessages } from "./log";
 import { holding, toTell } from "./memory";
 import { createMind } from "./mind";
+import { broughtSkills, skillsWith } from "./offered";
 import { ownTools } from "./own";
 import { isLeft, leftOf, PART, PARTS, partsTool, type Work } from "./parts";
 import {
@@ -242,6 +243,8 @@ export function createTalk(options: TalkOptions) {
 		options.isLocal ?? !options.settings,
 	);
 	const device = editor.storage?.device;
+	/** Of tools that need the page: nothing without them. */
+	const brought = () => (editor.measure ? broughtSkills() : []);
 	const schedule = createSchedule();
 	const active = new Map<string, Active>();
 	const asked = new Map<string, Ask>();
@@ -720,7 +723,9 @@ export function createTalk(options: TalkOptions) {
 			today: today(),
 			guide: settings.guide(),
 			memories: remembers ? remembered() : undefined,
-			skills: settings.skills().filter(({ auto }) => auto),
+			skills: skillsWith(settings, readOnly ? [] : brought()).filter(
+				({ auto }) => auto,
+			),
 			web: search !== "off" || reads,
 			paints: Boolean(painter),
 			sees: seesPictures(connection),
@@ -869,6 +874,10 @@ export function createTalk(options: TalkOptions) {
 			versions: versionsOf(editor),
 			sees: seesPictures(connection),
 			stickers: stickersOf(editor),
+			...(editor.measure && {
+				measure: (options) =>
+					(editor.measure as NonNullable<AgentEditor["measure"]>)(options),
+			}),
 			...(editor.cropImage && {
 				crop: (src, cut, signal) =>
 					cropPicture(
@@ -993,6 +1002,7 @@ export function createTalk(options: TalkOptions) {
 				...(work.goal ? [work.goal.tool] : []),
 				...ownTools({
 					settings,
+					brought: brought(),
 					connection,
 					doc,
 					today,
@@ -1796,19 +1806,19 @@ export function createTalk(options: TalkOptions) {
 			chat = id;
 			tell();
 		},
+		skills: () => skillsWith(settings, brought()),
 		commands(where) {
 			const known = [...builtIn(t), ...(options.commands ?? [])];
 			/** What does something at once keeps its name. */
 			const fixed = new Set(
 				known.flatMap(({ name, prompt }) => (prompt ? [] : name)),
 			);
-			const skills = settings
-				.skills()
+			const skills = skillsWith(settings, brought())
 				.filter(({ name }) => !fixed.has(name))
 				.map(
-					({ name, description }): Command => ({
+					({ name, description, brought }): Command => ({
 						name,
-						hint: description,
+						hint: brought ? editor.t(brought.title) : description,
 						prompt: `Use the skill \`${name}\` for this: load it with use_skill first, then do as it says.`,
 					}),
 				);

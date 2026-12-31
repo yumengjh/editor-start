@@ -23,9 +23,11 @@ import {
 	type InkStroke,
 	inkSchema,
 } from "./page/data";
+import { drawTools } from "./page/draw";
 import type { PageEditor } from "./page/editor";
+import { handMenu, handStyle } from "./page/hand";
 import type { Kept } from "./page/mode";
-import { drawInk } from "./page/view";
+import { compareInk, drawInk } from "./page/view";
 import { icons } from "./ui/icons";
 import { newPens } from "./ui/tray";
 
@@ -49,6 +51,11 @@ export interface PageInkOptions {
 	 * stays without it. False: nowhere.
 	 */
 	keyboard?: boolean | Place;
+	/**
+	 * Where the menu for what is drawn around words is in the formatting toolbar.
+	 * False: there is none, there and on a phone; what a text has is still drawn.
+	 */
+	marks?: boolean | Place;
 	/** Shortcut, as in the editor's `keys`; false for none. Default "Mod-Shift-d". */
 	shortcut?: string | false;
 	/** The part that draws could not be downloaded, or a stroke not be kept. */
@@ -65,6 +72,7 @@ export function pageInk(options: PageInkOptions = {}) {
 		tools = ["sticky", "shape", "text", "image"],
 		toolbar = { after: "highlight" },
 		keyboard = { after: "todo" },
+		marks = { after: "highlight" },
 		shortcut = "Mod-Shift-d",
 		onError = (error: unknown) => console.error("[yueboard]", error),
 	} = options;
@@ -103,12 +111,14 @@ export function pageInk(options: PageInkOptions = {}) {
 	return {
 		name: NAME,
 		messages: { zh: texts("zh"), en: texts("en") },
+		textStyles: [marks ? handMenu(KEY, marks) : handStyle],
 		blocks: [
 			{
 				type: INK_TYPE,
 				defaults: inkSchema.defaults,
-				schema: inkSchema,
+				schema: { ...inkSchema, pageTools: drawTools(KEY) },
 				render: drawInk,
+				compare: compareInk,
 				slash: false as const,
 			},
 		],

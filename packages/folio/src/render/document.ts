@@ -3,6 +3,7 @@ import { applyEmojiFont } from "../emojiFont";
 import { serializeHtml, withParagraphIndent } from "../markdown";
 import type { Block } from "../model/types";
 import { applyTypography } from "../typography";
+import { Follower } from "../ui/follow";
 import { markImages, onOpenImage } from "../ui/images/rendered";
 import {
 	elementPort,
@@ -207,6 +208,7 @@ class DocumentView implements RenderHandle {
 		this.destroyed = true;
 		this.loadId++;
 		this.cancelIdle();
+		this.follower?.destroy();
 		this.view?.destroy();
 		this.view = null;
 		this.closeImage?.();
@@ -324,6 +326,15 @@ class DocumentView implements RenderHandle {
 		if (waiting) this.loadHighlight();
 	};
 
+	private follower: Follower | null = null;
+	/** What lies over the text goes to its words, in a document in one piece. */
+	private follow(blocks: readonly Block[]): void {
+		this.follower?.destroy();
+		const element = this.article;
+		this.follower = new Follower(element, () => [{ element, blocks }]);
+		this.follower.update();
+	}
+
 	private loadHighlight(): void {
 		if (loadedHighlighter()) return;
 		loadHighlighter().then(
@@ -357,6 +368,7 @@ class DocumentView implements RenderHandle {
 				});
 			this.adopting = null;
 			this.enhance(this.article);
+			this.follow(blocks);
 			this.mode = "full";
 			this.settled();
 			// "hover" means nothing here (no mode button): only "idle" preloads.
@@ -378,6 +390,7 @@ class DocumentView implements RenderHandle {
 				this.adopting = null;
 				if (!adopt) this.article.replaceChildren();
 				this.article.className = "fo-preview fo-preview-virtual";
+				this.follower?.destroy();
 				this.view = new module.SectionedView({
 					port: this.port,
 					article: this.article,
@@ -401,6 +414,7 @@ class DocumentView implements RenderHandle {
 					locale: this.locale,
 				});
 				this.enhance(this.article);
+				this.follow(this.drawn());
 				this.mode = "full";
 				this.settled();
 			},

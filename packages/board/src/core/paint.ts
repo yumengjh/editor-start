@@ -9,7 +9,7 @@ import {
 	type Matrix,
 	type Point,
 } from "./geometry";
-import { centerLine, pointsOf, strokeOutline } from "./ink";
+import { centerLine, insideOf, pointsOf, strokeOutline } from "./ink";
 import type {
 	BoardColor,
 	BoardElement,
@@ -157,7 +157,18 @@ function paintBox(el: BoxElement): Painting {
 		case "ink":
 			return {
 				matrix: matrixOf(el, el.w / el.nw, el.h / el.nh),
-				primitives: [paintInk(el, pointsOf(el))],
+				primitives: [
+					...(el.fill && el.fill !== "none"
+						? [
+								{
+									kind: "path" as const,
+									d: insideOf(pointsOf(el)),
+									fill: el.fill,
+								},
+							]
+						: []),
+					...(el.color === "none" ? [] : [paintInk(el, pointsOf(el))]),
+				],
 			};
 		case "image":
 			return {

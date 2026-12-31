@@ -13,7 +13,15 @@ import {
 import { changedSpan } from "../markdown";
 import { stickerProps } from "../model/sticker";
 import { blockTool, meantBy } from "./block-tools";
-import { asPicture, FILE, FILES, forgiving, Parts } from "./blocks";
+import {
+	asPicture,
+	asRead,
+	FILE,
+	FILES,
+	forgiving,
+	Parts,
+	standsFor,
+} from "./blocks";
 import { type Look, looking, same, Wrong, wrong } from "./look";
 
 import { Replacing, type WordRule } from "./words";
@@ -54,6 +62,8 @@ export type Edit =
 			after?: string | null;
 			args: Props;
 	  }
+	/** All props of a block that lies over the text, from one of its `pageTools`. */
+	| { do: "props"; block: string; props: Props }
 	/** Another picture in the same place, with what is said about it. */
 	| { do: "picture"; picture: string; src: string };
 
@@ -118,6 +128,19 @@ class Editing {
 	 * about its size and place; Markdown says nothing about them.
 	 */
 	file(block: Block): Block {
+		const stands = standsFor(block, (id) => this.known.get(id));
+		if (stands) {
+			const { block: from, changed } = stands;
+			if (!from)
+				return wrong(
+					"This stands for a block that is not here. Only one that reading gave can be put somewhere.",
+				);
+			if (changed)
+				wrong(
+					`What is said of ${from.id} only tells what is in it. It cannot be written: the tools for a ${from.type} change it, where there are some.`,
+				);
+			return { ...from, id: block.id };
+		}
 		const { src } = block.props;
 		if (block.type !== "image" && block.type !== "sticker") return block;
 		if (typeof src !== "string" || !src.startsWith(FILE)) return block;
@@ -219,6 +242,12 @@ class Editing {
 		});
 		if (same(old, next) && !more.length) return null;
 		return [same(old, next) ? old : next, ...placed.slice(1)];
+	}
+
+	props({ block: id, props }: Of<"props">) {
+		const at = this.at(id);
+		const old = this.blocks[at];
+		if (!same(old.props, props)) this.splice(at, 1, [{ ...old, props }]);
 	}
 
 	insert({ after, blocks, markdown }: Of<"insert">) {
@@ -540,7 +569,7 @@ class Editing {
 	/** All of it anew. Blocks that say the same are the same. */
 	write({ markdown }: Of<"write">) {
 		let old = new Map<Block, Block>();
-		const next = forgiving(this.blocks.map(asPicture), (pictures) => {
+		const next = forgiving(this.blocks.map(asRead), (pictures) => {
 			old = new Map(pictures.map((block, i) => [block, this.blocks[i]]));
 			const store = new EditorStore(pictures);
 			store.setFromSource(markdown.replace(/\r\n?/g, "\n"));

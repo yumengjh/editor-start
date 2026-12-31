@@ -666,6 +666,8 @@ export const listKind = (type: string) =>
 export interface AsView {
 	/** Default "en". */
 	locale?: string;
+	/** A comment with its id where each block begins: for `layout/measure.ts`. */
+	marked?: boolean;
 }
 
 /** One block. On a page, one that is damaged leaves only its place empty. */
@@ -701,6 +703,8 @@ export function serializeHtml(blocks: Block[], view?: AsView): string {
 		}
 	};
 	const ordinals = listOrdinals(blocks, true);
+	const mark = (block: Block) =>
+		view?.marked ? `<!--${encodeURIComponent(block.id)}-->` : "";
 	blocks.forEach((block, index) => {
 		const schema = getSchema(block.type);
 		if (schema?.list) {
@@ -722,13 +726,14 @@ export function serializeHtml(blocks: Block[], view?: AsView): string {
 			}
 			const css = blockStyleCss(block);
 			out.push(
-				`<li${css ? ` style="${css}"` : ""}>${htmlOf(schema, block, view)}`,
+				`<li${css ? ` style="${css}"` : ""}>${mark(block)}${htmlOf(schema, block, view)}`,
 			);
 			return;
 		}
 		closeLists(0);
 		if (!schema) return;
 		const html = htmlOf(schema, block, view);
+		if (view?.marked) out.push(mark(block));
 		const css = blockStyleCss(block);
 		// After the type's own: what was set on this one block counts.
 		out.push(

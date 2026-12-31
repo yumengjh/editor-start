@@ -27,6 +27,7 @@ import {
 	type Server,
 	type Settings,
 } from "./settings";
+import { skillsWith, type ToolSkill } from "./offered";
 import type { Connection } from "./types";
 import { isKnown, readPage, search, WebError } from "./web";
 
@@ -59,6 +60,8 @@ const word = (value: unknown) =>
 /** What the tools below need of the conversation. */
 export interface Around {
 	settings: Settings;
+	/** Skills that came with the tools it has. */
+	brought?: readonly ToolSkill[];
 	connection: Connection;
 	/** The document it is at. */
 	doc: string;
@@ -87,7 +90,7 @@ export interface Around {
 	): Promise<boolean>;
 }
 
-function skillTools({ settings, agrees }: Around): Tool[] {
+function skillTools({ settings, agrees, brought = [] }: Around): Tool[] {
 	const save: Tool = {
 		...shared("save_skill"),
 		begins: () => ({ key: "asking" }),
@@ -118,14 +121,16 @@ function skillTools({ settings, agrees }: Around): Tool[] {
 				: wrong(NO_ROOM);
 		},
 	};
-	const skills = settings.skills();
+	const all = () => skillsWith(settings, brought);
+	const skills = all();
 	if (!skills.length) return [save];
 	const named = (name: unknown) =>
-		settings.skills().find((skill) => skill.name === word(name));
+		all()
+			.find((skill) => skill.name === word(name))
+			?.load();
 	const missing = () =>
 		wrong(
-			`There is no such skill. There are: ${settings
-				.skills()
+			`There is no such skill. There are: ${all()
 				.map(({ name }) => name)
 				.join(", ")}.`,
 		);
@@ -134,7 +139,7 @@ function skillTools({ settings, agrees }: Around): Tool[] {
 			...shared("use_skill"),
 			begins: ({ name }) => ({ key: "skilling", vars: { name: word(name) } }),
 			async run({ name }) {
-				const skill = named(name);
+				const skill = await named(name);
 				if (!skill) return missing();
 				const { body, files } = skill;
 				const more = files.length
@@ -149,12 +154,12 @@ function skillTools({ settings, agrees }: Around): Tool[] {
 			},
 		},
 	];
-	if (skills.some(({ files }) => files.length))
+	if (skills.some(({ hasFiles }) => hasFiles))
 		tools.push({
 			...shared("read_skill_file"),
 			begins: () => ({ key: "reading" }),
 			async run({ skill: name, path, offset }) {
-				const skill = named(name);
+				const skill = await named(name);
 				if (!skill) return missing();
 				const wanted = word(path).replace(/^\.\//, "");
 				const file = skill.files.find((each) => each.path === wanted);

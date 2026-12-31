@@ -479,13 +479,13 @@
 								"line",
 								"free"
 							],
-							"description": "Of a sticker: on a line of its own, or freely over the text."
+							"description": "Of a sticker: on a line of its own, left, center or right by `align`; or freely over the text, by `x` and `y`. From free to a line without `align` it stays about where it was. Moving its block changes only between which lines it is."
 						},
 						"x": {
 							"type": "number",
 							"minimum": 0,
 							"maximum": 100,
-							"description": "Of a free sticker: its middle, from the left, in percent of the text."
+							"description": "Of a free sticker: its middle, from the left, in percent of the text. For a little further that way; to put it somewhere say `side` or `near`, if this tool has them: `x` and `y` would be a guess."
 						},
 						"y": {
 							"type": "number",
@@ -841,13 +841,13 @@
 					"line",
 					"free"
 				],
-				"description": "Of a sticker: on a line of its own, or freely over the text."
+				"description": "Of a sticker: on a line of its own, left, center or right by `align`; or freely over the text, by `x` and `y`. From free to a line without `align` it stays about where it was. Moving its block changes only between which lines it is."
 			},
 			"x": {
 				"type": "number",
 				"minimum": 0,
 				"maximum": 100,
-				"description": "Of a free sticker: its middle, from the left, in percent of the text."
+				"description": "Of a free sticker: its middle, from the left, in percent of the text. For a little further that way; to put it somewhere say `side` or `near`, if this tool has them: `x` and `y` would be a guess."
 			},
 			"y": {
 				"type": "number",

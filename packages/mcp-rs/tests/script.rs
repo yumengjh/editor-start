@@ -242,6 +242,48 @@ fn a_timetable() {
     assert_eq!(changed["props"]["courses"][0]["times"][0]["place"], "B305");
 }
 
+/// The boards of `@yumg/yueboard`, and notes over the text: said in words, and
+/// kept as they are.
+#[test]
+fn boards_and_drawings() {
+    let script = Script::new(Some(script::BOARD)).unwrap();
+    let note = json!({ "type": "sticky", "id": "n1", "x": 10, "y": 4, "w": 120, "h": 120, "text": "买牛奶", "fontSize": 18, "fill": "#ffe27a" });
+    let document = [
+        paragraph("a", "课"),
+        json!({ "id": "i", "type": "ink", "props": { "width": 736, "elements": [note.clone()] } }),
+        json!({ "id": "b", "type": "board", "props": { "data": { "version": 1, "elements": [note] } } }),
+    ];
+    let read: Vec<_> = script.markdown(&document).unwrap().into_iter().map(|it| it.markdown).collect();
+    assert!(read[1].contains("- [n1] note (yellow): 买牛奶"), "{}", read[1]);
+    assert!(read[2].contains("- note (yellow): 买牛奶"), "{}", read[2]);
+    assert!(!read.concat().contains("fontSize"));
+    let whole: String = script.whole_markdown(&document).unwrap().into_iter().map(|it| it.markdown).collect();
+    assert_eq!(whole.matches("fontSize").count(), 2);
+    assert!(script.html(&document).unwrap().contains("data-block=\"ink\""));
+    // Written back with another first line, the drawings are the blocks they were.
+    let markdown = read.concat().replacen("课", "新课", 1);
+    let made = script.edit(&document, blocks(&json!([{ "do": "write", "markdown": markdown }]))).unwrap().unwrap();
+    assert!(matches!(made.blocks[..], [Made::New(_), Made::Same(1), Made::Same(2)]), "{:?}", made.blocks);
+}
+
+/// What a plugin draws on words is one more argument of `format_blocks`.
+#[test]
+fn drawn_on_words() {
+    assert_eq!(Script::new(None).unwrap().style_fields().unwrap(), json!({}));
+    let script = Script::new(Some(script::BOARD)).unwrap();
+    assert_eq!(script.style_fields().unwrap()["by_hand"]["type"], "string");
+    let document = [paragraph("a", "周五之前交")];
+    let look = |how: &str| {
+        let edits = json!([{ "do": "look", "look": ["a"], "as": { "text": "周五", "by_hand": how } }]);
+        script.edit(&document, blocks(&edits)).unwrap()
+    };
+    let [Made::New(changed)] = &look("circle").unwrap().blocks[..] else { panic!("nothing new") };
+    let changed = std::slice::from_ref(changed);
+    assert!(script.markdown(changed).unwrap()[0].markdown.starts_with("<span style=\"--hand: circle red\">周五</span>"));
+    assert!(script.html(changed).unwrap().contains("background-image: url(data:image/svg+xml,"));
+    assert!(look("box").unwrap_err().contains("`circle`"));
+}
+
 /// Tools that a block of the application brings along: nothing here knows it.
 #[test]
 fn tools_of_blocks() {

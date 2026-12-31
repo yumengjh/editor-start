@@ -1,7 +1,8 @@
-import { newId, plainTextOf } from "@yumg/yueditor/core";
+import { floats, newId, plainTextOf } from "@yumg/yueditor/core";
 import {
 	amountOf,
 	askBlocks,
+	type Box,
 	blockTools,
 	type Cut,
 	DOCUMENT_TOOLS,
@@ -10,14 +11,17 @@ import {
 	type Edited,
 	edit,
 	FILE,
+	isCorner,
 	isLimit,
 	isNameless,
 	type Look,
 	type OfferedTool,
 	outlined,
+	pageTools,
 	partsOf,
 	passagesOf,
 	stickerProps,
+	styleFields,
 	type TaskRules,
 	type ToolSchema,
 	taskRules,
@@ -47,6 +51,16 @@ import type {
 	Tool,
 	Versions,
 } from "./host";
+import {
+	beside,
+	drawOn,
+	type Fitted,
+	type NearArgs,
+	nearFields,
+	pageMap,
+	whatBecame,
+	withMarks,
+} from "./page";
 import { SHAPES, type Shape } from "./pictures";
 import { allowed, check, type Scope } from "./scope";
 import { findStickers, lookAt, type Sticker, type Stickers } from "./stickers";
@@ -260,9 +274,26 @@ function common(
 	name: DocumentToolName,
 	begin: string,
 	run: Parameters<typeof tool>[4],
-	{ and, more }: { and?: string; more?: Record<string, Schema> } = {},
+	{
+		and,
+		more,
+		each = {},
+	}: {
+		and?: string;
+		more?: Record<string, Schema>;
+		/** More of the items of an argument that is a list. */
+		each?: Record<string, Record<string, Schema>>;
+	} = {},
 ): Tool {
-	const { about, fields, required } = DOCUMENT_TOOLS[name];
+	const { about, required, ...said } = DOCUMENT_TOOLS[name];
+	const fields: Record<string, Schema> = { ...said.fields };
+	for (const [list, added] of Object.entries(each)) {
+		const { items } = fields[list];
+		fields[list] = {
+			...fields[list],
+			items: { ...items, properties: { ...items?.properties, ...added } },
+		};
+	}
 	return tool(
 		name.replace("{document}", "note"),
 		[inHere(about), and].filter(Boolean).join(" "),
@@ -480,7 +511,7 @@ interface WriteArgs {
 	mark?: number | number[];
 }
 type Replacement = Info & { old: string; new: string; all?: boolean };
-type Formatting = Info & Look & { blocks: string[] };
+type Formatting = Info & Look & NearArgs & { blocks: string[] };
 type Update = Info &
 	(
 		| { do: "set"; block: string; markdown: string }
@@ -909,8 +940,11 @@ export function makeTools(desk: Desk): Tool[] {
 			const before = change.before as DocBlock | undefined;
 			const after = change.after as DocBlock | undefined;
 			const reason =
-				check({ before, after, beside: beside?.get(id) }, scope, held) ??
-				(change.moved ? check({ before }, scope, held) : null);
+				check(
+					{ before, after, beside: beside?.get(id), floats: floats(after) },
+					scope,
+					held,
+				) ?? (change.moved ? check({ before }, scope, held) : null);
 			if (reason) return outside(reason, places, id);
 			// Shortening a sentence must not give the next edit access to its neighbor.
 			const guard = guards.get(id);
@@ -1129,20 +1163,77 @@ export function makeTools(desk: Desk): Tool[] {
 		common(
 			"format_blocks",
 			"trying",
-			(args, signal) => {
+			async (args, signal) => {
 				const input = args as unknown as WriteArgs & { edits: Formatting[] };
-				return propose(
-					input,
-					input.edits.map(({ blocks, why, together, ...as }) => ({
-						do: "look",
-						look: [...new Set(blocks)],
-						as,
-					})),
-					input.edits,
-					signal,
-				);
+				const edits: Edit[] = [];
+				const info: Info[] = [];
+				/** Stickers, of which is told how they stand now. */
+				const placed: string[] = [];
+				const also: Box[] = [];
+				const fits: Fitted[] = [];
+				for (const each of input.edits) {
+					const { blocks, why, together, near, side, ...as } = each;
+					const ids = [...new Set(blocks)];
+					const add = (...more: Edit[]) => {
+						edits.push(...more);
+						for (const _ of more) info.push({ why, together });
+					};
+					const stickers = desk
+						.blocks()
+						.filter(({ id, type }) => type === "sticker" && ids.includes(id));
+					if (desk.measure && !near && (as.x ?? as.y) !== undefined)
+						placed.push(...stickers.map(({ id }) => id));
+					if (!near && !side) {
+						add({ do: "look", look: ids, as });
+						continue;
+					}
+					if (stickers.length < ids.length)
+						return wrong(
+							near
+								? "Only stickers can be put `near` something: the rest of the note has its order."
+								: "`side` is for stickers. Text, a picture or a table has `align`.",
+						);
+					for (const { id, props } of stickers) {
+						const { width, ratio, place } = stickerProps(props);
+						if (!near && !isCorner(side) && (as.place ?? place) !== "free") {
+							// On a line of its own there are only these three.
+							if (side !== "left" && side !== "right" && side !== "center")
+								return wrong(
+									"This sticker is on a line of its own: its `side` is `left`, `center` or `right`. Anywhere else say what it is `near`.",
+								);
+							add({ do: "look", look: [id], as: { ...as, align: side } });
+							continue;
+						}
+						const now = width * 100;
+						const at = await beside(desk, near, {
+							size: { w: as.width ?? now, ratio },
+							// As for a new one: beside the words counts for more than the size.
+							...(near &&
+								as.width === undefined && {
+									smaller: [0.75, 0.55, 0.4].map((by) => Math.max(8, now * by)),
+								}),
+							side,
+							self: id,
+							also,
+							given: as,
+						});
+						goOn(signal);
+						if (typeof at === "string") return wrong(at);
+						also.push(at.box);
+						fits.push(at.fitted);
+						placed.push(id);
+						add({ do: "look", look: [id], as: { ...as, ...at.look } });
+						if (at.after !== undefined)
+							add({ do: "move", move: [id], after: at.after });
+					}
+				}
+				const put = propose(input, edits, info, signal);
+				return whatBecame(desk, put, placed, signal, { fits });
 			},
-			{ more: { mark } },
+			{
+				more: { mark },
+				each: { edits: { ...styleFields(), ...(desk.measure && nearFields) } },
+			},
 		),
 		common(
 			"offer_versions",
@@ -1487,6 +1578,7 @@ export function makeTools(desk: Desk): Tool[] {
 		),
 	];
 	all.push(...fileTools(), ...restTools());
+	if (desk.measure) all.push(pageTool());
 	if (desk.crop) all.push(cropTool(desk.crop));
 	if (desk.stickers) all.push(...stickerTools(desk.stickers));
 	if (desk.paint) all.push(pictureTool(desk.paint));
@@ -1496,6 +1588,12 @@ export function makeTools(desk: Desk): Tool[] {
 	all.push(
 		...blockTools().flatMap((it) => (taken.has(it.name) ? [] : [ofBlocks(it)])),
 	);
+	if (desk.measure)
+		all.push(
+			...pageTools().flatMap((it) =>
+				taken.has(it.tool.name) ? [] : [ofPage(it)],
+			),
+		);
 	if (versions) all.push(...versionTools(versions));
 	// Where there are no versions nothing takes one.
 	else for (const { parameters } of all) forget(parameters, "version");
@@ -1613,6 +1711,37 @@ export function makeTools(desk: Desk): Tool[] {
 				{ more: { mark } },
 			),
 		];
+	}
+
+	/** Only here: a server does not know how wide anybody's page is. */
+	function pageTool(): Tool {
+		return tool(
+			"look_at_page",
+			"How these blocks and those around them stand on the page, in words: where each is, in percent of the width of the text, also downwards; where there is room beside them; and what lies over the text. Only for when you have to arrange something yourself: to put something beside words, `near` finds the room.",
+			object(
+				{
+					blocks: {
+						...array(id, 1, 20),
+						description: "The ids of the blocks.",
+					},
+					phone: {
+						type: "boolean",
+						default: false,
+						description: "As a phone shows it.",
+					},
+				},
+				"blocks",
+			),
+			"looking",
+			async (args, signal) => {
+				const { blocks, phone } = args as { blocks: string[]; phone?: boolean };
+				const page = await pageMap(desk, blocks, phone);
+				goOn(signal);
+				return page === null
+					? notFound("There is no block with one of these ids.")
+					: done(page, "looked");
+			},
+		);
 	}
 
 	function cropTool(crop: NonNullable<Desk["crop"]>): Tool {
@@ -1739,8 +1868,11 @@ export function makeTools(desk: Desk): Tool[] {
 						after,
 						why,
 						mark: _,
-						...look
+						near,
+						side,
+						...given
 					} = args as unknown as Look &
+						NearArgs &
 						WriteArgs & { sticker: string; after?: string };
 					const found = (await stickers.all()).find((each) => each.id === id);
 					if (!found)
@@ -1751,7 +1883,29 @@ export function makeTools(desk: Desk): Tool[] {
 					goOn(signal);
 					if (!copy) return wrong("This sticker cannot be read from here.");
 					const blocks = desk.blocks();
-					const place = after ?? blocks[blocks.length - 1]?.id ?? "start";
+					let place = after ?? blocks[blocks.length - 1]?.id ?? "start";
+					let look: Look = given;
+					const fits: Fitted[] = [];
+					if (side && !near && !isCorner(side))
+						return wrong(
+							"Say what `side` is of in `near`: words, a cell, or `page`.",
+						);
+					if (near || side) {
+						const at = await beside(desk, near, {
+							// Beside words there is less room than on a line of its own.
+							size: { w: given.width ?? 20, ratio: copy.ratio },
+							...(given.width === undefined && { smaller: [15, 11, 8] }),
+							side,
+							given,
+						});
+						goOn(signal);
+						if (typeof at === "string") return wrong(at);
+						if (after !== undefined)
+							return wrong("`near` says where it is: leave `after` out.");
+						if (at.after !== undefined) place = at.after ?? "start";
+						fits.push(at.fitted);
+						look = { width: 20, ...given, ...at.look };
+					}
 					const made = {
 						id: newId(),
 						type: "sticker",
@@ -1775,8 +1929,11 @@ export function makeTools(desk: Desk): Tool[] {
 						copy.src,
 					);
 					if (put.wrong) return put;
+					const isFree = look.place === "free";
 					return {
-						...put,
+						...(await whatBecame(desk, put, isFree ? [made.id] : [], signal, {
+							fits,
+						})),
 						said: {
 							key: "stickered",
 							vars: { name: nameOf(found) },
@@ -1784,7 +1941,12 @@ export function makeTools(desk: Desk): Tool[] {
 						},
 					};
 				},
-				{ more: { mark } },
+				{
+					more: { mark, ...(desk.measure && nearFields) },
+					...(desk.measure && {
+						and: "To put it beside words, say which ones in `near`: where there is room is found for you. You cannot see the page, so `x` and `y` would be a guess.",
+					}),
+				},
 			),
 		];
 		const { rename } = stickers;
@@ -2071,6 +2233,48 @@ export function makeTools(desk: Desk): Tool[] {
 			return done({ found: found.told, today }, said ?? "read");
 		});
 		return { ...read, does: "reads" };
+	}
+
+	/** A sticker lies over the text as a drawing does, but is moved another way. */
+	function notDrawn(edits: unknown, type: string): string | undefined {
+		if (!Array.isArray(edits)) return;
+		for (const { item } of edits) {
+			const block = desk.blocks().find(({ id }) => id === item);
+			if (!block || block.type === type) continue;
+			return block.type === "sticker"
+				? `[${item}] is a sticker. Move it with \`format_blocks\`: \`side\` alone for that side of the page, \`near\` for beside something, \`width\` for its size.`
+				: `[${item}] is a block of the note, and not drawn over it.`;
+		}
+	}
+
+	/** Brought by a plugin as well: it says what, and where there is room is found here. */
+	function ofPage(offered: ReturnType<typeof pageTools>[number]): Tool {
+		const { name, about, fields, required = [], said } = offered.tool;
+		const { why } = DOCUMENT_TOOLS.update_blocks.fields;
+		const marked = withMarks({ type: "object", properties: fields }).properties;
+		const made = tool(
+			name,
+			inHere(about),
+			object({ ...fieldsHere({ ...marked, why }), mark }, ...required, "why"),
+			"trying",
+			async (args, signal) => {
+				const { why, mark, ...rest } = args;
+				const other = notDrawn(rest.edits, offered.type);
+				if (other) return wrong(other);
+				const drawn = await drawOn(desk, offered, rest, signal);
+				goOn(signal);
+				if (typeof drawn === "string") return wrong(drawn);
+				const given = { why, mark } as unknown as WriteArgs;
+				const put = propose(given, drawn.edits, [], signal);
+				if (put.wrong) return put;
+				const ids = Object.keys(drawn.parts);
+				return {
+					...(await whatBecame(desk, put, ids, signal, drawn)),
+					...(said && { said: { key: said, detail: String(why) } }),
+				};
+			},
+		);
+		return { ...made, does: "writes" };
 	}
 
 	function versionTools(versions: Versions): Tool[] {

@@ -33,13 +33,18 @@ interface Box {
 	h: number;
 	/** Clockwise, in degrees, about the centre. */
 	rotation?: number;
+	/** Those with the same one are a picture: chosen and moved together. */
+	group?: string;
 }
 
 /** A pen stroke. */
 export interface InkElement extends Box {
 	type: "ink";
 	tool: InkTool;
+	/** `"none"`: only what is in it is seen. */
 	color: BoardColor;
+	/** Of what the stroke goes around; left out: nothing. */
+	fill?: BoardColor;
 	/** Width of the stroke, in the units of `points`. */
 	size: number;
 	/** Size of the drawing in the units of `points`; it is scaled to `w` × `h`. */
@@ -93,6 +98,7 @@ export interface LineEnd {
 	y: number;
 	/** Attached to the middle of a side of this element, and follows it. */
 	to?: string;
+	/** Not attached: where a curve comes from, as beside words of the text. */
 	side?: Side;
 }
 
@@ -157,6 +163,10 @@ export function newId(): string {
 		.slice(2, 6)}`;
 }
 
+/** Which picture it is a part of. */
+export const groupOf = (el: BoardElement | undefined): string | undefined =>
+	el && el.type !== "line" ? el.group : undefined;
+
 export const isTextual = (el: BoardElement): el is TextualElement =>
 	el.type === "shape" || el.type === "sticky" || el.type === "text";
 
@@ -216,8 +226,8 @@ function lineEnd(value: unknown): LineEnd | null {
 	if (typeof value !== "object" || value === null) return null;
 	const raw = value as Raw;
 	const end: LineEnd = { x: num(raw.x, 0), y: num(raw.y, 0) };
-	if (typeof raw.to === "string") {
-		end.to = raw.to;
+	if (typeof raw.to === "string") end.to = raw.to;
+	if (end.to !== undefined || typeof raw.side === "number") {
 		end.side = (Math.round(num(raw.side, 0, 0, 3)) % 4) as Side;
 	}
 	return end;
@@ -254,6 +264,7 @@ function readElement(value: unknown): BoardElement | null {
 	};
 	const rotation = num(raw.rotation, 0) % 360;
 	if (rotation) box.rotation = rotation;
+	if (str(raw.group)) box.group = str(raw.group).slice(0, 64);
 	switch (raw.type) {
 		case "ink":
 			if (!str(raw.points)) return null;
@@ -262,6 +273,7 @@ function readElement(value: unknown): BoardElement | null {
 				type: "ink",
 				tool: oneOf(raw.tool, ["pen", "marker", "pencil"], "pen"),
 				color: color(raw.color, "auto"),
+				...(raw.fill !== undefined && { fill: color(raw.fill, "none") }),
 				size: num(raw.size, 32, 0.1),
 				nw: num(raw.nw, box.w, 0.01),
 				nh: num(raw.nh, box.h, 0.01),

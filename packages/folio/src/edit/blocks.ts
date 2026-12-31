@@ -1,5 +1,5 @@
 /** Blocks of any document, however broken, in the shape the core relies on. */
-import type { Block } from "../core";
+import { type Block, getSchema } from "../core";
 import { MarkdownCache } from "../markdown";
 import { imageAlign, imageWidth } from "../model/media";
 import { isLimit, tidied } from "../model/tidy";
@@ -58,6 +58,41 @@ export function asPicture(block: Block): Block {
 	return { ...block, type: "image", props };
 }
 
+/** The language of the piece of code that a described block is to an agent. */
+const SAME = "yueditor:block/";
+
+const saidOf = (block: Block): string | undefined => {
+	const said = getSchema(block.type)?.describe?.(block);
+	return said?.length
+		? said
+				.map(({ id, text }) => {
+					const line = text.replace(/\s+/g, " ").trim();
+					return id ? `- [${id}] ${line}` : `- ${line}`;
+				})
+				.join("\n")
+		: undefined;
+};
+
+/** A block as agents read it: files by their address, data by what it says. */
+export function asRead(block: Block): Block {
+	const said = saidOf(block);
+	if (said === undefined) return asPicture(block);
+	const language = `${SAME}${encodeURIComponent(block.id)}`;
+	return { id: block.id, type: "code", props: { language, code: said } };
+}
+
+/** Which block this piece of code stands for, and whether what it says was changed. */
+export function standsFor(
+	block: Block,
+	find: (id: string) => Block | undefined,
+): { block?: Block; changed?: boolean } | null {
+	const { language, code } = block.props;
+	if (block.type !== "code" || typeof language !== "string") return null;
+	if (!language.startsWith(SAME)) return null;
+	const found = find(decodeURIComponent(language.slice(SAME.length)));
+	return { block: found, changed: found && saidOf(found) !== code };
+}
+
 /**
  * `partsOf` for a document that is changed bit by bit: only blocks that were not
  * there before are written, which matters where there are a hundred thousand.
@@ -66,6 +101,9 @@ export class Parts {
 	private readonly ready = new WeakMap<Block, Block>();
 	private readonly markdown = new MarkdownCache();
 	private last?: { blocks: Block[]; parts: string[] };
+
+	/** `whole`: also what nobody can read, for a file that is read in again. */
+	constructor(private readonly whole = false) {}
 
 	of(blocks: Block[]): string[] {
 		if (this.last?.blocks === blocks) return this.last.parts;
@@ -83,7 +121,7 @@ export class Parts {
 		const ready = blocks.map((block) => {
 			let made = this.ready.get(block);
 			if (!made) {
-				made = tidied(asPicture(block));
+				made = tidied(this.whole ? asPicture(block) : asRead(block));
 				this.ready.set(block, made);
 			}
 			return made;
@@ -114,4 +152,5 @@ export class Parts {
  * The document in Markdown, cut before each block: lists are numbered and
  * nested as a whole. Joined, the parts are the document.
  */
-export const partsOf = (blocks: Block[]): string[] => new Parts().of(blocks);
+export const partsOf = (blocks: Block[], whole = false): string[] =>
+	new Parts(whole).of(blocks);

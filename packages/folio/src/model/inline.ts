@@ -1,4 +1,4 @@
-import { markOf, textStyle, textStyles } from "./textStyles";
+import { drawnStyle, markOf, textStyle, textStyles } from "./textStyles";
 import type { MarkKey, Marks, Run, StyleMark, ToggleMark } from "./types";
 
 /** Canonical render/serialize order of marks, outermost first. */
@@ -265,22 +265,33 @@ export function safeHref(href: string): string {
 const SAFE_CSS_VALUE = /^[#\w\s.,%()-]{1,40}$/;
 /** For what plugins add: nothing that ends the value or fetches something. */
 const UNSAFE_CSS = /[;:"'<>{}\\@]|url\(|\/\*/i;
+/** A picture that is all there: one that is drawn as a background runs nothing. */
+const PICTURE = /url\(data:image\/svg\+xml,[\w%.~*!-]*\)/g;
 
 /**
  * `color: …; background-color: …; font-size: …` for the style marks, or "".
  * `kept`: to be stored, not drawn; for those of plugins that can differ.
  */
-export function styleCss(m?: Marks, kept = false): string {
+export function styleCss(
+	m?: Marks,
+	kept = false,
+	/** Only what goes around the words, or all but that. */
+	joined?: boolean,
+): string {
 	if (!m) return "";
 	const parts: string[] = [];
 	for (const style of textStyles()) {
-		const { css, read, draw } = style;
+		if (joined !== undefined && joined !== Boolean(style.joined)) continue;
 		const chosen = m[markOf(style)];
 		// Read once more: a document from elsewhere may have anything in it.
-		const own = chosen && read(chosen, false);
-		const value = own && (kept ? own : (draw?.(own) ?? own));
-		if (value && !UNSAFE_CSS.test(value)) parts.push(`${css}: ${value}`);
+		const own = chosen && style.read(chosen, false);
+		if (!own) continue;
+		const drawn = kept ? { [style.css]: own } : drawnStyle(style, own);
+		for (const [css, value] of Object.entries(drawn))
+			if (!UNSAFE_CSS.test(value.replace(PICTURE, "")))
+				parts.push(`${css}: ${value}`);
 	}
+	if (joined) return parts.join("; ");
 	if (m.color && SAFE_CSS_VALUE.test(m.color)) parts.push(`color: ${m.color}`);
 	if (m.bg && SAFE_CSS_VALUE.test(m.bg))
 		parts.push(`background-color: ${m.bg}`);
@@ -332,7 +343,16 @@ export const editableHtml = (runs: Run[]) => runsToHtml(runs, hasSizes(runs));
 /** Render runs to canonical inline HTML; `apart`: an element for each of them. */
 export function runsToHtml(runs: Run[] = [], apart = false): string {
 	let html = "";
+	/** What goes around the words here, over all of the runs that have it. */
+	let around = "";
+	const begin = (css: string) => {
+		if (css === around) return;
+		if (around) html += "</span>";
+		if (css) html += `<span data-fo-joined="" style="${escapeHtml(css)}">`;
+		around = css;
+	};
 	for (const run of runs) {
+		begin(styleCss(run.marks, false, true));
 		let inner = escapeTextHtml(run.text);
 		const m = run.marks;
 		if (m?.code) inner = `<code>${inner}</code>`;
@@ -340,7 +360,7 @@ export function runsToHtml(runs: Run[] = [], apart = false): string {
 		if (m?.underline) inner = `<u>${inner}</u>`;
 		if (m?.italic) inner = `<em>${inner}</em>`;
 		if (m?.bold) inner = `<strong>${inner}</strong>`;
-		const css = styleCss(m);
+		const css = styleCss(m, false, false);
 		if (css)
 			inner = `<span data-fo="" style="${escapeHtml(css)}">${inner}</span>`;
 		else if (apart) inner = `<span data-fo="">${inner}</span>`;
@@ -350,6 +370,7 @@ export function runsToHtml(runs: Run[] = [], apart = false): string {
 		}
 		html += inner;
 	}
+	begin("");
 	// A trailing newline needs a sentinel <br> to be visible.
 	if (html.endsWith("\n")) html += '<br data-trailing="">';
 	return html;
@@ -420,6 +441,12 @@ export function domToRuns(root: Node): Run[] {
 			delete next.bg;
 			delete next.size;
 			Object.assign(next, parseStyleCss(el.getAttribute("style") ?? ""));
+		}
+		if (tag === "SPAN" && el.hasAttribute("data-fo-joined")) {
+			const own = parseStyleCss(el.getAttribute("style") ?? "");
+			for (const style of textStyles())
+				if (style.joined && own[markOf(style)])
+					next[markOf(style)] = own[markOf(style)];
 		}
 		const style = el.style;
 		if (style) {

@@ -14,6 +14,7 @@ import {
 	useKeptPlace,
 } from "./place";
 import {
+	useFollower,
 	usePreviewEnhancer,
 	usePreviewImages,
 } from "./preview/usePreviewEnhancer";
@@ -102,6 +103,9 @@ function FullPreview() {
 	useLayoutEffect(() => {
 		if (ref.current) enhance(ref.current);
 	}, [html]);
+	const shown = useRef(blocks);
+	shown.current = blocks;
+	useFollower(ref, shown, html);
 	const scroller = useRef<HTMLDivElement>(null);
 	useKeptPlace(
 		() => readPreview(store, scroller.current, ref.current),

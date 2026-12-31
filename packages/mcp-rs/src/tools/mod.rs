@@ -103,6 +103,14 @@ pub fn endpoint(
     endpoint = endpoint.begins(Arc::new(|context| View::of(context, |view| view.begins())));
     let writes = source.keep.is_some();
     let mut tools = all(names, writes);
+    let styles = source.script.style_fields()?;
+    let looks = names.said("format_blocks");
+    for (_, tool) in &mut tools {
+        let fields = tool.input_schema.pointer_mut("/properties/edits/items/properties").and_then(Json::as_object_mut);
+        if let (true, Some(fields), Some(styles)) = (tool.name == looks, fields, styles.as_object()) {
+            fields.extend(styles.clone());
+        }
+    }
     tools.extend(blocks::tools(names, source.script.block_tools()?, writes));
     for (action, tool) in tools {
         needs.push((tool.name.to_string(), Some(action)));

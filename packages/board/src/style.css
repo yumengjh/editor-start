@@ -1154,16 +1154,24 @@
 	height: 0;
 	pointer-events: none;
 }
-/* Around all that is drawn, for frames of the editor's. A margin and a padding
-   in percent are of the width, also from top to bottom. */
+/* In a comparison: what is gone, and where something was. */
+.yb-page-was {
+	position: absolute;
+	inset: 0;
+	opacity: 0.35;
+}
+/* Around all that is drawn, for frames of the editor's. The row has no height
+   to take a part of: the height is in proportion to the width, and how far down
+   it is, to the height. Not with margin and padding: `* { margin: 0 }` of a page
+   takes them away, and the frame is a line then. */
 .yb-page-box {
 	--of: min(100%, var(--w));
 	position: absolute;
 	top: 0;
 	left: calc(var(--x) * var(--of));
 	width: calc(var(--ww) * var(--of));
-	margin-top: calc(var(--y) * var(--of));
-	padding-bottom: calc(var(--hh) * var(--of));
+	aspect-ratio: var(--ww) / var(--hh);
+	transform: translateY(calc(var(--y) / var(--hh) * 100%));
 }
 
 /* ---------------------------- older browsers --------------------------- */

@@ -24,6 +24,8 @@ export function toLocal(el: BoxElement, p: Point): Point {
 	return { x: at.x - el.x, y: at.y - el.y };
 }
 
+const isFilled = (el: InkElement) => Boolean(el.fill) && el.fill !== "none";
+
 let probe: CanvasRenderingContext2D | null = null;
 
 export function strokeDistance(el: InkElement, p: Point): number {
@@ -53,7 +55,15 @@ export function hits(
 	const local = toLocal(el, p);
 	if (!contains(inflate({ x: 0, y: 0, w: el.w, h: el.h }, tolerance), local))
 		return false;
-	if (el.type === "ink") return strokeDistance(el, p) <= tolerance;
+	if (el.type === "ink")
+		return (
+			strokeDistance(el, p) <= tolerance ||
+			(isFilled(el) &&
+				insidePolygon(
+					{ x: (local.x * el.nw) / el.w, y: (local.y * el.nh) / el.h },
+					pointsOf(el),
+				))
+		);
 	if (el.type !== "shape") return true;
 	probe ??= document.createElement("canvas").getContext("2d");
 	if (!probe) return true;

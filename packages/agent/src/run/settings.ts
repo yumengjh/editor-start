@@ -163,6 +163,8 @@ export interface Options {
 	feedback: boolean;
 	/** The connection that does both. Else: the one for the conversation. */
 	mind?: string;
+	/** Skills that came with a tool, and are used only by their command. */
+	off?: string[];
 }
 export const DEFAULTS: Options = {
 	search: "auto",
