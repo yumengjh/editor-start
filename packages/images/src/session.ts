@@ -1,6 +1,7 @@
 import { isEmbedded, sizeOf, toDataUrl } from "./bytes";
-import { type Hosting, problemOf, type Records } from "./hosting";
+import { type Hosting, problemOf, type Records, type Way } from "./hosting";
 import { HostingError } from "./types";
+import { marksIn } from "./usage";
 
 export interface Block {
 	id: string;
@@ -32,6 +33,10 @@ export interface Change {
 
 const FETCH_MS = 60_000;
 
+const open = new Set<Session>();
+/** What the open editors of this page had, also what was deleted in them. */
+export const seenNow = () => [...open].flatMap(({ seen }) => [...seen]);
+
 /**
  * The pictures of one editor. Each is in the document first, and its address
  * takes its place once it can be seen there: nothing is lost when the page
@@ -41,7 +46,9 @@ export class Session {
 	/** What each block had when it was last looked at: only what is new is sent. */
 	private known = new Map<string, readonly string[]>();
 	private failed = new Map<string, HostingError>();
-	private sending = new Set<string>();
+	private sending = new Map<string, Way>();
+	/** Pictures of the place that were in it since it was opened: undo has them. */
+	readonly seen = new Set<string>();
 	/** Those that are to go when the document is opened the next time. */
 	private waiting: Records<true> | null;
 	private notes: Records<boolean> | null;
@@ -64,6 +71,7 @@ export class Session {
 	}
 
 	begin(): () => void {
+		open.add(this);
 		this.look();
 		const online = () => this.again((it) => it.problem === "network");
 		window.addEventListener("online", online);
@@ -71,6 +79,7 @@ export class Session {
 		void this.goOn();
 		return () => {
 			this.ended = true;
+			open.delete(this);
 			this.stopping.abort();
 			window.removeEventListener("online", online);
 			off();
@@ -115,6 +124,7 @@ export class Session {
 			? ids.flatMap((id) => this.editor.getBlock(id) ?? [])
 			: this.editor.getBlocks();
 		return blocks.flatMap((block) => {
+			for (const src of this.editor.getPictures(block)) marksIn(src, this.seen);
 			const all = this.picturesOf(block);
 			const known = this.known.get(block.id);
 			if (!all.length && !known) return [];
@@ -151,9 +161,22 @@ export class Session {
 		return this.sending.size;
 	}
 
-	stateOf(src: unknown): "sending" | HostingError | null {
-		if (typeof src !== "string") return null;
-		return this.sending.has(src) ? "sending" : (this.failed.get(src) ?? null);
+	errorOf = (src: unknown): HostingError | undefined =>
+		typeof src === "string" ? this.failed.get(src) : undefined;
+	/** Undefined: it is not on its way. */
+	wayOf = (src: unknown): Way | undefined =>
+		typeof src === "string" ? this.sending.get(src) : undefined;
+
+	private onWay(src: string, way: Way) {
+		const before = this.sending.get(src);
+		if (!before) return;
+		this.sending.set(src, way);
+		// It is told of dozens of times a second: a ring has no use for all of them.
+		const step = (it: Way) =>
+			it.at === "sending" && it.done !== undefined
+				? Math.floor(it.done * 40)
+				: it.at;
+		if (step(before) !== step(way) && !this.ended) this.tell();
 	}
 
 	/** All that are in the document, because the user wants it. */
@@ -181,12 +204,14 @@ export class Session {
 
 	private async one(src: string) {
 		if (this.sending.has(src)) return;
-		this.sending.add(src);
+		this.sending.set(src, { at: "waiting" });
 		this.failed.delete(src);
 		this.total++;
 		const { signal } = this.stopping;
 		try {
-			const address = await this.hosting.send(src, signal);
+			const address = await this.hosting.send(src, signal, (way) =>
+				this.onWay(src, way),
+			);
 			if (!this.ended && !signal.aborted) this.swap(src, address);
 		} catch (error) {
 			if (!signal.aborted) this.failed.set(src, problemOf(error));
@@ -197,6 +222,7 @@ export class Session {
 
 	/** Also in the steps of undo, and in every block that has the same one. */
 	private swap(src: string, address: string) {
+		marksIn(address, this.seen);
 		if (this.editor.isReadOnly()) return;
 		const ids = this.embedded().flatMap((it) => (it.src === src ? it.id : []));
 		this.editor.replacePicture(src, address);

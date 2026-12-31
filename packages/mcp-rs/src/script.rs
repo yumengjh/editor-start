@@ -35,6 +35,12 @@ pub const TODOS: &str = include_str!("../js/todos.js");
 /// code to an agent, and one that it changes stays one. Joined with [`TODOS`]
 /// where there are both: `concat` with a line break between them.
 pub const TIMETABLE: &str = include_str!("../js/timetable.js");
+/// The same for `@yumg/yuemath`: `$x$` and `$$`, the tool for formulas, and what
+/// is wrong with one that an agent wrote.
+pub const MATH: &str = include_str!("../js/math.js");
+/// The same for `@yumg/yuemermaid`. To check a diagram that an agent wrote,
+/// Mermaid is loaded, and kept for a minute.
+pub const MERMAID: &str = include_str!("../js/mermaid.js");
 
 /// The same for `@yumg/yueboard`: boards, and what is drawn over the text. With
 /// it an agent reads what is on them in words, such as what a note says, and
@@ -185,6 +191,7 @@ impl Script {
             memory: MAX_MEMORY,
             time: MAX_TIME,
             rest: None,
+            libraries: vec![yueditor_script::mermaid()],
         });
         let script = Self { scripts: scripts.map_err(failed)? };
         // Plugins that do not load are found out now, not by the first agent.

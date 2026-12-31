@@ -274,7 +274,7 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 			store.updateProps(
 				id,
 				{ rows: next },
-				{ coalesce: `cell:${id}:${r}:${c}` },
+				{ coalesce: info.step ? undefined : `cell:${id}:${r}:${c}` },
 			);
 			store.caret = {
 				blockId: id,

@@ -35,7 +35,7 @@ export {
 	type MemoryKind,
 } from "./edit/context-tools";
 export { type Cut, type CutArea, cutOf } from "./edit/cut";
-export { type Edit, type Edited, edit } from "./edit/edit";
+export { type Edit, type Edited, type EditOptions, edit } from "./edit/edit";
 export { type Look, Wrong } from "./edit/look";
 export { isNameless } from "./edit/names";
 export {

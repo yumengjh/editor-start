@@ -70,7 +70,9 @@ createEditor("#editor", { plugins: [todo, agent], skin: floatGlass });
 | [`document`](packages/document/README.md) | **长文档**：标题自动编号、题注、跟着编号变的引用、目录、改一处全文都变的样式、分页预览和 PDF、打开和存成 Word。演示站还没有装，当前情况见[设计](docs/design/2026-12-26-document.md) |
 | [`todo`](packages/todo/README.md) | **待办**：日期、重要、步骤进度、收起已完成，还能取出文档里的所有待办；Markdown 用 Obsidian Tasks 的写法 |
 | [`timetable`](packages/timetable/README.md) | **课程表**：周表和一天的课，单双周、大节、撞课提醒；自己填，把教务系统的课表贴进来，或者交给 AI 整理；还能取出“下一节在哪” |
-| [`images`](packages/images/README.md) | **图床**：图片传到自己的 GitHub 仓库或 S3，文档里只留地址；先存在文档里，传好再换，不会丢图 |
+| [`math`](packages/math/README.md) | **数学公式**：打 `$x^2$` 就是行内公式，`$$` 是单独一行；边写边看，写错说在哪里；手机上有一排常用符号。编辑器、预览和公开网页画出来一样 |
+| [`mermaid`](packages/mermaid/README.md) | **图表**：用 Mermaid 写流程图、时序图、思维导图、甘特图等，从现成的小图开始改，边写边画；没有图的文档不下载引擎 |
+| [`images`](packages/images/README.md) | **图床**：图片传到自己的 GitHub 仓库或 S3，文档里只留地址；先存在文档里，传好再换，不会丢图；能看有哪些图、清理没人用的 |
 | [`clipboard`](packages/clipboard/README.md) | **粘贴和复制**：认得网页、AI 对话、Word、Excel、VS Code 和手机 app 各自的写法，写成文字的 HTML 也变成内容；复制出去的表格、代码带样式 |
 | [`board`](packages/board/README.md) | **无限画布**：手写、便笺、形状、连线、文本和图片，风格类似 iOS 的无边记。作为一个块放进文档，也能单独使用（原生、React、Vue、CDN）。同一个包里还有插件 `pageInk()`：像 Apple 备忘录那样直接在文字上画，也能贴便笺、形状、文字和图片，见[直接在文字上画](packages/board/README.md#直接在文字上画) |
 | [`loading`](packages/loading/README.md) | **加载动画**：等编辑器时光标写出两行，来了以后停到标题后面；0.3 秒内加载完就不出现。约 4 KB |
@@ -296,6 +298,20 @@ packages/timetable/src/
 ├── card.ts settings.ts layer.ts  加课、设置和导入的卡片
 └── style.css       全部样式（`tt-` 前缀）
 
+packages/math/src/
+├── plugin.ts panel.ts signs.ts  mathPlugin()：插件对象、写公式的面板、常用符号
+├── engine.ts       唯一画公式的地方，入口 /reader 也用；不碰 DOM
+├── format.ts schema.ts tools.ts  Markdown 读写、块和行内的定义、给 AI 的工具
+├── paste.ts        从网页的公式里取回源码
+└── math.css editor.css  公式的样子 / 编辑时才要的
+
+packages/mermaid/src/
+├── plugin.ts panel.ts view.ts samples.ts  mermaidPlugin()：插件对象、源码面板、块、九种现成的图
+├── engine.ts       唯一画图的地方，也管颜色和安全设置；不碰 DOM
+├── load.ts all.ts  用到时才下载 / 一次全装上（服务端）
+├── format.ts schema.ts tools.ts  Markdown 读写、块的定义、给 AI 的工具
+└── mermaid.css editor.css  图的颜色 / 编辑时才要的
+
 packages/clipboard/src/
 ├── plugin.ts       clipboardPlugin()：插件对象
 ├── read.ts         剪贴板里用哪一种格式；代码编辑器
@@ -421,6 +437,8 @@ pnpm dev                 # http://localhost:3000
 | `cd packages/board && pnpm build` | 构建画板包（ESM、CDN IIFE、样式和类型声明） |
 | `cd packages/todo && pnpm build` | 构建待办插件（ESM、样式和类型声明） |
 | `cd packages/timetable && pnpm build` | 构建课程表插件（ESM、样式和类型声明） |
+| `cd packages/math && pnpm build` | 构建公式插件（ESM、样式、字体和类型声明） |
+| `cd packages/mermaid && pnpm build` | 构建图表插件（按种类分开的 ESM、样式和类型声明） |
 | `cd packages/images && pnpm build` | 构建图床插件（ESM、样式和类型声明） |
 | `cd packages/clipboard && pnpm build` | 构建剪贴板插件（ESM 和类型声明） |
 | `cd packages/loading && pnpm build` | 构建加载动画插件（ESM 和类型声明） |
@@ -428,7 +446,8 @@ pnpm dev                 # http://localhost:3000
 | `cd packages/agent && pnpm build` | 构建标记和对话的插件（ESM、样式和类型声明） |
 | `cd packages/float-glass && pnpm build` | 构建主题包（ESM、样式和类型声明） |
 | `cd packages/server-rs && cargo test` | Rust 服务核心的单元测试；先 `cargo build --release --example serve`，`pnpm test` 就会连同与 TypeScript 核心的对照测试一起跑，否则跳过 |
-| `cd packages/render-rs && node js/build.mjs && cargo test` | 重新打包 Rust 渲染用的脚本和样式，再测。改了渲染、浮岛的只读样式，或者课程表、待办、画板、文字上的笔迹的样子以后都要做，先构建编辑器；结果一起提交 |
+| `cd packages/render-rs && node js/build.mjs && cargo test` | 重新打包 Rust 渲染用的脚本和样式，再测。改了渲染、浮岛的只读样式，或者课程表、待办、画板、文字上的笔迹、公式、图表的样子以后都要做，先构建编辑器；结果一起提交。公式和图表还要先 `node js/fixture.mjs`，它用 Node 画出对照的样本 |
+| `cd packages/script-rs && node js/build.mjs` | 重新打包 Mermaid，升级它或改了图表的 `engine.ts` 以后做；`mcp-rs` 的脚本用它自己的 `js/build.mjs` |
 | `pnpm typecheck` | TypeScript 检查 |
 | `pnpm check` | Biome 检查（格式化可用 `pnpm biome check --write`） |
 | `pnpm test:e2e` | Playwright（需先 `pnpm exec playwright install chromium`），含 ESM 分包、CDN 单文件和慢网下载失败检查。默认测编辑器自带的外观，`E2E_SKIN=float-glass` 用浮岛再测一遍，`E2E_BROWSER=webkit` 用 Safari 的内核测（先 `pnpm exec playwright install webkit`） |

@@ -48,7 +48,7 @@ function escapeHtml(text: string): string {
 }
 
 function runHtml(run: Run): string {
-	return runsToHtml([run]).replace(TRAILING_BREAK, "");
+	return runsToHtml([run], false, "view").replace(TRAILING_BREAK, "");
 }
 
 /**
@@ -471,11 +471,12 @@ function TableDiffView({
 			if (cell.kind === "modified") {
 				html = inlineDiffHtml(cell.edits, side);
 				className = "is-modified";
-			} else if (cell.kind === "equal") html = runsToHtml(cell.runs);
+			} else if (cell.kind === "equal")
+				html = runsToHtml(cell.runs, false, "view");
 			else if (cell.kind === "none") className = "is-empty";
 			else {
 				const hidden = cell.kind === "added" ? base : side === "target";
-				if (!hidden) html = runsToHtml(cell.runs);
+				if (!hidden) html = runsToHtml(cell.runs, false, "view");
 				className = hidden ? "is-empty" : `is-${cell.kind}`;
 			}
 			const { rows, cols } = placed ? layout.span(y, x) : { rows: 1, cols: 1 };

@@ -1455,6 +1455,8 @@ test.describe("what changed in a drawing", () => {
 	});
 });
 
+const tools = (page: Page) => page.locator(".fo-format-toolbar");
+
 test.describe("what is drawn around words", () => {
 	const OPTIONS = "{ plugins: [pageInk()] }";
 	const select = (page: Page, words: string) =>
@@ -1482,8 +1484,8 @@ test.describe("what is drawn around words", () => {
 		const second = page.locator(".fo-blk", { hasText: "第二段" });
 		const before = await second.boundingBox();
 		await select(page, "周五之前");
-		await page.getByRole("button", { name: "手绘" }).click();
-		await page.getByRole("menuitem", { name: "红圈" }).click();
+		await tools(page).getByRole("button", { name: "手绘 ▾" }).click();
+		await page.getByRole("button", { name: "红圈", exact: true }).click();
 		const ring = page.locator(".fo-blocks [data-fo-joined]");
 		await expect(ring).toHaveCSS("background-image", /^url\("data:image\/svg/);
 		expect((await second.boundingBox())?.y).toBe(before?.y);
@@ -1509,9 +1511,73 @@ test.describe("what is drawn around words", () => {
 		await run(page, (w) => w.a.setMode("wysiwyg"));
 		await select(page, "周");
 		await page.keyboard.press("ControlOrMeta+a");
-		await page.getByRole("button", { name: "红圈" }).click();
-		await page.getByRole("menuitem", { name: "去掉手绘" }).click();
+		await tools(page).getByRole("button", { name: "手绘 ▾" }).click();
+		await page.getByRole("button", { name: "去掉手绘" }).click();
 		await expect(ring).toHaveCount(0);
+	});
+
+	test("one press gives them what was chosen last, a blue wavy line at first", async ({
+		page,
+	}) => {
+		await open(page, { value: "周五之前要交，带上合同。", options: OPTIONS });
+		const give = tools(page).getByRole("button", { name: /^手绘 (?!▾)/ });
+		const arrow = tools(page).getByRole("button", { name: "手绘 ▾" });
+		const field = (name: string) =>
+			page.locator(".fo-palette-menu").getByRole("button", { name, exact: true });
+		await expect(give).toHaveAccessibleName(/蓝波浪线/);
+		await select(page, "周五");
+		await give.click();
+		expect(await written(page)).toBe(
+			'<span style="--hand: wavy blue">周五</span>之前要交，带上合同。',
+		);
+		// The menu says what the words have, and each field looks like it.
+		await arrow.click();
+		await expect(page.locator(".fo-palette-row")).toHaveCount(4);
+		await expect(page.locator(".fo-palette-row button")).toHaveCount(24);
+		await expect(field("蓝波浪线")).toHaveClass("on");
+		await expect(field("紫荧光").locator("span")).toHaveCSS(
+			"background-image",
+			/^url\("data:image\/svg/,
+		);
+		await field("紫荧光").click();
+		await expect(give).toHaveAccessibleName(/紫荧光/);
+		await select(page, "合同");
+		await give.click();
+		expect(await written(page)).toBe(
+			'<span style="--hand: highlight purple">周五</span>之前要交，带上<span style="--hand: highlight purple">合同</span>。',
+		);
+		await arrow.click();
+		await field("去掉手绘").click();
+		expect(await written(page)).not.toContain("合同</span>");
+		// Taking it off is not what the next press does.
+		await expect(give).toHaveAccessibleName(/紫荧光/);
+	});
+
+	test("is over the selected words too, in place of the link", async ({
+		page,
+	}) => {
+		await open(page, { value: "周五之前要交，带上合同。", options: OPTIONS });
+		const over = page.locator(".fo-inline-toolbar");
+		await select(page, "合同");
+		await expect(over).toBeVisible();
+		await expect(over.locator('[title^="链接"]')).toHaveCount(0);
+		await over.getByRole("button", { name: "手绘 ▾" }).click();
+		const menu = page.locator(".fo-palette-menu");
+		await expect(menu).toBeVisible();
+		await menu.getByRole("button", { name: "红圈", exact: true }).click();
+		await expect(menu).toHaveCount(0);
+		expect(await written(page)).toBe(
+			'周五之前要交，带上<span style="--hand: circle red">合同</span>。',
+		);
+		// The words stay selected, and both toolbars know what was chosen.
+		await expect(over).toBeVisible();
+		for (const bar of [over, tools(page)])
+			await expect(
+				bar.getByRole("button", { name: /^手绘 (?!▾)/ }),
+			).toHaveAccessibleName(/红圈/);
+		// A link still has its key, and its field.
+		await page.keyboard.press("ControlOrMeta+k");
+		await expect(page.getByPlaceholder("粘贴或输入链接")).toBeFocused();
 	});
 
 	test("has no menu where nobody wants one, and is still drawn", async ({
@@ -1522,7 +1588,7 @@ test.describe("what is drawn around words", () => {
 			options: "{ plugins: [pageInk({ marks: false })] }",
 		});
 		await expect(page.locator(".fo-blocks [data-fo-joined]")).toHaveText("词");
-		await expect(page.locator(".fo-choice-select")).toHaveCount(0);
+		await expect(page.getByRole("button", { name: "手绘" })).toHaveCount(0);
 	});
 });
 

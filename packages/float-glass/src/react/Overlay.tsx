@@ -172,7 +172,12 @@ export function Popover({
 				close();
 				return;
 			}
-			const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+			const isTile = document.activeElement?.matches(".ui-menu-tile");
+			const step = {
+				ArrowDown: 1,
+				ArrowUp: -1,
+				...(isTile && { ArrowRight: 1, ArrowLeft: -1 }),
+			}[e.key];
 			const items = [
 				...(root.current?.querySelectorAll<HTMLElement>(
 					"[role^=menuitem]:not(:disabled)",
@@ -222,35 +227,81 @@ export interface MenuItem {
 	run(): void;
 }
 
+const roleOf = ({ checked }: MenuItem) =>
+	checked === undefined
+		? { role: "menuitem" }
+		: { role: "menuitemcheckbox", "aria-checked": checked };
+
 /** A popover of actions, in groups. To be given to `show()`. */
 export function Menu(props: {
 	anchor: Anchor;
 	label: string;
+	/** It took the place of another menu: a first row with the label leads back there. */
+	onBack?(): void;
 	/** Settings, above the items. */
 	head?: ReactNode;
+	/**
+	 * What is used most, as icons with a word beneath, four in a row. Each needs
+	 * an icon and a label of up to four Chinese signs.
+	 */
+	tiles?: MenuItem[];
 	groups: MenuItem[][];
 	/** Plain lines at the end. */
 	foot?: ReactNode;
 }) {
 	const { close } = useUi();
+	const press = (item: MenuItem) => (item.opens ? item.run() : close(item.run));
 	return (
 		<Popover anchor={props.anchor} label={props.label}>
-			<div className="ui-menu" role="menu">
+			<div
+				className="ui-menu"
+				role="menu"
+				data-wide={props.tiles?.length || props.onBack ? "" : undefined}
+			>
+				{props.onBack ? (
+					<button
+						type="button"
+						role="menuitem"
+						className="ui-item ui-menu-back"
+						onClick={props.onBack}
+					>
+						<Icon name="back" size={16} />
+						<span>{props.label}</span>
+					</button>
+				) : null}
 				{props.head ? <div className="ui-menu-head">{props.head}</div> : null}
+				{props.tiles?.length ? (
+					// biome-ignore lint/a11y/useSemanticElements: not a group of form fields
+					<div className="ui-menu-tiles" role="group">
+						{props.tiles.map((item) => (
+							<button
+								key={item.label}
+								type="button"
+								{...roleOf(item)}
+								className="ui-menu-tile"
+								disabled={item.disabled}
+								onClick={() => press(item)}
+							>
+								{item.icon ? drawIcon(item.icon, 22) : null}
+								<span>{item.label}</span>
+							</button>
+						))}
+					</div>
+				) : null}
 				{props.groups.map((group, i) => (
 					// biome-ignore lint/a11y/useSemanticElements: not a group of form fields
 					<div key={group[0]?.label} role="group">
-						{i || props.head ? <hr /> : null}
+						{i || props.head || props.onBack || props.tiles?.length ? (
+							<hr />
+						) : null}
 						{group.map((item) => (
 							<button
 								key={item.label}
 								type="button"
-								{...(item.checked === undefined
-									? { role: "menuitem" }
-									: { role: "menuitemcheckbox", "aria-checked": item.checked })}
+								{...roleOf(item)}
 								className={`ui-item${item.danger ? " ui-danger" : ""}`}
 								disabled={item.disabled}
-								onClick={() => (item.opens ? item.run() : close(item.run))}
+								onClick={() => press(item)}
 							>
 								{item.emoji ? (
 									<i className="ui-emoji ui-small">{item.emoji}</i>

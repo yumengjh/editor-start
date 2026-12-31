@@ -16,10 +16,14 @@ import {
 } from "../dom/paste";
 import { scrollRoom } from "../dom/scrollRoom";
 import {
+	getAnchorFocus,
 	getOffsets,
 	isOutside,
+	lineEdge,
 	type Offsets,
+	offsetFromPoint,
 	placeCaretAtX,
+	setAnchorFocus,
 	setOffsets,
 	stepBack,
 	stepOut,
@@ -34,15 +38,20 @@ import {
 	linkAt,
 	marksAt,
 	marksEqual,
+	PIECE_TAG,
+	pieceBeside,
 	rangeHasMark,
 	runsEqual,
 	setMark,
 	setStyleMark,
 	sliceRuns,
+	textBesidePieces,
 	textOf,
 	toggleMark,
 	typingMarksAt,
 } from "../model/inline";
+import { pieceOf, readPiece } from "../model/pieces";
+import { createBlock } from "../model/schema";
 import { textStyle } from "../model/textStyles";
 import {
 	type FocusPosition,
@@ -53,7 +62,16 @@ import {
 	type StyleMark,
 	type ToggleMark,
 } from "../model/types";
+import { writeBlocksToClipboard } from "../store/commands";
 import { useRuntime } from "./context";
+import {
+	definePieceElement,
+	handleOf,
+	type PieceElement,
+	pieceAtCaret,
+	placePiece,
+	stepAside,
+} from "./pieces";
 import {
 	applySelectionMarks,
 	hasTextSelection,
@@ -111,6 +129,8 @@ export interface RichController {
 	replace(runs: Run[], caret: number): void;
 	/** Insert text at the selection with the typing marks, like typing it. */
 	insertText(text: string): void;
+	/** Open the piece beside the caret, or a new one: see `FolioAPI.openPiece`. */
+	openPiece(key: string): boolean;
 	/** Paste clipboard content at the selection. */
 	paste(payload: PastePayload): void;
 }
@@ -122,6 +142,8 @@ export interface ChangeInfo {
 	caret: number;
 	inputType?: string;
 	data?: string | null;
+	/** One step to undo, whatever was typed right before. */
+	step?: boolean;
 }
 
 interface RichTextProps {
@@ -167,22 +189,48 @@ const INLINE_SHORTCUTS: Array<{
 /** Characters that open the block menu or complete a Markdown shortcut. */
 const TRIGGERS = "/ -*_~`";
 
+/** What was typed ends the Markdown of a piece: where that begins, and what it is. */
+function pieceTyped(runs: Run[], caret: number) {
+	const text = textBesidePieces(runs).slice(0, caret);
+	const line = text.lastIndexOf("\n") + 1;
+	for (let at = line; at < caret; at++) {
+		if (text[at - 1] === "\\") continue;
+		const found = readPiece(text, at);
+		if (found?.end === caret && !rangeHasMark(runs, at, caret, "code"))
+			return { ...found, at };
+	}
+	return null;
+}
+
 /** Keys that take the caret elsewhere, or end the line. */
 const LEAVES = /^(Arrow|Home|End|Page|Enter|Tab|Escape)/;
 
 /** How many units the letter before `offset` has: an emoji can have several. */
 function lastLetter(runs: Run[], offset: number): number {
 	const text = textOf(runs).slice(Math.max(0, offset - 32), offset);
-	const letters =
-		typeof Intl.Segmenter === "function"
-			? Array.from(
-					new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(
-						text,
-					),
-					({ segment }) => segment,
-				)
-			: Array.from(text);
-	return letters[letters.length - 1]?.length ?? 1;
+	return lettersOf(text).pop()?.length ?? 1;
+}
+
+const lettersOf = (text: string) =>
+	typeof Intl.Segmenter === "function"
+		? Array.from(
+				new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(
+					text,
+				),
+				({ segment }) => segment,
+			)
+		: Array.from(text);
+
+/** One letter further. */
+function charBeside(text: string, offset: number, dir: -1 | 1) {
+	const letters = lettersOf(
+		dir < 0
+			? text.slice(Math.max(0, offset - 32), offset)
+			: text.slice(offset, offset + 32),
+	);
+	return (
+		offset + dir * (letters[dir < 0 ? letters.length - 1 : 0]?.length ?? 0)
+	);
 }
 
 /** Marks implied by the DOM ancestors of the caret's text node. */
@@ -237,6 +285,7 @@ function RichTextImpl(props: RichTextProps) {
 	const render = useCallback((runs: Run[]) => {
 		const el = ref.current;
 		if (!el) return;
+		definePieceElement();
 		el.innerHTML = editableHtml(runs);
 		el.toggleAttribute("data-empty", lengthOf(runs) === 0);
 	}, []);
@@ -261,6 +310,18 @@ function RichTextImpl(props: RichTextProps) {
 		};
 	}, [emit, render]);
 
+	/** Another text, as one step to undo whatever was typed right before. */
+	const stepTo = useCallback(
+		(runs: Run[], caret: number) => {
+			const el = ref.current;
+			if (!el) return;
+			render(runs);
+			if (document.activeElement === el) setOffsets(el, caret);
+			emit(runs, { caret, step: true });
+		},
+		[emit, render],
+	);
+
 	/** Read the DOM back into runs after a native edit. */
 	const sync = useCallback(
 		(inputType?: string, data?: string | null) => {
@@ -275,6 +336,25 @@ function RichTextImpl(props: RichTextProps) {
 			}
 			if (lastRuns.current && runsEqual(runs, lastRuns.current)) return;
 			const caret = sel?.end ?? lengthOf(runs);
+			const typed = inputType === "insertText" && data && sel?.start === caret;
+			const piece = typed ? pieceTyped(runs, caret) : null;
+			if (piece) {
+				const { at, text, end } = piece;
+				const marks = {
+					...sliceRuns(runs, at, end)[0]?.marks,
+					[piece.piece.key]: true,
+				};
+				const next = insertRuns(deleteRange(runs, at, end), at, [
+					{ text, marks },
+				]);
+				const after = lengthOf(next) - (lengthOf(runs) - end);
+				// Undoing brings back what was typed.
+				emit(runs, { caret });
+				render(next);
+				setOffsets(el, after);
+				emit(next, { caret: after, step: true });
+				return;
+			}
 			// Inline Markdown: **bold**, *italic*, `code`, ~~strike~~
 			if (
 				inputType === "insertText" &&
@@ -283,7 +363,7 @@ function RichTextImpl(props: RichTextProps) {
 				sel &&
 				sel.start === sel.end
 			) {
-				const before = textOf(runs).slice(0, caret);
+				const before = textBesidePieces(runs).slice(0, caret);
 				for (const { re, mark, delim } of INLINE_SHORTCUTS) {
 					const m = before.match(re);
 					if (!m) continue;
@@ -345,7 +425,8 @@ function RichTextImpl(props: RichTextProps) {
 				render(next);
 				if (document.activeElement === el) setOffsets(el, at);
 			}
-			if (grew && TRIGGERS.includes(last)) sync("insertText", last);
+			if (grew && (TRIGGERS.includes(last) || pieceTyped(domToRuns(el), at)))
+				sync("insertText", last);
 			else sync("insertCompositionText");
 			return;
 		}
@@ -563,6 +644,56 @@ function RichTextImpl(props: RichTextProps) {
 		[api, marksToType],
 	);
 
+	/** What a plugin opens for a piece in here. */
+	const open = useCallback(
+		(piece: PieceElement, wrote: boolean) => {
+			const el = ref.current;
+			const own = runtime.extras.pieces.get(piece.dataset.piece ?? "");
+			if (!el || !own?.open) return false;
+			const host = {
+				el,
+				runs: () => lastRuns.current ?? propsRef.current.value,
+				step: stepTo,
+			};
+			own.open(runtime.api, handleOf(host, piece, wrote));
+			return true;
+		},
+		[runtime, stepTo],
+	);
+
+	const openPiece = useCallback(
+		(key: string) => {
+			const el = ref.current;
+			if (!el || propsRef.current.readOnly || !runtime.extras.pieces.has(key))
+				return false;
+			flushComposition();
+			const runs = lastRuns.current ?? propsRef.current.value;
+			const sel = getOffsets(el);
+			if (!sel) return false;
+			const beside = pieceAtCaret(el, runs, key);
+			if (beside) return open(beside, true);
+			const text = textOf(sliceRuns(runs, sel.start, sel.end));
+			const source = text.replace(/\s+/g, " ").trim();
+			if (!source) return open(placePiece(el, key, sel.end), true);
+			const marks = {
+				...typingMarksAt(runs, sel.start),
+				[key]: true,
+			};
+			const from = sel.start + text.length - text.trimStart().length;
+			const next = insertRuns(
+				deleteRange(runs, from, from + text.trim().length),
+				from,
+				[{ text: source, marks }],
+			);
+			render(next);
+			setOffsets(el, from + source.length);
+			emit(next, { caret: from + source.length, step: true });
+			const made = pieceAtCaret(el, next, key);
+			return Boolean(made && open(made, true));
+		},
+		[emit, flushComposition, open, render, runtime],
+	);
+
 	// Native listeners: beforeinput gives us inputType + preventDefault.
 	useEffect(() => {
 		const el = ref.current;
@@ -606,6 +737,7 @@ function RichTextImpl(props: RichTextProps) {
 					sel.start + text.length,
 				);
 			},
+			openPiece,
 			paste: pastePayload,
 			state() {
 				const cross = selectionState(runtime.store);
@@ -685,6 +817,18 @@ function RichTextImpl(props: RichTextProps) {
 			if (/^delete.*(Backward|Forward)$/.test(e.inputType)) {
 				const dir = e.inputType.endsWith("Backward") ? -1 : 1;
 				const sel = getOffsets(el);
+				// As a whole; some browsers do nothing here in one of the directions.
+				const piece =
+					sel?.start === sel?.end &&
+					!composing.current &&
+					e.cancelable &&
+					pieceBeside(runs, sel?.start ?? -1, dir);
+				if (piece) {
+					e.preventDefault();
+					pendingMarks.current = null;
+					stepTo(deleteRange(runs, piece.start, piece.end), piece.start);
+					return;
+				}
 				if (
 					sel &&
 					sel.start === sel.end &&
@@ -828,7 +972,49 @@ function RichTextImpl(props: RichTextProps) {
 			pendingMarks.current = null;
 		};
 		el.addEventListener("pointerdown", onPress);
+		const pieceOfEvent = (e: Event) =>
+			e.target instanceof Element && !propsRef.current.readOnly
+				? e.target.closest<PieceElement>(PIECE_TAG)
+				: null;
+		let touch = false;
+		const onPointer = (e: PointerEvent) => {
+			touch = e.pointerType === "touch";
+		};
+		// A tap is for the piece: the keyboard would come up for the text first.
+		const onMouse = (e: MouseEvent) => {
+			const piece = pieceOfEvent(e);
+			if (touch && piece) e.preventDefault();
+			if (piece || e.button || e.shiftKey || e.detail > 1) return;
+			if (!el.querySelector(PIECE_TAG)) return;
+			// As soon as the browser has put the caret somewhere.
+			const { clientX, clientY } = e;
+			const place = () => {
+				window.clearTimeout(soon);
+				el.removeEventListener("click", place);
+				const at = getOffsets(el);
+				if (!at || at.start !== at.end || composing.current) return;
+				const meant = offsetFromPoint(el, clientX, clientY);
+				if (meant !== null && meant !== at.start) setOffsets(el, meant);
+			};
+			const soon = window.setTimeout(place);
+			el.addEventListener("click", place);
+		};
+		const onClick = (e: MouseEvent) => {
+			const piece = pieceOfEvent(e);
+			if (!piece || e.shiftKey || e.metaKey || e.ctrlKey) return;
+			// The end of a drag that selected text.
+			if (!touch && getSelection()?.isCollapsed === false) return;
+			if (!open(piece, document.activeElement === el)) return;
+			e.preventDefault();
+			e.stopPropagation();
+		};
+		el.addEventListener("pointerdown", onPointer);
+		el.addEventListener("mousedown", onMouse);
+		el.addEventListener("click", onClick);
 		return () => {
+			el.removeEventListener("pointerdown", onPointer);
+			el.removeEventListener("mousedown", onMouse);
+			el.removeEventListener("click", onClick);
 			window.clearTimeout(timer);
 			el.removeEventListener("input", onDomInput);
 			el.removeEventListener("beforeinput", onBeforeInput);
@@ -850,6 +1036,9 @@ function RichTextImpl(props: RichTextProps) {
 		pastePayload,
 		marksToType,
 		runtime,
+		open,
+		openPiece,
+		stepTo,
 	]);
 
 	useImperativeHandle(
@@ -890,6 +1079,7 @@ function RichTextImpl(props: RichTextProps) {
 		if (e.key === "Enter" && e.keyCode === 229) return;
 		const mod = e.metaKey || e.ctrlKey;
 		const key = e.key.toLowerCase();
+		stepAside();
 		// Behind the code only as long as one goes on writing there.
 		if (ref.current && (mod || LEAVES.test(e.key)) && isOutside(ref.current)) {
 			stepBack(ref.current);
@@ -904,6 +1094,45 @@ function RichTextImpl(props: RichTextProps) {
 			if (key === "k" && !e.shiftKey) {
 				e.preventDefault();
 				runtime.requestLink();
+				return;
+			}
+		}
+		if (
+			(key === "arrowleft" || key === "arrowright") &&
+			!mod &&
+			!e.altKey &&
+			ref.current
+		) {
+			// Over a piece in one step, and up to one: each browser goes astray in
+			// a way of its own.
+			const dir = key === "arrowleft" ? -1 : 1;
+			const runs = lastRuns.current ?? [];
+			const at = getAnchorFocus(ref.current);
+			if (at && (e.shiftKey || at.anchor === at.focus)) {
+				const piece = pieceBeside(runs, at.focus, dir);
+				const next = charBeside(textOf(runs), at.focus, dir);
+				const to = piece
+					? piece[dir < 0 ? "start" : "end"]
+					: pieceBeside(runs, next, dir) && next;
+				if (typeof to === "number") {
+					e.preventDefault();
+					pendingMarks.current = null;
+					setAnchorFocus(ref.current, e.shiftKey ? at.anchor : to, to);
+					return;
+				}
+			}
+		}
+		const edge = e.metaKey
+			? { arrowleft: "start", arrowright: "end" }[key]
+			: !mod && { home: "start", end: "end" }[key];
+		if (edge && ref.current?.querySelector(PIECE_TAG)) {
+			// Browsers stop at a piece on the way.
+			const at = getAnchorFocus(ref.current);
+			const to = at && lineEdge(ref.current, at.focus, edge as "start" | "end");
+			if (at && to !== null) {
+				e.preventDefault();
+				pendingMarks.current = null;
+				setAnchorFocus(ref.current, e.shiftKey ? at.anchor : to, to);
 				return;
 			}
 		}
@@ -925,6 +1154,24 @@ function RichTextImpl(props: RichTextProps) {
 		const payload = readClipboard(e.clipboardData, runtime.store.readPasted);
 		e.preventDefault();
 		if (payload) pastePayload(payload);
+	};
+
+	/** The browser would copy the source without saying what it is. */
+	const onCopy = (e: ClipboardEvent<HTMLDivElement>) => {
+		const el = ref.current;
+		const sel = el && getOffsets(el);
+		if (!sel || e.defaultPrevented) return;
+		const runs = lastRuns.current ?? [];
+		const content = sliceRuns(runs, sel.start, sel.end);
+		if (!content.some(({ marks }) => pieceOf(marks))) return;
+		e.preventDefault();
+		writeBlocksToClipboard(
+			runtime.store,
+			[createBlock("paragraph", {}, content)],
+			e.clipboardData,
+		);
+		if (e.type === "cut" && !props.readOnly)
+			api().apply(deleteRange(runs, sel.start, sel.end), sel.start);
 	};
 
 	const onInput = (e: React.FormEvent<HTMLDivElement>) => {
@@ -956,6 +1203,8 @@ function RichTextImpl(props: RichTextProps) {
 			onInput={onInput}
 			onKeyDown={onKeyDown}
 			onPaste={onPaste}
+			onCopy={onCopy}
+			onCut={onCopy}
 			onFocus={props.onFocus}
 			onBlur={(e) => {
 				pendingMarks.current = null;

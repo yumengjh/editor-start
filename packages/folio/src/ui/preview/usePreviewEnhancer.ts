@@ -1,4 +1,5 @@
 import { type RefObject, useCallback, useEffect, useLayoutEffect } from "react";
+import { drawWaiting } from "../../markdown";
 import type { Block } from "../../model/types";
 import { useRuntime } from "../context";
 import { Follower } from "../follow";
@@ -11,7 +12,8 @@ export function usePreviewEnhancer(): (root: ParentNode) => void {
 	const { t, options } = useRuntime();
 	const { codeBlock } = options;
 	return useCallback(
-		(root) => {
+		function enhance(root) {
+			drawWaiting(root, () => enhance(root));
 			enhancePreview(root, codeBlock, {
 				wrap: t("code.wrap"),
 				copy: t("code.copy"),

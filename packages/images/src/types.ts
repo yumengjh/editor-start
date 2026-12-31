@@ -48,7 +48,51 @@ export interface ImageProvider {
 		picture: Picture,
 		settings: Settings,
 		signal: AbortSignal,
+		/** How much of it has left, from 0 to 1, where that is known. */
+		onSent?: (part: number) => void,
 	): Promise<string>;
+	/**
+	 * The address of a picture that was sent before, null when it is not there.
+	 * Without it such a one is sent again, over the old one. Needs `manage`.
+	 */
+	find?(
+		name: string,
+		settings: Settings,
+		signal: AbortSignal,
+	): Promise<string | null>;
+	/** For looking at what is there and cleaning up. Without it there is no such page. */
+	manage?: PictureManager;
+}
+
+/** A picture that is there. */
+export interface StoredPicture {
+	/** As it was given to `put`, without the user's folder. */
+	name: string;
+	/** In bytes. */
+	size: number;
+	/** What `restore` finds it by when it is gone. */
+	id: string;
+	/** Its public address. */
+	address: string;
+}
+
+export interface PictureManager {
+	/** The same for the same place, and another one for another: "me/pictures@main/images". */
+	place(settings: Settings): string;
+	/** Only what `put` can have made: nothing else that lies there. */
+	list(settings: Settings, signal: AbortSignal): Promise<StoredPicture[]>;
+	/** At once, as far as it can. One that is gone already is no error. */
+	remove(
+		pictures: readonly Pick<StoredPicture, "name" | "id">[],
+		settings: Settings,
+		signal: AbortSignal,
+	): Promise<void>;
+	/** Back to the same addresses. Without it what is removed is gone for good. */
+	restore?(
+		pictures: readonly Pick<StoredPicture, "name" | "id">[],
+		settings: Settings,
+		signal: AbortSignal,
+	): Promise<void>;
 }
 
 export type Problem =

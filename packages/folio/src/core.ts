@@ -54,6 +54,8 @@ export {
 	textOf,
 	toggleMark,
 } from "./model/inline";
+export { loadBlocks } from "./model/load";
+export type { InlinePiece } from "./model/pieces";
 export {
 	allSchemas,
 	type BlockSchema,
@@ -76,6 +78,7 @@ export {
 	type BlockDefinition,
 	type BlockExtension,
 	type BlockLook,
+	type BlockToolbar,
 	type CopiedData,
 	type DomBlockContext,
 	type DomBlockInstance,
@@ -91,9 +94,11 @@ export {
 	type Pasted,
 	type PastedData,
 	type PasteTools,
+	type PieceHandle,
 	type Place,
 	type PluginButton,
 	type PluginPanel,
+	type PluginPiece,
 	type PluginSettings,
 	type PluginSlashItem,
 	type SlotName,

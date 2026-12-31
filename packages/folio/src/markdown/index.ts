@@ -3,6 +3,7 @@ import {
 	allSchemas,
 	type BlockSchema,
 	createBlock,
+	floats,
 	getSchema,
 	indentOf,
 	listOrdinals,
@@ -12,7 +13,7 @@ import {
 	type SerializeContext,
 } from "../model/schema";
 import { isLimit } from "../model/tidy";
-import type { Block } from "../model/types";
+import type { Block, Run } from "../model/types";
 import { readFencedBlock } from "./fencedBlock";
 import { escapeLineStarts, parseInline, serializeInline } from "./inline";
 
@@ -267,7 +268,7 @@ export function parseWithMap(
 
 export const serializeContext: SerializeContext = {
 	inline: (runs) => serializeInline(runs ?? []),
-	inlineHtml: (runs) => runsToHtml(runs ?? []).replace(/\n/g, "<br>"),
+	inlineHtml: (runs) => runsToHtml(runs ?? [], false, "html", "<br>"),
 	escapeHtml,
 };
 
@@ -670,18 +671,68 @@ export interface AsView {
 	marked?: boolean;
 }
 
+const inlineView = (runs?: Run[]) =>
+	runsToHtml(runs ?? [], false, "view", "<br>");
+
+/** A block, by where it stands. */
+interface Place {
+	blocks: readonly Block[];
+	index: number;
+}
+
+/** Shown as they are until what draws them is loaded: `BlockSchema.load`. */
+const waiting = new Map<string, { view: AsView } & Place>();
+let waits = 0;
+
+/** Draws those that are in there, now or as soon as it can be. */
+export function drawWaiting(root: ParentNode, done: () => void) {
+	for (const el of root.querySelectorAll<HTMLElement>("[data-fo-wait]")) {
+		const found = waiting.get(el.dataset.foWait ?? "");
+		const schema = found && getSchema(found.blocks[found.index].type);
+		if (!found || !schema) continue;
+		const draw = () => {
+			// The HTML may be kept, and put on the page once more: `waiting` stays.
+			if (el.parentNode) el.outerHTML = htmlOf(schema, found, found.view);
+		};
+		const loading = schema.load?.(found.blocks[found.index]);
+		if (!loading) draw();
+		else
+			loading.then(
+				() => {
+					if (!el.isConnected || schema.load?.(found.blocks[found.index]))
+						return;
+					draw();
+					done();
+				},
+				// It stays as it is.
+				() => {},
+			);
+	}
+}
+
 /** One block. On a page, one that is damaged leaves only its place empty. */
 function htmlOf(
 	schema: BlockSchema,
-	block: Block,
+	{ blocks, index }: Place,
 	view: AsView | undefined,
 ): string {
+	const block = blocks[index];
 	if (!view) return schema.toHtml(block, serializeContext);
-	const { locale = "en" } = view;
+	const context = {
+		...serializeContext,
+		inlineHtml: inlineView,
+		locale: view.locale ?? "en",
+		blocks,
+		index,
+	};
 	try {
-		return schema.toView
-			? schema.toView(block, { ...serializeContext, locale })
-			: schema.toHtml(block, serializeContext);
+		const html = schema.toView
+			? schema.toView(block, context)
+			: schema.toHtml(block, context);
+		if (typeof document === "undefined" || !schema.load?.(block)) return html;
+		const key = String(++waits);
+		waiting.set(key, { blocks, index, view });
+		return `<div data-fo-wait="${key}">${html}</div>`;
 	} catch (error) {
 		if (isLimit(error)) throw error;
 		// Whoever reads the page gets the rest of it.
@@ -690,9 +741,22 @@ function htmlOf(
 	}
 }
 
+interface OpenList {
+	tag: string;
+	kind: string;
+	indent: number;
+	/** The number of its last item. */
+	last: number;
+}
+
+/** Holds the inner list where the outer one was closed; it is no item itself. */
+const GOES_ON = '<li class="goes-on" style="list-style-type:none">';
+
 export function serializeHtml(blocks: Block[], view?: AsView): string {
 	const out: string[] = [];
-	const stack: Array<{ tag: string; kind: string; indent: number }> = [];
+	const stack: OpenList[] = [];
+	/** Those that were open where something lies over the text. */
+	let paused: OpenList[] = [];
 	const closeLists = (toIndent: number, keep?: string) => {
 		while (stack.length) {
 			const top = stack[stack.length - 1];
@@ -703,36 +767,50 @@ export function serializeHtml(blocks: Block[], view?: AsView): string {
 		}
 	};
 	const ordinals = listOrdinals(blocks, true);
+	/** What blocks know of each other: a drawing between two steps is not there. */
+	const text = blocks.filter((block) => !floats(block));
+	let place = 0;
+	const openList = (list: OpenList, start: number) => {
+		const from = list.tag === "ol" && start !== 1 ? ` start="${start}"` : "";
+		const cls = list.kind === "task" ? ' class="task-list"' : "";
+		out.push(`<${list.tag}${from}${cls}>`);
+		stack.push(list);
+	};
 	const mark = (block: Block) =>
 		view?.marked ? `<!--${encodeURIComponent(block.id)}-->` : "";
 	blocks.forEach((block, index) => {
 		const schema = getSchema(block.type);
+		const at = floats(block)
+			? { blocks: [block], index: 0 }
+			: { blocks: text, index: place++ };
 		if (schema?.list) {
 			const indent = indentOf(block);
 			const kind = listKind(block.type);
 			const tag = kind === "ol" ? "ol" : "ul";
+			// The outer ones go on with an item that is not seen: it has the number
+			// of the last one, so that the next has the one after it.
+			for (const list of paused) {
+				if (list.indent >= indent) break;
+				openList(list, list.last);
+				out.push(GOES_ON);
+			}
+			paused = [];
 			closeLists(indent, kind);
 			const top = stack[stack.length - 1];
-			if (top && top.indent === indent) {
-				out.push("</li>");
-			} else {
-				const start =
-					tag === "ol" && ordinals[index] !== 1
-						? ` start="${ordinals[index]}"`
-						: "";
-				const cls = kind === "task" ? ' class="task-list"' : "";
-				out.push(`<${tag}${start}${cls}>`);
-				stack.push({ tag, kind, indent });
-			}
+			if (top && top.indent === indent) out.push("</li>");
+			else openList({ tag, kind, indent, last: 0 }, ordinals[index]);
+			stack[stack.length - 1].last = ordinals[index];
 			const css = blockStyleCss(block);
 			out.push(
-				`<li${css ? ` style="${css}"` : ""}>${mark(block)}${htmlOf(schema, block, view)}`,
+				`<li${css ? ` style="${css}"` : ""}>${mark(block)}${htmlOf(schema, at, view)}`,
 			);
 			return;
 		}
+		if (!floats(block)) paused = [];
+		else if (stack.length) paused = [...stack];
 		closeLists(0);
 		if (!schema) return;
-		const html = htmlOf(schema, block, view);
+		const html = htmlOf(schema, at, view);
 		if (view?.marked) out.push(mark(block));
 		const css = blockStyleCss(block);
 		// After the type's own: what was set on this one block counts.

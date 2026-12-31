@@ -208,6 +208,8 @@ test("web pages: structure", async ({ page }) => {
 			{ html: '<b style="font-weight:normal" id="docs-internal-guid-1"><h1>大标题</h1><p>一</p><p>二</p><ul><li>甲</li><ul><li>乙</li></ul></ul></b>' },
 			"# 大标题\n\n一\n\n二\n\n- 甲\n  - 乙",
 		],
+		// An item that only moves a list in, as in our own HTML after a drawing
+		[{ html: '<ul><li>甲</li></ul><ul><li class="goes-on" style="list-style-type:none"><ul><li>乙</li></ul></li><li>丙</li></ul>' }, "- 甲\n  - 乙\n- 丙"],
 		[{ html: "<p>一<br>二<br><strong>三</strong></p>" }, "一\n二\n**三**"],
 		[{ html: "<div>一<br><br>二</div>" }, "一\n\n二"],
 		[{ html: "<blockquote><p>一</p><p>二</p></blockquote>" }, "> 一\n> 二"],
@@ -422,6 +424,7 @@ test("without the plugin: what the formats say, and nothing guessed", async ({ p
 			{ html: '<h2>标题</h2><p>这是<strong>重点</strong>和<a href="https://a.test/">链接</a>，<a href="javascript:alert(1)">坏</a></p><ul><li>甲<ol><li>乙</li></ol></li><li><input type="checkbox" checked>丙</li></ul><blockquote><p>一</p><p>二</p></blockquote><pre><code class="language-js">a\n  b</code></pre><hr><table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td><p>2</p><p>3</p></td></tr></table>' },
 			"## 标题\n\n这是**重点**和[链接](https://a.test/)，坏\n\n- 甲\n  1. 乙\n- [x] 丙\n\n> 一\n> 二\n\n```js\na\n  b\n```\n\n---\n\n| a | b |\n| --- | --- |\n| 1 | 2<br>3 |",
 		],
+		[{ html: '<ul><li>甲</li></ul><ul><li class="goes-on" style="list-style-type:none"><ul><li>乙</li></ul></li><li>丙</li></ul>' }, "- 甲\n  - 乙\n- 丙"],
 		[{ html: "<p>一<br><b>二</b></p>", text: "一\n二" }, "一\n**二**"],
 		[{ text: "## 标题\n\n- 甲\n- **乙**" }, "## 标题\n\n- 甲\n- **乙**"],
 		[{ text: "一\n二\n\n三" }, "一\n\n二\n\n三"],

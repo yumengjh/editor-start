@@ -10,6 +10,7 @@
  *
  *   --ui-room-top, --ui-room-bottom   what they cover, kept clear of text
  */
+@import "./reader.css";
 
 /* ------------------------------- variables ----------------------------- */
 
@@ -1275,6 +1276,42 @@
 	width: 100%;
 }
 
+/* A style in rows, such as what is drawn by hand: fields, not dots. */
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-palette-row {
+	grid-template-columns: minmax(56px, max-content) repeat(6, 36px);
+	gap: 4px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-palette-row
+	+ .fo-palette-row {
+	margin-top: 4px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-palette-row > span {
+	padding: 0 10px 0 0;
+	color: var(--ui-soft);
+	font-size: 13px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-palette-row > button {
+	height: 36px;
+	border-radius: 11px;
+	color: var(--ui-ink);
+	font-size: 15px;
+	transition: scale 0.4s var(--ui-spring);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-palette-row
+	> button:hover {
+	background: var(--ui-fill);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-palette-row
+	> button:active {
+	scale: 0.9;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-palette-row > button.on {
+	box-shadow: inset 0 0 0 2px var(--ui-accent);
+}
+
 /* Lines of code: the same dots, a few of them. */
 :is(.folio, .folio-layer)[data-skin="float-glass"] .fo-line-colors {
 	padding: 14px;
@@ -1424,6 +1461,54 @@
 	svg {
 	width: 21px;
 	height: 21px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-inline-toolbar
+	.fo-split-btn {
+	border-radius: 19px;
+	transition: background-color 0.18s;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-inline-toolbar
+	.fo-split-btn:hover {
+	background: var(--ui-fill);
+	box-shadow: none;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-inline-toolbar
+	.fo-split-btn
+	> .fo-icon-btn {
+	min-width: 34px;
+	padding: 0 3px 0 9px;
+	border-radius: 19px 6px 6px 19px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-inline-toolbar
+	.fo-palette-icon {
+	width: 21px;
+	height: 21px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-inline-toolbar
+	.fo-chevron-btn {
+	width: 20px;
+	height: 38px;
+	padding: 0 5px 0 0;
+	border-radius: 6px 19px 19px 6px;
+	background: none;
+	color: var(--ui-soft);
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-inline-toolbar
+	.fo-chevron-btn:is(.on, :hover) {
+	color: var(--ui-ink);
+}
+/* What it opens is above it. */
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-inline-toolbar
+	.fo-chevron-btn
+	> svg {
+	transform: rotate(180deg);
 }
 :is(.folio, .folio-layer)[data-skin="float-glass"] .fo-inline-toolbar .fo-sep {
 	width: 6px;

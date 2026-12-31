@@ -1,7 +1,12 @@
 import { readSticker, type StickerProps, stickerProps } from "../model/sticker";
+import type { PluginButton } from "../plugin";
+import { placeOver } from "./BlockToolbar";
+import { CustomButton } from "./CustomButton";
 import { useEditor, useRuntime } from "./context";
 import { floatingPortal } from "./floating";
 import { type IconComponent, Icons } from "./icons";
+import { placeItems } from "./plugins/place";
+import { useButtons } from "./plugins/useButtons";
 import { useBlockToolbar } from "./useBlockToolbar";
 
 const ALIGN = [
@@ -28,6 +33,7 @@ export function StickerToolbar() {
 function Toolbar({ id }: { id: string }) {
 	const { store, t, layer, root } = useRuntime();
 	const [ref, pos] = useBlockToolbar(id, ".fo-sticker-box", true);
+	const buttons = useButtons();
 	const props = useEditor((s) => s.blocks[store.indexOf(id)]?.props);
 	if (!props) return null;
 	const sticker = readSticker(props);
@@ -119,6 +125,12 @@ function Toolbar({ id }: { id: string }) {
 				sticker.flip,
 			)}
 			<span className="fo-sep" />
+			{placeItems<string, PluginButton>([], buttons, placeOver("sticker")).map(
+				(item) =>
+					typeof item === "object" ? (
+						<CustomButton key={item.key} keepFocus item={item} />
+					) : null,
+			)}
 			{button(t("sticker.remove"), Icons.Trash, () => {
 				// Without a caret elsewhere: that would open a phone's keyboard.
 				store.clearSelection();

@@ -1,3 +1,4 @@
+import { pieceFrom, pieceNamed, pieceOf, withoutPiece } from "./pieces";
 import { drawnStyle, markOf, textStyle, textStyles } from "./textStyles";
 import type { MarkKey, Marks, Run, StyleMark, ToggleMark } from "./types";
 
@@ -98,18 +99,49 @@ export function concatRuns(...parts: Run[][]): Run[] {
 	return normalize(parts.flat());
 }
 
+/** Two pieces that come to stand side by side would become one. */
+function joinRuns(...parts: Run[][]): Run[] {
+	const out: Run[] = [];
+	for (const part of parts) {
+		if (pieceOf(out[out.length - 1]?.marks) && pieceOf(part[0]?.marks))
+			out.push({ text: " " });
+		out.push(...part);
+	}
+	return normalize(out);
+}
+
 export function deleteRange(runs: Run[], start: number, end: number): Run[] {
 	if (end <= start) return runs;
-	return concatRuns(sliceRuns(runs, 0, start), sliceRuns(runs, end));
+	return joinRuns(sliceRuns(runs, 0, start), sliceRuns(runs, end));
 }
 
 export function insertRuns(runs: Run[], offset: number, inserted: Run[]) {
-	return concatRuns(
+	return joinRuns(
 		sliceRuns(runs, 0, offset),
 		inserted,
 		sliceRuns(runs, offset),
 	);
 }
+
+/** Where the piece is that ends at `offset` (-1) or begins there (1). */
+export function pieceBeside(runs: Run[], offset: number, dir: -1 | 1) {
+	let start = 0;
+	for (const { text, marks } of runs) {
+		const end = start + text.length;
+		if ((dir < 0 ? end : start) === offset && pieceOf(marks))
+			return { start, end };
+		start = end;
+	}
+	return null;
+}
+
+/** The text with something else, just as long, for what only a piece may read. */
+export const textBesidePieces = (runs: Run[]) =>
+	runs
+		.map(({ text, marks }) =>
+			pieceOf(marks) ? "\0".repeat(text.length) : text,
+		)
+		.join("");
 
 export function insertText(
 	runs: Run[],
@@ -120,14 +152,17 @@ export function insertText(
 	return insertRuns(runs, offset, [{ text, marks }]);
 }
 
-/** Marks of the character just before `offset` (or after it at offset 0). */
+/**
+ * Marks of the character just before `offset` (or after it at offset 0), for
+ * text to go on with: never that it is a piece.
+ */
 export function marksAt(runs: Run[], offset: number): Marks | undefined {
 	let pos = 0;
 	for (let i = 0; i < runs.length; i++) {
 		const run = runs[i];
 		const end = pos + run.text.length;
-		if (offset > pos && offset <= end) return run.marks;
-		if (offset === 0 && pos === 0) return run.marks;
+		if ((offset > pos && offset <= end) || (offset === 0 && pos === 0))
+			return withoutPiece(run.marks);
 		pos = end;
 	}
 	return undefined;
@@ -169,6 +204,8 @@ export function setMark(
 ): Run[] {
 	if (end <= start) return runs;
 	const middle = sliceRuns(runs, start, end).map((run) => {
+		// It is no code, though its source may look like some.
+		if (key === "code" && value && pieceOf(run.marks)) return run;
 		const marks: Marks = { ...run.marks };
 		if (value) (marks as Record<string, unknown>)[key] = value;
 		else delete marks[key];
@@ -338,10 +375,49 @@ export function parseStyleCss(css: string): Pick<Marks, StyleMark> {
 
 /** The HTML inside editable blocks. A line through text goes by the size of the
  * element that has it: among several sizes, each text has its own to draw it. */
-export const editableHtml = (runs: Run[]) => runsToHtml(runs, hasSizes(runs));
+export const editableHtml = (runs: Run[]) =>
+	runsToHtml(runs, hasSizes(runs), "edit");
 
-/** Render runs to canonical inline HTML; `apart`: an element for each of them. */
-export function runsToHtml(runs: Run[] = [], apart = false): string {
+/**
+ * Who it is for: "html" other programs and files; "view" a page with the
+ * stylesheets; "edit" the editable text, whose DOM is read back.
+ */
+export type InlineFor = "html" | "view" | "edit";
+
+/** The element of a piece in an editable text; see ui/pieceElement.ts. */
+export const PIECE_TAG = "fo-piece";
+/**
+ * On both sides of a piece in an editable text, without a width. Right beside
+ * something one cannot write in, Chromium takes the letters of an input method
+ * twice, or puts them on the other side; next to a picture it does not.
+ */
+const EDGE = '<img data-fo-beside="" alt="">';
+
+function pieceHtml(
+	piece: NonNullable<ReturnType<typeof pieceOf>>,
+	text: string,
+	as: InlineFor,
+	newline: string,
+) {
+	const source = escapeTextHtml(text).replaceAll("\n", newline);
+	if (as === "edit")
+		return `${EDGE}<${PIECE_TAG} data-piece="${piece.key}" contenteditable="false">${source}</${PIECE_TAG}>${EDGE}`;
+	const drawn =
+		as === "html" ? (piece.html ?? piece.view)?.(text) : piece.view?.(text);
+	return drawn ?? source;
+}
+
+/**
+ * Render runs to canonical inline HTML; `apart`: an element for each of them.
+ * `newline` is what a line break of the text becomes. Never replace them in the
+ * result: what a piece draws has its own, such as those in the path of a root.
+ */
+export function runsToHtml(
+	runs: Run[] = [],
+	apart = false,
+	as: InlineFor = "html",
+	newline = "\n",
+): string {
 	let html = "";
 	/** What goes around the words here, over all of the runs that have it. */
 	let around = "";
@@ -353,9 +429,12 @@ export function runsToHtml(runs: Run[] = [], apart = false): string {
 	};
 	for (const run of runs) {
 		begin(styleCss(run.marks, false, true));
-		let inner = escapeTextHtml(run.text);
 		const m = run.marks;
-		if (m?.code) inner = `<code>${inner}</code>`;
+		const piece = pieceOf(m);
+		let inner = piece
+			? pieceHtml(piece, run.text, as, newline)
+			: escapeTextHtml(run.text).replaceAll("\n", newline);
+		if (m?.code && !piece) inner = `<code>${inner}</code>`;
 		if (m?.strike) inner = `<s>${inner}</s>`;
 		if (m?.underline) inner = `<u>${inner}</u>`;
 		if (m?.italic) inner = `<em>${inner}</em>`;
@@ -372,7 +451,7 @@ export function runsToHtml(runs: Run[] = [], apart = false): string {
 	}
 	begin("");
 	// A trailing newline needs a sentinel <br> to be visible.
-	if (html.endsWith("\n")) html += '<br data-trailing="">';
+	if (html.endsWith(newline)) html += '<br data-trailing="">';
 	return html;
 }
 
@@ -406,6 +485,13 @@ function isLastNode(node: Node, root: Node): boolean {
 /** Parse inline DOM (an editable block, or pasted HTML) back into runs. */
 export function domToRuns(root: Node): Run[] {
 	const out: Run[] = [];
+	/** Two of them side by side would become one: there is always a space. */
+	const addPiece = (key: string, source: string, marks: Marks) => {
+		const text = source.replace(/\s+/g, " ").trim();
+		if (!text) return;
+		if (pieceOf(out[out.length - 1]?.marks)) out.push({ text: " ", marks });
+		out.push({ text, marks: { ...marks, [key]: true } });
+	};
 	const walk = (node: Node, marks: Marks) => {
 		if (node.nodeType === Node.TEXT_NODE) {
 			let text = node.nodeValue ?? "";
@@ -426,6 +512,13 @@ export function domToRuns(root: Node): Run[] {
 			return;
 		}
 		if (tag === "STYLE" || tag === "SCRIPT" || tag === "META") return;
+		if (el.localName === PIECE_TAG) {
+			const piece = pieceNamed(el.dataset.piece);
+			if (piece) addPiece(piece.key, el.textContent ?? "", marks);
+			return;
+		}
+		const pasted = pieceFrom(el);
+		if (pasted) return addPiece(pasted.piece.key, pasted.text, marks);
 		const next: Marks = { ...marks };
 		if (tag === "STRONG" || tag === "B") next.bold = true;
 		if (tag === "EM" || tag === "I") next.italic = true;

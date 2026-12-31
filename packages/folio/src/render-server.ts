@@ -1,4 +1,6 @@
 /** Synchronous document HTML for server rendering, without React or a DOM. */
+
+export { loadBlocks } from "./model/load";
 export {
 	type RenderHtmlInput,
 	type RenderHtmlOptions,

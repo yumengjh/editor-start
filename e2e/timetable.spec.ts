@@ -229,6 +229,8 @@ test.describe("on a computer", () => {
 		await course(page, "体育").click();
 		await press(page, "再加一次");
 		await expect(card.last().locator("[name=name]")).toHaveValue("体育");
+		// The one before it may still be on its way out.
+		await expect(card).toHaveCount(1);
 		await press(page, "存");
 		await expect(page.locator(".tt-toast")).toContainText("加了「体育」");
 		expect(

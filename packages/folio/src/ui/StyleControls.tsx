@@ -1,7 +1,9 @@
-import { Fragment, useState } from "react";
+import { Fragment, useCallback, useState, useSyncExternalStore } from "react";
 import { BG_COLORS, TEXT_COLORS } from "../model/colors";
 import { drawnStyle } from "../model/textStyles";
 import type { PluginTextStyle } from "../plugin";
+import type { EditorStore } from "../store/store";
+import { IconSlot } from "./CustomButton";
 import { useRuntime } from "./context";
 import { Dropdown, keepFocus, MenuItem } from "./Dropdown";
 import {
@@ -148,10 +150,13 @@ export function useChoices(of: PluginTextStyle, value: string | undefined) {
 	const choices = of.choices(api);
 	const current = value ? (of.current?.(value) ?? [value]) : [];
 	const labelOf = (own: string) => {
-		const label = choices.find((each) => each.value === own)?.label;
+		const label = [
+			...choices,
+			...(of.palette?.rows.flatMap(({ values }) => values) ?? []),
+		].find((each) => each.value === own)?.label;
 		return label ? t(label) : own;
 	};
-	const show = (own: string) => (
+	const show = (own: string, text = labelOf(own)) => (
 		<span
 			style={Object.fromEntries(
 				Object.entries(drawnStyle(of, own)).map(([css, value]) => [
@@ -162,7 +167,7 @@ export function useChoices(of: PluginTextStyle, value: string | undefined) {
 				]),
 			)}
 		>
-			{labelOf(own)}
+			{text}
 		</span>
 	);
 	return { choices, current, labelOf, show };
@@ -231,6 +236,142 @@ export function ChoiceSelect({
 				);
 			}}
 		</Dropdown>
+	);
+}
+
+/** What was chosen last, the same wherever the editor offers it. */
+const chosen = new WeakMap<
+	EditorStore,
+	{ values: Map<string, string>; heard: Set<() => void> }
+>();
+function useChosen(key: string, usual: string) {
+	const { store } = useRuntime();
+	let box = chosen.get(store);
+	if (!box) {
+		box = { values: new Map(), heard: new Set() };
+		chosen.set(store, box);
+	}
+	const { values, heard } = box;
+	const listen = useCallback(
+		(tell: () => void) => {
+			heard.add(tell);
+			return () => {
+				heard.delete(tell);
+			};
+		},
+		[heard],
+	);
+	const last = useSyncExternalStore(
+		listen,
+		() => values.get(key) ?? usual,
+		() => usual,
+	);
+	const setLast = (value: string) => {
+		values.set(key, value);
+		for (const tell of heard) tell();
+	};
+	return [last, setLast] as const;
+}
+
+/**
+ * The same as for a color, for a style of a plugin that has a `palette`: its
+ * icon gives the last one again, the arrow opens all of them in rows.
+ */
+export function PaletteControl({
+	of,
+	current: value,
+	disabled = false,
+	above,
+	onPick,
+}: {
+	of: PluginTextStyle;
+	current: string | undefined;
+	disabled?: boolean;
+	above?: boolean;
+	onPick(value: string | undefined): void;
+}) {
+	const { t } = useRuntime();
+	const { current, labelOf, show } = useChoices(of, value);
+	const [last, setLast] = useChosen(of.key, of.palette?.usual ?? "");
+	if (!of.palette) return null;
+	const { icon, rows, sample } = of.palette;
+	const title = t(of.title);
+	const label = `${title}  ${labelOf(last)}`;
+	return (
+		<span className={`fo-split-btn${disabled ? " disabled" : ""}`}>
+			<button
+				type="button"
+				className="fo-icon-btn"
+				title={label}
+				aria-label={label}
+				disabled={disabled}
+				onMouseDown={keepFocus}
+				onClick={() => onPick(last)}
+			>
+				<span className="fo-icon-fit fo-palette-icon">
+					<IconSlot icon={icon(last)} />
+				</span>
+			</button>
+			<Dropdown
+				className="fo-color-menu fo-palette-menu"
+				above={above}
+				trigger={({ ref, open, toggle }) => (
+					<button
+						ref={ref}
+						type="button"
+						className={`fo-chevron-btn${open ? " on" : ""}`}
+						title={title}
+						aria-label={`${title} ▾`}
+						aria-haspopup="menu"
+						aria-expanded={open}
+						disabled={disabled}
+						onMouseDown={keepFocus}
+						onClick={toggle}
+					>
+						<Icons.ChevronDown size={12} />
+					</button>
+				)}
+			>
+				{(close) => (
+					<>
+						<button
+							type="button"
+							className="fo-color-reset"
+							onMouseDown={keepFocus}
+							onClick={() => {
+								close();
+								onPick(undefined);
+							}}
+						>
+							<span className="fo-swatch none" />
+							{t(of.reset)}
+						</button>
+						{rows.map((row) => (
+							<div className="fo-palette-row" key={row.label}>
+								<span>{t(row.label)}</span>
+								{row.values.map(({ value: own }) => (
+									<button
+										key={own}
+										type="button"
+										className={current.includes(own) ? "on" : ""}
+										title={labelOf(own)}
+										aria-label={labelOf(own)}
+										onMouseDown={keepFocus}
+										onClick={() => {
+											close();
+											setLast(own);
+											onPick(own);
+										}}
+									>
+										{show(own, t(sample))}
+									</button>
+								))}
+							</div>
+						))}
+					</>
+				)}
+			</Dropdown>
+		</span>
 	);
 }
 

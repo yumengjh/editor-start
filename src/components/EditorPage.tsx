@@ -25,6 +25,8 @@ import "../../packages/agent/src/usage.css";
 import "../../packages/board/src/style.css";
 import "../../packages/emoji/style.css";
 import "../../packages/images/src/style.css";
+import "../../packages/math/src/style.css";
+import "../../packages/mermaid/src/style.css";
 import "../../packages/timetable/src/style.css";
 import "../../packages/todo/src/style.css";
 import {
@@ -34,11 +36,14 @@ import {
 import { pageInk } from "../../packages/board/src/page";
 import { clipboardPlugin } from "../../packages/clipboard/src/index";
 import type { BenchParams } from "../../packages/folio/bench/types";
+import { documentsOf } from "../../packages/folio/src/storage/fromEditor";
 import { createHttpSync } from "../../packages/folio/src/sync";
 import { github } from "../../packages/images/src/github";
 import { imageHosting } from "../../packages/images/src/index";
 import { s3 } from "../../packages/images/src/s3";
 import { loadingPlugin } from "../../packages/loading/src/index";
+import { mathPlugin } from "../../packages/math/src/index";
+import { mermaidPlugin } from "../../packages/mermaid/src/index";
 import { timetablePlugin } from "../../packages/timetable/src/index";
 import { todoPlugin } from "../../packages/todo/src/index";
 import { localizePath } from "../i18n/routing";
@@ -64,9 +69,16 @@ defineBlock<BoardBlockProps>(boardBlock({ label: "blocks.board" }));
 // Dates, stars and steps for to-dos: a plugin, for this editor only.
 const TIMETABLE = timetablePlugin();
 // "/" → 图片存放: off until someone fills in a place of their own.
-const IMAGES = imageHosting({ providers: [github(), s3()] });
+const IMAGES = imageHosting({
+	providers: [github(), s3()],
+	// To find pictures that nothing uses any more: this site has one document.
+	documents: documentsOf,
+});
 const TODO = todoPlugin();
 const CLIPBOARD = clipboardPlugin();
+// "$x^2$" and "/" → 公式: drawn by KaTeX.
+const MATH = mathPlugin();
+const MERMAID = mermaidPlugin();
 const PAGE_INK = pageInk();
 // A caret that writes, until the editor is there; begun by the script below.
 const LOADING = loadingPlugin();
@@ -252,6 +264,8 @@ export function EditorPage() {
 		TIMETABLE,
 		IMAGES,
 		CLIPBOARD,
+		MATH,
+		MERMAID,
 		// The pen in the toolbar: draw over the text.
 		PAGE_INK,
 		LOADING,

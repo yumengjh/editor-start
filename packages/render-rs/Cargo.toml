@@ -5,7 +5,7 @@ edition = "2021"
 rust-version = "1.88"
 description = "Documents of Yueditor as whole pages of HTML, made in a Rust program by the editor's own renderer. No Node, no browser, no scripts in the page."
 license = "MIT"
-include = ["src", "js/page.js", "js/page.css", "README.md"]
+include = ["src", "js/page.js", "js/page.css", "js/math.css", "js/math-fonts.json", "js/mermaid.css", "README.md"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

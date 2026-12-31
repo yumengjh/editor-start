@@ -19,6 +19,7 @@ import {
 	ColorControl,
 	FontSizeSelect,
 	LineHeightSelect,
+	PaletteControl,
 } from "./StyleControls";
 import { TableSizePicker } from "./TableSizePicker";
 import { DEFAULT_LINE_HEIGHT, type InlineMark, useFormat } from "./useFormat";
@@ -113,15 +114,17 @@ export function FormatToolbar({ items: listed }: { items: ToolbarItem[] }) {
 	/* -------------------------------- render --------------------------------- */
 
 	const renderItem = (item: ToolbarItem | PluginTextStyle): ReactNode => {
-		if (typeof item === "object" && "css" in item)
+		if (typeof item === "object" && "css" in item) {
+			const Control = item.palette ? PaletteControl : ChoiceSelect;
 			return (
-				<ChoiceSelect
+				<Control
 					of={item}
 					current={style[markOf(item)] ?? computed[markOf(item)]}
 					disabled={!marksEnabled}
 					onPick={(value) => applyStyle(markOf(item), value)}
 				/>
 			);
+		}
 		if (typeof item === "object")
 			return <CustomButton item={item as CustomItem} keepFocus />;
 		if (item === "|") return <span className="fo-sep" />;

@@ -139,6 +139,12 @@ describe("tasks", () => {
 	it("counts the steps right beneath a to-do", () => {
 		expect(stepsOf(outline, 0)).toEqual({ done: 1, total: 3 });
 		expect(stepsOf(outline, 2)).toEqual({ done: 1, total: 1 });
+		// What lies over the text is not between two steps.
+		const over = { id: "over", type: "sticker", props: {} };
+		const drawn = [...outline.slice(0, 2), over, ...outline.slice(2)];
+		const floats = (block: { id: string }) => block === over;
+		expect(stepsOf(drawn, 0, floats)).toEqual({ done: 1, total: 3 });
+		expect(stepsOf(drawn, 0).total).toBeLessThan(3);
 	});
 
 	it("lists every to-do with what it belongs to", () => {

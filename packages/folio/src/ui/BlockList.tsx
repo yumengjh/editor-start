@@ -7,6 +7,7 @@ import {
 	useLayoutEffect,
 	useRef,
 	useState,
+	useSyncExternalStore,
 } from "react";
 import { readCaret } from "../dom/caret";
 import { isMarkdownFile, type PastePayload, readClipboard } from "../dom/paste";
@@ -68,7 +69,7 @@ interface Props {
 }
 
 export function BlockList(props: Props) {
-	const { store, options, uploads, api, extras } = useRuntime();
+	const { store, options, uploads, api, extras, panels } = useRuntime();
 	const readOnly = props.readOnly ?? options.readOnly;
 	/** What is about to be pasted, as the plugins want it. */
 	const paste = useCallback(
@@ -107,6 +108,12 @@ export function BlockList(props: Props) {
 	const { focused, composing, composingId, endpoints } = useBlockPins(
 		root,
 		virtual,
+	);
+	/** What is changed in it is drawn there, however far one scrolls. */
+	const panelId = useSyncExternalStore(
+		panels.subscribe,
+		() => panels.floating?.blockIds?.[0],
+		() => undefined,
 	);
 	const [ordinals] = useState(() => new ListOrdinalCache());
 	const [dragIds, setDragIds] = useState<readonly string[]>([]);
@@ -1057,6 +1064,7 @@ export function BlockList(props: Props) {
 						: []),
 				menu?.id,
 				slashId,
+				panelId,
 				...dragIds,
 				...floatsAtEnds(blocks.length, (i) => floats(blocks[i])).map(
 					(i) => blocks[i].id,

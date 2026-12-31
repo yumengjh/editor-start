@@ -31,9 +31,15 @@
 	-webkit-font-smoothing: antialiased;
 }
 /* As weak as one class, so that each part's own rules below win. */
-:is(.ui-btn, .ui-done, .ui-segment, .ui-item, .ui-row, .ui-tile-body):where(
-		button
-	),
+:is(
+		.ui-btn,
+		.ui-done,
+		.ui-segment,
+		.ui-item,
+		.ui-row,
+		.ui-tile-body,
+		.ui-menu-tile
+	):where(button),
 :is(.ui-chips, .ui-confirm, .ui-emojis, .ui-swipe-actions, .ui-toast)
 	:where(button) {
 	margin: 0;
@@ -47,7 +53,15 @@
 	-webkit-user-select: none;
 	user-select: none;
 }
-:is(.ui-btn, .ui-done, .ui-segment, .ui-item, .ui-row, .ui-tile-body):disabled,
+:is(
+		.ui-btn,
+		.ui-done,
+		.ui-segment,
+		.ui-item,
+		.ui-row,
+		.ui-tile-body,
+		.ui-menu-tile
+	):disabled,
 :is(.ui-chips, .ui-confirm, .ui-emojis, .ui-swipe-actions, .ui-toast)
 	button:disabled {
 	opacity: 0.3;
@@ -58,7 +72,8 @@
 		.ui-segment,
 		.ui-item,
 		.ui-row,
-		.ui-tile-body
+		.ui-tile-body,
+		.ui-menu-tile
 	):focus-visible,
 :is(.ui-chips, .ui-confirm, .ui-emojis, .ui-swipe-actions, .ui-toast)
 	button:focus-visible,
@@ -331,6 +346,42 @@
 }
 .ui-menu-head {
 	padding: 4px 10px;
+}
+/* The way back from a menu that took the place of another. */
+.ui-item.ui-menu-back {
+	color: var(--ui-soft);
+	font-size: 13px;
+}
+/* One with tiles, and those that take its place: the width does not jump. */
+.ui-menu[data-wide] {
+	width: 264px;
+}
+.ui-menu-tiles {
+	display: grid;
+	grid-template-columns: repeat(4, 1fr);
+	gap: 4px;
+	padding: 4px 10px;
+}
+.ui-menu-tile {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 5px;
+	min-width: 0;
+	height: 58px;
+	border-radius: 13px;
+	background: var(--ui-fill);
+	font-size: 12px;
+	line-height: 1;
+	white-space: nowrap;
+}
+.ui-menu-tile:active:not(:disabled) {
+	background: var(--ui-press, var(--ui-line));
+}
+.ui-menu-tile[aria-checked="true"] {
+	color: var(--ui-accent);
+	font-weight: 600;
 }
 .ui-menu-foot {
 	display: grid;

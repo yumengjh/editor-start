@@ -2,6 +2,7 @@
  * Text-offset based caret helpers for a contenteditable element whose text
  * content (Range#toString) is exactly the block's plain text.
  */
+import { PIECE_TAG } from "../model/inline";
 
 export interface Offsets {
 	start: number;
@@ -49,7 +50,29 @@ export function getOffsets(root: HTMLElement): Offsets | null {
 	return { start: Math.min(start, end), end: Math.max(start, end) };
 }
 
-function pointAt(root: HTMLElement, target: number): [Node, number] {
+const pieceAround = (root: HTMLElement, node: Text) => {
+	const piece = node.parentElement?.closest(PIECE_TAG);
+	return piece && root.contains(piece) ? piece : null;
+};
+
+/** Outside of what stands beside it, too (model/inline.ts, `EDGE`). */
+function beside(piece: Element, behind: boolean): [Node, number] {
+	const next = behind ? piece.nextSibling : piece.previousSibling;
+	const el =
+		next instanceof Element && next.hasAttribute("data-fo-beside")
+			? next
+			: piece;
+	const parent = el.parentNode as Node;
+	const at = Array.prototype.indexOf.call(parent.childNodes, el);
+	return [parent, behind ? at + 1 : at];
+}
+
+/** `start`: of what is selected, so that a piece is in it as a whole. */
+function pointAt(
+	root: HTMLElement,
+	target: number,
+	start = false,
+): [Node, number] {
 	const walker = root.ownerDocument.createTreeWalker(
 		root,
 		NodeFilter.SHOW_TEXT,
@@ -58,6 +81,16 @@ function pointAt(root: HTMLElement, target: number): [Node, number] {
 	let last: Text | null = null;
 	while (walker.nextNode()) {
 		const node = walker.currentNode as Text;
+		const piece = pieceAround(root, node);
+		if (piece) {
+			// Before it or behind it: there is no place inside.
+			const end = pos + node.data.length;
+			if (target < end) return beside(piece, target > pos && !start);
+			if (target === end) return beside(piece, true);
+			pos = end;
+			last = null;
+			continue;
+		}
 		const extra = extraIn(node);
 		const len = node.data.length - extra;
 		if (target <= pos + len) return [node, target - pos + extra];
@@ -65,13 +98,13 @@ function pointAt(root: HTMLElement, target: number): [Node, number] {
 		last = node;
 	}
 	if (last) return [last, last.data.length];
-	return [root, 0];
+	return [root, pos ? root.childNodes.length : 0];
 }
 
 /** Create a text range without changing the browser selection. */
 export function rangeForOffsets(root: HTMLElement, start: number, end = start) {
 	const range = root.ownerDocument.createRange();
-	const [sn, so] = pointAt(root, start);
+	const [sn, so] = pointAt(root, start, end > start);
 	range.setStart(sn, so);
 	if (end !== start) {
 		const [en, eo] = pointAt(root, end);
@@ -107,8 +140,8 @@ export function setAnchorFocus(
 ) {
 	const sel = root.ownerDocument.getSelection();
 	if (!sel) return;
-	const [an, ao] = pointAt(root, anchor);
-	const [fn, fo] = pointAt(root, focus);
+	const [an, ao] = pointAt(root, anchor, anchor < focus);
+	const [fn, fo] = pointAt(root, focus, focus < anchor);
 	sel.setBaseAndExtent(an, ao, fn, fo);
 }
 
@@ -232,12 +265,61 @@ export function caretOnLastLine(el: HTMLElement): boolean {
 	return box.bottom - pad - rect.bottom < lineHeight(el) * 0.6;
 }
 
+/**
+ * The same where there are pieces: beside one, browsers find the wrong side of
+ * it, also from the empty end of the line. The nearest letter or piece decides.
+ */
+function offsetAmongPieces(root: HTMLElement, x: number, y: number) {
+	const walker = root.ownerDocument.createTreeWalker(
+		root,
+		NodeFilter.SHOW_TEXT,
+	);
+	const range = root.ownerDocument.createRange();
+	let near: {
+		away: number;
+		node: Text;
+		piece: Element | null;
+		at: DOMRect;
+	} | null = null;
+	while (walker.nextNode()) {
+		const node = walker.currentNode as Text;
+		const piece = pieceAround(root, node);
+		if (!piece) range.selectNodeContents(node);
+		for (const at of (piece ?? range).getClientRects()) {
+			if (!at.width) continue;
+			const beyond = Math.max(at.left - x, 0, x - at.right);
+			// First of all in the same line; what is drawn may stand out of it.
+			const line = Math.max(at.top - y, 0, y - at.bottom);
+			const away = line * 10000 + beyond;
+			if (!near || away < near.away) near = { away, node, piece, at };
+		}
+	}
+	if (!near) return null;
+	const { node, piece, at } = near;
+	if (piece) {
+		const from = offsetOf(root, ...beside(piece, false));
+		return x < at.left + at.width / 2 ? from : from + node.data.length;
+	}
+	return offsetFromPoint(
+		root,
+		Math.max(at.left + 0.5, Math.min(x, at.right - 0.5)),
+		at.top + at.height / 2,
+		true,
+	);
+}
+
 /** Text offset inside `root` closest to the viewport point (x, y). */
 export function offsetFromPoint(
 	root: HTMLElement,
 	x: number,
 	y: number,
+	/** It is on a letter. */
+	exact = false,
 ): number | null {
+	if (!exact && root.querySelector(PIECE_TAG)) {
+		const found = offsetAmongPieces(root, x, y);
+		if (found !== null) return found;
+	}
 	const doc = document as Document & {
 		caretPositionFromPoint?: (
 			x: number,
@@ -262,6 +344,31 @@ export function offsetFromPoint(
 	}
 	if (!node || !root.contains(node)) return null;
 	return offsetOf(root, node, offset);
+}
+
+/** Where the line that `offset` is in begins or ends. */
+export function lineEdge(
+	root: HTMLElement,
+	offset: number,
+	edge: "start" | "end",
+): number | null {
+	const length = (root.textContent ?? "").length;
+	const [line] =
+		[
+			// The caret itself knows best at the end of a wrapped line.
+			root.ownerDocument.getSelection()?.getRangeAt(0),
+			offset > 0 && rangeForOffsets(root, offset - 1, offset),
+			offset < length && rangeForOffsets(root, offset, offset + 1),
+		]
+			.map((range) => range && [...range.getClientRects()].pop())
+			.filter((rect) => rect && rect.height > 0) ?? [];
+	if (!line) return null;
+	const { left, right } = root.getBoundingClientRect();
+	return offsetFromPoint(
+		root,
+		edge === "start" ? left : right,
+		line.top + line.height / 2,
+	);
 }
 
 /** Text offset at x on the first / last line of `el` (no focus change). */

@@ -487,8 +487,17 @@ test("a sticker goes beside the words it is for, over none of them", async ({
 const hidden = (page: Page) =>
 	page.evaluate(() => {
 		const text = document.querySelector(".fo-blocks") as HTMLElement;
-		const parts = [...text.querySelectorAll("[data-id]:not([data-open])")].map(
-			(el) => el.getBoundingClientRect(),
+		// The paper of a note, not the faint layers of its shadow around it.
+		const faint = (el: Element) => {
+			const { opacity, fillOpacity } = getComputedStyle(el);
+			return Number(opacity) * Number(fillOpacity) < 0.05;
+		};
+		const parts = [
+			...text.querySelectorAll("[data-id]:not([data-open])"),
+		].flatMap((el) =>
+			[el, ...el.querySelectorAll("*")]
+				.filter((part) => !part.children.length && !faint(part))
+				.map((part) => part.getBoundingClientRect()),
 		);
 		const range = document.createRange();
 		const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);

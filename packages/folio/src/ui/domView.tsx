@@ -139,6 +139,7 @@ export function lookOf<P extends BlockProps>(given: GivenLook<P>): BlockLook {
 	return {
 		className: given.className as BlockLook["className"],
 		placeholder: given.placeholder as BlockLook["placeholder"],
+		toolbar: given.toolbar,
 		slots,
 	};
 }

@@ -291,6 +291,93 @@ text
 `;
 
 test.describe("to-dos on a computer", () => {
+	test("stand in the preview where they stand in the editor", async ({
+		page,
+	}) => {
+		const long = "长".repeat(90);
+		await open(
+			page,
+			`- [x] 甲\n    - [x] 乙 ⏫\n    - [ ] 丙\n- [ ] 丁 📅 2027-03-04\n    - 戊\n- 己\n    - [ ] 庚\n- [x] ${long}\n- [ ] <span style="font-size: 24px">辛</span>\n- [ ] 壬`,
+			TODO,
+		);
+		// What lies over the text does not move the steps after it.
+		await run(page, (w) => {
+			const over = (id: string) => ({
+				id,
+				type: "sticker",
+				props: { src: "data:image/gif;base64,R0lGODlhAQABAAAAACw=", place: "free", x: 0.9, y: 0, width: 0.05 },
+				content: [],
+			});
+			const blocks = w.a.getBlocks();
+			w.a.setBlocks([
+				...blocks.slice(0, 2),
+				over("s1"),
+				...blocks.slice(2, 4),
+				over("s2"),
+				...blocks.slice(4),
+			]);
+		});
+		await expect(page.locator(".fo-blocks .fo-blk")).toHaveCount(12);
+		/** By the letters: the first of each text, its box, and what is under it. */
+		const places = () =>
+			page.evaluate(() => {
+				const root = document.querySelector(".fo-preview, .fo-blocks");
+				if (!root) return {};
+				const found: Record<string, number[]> = {};
+				let from: DOMRect | undefined;
+				const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+				for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+					const text = node as Text;
+					if (!/^[甲乙丙丁戊己庚辛壬长]/.test(text.data)) continue;
+					const range = document.createRange();
+					range.setStart(text, 0);
+					range.setEnd(text, 1);
+					const letter = range.getBoundingClientRect();
+					from ??= letter;
+					const row = text.parentElement?.closest("li, .fo-blk");
+					const box = row?.querySelector(
+						":scope > input, :scope:not(li) .fo-todo-box",
+					);
+					const facts = row?.querySelector(
+						":scope > .yt-facts, :scope:not(li) .yt-facts",
+					)?.firstElementChild;
+					found[text.data[0]] = [
+						letter.x - from.x,
+						letter.y - from.y,
+						...[box, facts].flatMap((el) => {
+							const at = el?.getBoundingClientRect();
+							return at ? [at.x - letter.x, at.y - letter.y, at.width] : [];
+						}),
+					];
+				}
+				return found;
+			});
+		const editor = await places();
+		expect(Object.keys(editor)).toHaveLength(10);
+		await run(page, (w) => w.a.setMode("preview"));
+		const preview = page.locator(".fo-preview");
+		await expect(preview.locator(".yt-steps")).toHaveText("1/2");
+		const shown = await places();
+		for (const [letter, at] of Object.entries(editor)) {
+			expect(shown[letter], letter).toHaveLength(at.length);
+			for (const [i, n] of at.entries())
+				expect(Math.abs(shown[letter][i] - n), `${letter} ${i}`).toBeLessThan(
+					// How far down it is: a little adds up on the way.
+					i === 1 ? 3 : 1.1,
+				);
+		}
+		const line = (text: string) =>
+			preview
+				.locator(".task-text", { hasText: text })
+				.evaluate((el) => getComputedStyle(el).textDecorationLine);
+		expect(await line("甲")).toBe("line-through");
+		expect(await line("丙")).toBe("none");
+		await expect(preview.locator("input").first()).toHaveCSS(
+			"appearance",
+			"none",
+		);
+	});
+
 	test("show steps, date and star, and keep them in Markdown", async ({
 		page,
 	}) => {
@@ -416,6 +503,45 @@ test.describe("to-dos on a computer", () => {
 		await page.getByRole("button", { name: "已完成 3 项" }).click();
 		await expect(page.locator(".fo-blocks [data-rich]")).toHaveCount(7);
 	});
+});
+
+test("a button looks as its plugin says: another icon, other words, a ring", async ({
+	page,
+}) => {
+	await open(
+		page,
+		"one\n",
+		`{ header: ["go"], plugins: [{ name: "go", buttons: [{ key: "go", title: "开始", icon: "<svg id='first'></svg>", in: { header: true, menu: true },
+			state: () => window.now ?? null, disabled: () => Boolean(window.off), onClick: () => { window.pressed = (window.pressed ?? 0) + 1; } }] }] }`,
+	);
+	const button = page.locator('[data-item="go"]');
+	const now = async (state: string) =>
+		page.evaluate(`Object.assign(window, ${state}); a.refresh()`);
+	await expect(button).toHaveAccessibleName("开始");
+	await expect(button.locator("#first")).toHaveCount(1);
+	await now(
+		`{ now: { icon: "<svg id='second'></svg>", title: "停下", label: "停" } }`,
+	);
+	await expect(button).toHaveAccessibleName("停下");
+	await expect(button).toHaveText("停");
+	await expect(button.locator("#second")).toHaveCount(1);
+	await now(`{ now: { progress: 0.5 } }`);
+	await expect(button).toHaveAccessibleName("开始");
+	await expect(button).toHaveAttribute("aria-busy", "true");
+	await expect(button.locator("circle").last()).toHaveAttribute(
+		"stroke-dasharray",
+		"50 100",
+	);
+	// One that can be stopped is pressed as before; whether it can is not up to the ring.
+	await button.click();
+	expect(await run(page, (w) => w.pressed)).toBe(1);
+	await now(`{ now: { progress: true }, off: true }`);
+	await expect(button.locator("[data-turns]")).toBeVisible();
+	await button.click({ force: true });
+	expect(await run(page, (w) => w.pressed)).toBe(1);
+	await now(`{ now: null, off: false }`);
+	await expect(button.locator("#first")).toHaveCount(1);
+	await expect(button).not.toHaveAttribute("aria-busy");
 });
 
 test.describe("on a phone", () => {

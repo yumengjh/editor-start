@@ -263,6 +263,7 @@ export const zh: Messages = {
 	source: { placeholder: "在这里书写 Markdown…" },
 	toolbar: {
 		label: "格式工具栏",
+		block: "块工具栏",
 		mixed: "块类型",
 		text: "文本",
 		linkText: "链接文字",

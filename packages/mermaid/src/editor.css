@@ -1,0 +1,174 @@
+/* The diagram as a block of the editor. */
+.fo-mermaid-view {
+	border-radius: 8px;
+	transition: background-color 0.12s;
+}
+.fo-mermaid-view[data-open] {
+	background: var(--fo-hover, #8881);
+}
+/* All of it is to be seen while one writes, not only what the panel leaves. */
+.fo-mermaid-view[data-open] .fo-mermaid > svg {
+	max-height: max(140px, calc(var(--fo-following-room, 100vh) - 1em));
+}
+.fo-mermaid-note {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.4rem;
+	min-height: 3rem;
+	padding: 0 12px;
+	border-radius: 8px;
+	background: var(--fo-bg-2, #8881);
+	color: var(--fo-text-3, #888);
+	font-size: 0.875rem;
+}
+.fo-mermaid-note > svg {
+	flex: none;
+}
+.fo-mermaid-view[data-state="wrong"] > .fo-mermaid-note {
+	justify-content: flex-start;
+	min-height: 2.25rem;
+	background: none;
+	color: var(--fo-danger, #dc2626);
+	font-size: 0.8125rem;
+}
+@media (hover: hover) {
+	.fo-blk-mermaid:not(.selected)
+		> .fo-blk-body:hover
+		.fo-mermaid-view:not([data-open]) {
+		background: var(--fo-hover, #8881);
+	}
+}
+
+/* The panel with its source. */
+.fo-mermaid-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 8px;
+	color: var(--fo-text);
+	font-size: 13px;
+}
+.fo-mermaid-source {
+	box-sizing: border-box;
+	width: 100%;
+	height: 13em;
+	min-height: 6em;
+	max-height: 50vh;
+	padding: 8px 10px;
+	border: 1px solid var(--fo-border);
+	border-radius: 8px;
+	outline: none;
+	background: var(--fo-bg, transparent);
+	color: inherit;
+	font: 13px / 1.55 var(--fo-font-mono, ui-monospace, monospace);
+	tab-size: 4;
+	resize: vertical;
+	overflow: auto;
+	overscroll-behavior: contain;
+}
+.fo-mermaid-source:focus {
+	border-color: var(--fo-primary);
+}
+.fo-mermaid-source[aria-invalid="true"] {
+	border-color: var(--fo-danger, #dc2626);
+}
+.fo-mermaid-source::placeholder {
+	color: var(--fo-text-3);
+}
+.fo-mermaid-samples {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+.fo-mermaid-samples[hidden] {
+	display: none;
+}
+.fo-mermaid-sample {
+	flex: none;
+	height: 28px;
+	padding: 0 10px;
+	border: 0;
+	border-radius: 14px;
+	background: var(--fo-bg-2, #8881);
+	color: var(--fo-text-2);
+	font: inherit;
+	cursor: pointer;
+}
+.fo-mermaid-sample:active {
+	background: var(--fo-active);
+}
+@media (hover: hover) {
+	.fo-mermaid-sample:hover {
+		color: var(--fo-text);
+	}
+}
+.fo-mermaid-error {
+	padding: 0 4px;
+	border: 0;
+	background: none;
+	color: var(--fo-danger, #dc2626);
+	font: inherit;
+	font-size: 12px;
+	text-align: left;
+	cursor: pointer;
+}
+.fo-mermaid-error:empty {
+	display: none;
+}
+.fo-mermaid-foot {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding-left: 4px;
+	color: var(--fo-text-3);
+	font-size: 12px;
+}
+.fo-mermaid-done {
+	flex: none;
+	height: 32px;
+	margin-left: auto;
+	padding: 0 14px;
+	border: 0;
+	border-radius: 8px;
+	background: var(--fo-primary);
+	color: var(--fo-primary-text, #fff);
+	font: inherit;
+	font-size: 13px;
+	font-weight: 500;
+	cursor: pointer;
+}
+
+/* Fingers: the diagram needs the room above the keyboard, too. */
+@media (pointer: coarse) {
+	.fo-mermaid-source {
+		height: 7.5em;
+		max-height: 30vh;
+		font-size: 16px;
+		resize: none;
+	}
+	.fo-mermaid-samples {
+		flex-wrap: nowrap;
+		margin: 0 -8px;
+		padding: 0 8px;
+		overflow-x: auto;
+		scrollbar-width: none;
+	}
+	.fo-mermaid-samples::-webkit-scrollbar {
+		display: none;
+	}
+	.fo-mermaid-sample {
+		height: 36px;
+		padding: 0 14px;
+		border-radius: 18px;
+		font-size: 15px;
+	}
+	.fo-mermaid-hint {
+		display: none;
+	}
+	.fo-mermaid-done {
+		height: 40px;
+		font-size: 15px;
+	}
+}

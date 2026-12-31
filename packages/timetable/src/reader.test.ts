@@ -30,4 +30,19 @@ Mon 1-2 | 高等数学 | A101 | | 1-8
 		expect(html).toContain("2027年3月1日");
 		expect(html).not.toContain("📅");
 	});
+
+	it("has how many steps of a to-do are done, and strikes out only the text", () => {
+		const { html } = renderToHtml(
+			{
+				markdown:
+					"- [x] 甲\n    - [x] 乙\n    - [ ] 丙\n        - [ ] 丁\n- [ ] 戊",
+			},
+			{ locale: "zh" },
+		);
+		expect(html.match(/>\d\/\d</g)).toEqual([">1/2<", ">0/1<"]);
+		expect(html).toContain('aria-label="2 步中完成了 1 步"');
+		expect(html).toContain(
+			'<input type="checkbox" disabled checked> <span class="task-text">甲</span>',
+		);
+	});
 });

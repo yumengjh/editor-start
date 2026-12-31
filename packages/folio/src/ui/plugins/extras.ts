@@ -15,6 +15,7 @@ import {
 	parseStyleCss,
 	textOf,
 } from "../../model/inline";
+import { pieceFrom } from "../../model/pieces";
 import { createBlock } from "../../model/schema";
 import type { Block, Run } from "../../model/types";
 import type { FolioAPI } from "../../options";
@@ -27,6 +28,7 @@ import type {
 	PasteTools,
 	PluginButton,
 	PluginPanel,
+	PluginPiece,
 	PluginTextStyle,
 } from "../../plugin";
 import { convertBlock } from "../../store/commands";
@@ -54,6 +56,8 @@ export interface Extras {
 	panels: ReadonlyMap<string, PluginPanel>;
 	slash: readonly SlashItem[];
 	rules: readonly InputRule[];
+	/** What the text can have in it, by its mark. */
+	pieces: ReadonlyMap<string, PluginPiece>;
 	shortcuts: readonly Shortcut[];
 	/** Parts of the help, by the plugin they are of. */
 	keyHelp: readonly {
@@ -132,6 +136,11 @@ export function gather(plugins: readonly FolioPlugin[]): Extras {
 		),
 		slash: all.flatMap(({ slash }) => slash),
 		rules: plugins.flatMap((plugin) => plugin.inputRules ?? []),
+		pieces: new Map(
+			plugins.flatMap((plugin) =>
+				(plugin.inline ?? []).map((piece) => [piece.key, piece] as const),
+			),
+		),
 		shortcuts: plugins.flatMap((plugin) =>
 			Object.entries(plugin.keys ?? {}).map(([keys, command]) =>
 				typeof command === "function"
@@ -183,6 +192,7 @@ export function applyRules(
 	block: Block,
 	runs: Run[],
 	caret: number,
+	editor: FolioAPI,
 ) {
 	const before = textOf(runs).slice(0, caret);
 	for (const rule of rules) {
@@ -204,6 +214,7 @@ export function applyRules(
 		store.update(block.id, () => next, {
 			focus: { blockId: block.id, position: from + text.length },
 		});
+		result.after?.(editor, block.id);
 		return true;
 	}
 	return false;
@@ -222,6 +233,10 @@ export function readPasted(
 		isMarkdown: looksLikeMarkdown,
 		toRuns: blocksToRuns,
 		marksOf: parseStyleCss,
+		pieceOf(element) {
+			const found = pieceFrom(element);
+			return found && { text: found.text, marks: { [found.piece.key]: true } };
+		},
 	};
 	for (const plugin of extras.plugins) {
 		const pasted = plugin.readPasted?.(data, tools);

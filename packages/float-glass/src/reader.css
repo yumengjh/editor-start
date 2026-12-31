@@ -101,7 +101,6 @@
 	img {
 	border-radius: 0;
 }
-/* Drawn here: the browser grays out a box that cannot be changed. */
 :is(
 		.folio[data-skin="float-glass"],
 		.folio-view[data-skin="float-glass"],
@@ -109,27 +108,7 @@
 	)
 	.fo-preview
 	.task-list
-	input {
-	-webkit-appearance: none;
-	appearance: none;
-	width: 1em;
-	height: 1em;
-	margin: 0 0.5em 0 0;
-	border: 1.5px solid var(--fo-border-strong);
+	> li
+	> input {
 	border-radius: 0.3em;
-	vertical-align: -0.15em;
-}
-:is(
-		.folio[data-skin="float-glass"],
-		.folio-view[data-skin="float-glass"],
-		[data-skin="float-glass"] .folio-view
-	)
-	.fo-preview
-	.task-list
-	input:checked {
-	border-color: var(--ui-accent);
-	background:
-		var(--ui-accent)
-		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5.5 12.5 4.2 4.3L18.5 7.5'/%3E%3C/svg%3E")
-		center / 88% no-repeat;
 }

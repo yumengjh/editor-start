@@ -94,7 +94,9 @@ export function todoPlugin(options: TodoPluginOptions = {}) {
 	const arrange = (editor: TodoEditor, all = false) => {
 		const state = stateOf(editor);
 		clearTimeout(state.timer);
-		const blocks = state.hide ? editor.getBlocks() : [];
+		const blocks = state.hide
+			? editor.getBlocks().filter((block) => !editor.floats?.(block))
+			: [];
 		const { away } = state;
 		let staying = false;
 		const lists = finishedLists(blocks, (id) => {
@@ -312,6 +314,6 @@ function progress(editor: TodoEditor, block: TodoBlock) {
 	const blocks = editor.getBlocks();
 	const index = editor.store.indexOf(block.id);
 	return blocks[index] === block
-		? stepsOf(blocks, index)
+		? stepsOf(blocks, index, editor.floats)
 		: { done: 0, total: 0 };
 }

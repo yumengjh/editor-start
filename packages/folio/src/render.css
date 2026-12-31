@@ -480,7 +480,17 @@
 	margin: 0.5em 0;
 	white-space: pre-wrap;
 }
+/* By how deep it is, whatever list it is in, as the editor does. */
 .fo-preview ul {
+	list-style: disc;
+}
+.fo-preview li ul {
+	list-style: circle;
+}
+.fo-preview li li ul {
+	list-style: square;
+}
+.fo-preview li li li ul {
 	list-style: disc;
 }
 .fo-preview ol {
@@ -491,42 +501,82 @@
 	margin: 0.4em 0;
 	padding-left: 1.6em;
 }
+/* One in another: moved in as far as in the editor. */
+.fo-preview li > :is(ul, ol) {
+	padding-left: 1.65em;
+}
+.fo-preview li > .task-list {
+	padding-left: 0.05em;
+}
+/* As far apart as in the editor: 3px in each of the two lines, 1px between. */
 .fo-preview li {
-	margin: 0.15em 0;
-}
-/* A list goes on after what lies over it, without the space between two lists. */
-.fo-preview :is(ul, ol) + .floats + :is(ul, ol),
-.fo-preview :is(ul, ol) + .floats + .floats + :is(ul, ol) {
-	margin-top: -0.25em;
-}
-/* To-dos and bullets after each other look like one list. */
-.fo-preview .task-list + ul,
-.fo-preview ul + .task-list {
-	margin-top: -0.25em;
+	margin: 7px 0;
 }
 .fo-preview li::marker {
 	color: var(--fo-text-2);
 }
-/* Done. The line would go through what is in it, too: that keeps its own. */
-.fo-preview .task-list > li:has(> input:checked) {
-	color: var(--fo-text-3);
+/* To-dos stand as they do in the editor (style.css): the box, the text beside
+   it with all its lines, what a plugin says under the text, then the steps. */
+.fo-preview .task-list {
+	padding-left: 0;
+	list-style: none;
 }
-.fo-preview .task-list > li:has(> input:checked):not(:has(> :is(ul, ol))) {
-	text-decoration: line-through;
+.fo-preview .task-list > li {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+}
+.fo-preview .task-list > li > * {
+	grid-column: 2;
 }
 .fo-preview .task-list > li > :is(ul, ol) {
-	color: var(--fo-text);
+	grid-column: 1 / -1;
+	/* In a grid the space of the last line is not that of the whole. */
+	margin: 0 0 -7px;
+	padding-left: 3.25em;
 }
-.fo-preview .task-list {
-	list-style: none;
-	padding-left: 0.4em;
+.fo-preview .task-list > li > .task-list {
+	padding-left: 1.65em;
 }
-/* As large as the text next to it. */
-.fo-preview .task-list input {
-	width: 0.85em;
-	height: 0.85em;
-	margin-right: 0.45em;
-	accent-color: var(--fo-primary);
+/* Holds the steps that go on after what lies over the text: no line of its own. */
+.fo-preview .task-list > .goes-on {
+	display: block;
+}
+.fo-preview .task-list > .goes-on > :is(ul, ol) {
+	margin-bottom: 0;
+}
+/* Drawn here: browsers gray out a box that cannot be changed. It is as large as
+   the text next to it, which may have a size of its own, and stands with it. */
+.fo-preview .task-list > li > input {
+	grid-column: 1;
+	-webkit-appearance: none;
+	appearance: none;
+	/* On the line of the letters, and as far below it as they reach. */
+	position: relative;
+	top: 0.125em;
+	align-self: baseline;
+	width: 1em;
+	height: 1em;
+	margin: 0 calc(0.5em + 2px) 0 calc(0.3em - 2px);
+	border: 1.5px solid var(--fo-border-strong);
+	border-radius: 0.25em;
+	background: var(--fo-bg);
+	opacity: 1;
+}
+.fo-preview .task-list > li > input:checked {
+	border-color: var(--fo-primary);
+	background:
+		var(--fo-primary)
+		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E")
+		center / 0.75em no-repeat;
+}
+.fo-preview .task-text {
+	align-self: baseline;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+.fo-preview input:checked + .task-text {
+	color: var(--fo-text-3);
+	text-decoration: line-through;
 }
 .fo-preview blockquote {
 	margin: 0.6em 0;

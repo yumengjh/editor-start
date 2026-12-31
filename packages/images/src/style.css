@@ -229,6 +229,192 @@
 	transform: translateX(20px);
 }
 
+.im .im-facts {
+	margin: 14px 2px 0;
+	font-size: 15px;
+}
+.im-facts > div {
+	display: flex;
+	gap: 16px;
+	padding: 7px 0;
+}
+.im-facts dt {
+	flex: none;
+	color: var(--im-soft);
+}
+.im .im-facts dd {
+	flex: 1;
+	min-width: 0;
+	margin: 0;
+	overflow-wrap: anywhere;
+	text-align: right;
+}
+
+/* It goes on. */
+.im-ring {
+	display: inline-block;
+	flex: none;
+	width: 16px;
+	height: 16px;
+	border: 2px solid var(--im-line);
+	border-top-color: var(--im-accent);
+	border-radius: 50%;
+	animation: im-turn 0.8s linear infinite;
+}
+@keyframes im-turn {
+	to {
+		transform: rotate(1turn);
+	}
+}
+/* The pictures that are there. */
+.im p.im-state {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.im-state .im-faint {
+	color: var(--im-soft);
+}
+.im [hidden],
+.im-panel [hidden] {
+	display: none;
+}
+.im .im-more {
+	margin-top: 20px;
+}
+.im .im-leads {
+	border-top: 1px solid var(--im-line);
+}
+.im-leads::after {
+	flex: none;
+	width: 9px;
+	height: 9px;
+	margin: 0 5px;
+	border: solid var(--im-soft);
+	border-width: 2px 2px 0 0;
+	content: "";
+	transform: rotate(45deg);
+}
+.im .im-link {
+	min-height: 44px;
+	padding: 0 2px;
+	color: var(--im-accent);
+	font-size: 15px;
+}
+.im .im-danger {
+	color: var(--im-danger);
+	font-weight: 600;
+}
+.im .im-ask {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 18px;
+	width: 100%;
+	min-height: 48px;
+	font-size: 15px;
+}
+[data-part="top"] > .im-ask {
+	margin-top: 18px;
+	padding: 4px 14px;
+	border-radius: 15px;
+	background: var(--im-fill);
+}
+.im-ask > span {
+	flex: 1;
+	min-width: 8em;
+}
+.im .im-ask button,
+.im .im-one button,
+.im .im-one a {
+	min-height: 40px;
+	font-size: 15px;
+}
+.im .im-kinds {
+	margin-top: 20px;
+}
+.im-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+	gap: 6px;
+	margin-top: 12px;
+}
+.im .im-grid button {
+	position: relative;
+	/* No `aspect-ratio`: a grid row would take the height of the picture. */
+	height: 0;
+	padding-bottom: 100%;
+	overflow: hidden;
+	border-radius: 10px;
+	background: var(--im-fill);
+}
+.im-grid img {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+.im .im-grid [aria-pressed="true"] {
+	box-shadow: 0 0 0 3px var(--im-accent);
+}
+/* Not there yet: how many there will be is not known. */
+.im-grid > b {
+	height: 0;
+	padding-bottom: 100%;
+	border-radius: 10px;
+	background: var(--im-fill);
+}
+.im-grid [data-going] img {
+	opacity: 0.35;
+}
+.im-grid [data-going] .im-ring {
+	position: absolute;
+	top: calc(50% - 11px);
+	left: calc(50% - 11px);
+	width: 22px;
+	height: 22px;
+}
+.im .im-one {
+	position: sticky;
+	z-index: 1;
+	bottom: 12px;
+	display: flex;
+	align-items: center;
+	gap: 18px;
+	margin-top: 14px;
+	padding: 8px 16px;
+	border-radius: 18px;
+	background: var(--im-raised);
+	box-shadow: 0 2px 16px rgb(0 0 0 / 0.18);
+}
+.im .im-one[hidden] {
+	display: none;
+}
+.im .im-one[data-says] {
+	min-height: 56px;
+	gap: 14px;
+}
+.im .im-one button {
+	color: var(--im-accent);
+}
+.im .im-one .im-danger,
+.im .im-bad {
+	color: var(--im-danger);
+}
+.im .im-one p {
+	flex: 1;
+	min-width: 0;
+	font-size: 14px;
+	overflow-wrap: anywhere;
+}
+.im .im-one a {
+	display: flex;
+	align-items: center;
+	color: var(--im-accent);
+	text-decoration: none;
+}
+
 .im-trouble.im-trouble {
 	margin: 6px 0 0;
 	color: var(--im-soft);
@@ -245,5 +431,8 @@
 	.im-switch i,
 	.im-switch i::after {
 		transition: none;
+	}
+	.im-ring {
+		animation-duration: 2.4s;
 	}
 }

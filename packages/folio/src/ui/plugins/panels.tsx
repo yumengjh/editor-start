@@ -20,6 +20,7 @@ import {
 	useDismiss,
 	useFloating,
 } from "../floating";
+import { Following } from "./Following";
 
 /** A panel that was asked for. */
 export interface PanelRequest {
@@ -29,7 +30,7 @@ export interface PanelRequest {
 	data?: unknown;
 	/** Where it floats, and the button that also closes it. */
 	anchor?: Anchor;
-	trigger?: Element;
+	trigger?: Element | (() => Element | null | undefined);
 	/** Opened with the keyboard: the focus goes with it. */
 	focus?: boolean;
 }
@@ -71,6 +72,13 @@ export class PanelController {
 		root?: HTMLElement | null,
 	) {
 		const request = { name, blockIds, data, focus };
+		if (this.panelOf(name)?.follows) {
+			this.dock?.close();
+			// It has the focus now, not the block that was only just put in.
+			this.store.yieldFocus();
+			return this.float({ ...request, trigger: anchor });
+		}
+		if (typeof anchor === "function") anchor = anchor() ?? undefined;
 		if (this.panelOf(name)?.floats) {
 			if (this.dock) {
 				(document.activeElement as HTMLElement | null)?.blur();
@@ -163,6 +171,22 @@ export function FloatingPanel() {
 		() => null,
 	);
 	const panel = request && extras.panels.get(request.name);
+	const count = useRef(0);
+	const last = useRef(request);
+	if (last.current !== request) {
+		last.current = request;
+		count.current++;
+	}
+	if (panel?.follows)
+		return (
+			<Following
+				// For something else it is another one, and this one is done.
+				key={count.current}
+				panel={panel}
+				request={request as PanelRequest}
+				close={panels.close}
+			/>
+		);
 	return panel ? (
 		<Floating
 			key={request.name}

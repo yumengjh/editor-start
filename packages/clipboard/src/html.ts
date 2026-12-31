@@ -421,7 +421,17 @@ class HtmlReader {
 		if (node.nodeType !== Node.ELEMENT_NODE) return;
 		const el = node as Element;
 		const tag = tagOf(el);
+		const piece = this.tools.pieceOf?.(el);
+		if (piece) {
+			this.runs.push({ ...piece, marks: { ...ctx.marks, ...piece.marks } });
+			return;
+		}
 		if (SKIPPED.has(tag) || isHidden(el) || isControl(el)) return;
+		// SiYuan keeps the source beside what it has drawn, of whatever kind. As code
+		// it is whole, and a plugin that can draw it makes that of it.
+		const language = el.getAttribute("data-subtype");
+		const code = language && tag === "DIV" && el.getAttribute("data-content");
+		if (code) return this.push("code", { code, language });
 		if (tag === "BR") {
 			this.runs.push({ text: "\n", marks: ctx.marks });
 			return;
@@ -550,6 +560,15 @@ class HtmlReader {
 		if (level && value > 0) level.next = value;
 		const number = level?.next ?? 1;
 		if (level) level.next++;
+		// Only there to move a list in, as pages and our own HTML write it.
+		if (
+			/list-style(-type)?:\s*none/i.test(el.getAttribute("style") ?? "") &&
+			el.querySelector(":scope > ul, :scope > ol") &&
+			Array.from(el.childNodes).every(
+				(node) => /^[UO]L$/.test(node.nodeName) || !node.textContent?.trim(),
+			)
+		)
+			return this.children(el, ctx);
 		const box = Array.from(
 			el.querySelectorAll('input[type="checkbox"],[role="checkbox"]'),
 		).find((input) => input.closest("li") === el);

@@ -52,17 +52,32 @@ export const timeOf = (block: TodoBlock) =>
 	dueOf(block) && isTime(block.props.time) ? block.props.time : undefined;
 export const isImportant = (block: TodoBlock) => block.props.important === true;
 
-/** The index after the last block that is indented beneath the one at `index`. */
-export function endOf(blocks: readonly TodoBlock[], index: number): number {
+/**
+ * The index after the last block that is indented beneath the one at `index`.
+ * What `floats` lies over the text: it ends nothing.
+ */
+export function endOf(
+	blocks: readonly TodoBlock[],
+	index: number,
+	floats?: (block: TodoBlock) => boolean,
+): number {
 	const level = levelOf(blocks[index]);
 	let end = index + 1;
-	while (end < blocks.length && levelOf(blocks[end]) > level) end++;
+	for (let i = end; i < blocks.length; i++) {
+		if (floats?.(blocks[i])) continue;
+		if (levelOf(blocks[i]) <= level) break;
+		end = i + 1;
+	}
 	return end;
 }
 
 /** How many of the to-dos right beneath a to-do are done; not of those beneath them. */
-export function stepsOf(blocks: readonly TodoBlock[], index: number) {
-	const end = endOf(blocks, index);
+export function stepsOf(
+	blocks: readonly TodoBlock[],
+	index: number,
+	floats?: (block: TodoBlock) => boolean,
+) {
+	const end = endOf(blocks, index, floats);
 	const steps = { done: 0, total: 0 };
 	// The level of the last step: what is deeper belongs to it.
 	let level = Number.POSITIVE_INFINITY;

@@ -1,0 +1,32 @@
+/*
+ * Around what KaTeX draws. The same rules are in the shadow root of a formula
+ * inside a text of the editor, so that nothing here may name what is outside.
+ */
+/* The editor's texts have a root of their own, without the rules for the page. */
+.fo-math *,
+.fo-math-block * {
+	box-sizing: border-box;
+}
+.fo-math {
+	margin: 0 0.12em;
+}
+.fo-math-block {
+	padding: 0.35em 0;
+	overflow-x: auto;
+	overflow-y: hidden;
+	text-align: center;
+}
+.fo-math-block > .katex-display {
+	margin: 0;
+}
+/* A number at the right keeps clear of the formula. */
+.fo-math-block > .katex-display > .katex > .katex-html > .tag {
+	padding-left: 1em;
+}
+.fo-math-wrong {
+	color: var(--fo-danger, #dc2626);
+	font-family: var(--fo-font-mono, ui-monospace, monospace);
+	font-size: 0.9em;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}

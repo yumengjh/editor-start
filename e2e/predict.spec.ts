@@ -419,7 +419,8 @@ test.describe("on a phone", () => {
 		await expect(paragraph(page)).toHaveText(`今天${words[0]}`);
 		await offers(page, words.slice(1).join(""));
 		// In the same place, to be pressed again at once.
-		expect(await word.boundingBox()).toEqual(before);
+		// It springs back from the press first.
+		await expect.poll(() => word.boundingBox()).toEqual(before);
 		await word.tap();
 		await expect(paragraph(page)).toHaveText(`今天${words[0]}${words[1]}`);
 		await button(page, "全部接受").tap();

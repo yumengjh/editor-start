@@ -32,12 +32,15 @@ export function Dropdown({
 	children,
 	className = "",
 	role = "menu",
+	above,
 }: {
 	trigger(props: TriggerProps): ReactNode;
 	/** `replaced`: what is in it is about to change its size. */
 	children(close: () => void, replaced: () => void): ReactNode;
 	className?: string;
 	role?: string;
+	/** Where there is room for it: what is below should stay in sight. */
+	above?: boolean;
 }) {
 	const { layer } = useRuntime();
 	const [anchor, setAnchor] = useState<Anchor | null>(null);
@@ -49,7 +52,10 @@ export function Dropdown({
 		() => setAnchor((now) => (now ? { ...now } : null)),
 		[],
 	);
-	const pos = useFloating(panel, anchor, { offset: 6 });
+	const pos = useFloating(panel, anchor, {
+		offset: 6,
+		placement: above ? "above" : undefined,
+	});
 	const toggle = () => {
 		if (anchor) return close();
 		// Anchor to the whole split button when the trigger is its chevron.

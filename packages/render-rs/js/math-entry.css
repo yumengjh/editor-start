@@ -1,0 +1,3 @@
+/* For pages with formulas; `build.mjs` takes the fonts out. */
+@import "katex/dist/katex.min.css";
+@import "../../math/src/math.css";

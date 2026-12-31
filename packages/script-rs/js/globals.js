@@ -3,8 +3,11 @@
  * Not all of it: nothing here reads bytes (`TextDecoder`), and without
  * `structuredClone` the core copies blocks by itself.
  */
-const { random, encode } = globalThis.native;
+const { random, encode, load } = globalThis.native;
 delete globalThis.native;
+
+/** Runs one of the `libraries` of the crate, unless it is there. */
+globalThis.loadLibrary = load;
 
 globalThis.crypto = {
 	getRandomValues(array) {

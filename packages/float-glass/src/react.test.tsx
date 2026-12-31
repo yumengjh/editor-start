@@ -139,6 +139,28 @@ describe("the components", () => {
 		]);
 	});
 
+	it("show in a menu what is used most as icons, and a way back", () => {
+		const html = renderToStaticMarkup(
+			<UiProvider>
+				<Menu
+					anchor={at(0, 0)}
+					label="本篇设置"
+					onBack={nothing}
+					tiles={[
+						{ label: "查找", icon: "search", run: nothing },
+						{ label: "置顶", icon: "pin", checked: true, run: nothing },
+					]}
+					groups={[[{ label: "字体…", opens: true, run: nothing }]]}
+				/>
+			</UiProvider>,
+		);
+		expect(html).toMatch(/ui-menu-back"[^>]*><svg.*?<span>本篇设置<\/span>/);
+		expect(html).toContain(
+			'role="menuitemcheckbox" aria-checked="true" class="ui-menu-tile"',
+		);
+		expect(html.match(/<hr\/>/g)).toHaveLength(1);
+	});
+
 	it("say when the provider is missing", () => {
 		expect(() =>
 			renderToStaticMarkup(<Menu anchor={at(0, 0)} label="" groups={[]} />),

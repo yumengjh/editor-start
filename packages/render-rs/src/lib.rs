@@ -24,6 +24,10 @@ pub use yueditor_script::Failure;
 
 const SCRIPT: &str = include_str!("../js/page.js");
 const STYLE: &str = include_str!("../js/page.css");
+/// Only on pages with formulas or diagrams.
+const MATH_STYLE: &str = include_str!("../js/math.css");
+const MERMAID_STYLE: &str = include_str!("../js/mermaid.css");
+const MATH_FONTS: &str = include_str!("../js/math-fonts.json");
 
 const MAX_MEMORY: usize = 192 << 20;
 const MAX_TIME: Duration = Duration::from_secs(10);
@@ -141,6 +145,8 @@ pub fn version() -> &'static str {
     static VERSION: OnceLock<String> = OnceLock::new();
     VERSION.get_or_init(|| {
         let made = Sha256::new().chain_update(SCRIPT).chain_update(STYLE).chain_update(include_str!("lib.rs"));
+        let made = [MATH_STYLE, MERMAID_STYLE, MATH_FONTS].iter().fold(made, |made, part| made.chain_update(part));
+        let made = made.chain_update(&*yueditor_script::mermaid().script);
         made.finalize().iter().take(8).fold(String::new(), |mut text, byte| {
             let _ = write!(text, "{byte:02x}");
             text
@@ -155,7 +161,8 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    /// It knows the editor's blocks, timetables, boards and dated to-dos.
+    /// It knows the editor's blocks, timetables, boards, dated to-dos, formulas
+    /// and Mermaid diagrams.
     /// `plugins` are scripts for more: `yueditorPage.installPlugin({ name, blocks })`.
     pub fn new(plugins: &[&str]) -> Result<Self, Failure> {
         let scripts = Scripts::new(Setup {
@@ -166,6 +173,7 @@ impl Renderer {
             memory: MAX_MEMORY,
             time: MAX_TIME,
             rest: Some(REST),
+            libraries: vec![yueditor_script::mermaid()],
         })?;
         Ok(Self { scripts })
     }
@@ -174,6 +182,7 @@ impl Renderer {
     pub fn page(&self, document: &Document) -> Result<String, Failure> {
         let Document { title, language, look, .. } = document;
         let body = self.body(document)?;
+        let more = styles(&body);
         let theme = look.theme.name();
         let skin = if look.skin == Skin::FloatGlass { " data-skin=\"float-glass\"" } else { "" };
         let scheme = if look.theme == Theme::Auto { "light dark" } else { theme };
@@ -181,7 +190,7 @@ impl Renderer {
         Ok(format!(
             "<!DOCTYPE html>\n<html lang=\"{language}\">\n<head>\n<meta charset=\"utf-8\">\n\
              <meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\n\
-             <meta name=\"color-scheme\" content=\"{scheme}\">\n<title>{title}</title>\n<style>{STYLE}</style>\n</head>\n\
+             <meta name=\"color-scheme\" content=\"{scheme}\">\n<title>{title}</title>\n<style>{STYLE}{more}</style>\n</head>\n\
              <body{skin} data-theme=\"{theme}\" style=\"--page-text:{text}px;--fo-code-size:{code}px\">\n{body}\n</body>\n</html>\n",
             language = escaped(language),
             title = escaped(title),
@@ -226,6 +235,35 @@ impl Renderer {
         let html = self.scripts.call("page", input)?;
         serde_json::from_str(&html).map_err(|_| Failure::Failed)
     }
+}
+
+/// What the blocks of this page need besides, with the fonts of its formulas:
+/// each is only there when something is written in it.
+fn styles(body: &str) -> String {
+    #[derive(Deserialize)]
+    struct Face {
+        /// Any of these in the markup; none: it is always needed.
+        when: Vec<String>,
+        face: String,
+    }
+    static FACES: OnceLock<Vec<Face>> = OnceLock::new();
+    let mut more = String::new();
+    // In the text of a document a quotation mark is escaped.
+    if body.contains("class=\"katex") {
+        let faces = FACES.get_or_init(|| serde_json::from_str(MATH_FONTS).unwrap_or_default());
+        for Face { when, face } in faces {
+            if when.is_empty() || when.iter().any(|class| body.contains(class.as_str())) {
+                more.push_str(face);
+            }
+        }
+        more.push_str(MATH_STYLE);
+    } else if body.contains("class=\"fo-math") {
+        more.push_str(MATH_STYLE);
+    }
+    if body.contains("class=\"fo-mermaid") {
+        more.push_str(MERMAID_STYLE);
+    }
+    more
 }
 
 fn within(value: f32, least: f32, most: f32, usual: f32) -> f32 {

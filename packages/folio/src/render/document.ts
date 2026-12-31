@@ -1,6 +1,6 @@
 import { applyBodyFont } from "../bodyFont";
 import { applyEmojiFont } from "../emojiFont";
-import { serializeHtml, withParagraphIndent } from "../markdown";
+import { drawWaiting, serializeHtml, withParagraphIndent } from "../markdown";
 import type { Block } from "../model/types";
 import { applyTypography } from "../typography";
 import { Follower } from "../ui/follow";
@@ -316,6 +316,7 @@ class DocumentView implements RenderHandle {
 	}
 
 	private enhance = (element: HTMLElement): void => {
+		drawWaiting(element, () => this.enhance(element));
 		const waiting = enhanceElement(element, {
 			highlight: this.highlightOn,
 			links: this.settings.links,

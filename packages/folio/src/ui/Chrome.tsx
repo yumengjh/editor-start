@@ -314,6 +314,7 @@ export function SettingsPanel({
 			{toggle("syncScroll")}
 			{extras.plugins
 				.flatMap(({ settings = [] }) => settings)
+				.filter(({ visible }) => visible?.(api) ?? true)
 				.map(({ label, value, open }) => (
 					<button
 						key={label}

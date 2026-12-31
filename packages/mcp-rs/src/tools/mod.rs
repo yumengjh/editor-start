@@ -436,13 +436,8 @@ mod tests {
     /// same words and arguments.
     #[test]
     fn everything_in_common_is_here() {
-        let names = Names {
-            document: "note",
-            documents: "notes",
-            folder: None,
-            todos: Some("To-dos"),
-            stickers: true,
-        };
+        let names =
+            Names { document: "note", documents: "notes", folder: None, todos: Some("To-dos"), stickers: true };
         let tools = all(names, true);
         let common = COMMON.as_object().unwrap();
         assert!(common.len() > 20, "js/tools.json");
@@ -450,8 +445,7 @@ mod tests {
         assert!(context.len() > 6, "js/context-tools.json");
         for (name, known) in common.iter().chain(context) {
             // Here they go through all documents, and say so.
-            let wide =
-                ["search_{document}", "count_{document}", "list_todos"].contains(&name.as_str());
+            let wide = ["search_{document}", "count_{document}", "list_todos"].contains(&name.as_str());
             let name = if wide { name.replace("{document}", "{documents}") } else { name.clone() };
             let name = names.said(&name);
             let (_, tool) = tools.iter().find(|(_, tool)| tool.name == name).expect(&name);

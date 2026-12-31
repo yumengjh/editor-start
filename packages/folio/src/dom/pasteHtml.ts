@@ -76,6 +76,15 @@ function list(el: Element, indent: number): Block[] {
 		if (item.tagName !== "LI") continue;
 		const inner = Array.from(item.childNodes);
 		const lists = inner.filter((node) => /^[UO]L$/.test(node.nodeName));
+		// Only there to move a list in, as pages and our own HTML write it.
+		if (
+			lists.length &&
+			/list-style(-type)?:\s*none/i.test(item.getAttribute("style") ?? "") &&
+			inner.every((node) => lists.includes(node) || !node.textContent?.trim())
+		) {
+			out.push(...lists.flatMap((each) => list(each as Element, indent + 1)));
+			continue;
+		}
 		const box = item.querySelector('input[type="checkbox"]');
 		const todo = box?.closest("li") === item;
 		const type = todo ? "todo" : el.tagName === "OL" ? "numbered" : "bulleted";

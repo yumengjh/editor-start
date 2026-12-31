@@ -5,6 +5,7 @@ import {
 	rangeForOffsets,
 	setOffsets,
 } from "../dom/selection";
+import { markOf } from "../model/textStyles";
 import type { MarkKey } from "../model/types";
 import { CustomButton } from "./CustomButton";
 import { owns, type Runtime, useRuntime } from "./context";
@@ -17,6 +18,7 @@ import {
 import { Icons } from "./icons";
 import { useButtons } from "./plugins/useButtons";
 import { type RichController, richControllers } from "./RichText";
+import { PaletteControl } from "./StyleControls";
 import { paintRange } from "./selection/paint";
 
 interface ToolbarState {
@@ -24,6 +26,7 @@ interface ToolbarState {
 	controller: RichController;
 	anchor: Anchor;
 	marks: Partial<Record<MarkKey, boolean>>;
+	style: ReturnType<RichController["state"]>["style"];
 	link?: string;
 }
 
@@ -76,6 +79,7 @@ function currentSelection(runtime: Runtime): ToolbarState | null {
 			width: rect.width,
 		},
 		marks: state.marks,
+		style: state.style,
 		link: state.link,
 	};
 }
@@ -110,6 +114,8 @@ export function InlineToolbar() {
 		const onSel = () => refresh();
 		const onDown = (e: PointerEvent) => {
 			if (ref.current?.contains(e.target as Node)) return;
+			// What a button here has opened is a part of it.
+			if ((e.target as Element).closest?.(".fo-palette-menu")) return;
 			pointerDown.current = true;
 			setState(null);
 		};
@@ -178,6 +184,7 @@ export function InlineToolbar() {
 	};
 
 	const buttons = useButtons().filter((button) => button.in.inline);
+	const palettes = runtime.extras.textStyles.filter((style) => style.palette);
 	const shown = linking ?? state;
 	const pos = useFloating(ref, shown?.anchor ?? null, {
 		placement: "above",
@@ -253,15 +260,21 @@ export function InlineToolbar() {
 							<Icon size={16} />
 						</button>
 					))}
-					<span className="fo-sep" />
-					<button
-						type="button"
-						className={`fo-icon-btn${state.link ? " on" : ""}`}
-						title={`${t("format.link")}  ${mac ? "⌘" : "Ctrl+"}K`}
-						onClick={() => openLink(state)}
-					>
-						<Icons.Link size={16} />
-					</button>
+					{palettes.length || buttons.length ? (
+						<span className="fo-sep" />
+					) : null}
+					{palettes.map((of) => (
+						<PaletteControl
+							key={of.key}
+							of={of}
+							current={state.style[markOf(of)]}
+							above
+							onPick={(value) => {
+								state.controller.setStyle(markOf(of), value);
+								setTimeout(refresh, 0);
+							}}
+						/>
+					))}
 					{buttons.map((button) => (
 						<CustomButton key={button.key} item={button} keepFocus />
 					))}

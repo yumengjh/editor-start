@@ -220,6 +220,16 @@
 	opacity: 0.32;
 	cursor: default;
 }
+/* What it does goes on: no less to be seen than the buttons beside it. */
+.fo-icon-btn[aria-busy="true"] {
+	opacity: 1;
+}
+.fo-busy-ring > circle:first-child {
+	opacity: 0.22;
+}
+.fo-busy-ring[data-turns] {
+	animation: fo-spin 0.9s linear infinite;
+}
 .fo-icon-btn.sm {
 	min-width: 1.6rem;
 	height: 1.6rem;
@@ -240,6 +250,24 @@
 }
 .fo-custom-icon > svg {
 	display: block;
+}
+/* Among icons of the editor one of a plugin is as large as they are, and in the
+ * middle also where a skin draws them all larger. */
+.fo-icon-fit {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+}
+.fo-icon-fit > .fo-custom-icon {
+	flex: none;
+	width: 100%;
+	height: 100%;
+}
+.fo-icon-fit > .fo-custom-icon > svg {
+	flex: none;
+	width: 100%;
+	height: 100%;
 }
 .fo-custom-block {
 	min-height: 1.5rem;
@@ -434,6 +462,43 @@
 	height: 1.5px;
 	background: var(--fo-danger);
 	transform: rotate(-45deg);
+}
+/* A style in rows, each field drawn as the words would be. */
+.fo-palette-icon {
+	width: 20px;
+	height: 20px;
+}
+.fo-palette-row {
+	display: grid;
+	grid-template-columns: minmax(3.25rem, max-content) repeat(6, 2rem);
+	align-items: center;
+	gap: 2px;
+}
+.fo-palette-row > span {
+	padding: 0 0.5rem 0 0.4rem;
+	color: var(--fo-text-2);
+	font-size: 0.75rem;
+	white-space: nowrap;
+}
+.fo-palette-row > button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	height: 2rem;
+	padding: 0;
+	border: 0;
+	border-radius: 5px;
+	background: transparent;
+	color: var(--fo-text);
+	font-size: 0.875rem;
+	line-height: 1.3;
+	cursor: pointer;
+}
+.fo-palette-row > button:hover {
+	background: var(--fo-hover);
+}
+.fo-palette-row > button.on {
+	box-shadow: inset 0 0 0 1.5px var(--fo-primary);
 }
 /* Lines of code: the few backgrounds there are, stronger than on the line. */
 .fo-menu.fo-line-colors {
@@ -2008,6 +2073,12 @@ button.fo-code-lang[aria-expanded="true"] {
 	border: 0;
 	background: none;
 }
+/* A panel that follows what it changes stands in its place. */
+.folio[data-following] .fo-rest,
+.folio-layer[data-following] .fo-dock {
+	opacity: 0;
+	pointer-events: none;
+}
 /* Mounted, but waiting for the keyboard or just left. */
 .fo-dock:not([data-open]) {
 	visibility: hidden;
@@ -3288,6 +3359,50 @@ button.fo-code-lang[aria-expanded="true"] {
 	font-family: var(--fo-font-sans);
 	animation: float-in 0.12s ease-out;
 }
+/* A panel that types into what it lies beside. */
+.fo-following {
+	box-sizing: border-box;
+	width: min(100vw - 16px, 420px);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+.fo-following:not([data-wide]) {
+	width: calc(100vw - 16px);
+	border-radius: 16px;
+	animation: none;
+	transform: translateY(12px);
+	opacity: 0;
+}
+.fo-following[data-ready]:not([data-wide]) {
+	transform: none;
+	opacity: 1;
+	transition:
+		transform 0.28s cubic-bezier(0.2, 0.9, 0.25, 1),
+		opacity 0.12s;
+}
+@media (prefers-reduced-motion: reduce) {
+	.fo-following[data-ready]:not([data-wide]) {
+		transition: none;
+	}
+}
+/* With no width at all, Chromium has no place for the caret behind the last. */
+.fo-blocks img[data-fo-beside] {
+	display: inline;
+	max-width: none;
+	width: 1px;
+	margin-right: -1px;
+	height: 1em;
+	vertical-align: text-top;
+}
+/* Pieces in a text: drawn in a shadow root, which takes these from here. */
+.fo-blocks [contenteditable="true"] fo-piece {
+	--fo-piece-hover: var(--fo-hover);
+	cursor: pointer;
+}
+fo-piece {
+	--fo-piece-open: var(--fo-accent-soft, #6366f12e);
+	--fo-piece-selected: var(--fo-sel, Highlight);
+}
 @keyframes float-in {
 	from {
 		opacity: 0;
@@ -3449,6 +3564,16 @@ button.fo-code-lang[aria-expanded="true"] {
 }
 .fo-inline-toolbar .fo-icon-btn {
 	min-width: 1.85rem;
+	height: 1.85rem;
+}
+.fo-inline-toolbar .fo-split-btn > .fo-icon-btn {
+	min-width: 1.75rem;
+}
+.fo-inline-toolbar .fo-palette-icon {
+	width: 18px;
+	height: 18px;
+}
+.fo-inline-toolbar .fo-chevron-btn {
 	height: 1.85rem;
 }
 .fo-inline-toolbar .fo-sep {
@@ -3867,7 +3992,8 @@ button.fo-code-lang[aria-expanded="true"] {
 	}
 }
 @media (prefers-reduced-motion: reduce) {
-	.fo-load-spinner {
+	.fo-load-spinner,
+	.fo-busy-ring[data-turns] {
 		animation-duration: 2.4s;
 	}
 }

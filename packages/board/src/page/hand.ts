@@ -63,7 +63,7 @@ export function drawHand(value: string): Record<string, string> {
 			"background-image": picture(
 				"100 100",
 				line(
-					"M66 5C42 0 12 2 4 26-3 52 3 82 14 93 28 99 74 99 88 92 102 78 101 36 93 17 84 3 52 3 24 10",
+					"M66 7C42 3 12 5 5 27-1 52 4 80 14 90 28 96 74 96 87 89 98 77 97 37 90 19 82 5 52 4 24 11",
 					color,
 					2,
 				),
@@ -144,13 +144,40 @@ export const handStyle = {
 	},
 };
 
-/** What people choose from: a few of each, not every color. */
+/** What people choose from on a phone: a few of each, not every color. */
 const OFFERED: Record<HandKind, readonly HandColor[]> = {
 	circle: ["red", "blue", "green"],
 	underline: ["red", "blue", "green"],
 	wavy: ["red", "blue", "green"],
 	highlight: ["yellow", "green", "blue", "red"],
 };
+
+/** The letters are the same in all of them, smaller in a ring. */
+const LETTERS =
+	'<circle cx="7.6" cy="9.8" r="3"/><path d="M10.6 6.8v6M13.6 3.8v9"/><circle cx="16.6" cy="9.8" r="3"/>';
+/** Two letters with the mark on them, in its color. */
+export function handIcon(value: string) {
+	const { kind, color } = readHand(value) ?? { kind: "wavy", color: "blue" };
+	const pen = (d: string, width: number) =>
+		`<path d="${d}" stroke="${HAND_COLORS[color]}" stroke-width="${width}"/>`;
+	const DRAWN: Record<HandKind, () => string> = {
+		wavy: () =>
+			LETTERS +
+			pen(
+				"M3.5 18.7c1.4-2.6 2.8-2.6 4.25 0s2.85 2.6 4.25 0 2.85-2.6 4.25 0 2.85 2.6 4.25 0",
+				2,
+			),
+		underline: () => LETTERS + pen("M3.4 19C8.6 17.4 14.4 17.2 20.6 18.2", 2.2),
+		circle: () =>
+			`<g transform="translate(3.1 5.2) scale(.74)" stroke-width="2.1">${LETTERS}</g>${pen(
+				"M15.6 4C8.4 2.6 1.7 5.6 1.7 12.2S8 20.8 13.6 20.2 22.4 16.4 22.3 11.6 17 3.9 9.2 5.2",
+				1.9,
+			)}`,
+		highlight: () =>
+			`<path d="M2.2 5.6C8.4 4 15.4 4.6 22 3.8L21.6 19C15.2 20 8.8 19.2 2.6 20.2Z" fill="${HAND_COLORS[color]}" fill-opacity=".5" stroke="none"/><g transform="translate(0 3.4)">${LETTERS}</g>`,
+	};
+	return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${DRAWN[kind]()}</svg>`;
+}
 
 /** `texts`: the message keys start with it. */
 export const handMenu = (texts: string, toolbar: boolean | object) => ({
@@ -164,5 +191,19 @@ export const handMenu = (texts: string, toolbar: boolean | object) => ({
 				label: `${texts}.hand.${kind}_${color}`,
 			})),
 		),
+	palette: {
+		usual: "wavy blue",
+		icon: handIcon,
+		sample: `${texts}.hand.sample`,
+		rows: (["wavy", "underline", "circle", "highlight"] as const).map(
+			(kind) => ({
+				label: `${texts}.hand.${kind}`,
+				values: (Object.keys(HAND_COLORS) as HandColor[]).map((color) => ({
+					value: `${kind} ${color}`,
+					label: `${texts}.hand.${kind}_${color}`,
+				})),
+			}),
+		),
+	},
 	...(typeof toolbar === "object" && { toolbar }),
 });

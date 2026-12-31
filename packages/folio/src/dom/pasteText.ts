@@ -1,6 +1,7 @@
 /** Plain text from the clipboard → blocks. No DOM: also runs in Node. */
 import { parseMarkdown } from "../markdown";
-import { createBlock } from "../model/schema";
+import { hasPieces } from "../model/pieces";
+import { allSchemas, createBlock } from "../model/schema";
 import type { Block } from "../model/types";
 
 /** One kind of line break, without invisible characters. iOS apps separate lines with U+2028. */
@@ -26,9 +27,16 @@ const SYNTAX = [
 	/<u>[^\n]*<\/u>|<span style="|<!-- (?:align|line-height|indent):/,
 ];
 
-/** Markdown syntax other than list markers, which plain text has too. */
+/**
+ * Markdown syntax other than list markers, which plain text has too: that of
+ * the editor, and what plugins read.
+ */
 export const looksLikeMarkdown = (text: string) =>
-	SYNTAX.some((syntax) => syntax.test(text));
+	SYNTAX.some((syntax) => syntax.test(text)) ||
+	allSchemas().some((schema) =>
+		schema.parsers?.some(({ sign }) => sign && text.search(sign) >= 0),
+	) ||
+	hasPieces(text);
 
 const ITEM = /^\s*(?:[-*+]|\d{1,3}[.)])[ \t]+\S/m;
 

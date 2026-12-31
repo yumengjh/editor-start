@@ -19,7 +19,7 @@ export function iconOf(icon: IconSource | undefined): IconComponent {
 				<rect x="4" y="4" width="16" height="16" rx="3" />
 			</svg>
 		) : (
-			<span style={{ display: "inline-flex", width: size, height: size }}>
+			<span className="fo-icon-fit" style={{ width: size, height: size }}>
 				<IconSlot icon={icon} />
 			</span>
 		);

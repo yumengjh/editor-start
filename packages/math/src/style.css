@@ -1,0 +1,4 @@
+/* From the sources: `vite build` writes one file, with only the fonts it needs. */
+@import "katex/dist/katex.min.css";
+@import "./math.css";
+@import "./editor.css";

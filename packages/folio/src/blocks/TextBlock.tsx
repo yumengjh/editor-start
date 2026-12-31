@@ -171,7 +171,7 @@ function TextBlockImpl(props: BlockViewProps) {
 			if (
 				extras.rules.length &&
 				/^insert(?:Composition)?Text$/.test(info.inputType ?? "") &&
-				applyRules(extras.rules, store, current, runs, caret)
+				applyRules(extras.rules, store, current, runs, caret, editor)
 			)
 				return;
 
@@ -209,13 +209,13 @@ function TextBlockImpl(props: BlockViewProps) {
 				}
 			}
 		},
-		[store, id, options, extras],
+		[store, id, options, extras, editor],
 	);
 
 	const onChange = useCallback(
 		(runs: Run[], info: ChangeInfo) => {
 			store.update(id, (b) => ({ ...b, content: runs }), {
-				coalesce: `text:${id}`,
+				coalesce: info.step ? undefined : `text:${id}`,
 			});
 			store.caret = { blockId: id, position: info.caret };
 			afterInput(runs, info);

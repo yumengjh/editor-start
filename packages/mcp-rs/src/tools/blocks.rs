@@ -31,7 +31,10 @@ fn of(names: Names, known: BlockTool) -> (Action, Tool<Reader>) {
         return writing(false, tool(names, Action::BlocksEdit, &name, &title, &about, schema, work));
     }
     add("id", json!({ "type": "string", "maxLength": 128, "description": "Only in this {document}." }));
-    add("today", json!({ "type": "string", "maxLength": 10, "description": "The date where the user is, 2026-12-26. Not needed when `get_time` knows where the user is." }));
+    add(
+        "today",
+        json!({ "type": "string", "maxLength": 10, "description": "The date where the user is, 2026-12-26. Not needed when `get_time` knows where the user is." }),
+    );
     let about = format!("{about} It looks in all {{documents}}, or with `id` in that one: `id` in the answer is the {{document}}, `block` the block.");
     let schema = json!({ "properties": fields, "required": required });
     let work = move |view: &View<'_>, args: &Args| read(view, args, &own, &kind);
@@ -41,8 +44,11 @@ fn of(names: Names, known: BlockTool) -> (Action, Tool<Reader>) {
 /// The arguments that are the tool's own.
 fn own(args: &Args, today: &str) -> Args {
     let ours = ["id", "request_id", "block", "new", "after", "why"];
-    let mut own: Args =
-        args.iter().filter(|(name, _)| !ours.contains(&name.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let mut own: Args = args
+        .iter()
+        .filter(|(name, _)| !ours.contains(&name.as_str()))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
     own.insert("today".into(), today.into());
     own
 }
@@ -75,7 +81,9 @@ fn read(view: &View<'_>, args: &Args, name: &str, kind: &str) -> Told<Answer> {
         if only.is_none() && block.is_some_and(|id| !document.blocks.iter().any(|it| it["id"] == id)) {
             continue;
         }
-        for mut one in view.script().ask_blocks(&document.blocks, name, &asked, block).map_err(|error| said(&error))?? {
+        for mut one in
+            view.script().ask_blocks(&document.blocks, name, &asked, block).map_err(|error| said(&error))??
+        {
             let Some(fields) = one.as_object_mut() else { continue };
             fields.insert("id".into(), doc.id().into());
             fields.insert("title".into(), view.title(doc)?.into());

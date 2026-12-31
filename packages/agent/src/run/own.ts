@@ -20,6 +20,7 @@ import {
 	searchMemory,
 	type Unchanged,
 } from "./memory";
+import { skillsWith, type ToolSkill } from "./offered";
 import {
 	GUIDE_LIMIT,
 	MEMORY_LIMIT,
@@ -27,7 +28,6 @@ import {
 	type Server,
 	type Settings,
 } from "./settings";
-import { skillsWith, type ToolSkill } from "./offered";
 import type { Connection } from "./types";
 import { isKnown, readPage, search, WebError } from "./web";
 
