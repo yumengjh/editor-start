@@ -1,0 +1,6 @@
+# Package-local test tools. React and the build tools come from the repository.
+packages: []
+autoInstallPeers: false
+overrides:
+  # Later parse5 7.x bundles an HTML decoder whose specs the root Vitest glob runs.
+  "jsdom>parse5": 7.2.1

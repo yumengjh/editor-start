@@ -1,0 +1,21 @@
+body { margin: 0; }
+.example-page {
+	box-sizing: border-box;
+	min-height: 100dvh;
+	background: var(--ui-paper);
+	color: var(--ui-ink);
+	font: 400 16px/1.65 var(--ui-font);
+}
+.example-page header {
+	position: sticky;
+	z-index: 2;
+	top: 0;
+	padding: max(16px, var(--ui-safe-top)) 16px 0;
+}
+.example-page main { max-width: 600px; margin: 0 auto; padding: clamp(48px, 10vh, 104px) 24px; }
+.example-page h1 { margin: 0 0 24px; font-size: clamp(32px, 6vw, 48px); line-height: 1.18; letter-spacing: -.04em; overflow-wrap: anywhere; }
+.example-section { margin: 0 0 12px; font-size: 14px; color: var(--ui-soft); }
+.example-page section { margin-top: 40px; border-top: 1px solid var(--ui-line); }
+.example-page h2 { margin: 24px 0 12px; font-size: 18px; }
+.example-page ol { padding-inline-start: 1.5em; }
+.example-page li { padding: 4px 0; }

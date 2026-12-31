@@ -1,0 +1,67 @@
+[data-skin="float-glass"] :is(.fgui-list, .fgui-list-empty, .fgui-list-row) {
+	color: var(--ui-ink);
+	font: 400 15px / 1.4 var(--ui-font);
+}
+
+[data-skin="float-glass"] .fgui-list-heading {
+	margin: 0 14px 6px;
+	font-size: 15px;
+	font-weight: var(--ui-strong);
+}
+
+[data-skin="float-glass"] .fgui-list-hint {
+	margin: 6px 14px 0;
+}
+
+[data-skin="float-glass"] :is(.fgui-list-detail, .fgui-list-hint) {
+	color: var(--ui-soft);
+	font-size: 13px;
+	overflow-wrap: anywhere;
+}
+
+[data-skin="float-glass"] .fgui-list-text {
+	display: grid;
+	flex: 1;
+	min-inline-size: 0;
+	gap: 2px;
+}
+
+[data-skin="float-glass"] .fgui-list-row .ui-row-value {
+	max-inline-size: 45%;
+	overflow-wrap: anywhere;
+}
+
+[data-skin="float-glass"] .fgui-list-split {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding-inline-end: 14px;
+}
+
+[data-skin="float-glass"] .fgui-list-split > button.ui-row {
+	flex: 1;
+	min-inline-size: 0;
+}
+
+[data-skin="float-glass"] .fgui-list-empty {
+	display: grid;
+	justify-items: center;
+	gap: 8px;
+	padding: 24px 16px;
+	text-align: center;
+	overflow-wrap: anywhere;
+}
+
+[data-skin="float-glass"] .fgui-list-empty :is(h2, p) {
+	margin: 0;
+}
+
+[data-skin="float-glass"] .fgui-list-empty h2 {
+	font-size: 17px;
+	font-weight: var(--ui-strong);
+}
+
+[data-skin="float-glass"] .fgui-list-empty :is(p, span[aria-hidden]) {
+	color: var(--ui-soft);
+}

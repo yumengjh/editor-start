@@ -1,0 +1,90 @@
+/* Physical coordinates match offsetLeft/Top in both writing directions.
+   The pseudo-element first appears at its measured size and position. */
+[data-skin="float-glass"] .fgui-sliding {
+	position: relative;
+	isolation: isolate;
+}
+
+[data-skin="float-glass"] .fgui-sliding[data-fgui-indicator]::before {
+	position: absolute;
+	z-index: -1;
+	top: 0;
+	left: 0;
+	width: var(--fgui-indicator-width);
+	height: var(--fgui-indicator-height);
+	transform: translate(var(--fgui-indicator-x), var(--fgui-indicator-y));
+	border-radius: var(--fgui-indicator-radius, 999px);
+	background: var(--fgui-indicator-fill, var(--ui-tint));
+	box-shadow: var(--fgui-indicator-shadow, none);
+	pointer-events: none;
+	content: "";
+	transition:
+		transform 260ms var(--ui-glide),
+		width 260ms var(--ui-glide),
+		height 260ms var(--ui-glide);
+}
+[data-skin="float-glass"] .fgui-tabs {
+	display: inline-flex;
+	gap: 4px;
+	padding: 4px;
+	max-width: 100%;
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+[data-skin="float-glass"] .fgui-tabs > button {
+	display: flex;
+	flex: 1 0 auto;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	min-height: 44px;
+	min-width: 44px;
+	padding: 0 14px;
+	border-radius: 22px;
+	border: 0;
+	color: inherit;
+	background: transparent;
+	font: inherit;
+	font-weight: var(--ui-strong);
+	touch-action: manipulation;
+}
+[data-skin="float-glass"] .fgui-tabs > button > span:last-child {
+	transition: color 160ms;
+}
+[data-skin="float-glass"] .fgui-tabs > button:enabled:active {
+	background: var(--ui-press);
+}
+[data-skin="float-glass"]
+	.fgui-tabs
+	> button[aria-selected="true"]
+	> span:last-child {
+	color: var(--ui-accent);
+}
+[data-skin="float-glass"] .fgui-tabs > button[aria-selected="true"] {
+	background: var(--ui-tint);
+}
+[data-skin="float-glass"] .fgui-tabs > button:disabled {
+	opacity: 0.35;
+}
+[data-skin="float-glass"]
+	.fgui-tabs[data-fgui-indicator]
+	> button[aria-selected="true"] {
+	background: transparent;
+}
+@media (prefers-reduced-motion: reduce) {
+	[data-skin="float-glass"] .fgui-sliding[data-fgui-indicator]::before,
+	[data-skin="float-glass"] .fgui-tabs > button > span:last-child {
+		transition: none;
+	}
+}
+[data-skin="float-glass"] .ui-segments.fgui-sliding {
+	--fgui-indicator-fill: var(--ui-raised);
+	--fgui-indicator-shadow: var(--ui-raised-shadow);
+	--fgui-indicator-radius: 9px;
+}
+[data-skin="float-glass"]
+	.ui-segments[data-fgui-indicator]
+	.ui-segment[aria-pressed="true"] {
+	background: transparent;
+	box-shadow: none;
+}

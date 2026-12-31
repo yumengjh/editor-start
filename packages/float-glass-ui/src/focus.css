@@ -1,0 +1,72 @@
+[data-skin="float-glass"] {
+	--fgui-focus: color-mix(in srgb, var(--ui-accent) 60%, var(--ui-line));
+	--fgui-field-active: color-mix(in srgb, var(--ui-tint) 80%, var(--ui-fill));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	[data-skin="float-glass"]
+		:is(.ui-search, .ui-panel, .fgu-form-fields)
+		:is(input, textarea, select):not([type="range"]) {
+		transition: background-color 180ms ease;
+	}
+}
+
+/* Text fields also match :focus-visible after a tap. Keep the focus cue
+   inside the field, using the glass surface and insertion point. */
+[data-skin="float-glass"] .ui-search input:focus {
+	outline: var(--fgui-field-outline, none);
+	background-color: color-mix(in srgb, var(--ui-tint) 46%, transparent);
+}
+[data-skin="float-glass"]
+	:is(.ui-panel, .fgu-form-fields)
+	:is(input, textarea, select):not(
+		:where(
+				[type="range"],
+				[type="checkbox"],
+				[type="radio"],
+				[type="button"],
+				[type="file"],
+				[type="submit"],
+				[type="reset"],
+				[type="image"],
+				[type="color"],
+				.ui-search input
+			)
+	):focus {
+	outline: var(--fgui-field-outline, none);
+	caret-color: var(--ui-accent);
+	background-color: var(--fgui-field-active);
+}
+[data-skin="float-glass"]
+	:is(
+		.ui-btn,
+		.fgui-button,
+		.ui-done,
+		.ui-item,
+		.ui-row,
+		.ui-segment,
+		.ui-tile-body,
+		.fgui-list-row
+	):focus-visible,
+[data-skin="float-glass"]
+	:is(
+		.ui-chips,
+		.ui-confirm,
+		.ui-emojis,
+		.ui-swipe-actions,
+		.ui-toast,
+		.fgui-tabs,
+		.fgu-form-actions,
+		.fgu-action-sheet
+	)
+	button:focus-visible {
+	outline: 2px solid var(--fgui-focus);
+	outline-offset: -3px;
+}
+
+@media (forced-colors: active) {
+	[data-skin="float-glass"] {
+		--fgui-focus: Highlight;
+		--fgui-field-outline: 2px solid Highlight;
+	}
+}

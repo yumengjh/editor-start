@@ -1,0 +1,18 @@
+@import "./button/button.css";
+@import "./toolbar/toolbar.css";
+@import "./menu/menu.css";
+@import "./dialog/style.css";
+@import "./controls/controls.css";
+@import "./list/list.css";
+@import "./navigation/tabs.css";
+@import "./numeric/numeric.css";
+@import "./sheet/sheet.css";
+@import "./feedback/toast.css";
+@import "./motion.css";
+@import "./focus.css";
+@import "./fields/fields.css";
+@import "./fields/select.css";
+
+[data-skin="float-glass"] {
+	--fgui-tint-ink: color-mix(in srgb, var(--ui-accent) 42%, var(--ui-ink));
+}

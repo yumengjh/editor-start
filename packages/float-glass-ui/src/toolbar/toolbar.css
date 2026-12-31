@@ -1,0 +1,13 @@
+[data-skin="float-glass"] .fgui-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+}
+
+[data-skin="float-glass"] .fgui-toolbar-group {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	max-inline-size: 100%;
+}

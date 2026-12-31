@@ -1,0 +1,89 @@
+/* The upstream host keeps the same bubble while one message replaces another. */
+[data-skin="float-glass"] .ui-toast-place {
+	inset: calc(12px + var(--ui-safe-top)) calc(12px + var(--ui-safe-right)) auto
+		calc(12px + var(--ui-safe-left));
+}
+
+[data-skin="float-glass"] .ui-toast {
+	box-sizing: border-box;
+	max-width: min(32rem, 100%);
+	min-width: 0;
+	min-height: 46px;
+	gap: 8px;
+	padding: 8px 16px;
+	border-radius: 23px;
+	color: var(--ui-ink);
+	background: var(--ui-glass);
+	box-shadow:
+		inset 0 0.5px 0 0.5px var(--ui-rim),
+		0 0 0 0.5px var(--ui-edge),
+		var(--ui-shadow);
+	-webkit-backdrop-filter: var(--ui-blur);
+	backdrop-filter: var(--ui-blur);
+	line-height: 1.4;
+	overflow-wrap: anywhere;
+	transform-origin: center top;
+	transform: translateY(-18px) scale(0.92);
+	opacity: 0;
+	transition:
+		opacity 130ms ease-in,
+		transform 160ms var(--ui-leave);
+}
+
+[data-skin="float-glass"] .ui-toast[data-open="true"] {
+	transform: translateY(0) scale(1);
+	opacity: 1;
+	transition:
+		opacity 160ms ease-out,
+		transform 320ms var(--ui-glide);
+}
+
+/* Anonymous text in the host is the first flex item; keep a long action label
+   from using up the space the message needs. */
+[data-skin="float-glass"] .ui-toast button {
+	flex: 0 1 auto;
+	min-width: 44px;
+	max-width: 48%;
+	min-height: 44px;
+	height: auto;
+	margin-block: -7px;
+	margin-inline: 0 -15px;
+	padding: 5px 13px;
+	border: 6px solid transparent;
+	border-radius: 22px;
+	background: var(--ui-tint) padding-box;
+	color: var(--fgui-tint-ink);
+	line-height: 1.2;
+	overflow-wrap: anywhere;
+	cursor: pointer;
+}
+
+@media (hover: hover) {
+	[data-skin="float-glass"] .ui-toast button:hover {
+		background-color: color-mix(in srgb, var(--ui-accent) 10%, var(--ui-tint));
+	}
+}
+
+[data-skin="float-glass"] .ui-toast button:active {
+	background-color: color-mix(in srgb, var(--ui-accent) 18%, var(--ui-tint));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	[data-skin="float-glass"] .ui-toast button {
+		transition:
+			background-color 140ms ease,
+			scale 280ms var(--ui-spring);
+	}
+	[data-skin="float-glass"] .ui-toast button:active {
+		scale: 0.94;
+		transition-duration: 80ms;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	[data-skin="float-glass"] .ui-toast,
+	[data-skin="float-glass"] .ui-toast[data-open="true"] {
+		transform: none;
+		transition: none;
+	}
+}

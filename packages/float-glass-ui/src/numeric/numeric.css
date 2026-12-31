@@ -1,0 +1,126 @@
+[data-skin="float-glass"] :is(.fgui-slider, .fgui-stepper) {
+	color: var(--ui-ink);
+	font: 400 15px / 1.35 var(--ui-font);
+	font-variant-numeric: tabular-nums;
+}
+[data-skin="float-glass"] .fgui-slider {
+	display: grid;
+	grid-template-columns: 1fr auto;
+	column-gap: 12px;
+	align-items: center;
+}
+[data-skin="float-glass"] .fgui-slider span + span {
+	padding: 3px 9px;
+	border-radius: 20px;
+	color: var(--fgui-tint-ink);
+	background: var(--ui-tint);
+	font-size: 13px;
+	font-weight: var(--ui-strong);
+}
+[data-skin="float-glass"] .fgui-slider input {
+	grid-column: 1 / -1;
+	width: 100%;
+	min-width: 0;
+	height: 44px;
+	margin: 0;
+	accent-color: var(--ui-accent);
+	cursor: pointer;
+}
+[data-skin="float-glass"] .fgui-slider:has(input:disabled) {
+	opacity: 0.5;
+}
+[data-skin="float-glass"] .fgui-slider input:disabled {
+	cursor: default;
+}
+
+/* Let the system draw the native range in high contrast mode. */
+@media (forced-colors: none) {
+	[data-skin="float-glass"] .fgui-slider input {
+		--fgui-thumb: 24px;
+		--fgui-rail: 6px;
+		--fgui-direction: to right;
+		/* Thumb centers travel one diameter less than the track length. */
+		--fgui-stop: calc(
+			var(--fgui-thumb) /
+			2 +
+			var(--fgui-fraction) *
+			(100% - var(--fgui-thumb))
+		);
+		--fgui-thumb-shadow: 0 0 0 0.5px var(--ui-edge), var(--ui-raised-shadow);
+		appearance: none;
+		background: transparent;
+		outline: none;
+	}
+	[data-skin="float-glass"] .fgui-slider input:dir(rtl) {
+		--fgui-direction: to left;
+	}
+	[data-skin="float-glass"] .fgui-slider input:focus-visible {
+		--fgui-thumb-shadow:
+			0 0 0 2px var(--fgui-focus), 0 0 0 6px var(--ui-tint),
+			var(--ui-raised-shadow);
+	}
+	[data-skin="float-glass"] .fgui-slider input::-webkit-slider-runnable-track {
+		height: var(--fgui-rail);
+		border-radius: 99px;
+		background: linear-gradient(
+			var(--fgui-direction),
+			var(--ui-accent) var(--fgui-stop),
+			var(--ui-press) 0%
+		);
+	}
+	[data-skin="float-glass"] .fgui-slider input::-moz-range-track {
+		height: var(--fgui-rail);
+		border-radius: 99px;
+		background: var(--ui-press);
+	}
+	[data-skin="float-glass"] .fgui-slider input::-moz-range-progress {
+		height: var(--fgui-rail);
+		border-radius: 99px;
+		background: var(--ui-accent);
+	}
+	[data-skin="float-glass"] .fgui-slider input::-webkit-slider-thumb {
+		appearance: none;
+		margin-top: calc((var(--fgui-rail) - var(--fgui-thumb)) / 2);
+		width: var(--fgui-thumb);
+		height: var(--fgui-thumb);
+		border-radius: 50%;
+		background: var(--ui-on-accent);
+		box-shadow: var(--fgui-thumb-shadow);
+		scale: var(--fgui-thumb-scale, 1);
+		transition: var(--fgui-thumb-motion, none);
+	}
+	[data-skin="float-glass"] .fgui-slider input::-moz-range-thumb {
+		width: var(--fgui-thumb);
+		height: var(--fgui-thumb);
+		border: none;
+		border-radius: 50%;
+		background: var(--ui-on-accent);
+		box-shadow: var(--fgui-thumb-shadow);
+		scale: var(--fgui-thumb-scale, 1);
+		transition: var(--fgui-thumb-motion, none);
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		[data-skin="float-glass"] .fgui-slider input {
+			--fgui-thumb-motion: scale 240ms var(--ui-spring), box-shadow 150ms ease;
+		}
+		[data-skin="float-glass"] .fgui-slider input:enabled:active {
+			--fgui-thumb-scale: 1.14;
+		}
+	}
+}
+[data-skin="float-glass"] .fgui-stepper {
+	display: inline-flex;
+	align-items: center;
+	border: 0;
+	border-radius: 22px;
+	margin: 0;
+	padding: 0;
+	background: var(--ui-fill);
+}
+[data-skin="float-glass"] .fgui-stepper output {
+	min-width: 3ch;
+	text-align: center;
+}
+[data-skin="float-glass"] .fgui-stepper:disabled output {
+	opacity: 0.4;
+}

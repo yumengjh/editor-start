@@ -1,0 +1,452 @@
+body,
+h1,
+h2,
+p {
+	margin: 0;
+}
+.comparison {
+	--page: #f6f7fa;
+	--bar: #fff;
+	--muted: #697282;
+	--control: #e9ecf1;
+	--rule: #e2e5eb;
+	--selected: #fff;
+	--blue: #1673ed;
+	min-height: 100dvh;
+	background: var(--page);
+	color: var(--ui-ink);
+	font: 400 14px / 1.5 var(--ui-font);
+	-webkit-font-smoothing: antialiased;
+}
+.comparison[data-theme="dark"] {
+	--page: #141517;
+	--bar: #1d1f23;
+	--muted: #abb1be;
+	--control: #2b2e33;
+	--rule: #35383f;
+	--selected: #454850;
+	--blue: #68aaff;
+}
+.comparison :where(.demo-header, .controls, footer) button {
+	border: 0;
+	padding: 0;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+	background: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 7px;
+}
+.comparison :where(.demo-header, .controls, footer) button:focus-visible,
+.comparison a:focus-visible {
+	outline: 2px solid var(--fgui-focus);
+	outline-offset: 3px;
+}
+.demo-width {
+	width: min(90%, 1180px);
+	margin-inline: auto;
+}
+.demo-header {
+	background: var(--bar);
+	border-bottom: 1px solid var(--rule);
+}
+.demo-header > div,
+.controls,
+.comparison footer {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+}
+.demo-header > div {
+	height: 80px;
+}
+.demo-header h1,
+.appearance,
+.backgrounds,
+.comparison a,
+.preview h2,
+.preview h2 span {
+	display: flex;
+	align-items: center;
+}
+.demo-header h1 {
+	font-size: 23px;
+	font-weight: 650;
+	letter-spacing: -0.8px;
+}
+.mark {
+	width: 34px;
+	height: 34px;
+	position: relative;
+	margin-right: 11px;
+}
+.mark::before,
+.mark::after {
+	content: "";
+	position: absolute;
+	width: 25px;
+	height: 25px;
+	border-radius: 8px;
+}
+.mark::before {
+	background: linear-gradient(140deg, #7ecaff, #0764fa 85%);
+	top: 0;
+	left: 0;
+	transform: rotate(-10deg);
+}
+.mark::after {
+	right: 0;
+	bottom: 0;
+	background: linear-gradient(145deg, #effaffb8, #5da6ff75);
+	box-shadow:
+		inset 0 0 0 1px #fff9,
+		0 2px 6px #0046c31c;
+	backdrop-filter: blur(3px);
+}
+
+.example-links {
+	display: flex;
+	align-self: stretch;
+	gap: 24px;
+	margin-right: auto;
+	margin-left: 36px;
+}
+.example-links a {
+	border-bottom: 2px solid transparent;
+	margin-top: 2px;
+	font-weight: 500;
+}
+.example-links a[aria-current="page"] {
+	color: var(--blue);
+	border-color: currentColor;
+}
+.appearance {
+	gap: 24px;
+}
+.comparison .appearance .fgui-switch {
+	flex-direction: row-reverse;
+	font-size: 14px;
+}
+.choices {
+	display: flex;
+	padding: 4px;
+	background: var(--control);
+	border-radius: 14px;
+	gap: 3px;
+}
+.choices button {
+	padding: 0 17px;
+	min-height: 38px;
+	color: var(--muted);
+	border-radius: 11px;
+	font-weight: 500;
+	white-space: nowrap;
+}
+.choices button:hover,
+.comparison .replay:hover,
+.comparison a:hover {
+	color: var(--ui-ink);
+}
+.choices button[aria-pressed="true"] {
+	background: var(--selected);
+	color: var(--ui-ink);
+	box-shadow:
+		0 1px 4px #151b2921,
+		0 0 1px #151b291f;
+}
+.theme {
+	border-radius: 21px;
+	padding: 3px;
+}
+.theme button {
+	border-radius: 18px;
+	min-height: 32px;
+	font-size: 13px;
+	padding: 0 13px;
+	gap: 5px;
+}
+.choices button svg {
+	color: var(--muted);
+}
+.theme svg,
+.caption svg {
+	width: 17px;
+	height: 17px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.8;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+.controls {
+	margin: 32px 0 26px;
+}
+.comparison .replay {
+	color: var(--muted);
+	font-size: 14px;
+	min-height: 42px;
+}
+.panes {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 26px;
+}
+.preview h2 {
+	margin: 0 0 13px 3px;
+	font-size: 16px;
+	font-weight: 600;
+	gap: 12px;
+}
+.preview h2 span::before {
+	content: "";
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	margin-right: 9px;
+	background: #969eaa;
+}
+.preview .new::before {
+	background: var(--blue);
+}
+.preview code {
+	font:
+		13px ui-monospace,
+		SFMono-Regular,
+		Consolas,
+		monospace;
+	color: var(--muted);
+}
+.preview iframe {
+	display: block;
+	width: 100%;
+	height: clamp(440px, calc(100dvh - 324px), 630px);
+	border-radius: 24px;
+	border: 0;
+	background: var(--control);
+	box-shadow:
+		0 6px 20px #1c253209,
+		0 1px 3px #1c253216;
+}
+.comparison footer {
+	padding: 23px 1px 30px;
+	color: var(--muted);
+	font-size: 13px;
+}
+.backgrounds {
+	gap: 11px;
+}
+.comparison .backgrounds button {
+	width: 46px;
+	height: 32px;
+	border-radius: 8px;
+	background: var(--image) center / cover;
+}
+.backgrounds button:first-child {
+	margin-left: 5px;
+}
+.backgrounds [aria-pressed="true"] {
+	box-shadow:
+		0 0 0 2px var(--page),
+		0 0 0 4px var(--blue);
+}
+.comparison a {
+	color: inherit;
+	text-decoration: none;
+	gap: 4px;
+}
+[data-photo="lake"] {
+	--image: url("./lake.jpg");
+}
+[data-photo="cabin"] {
+	--image: url("./cabin.jpg");
+}
+[data-photo="night"] {
+	--image: url("./night.jpg");
+}
+.photo {
+	position: relative;
+	display: grid;
+	place-items: center;
+	height: 100dvh;
+	overflow: hidden;
+	background:
+		linear-gradient(transparent 56%, rgb(4 19 31 / 60%)),
+		var(--image, url("./lake.jpg")) center / cover;
+}
+.photo-bar {
+	position: absolute;
+	inset: 10px;
+}
+/* The embedded photo has no phone status bar. */
+.photo-bar .ui-edge {
+	display: none;
+}
+.photo-bar .fgui-toolbar {
+	justify-content: space-between;
+	margin: 12px;
+}
+.caption {
+	position: absolute;
+	bottom: 31px;
+	left: 32px;
+	right: 32px;
+	color: #fff;
+	font: 400 14px / 1.45 var(--ui-font);
+	text-shadow: 0 1px 8px #06152440;
+}
+.caption h2 {
+	font-size: 32px;
+	line-height: 1.28;
+	letter-spacing: 0.02em;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+.caption[data-size="紧凑"] h2 {
+	font-size: 23px;
+}
+.caption[data-size="大号"] h2 {
+	font-size: 42px;
+}
+.caption p {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	margin-top: 8px;
+	color: #ffffffed;
+}
+.reference-form label {
+	display: grid;
+	gap: 8px;
+}
+.reference-form .ui-panel-row {
+	justify-content: flex-end;
+}
+@media (max-width: 920px) {
+	.demo-width {
+		width: 94%;
+	}
+	.choices.scenes button {
+		padding-inline: 10px;
+	}
+	.panes {
+		gap: 16px;
+	}
+}
+@media (max-width: 730px) {
+	.demo-width {
+		width: calc(100% - 32px);
+	}
+	.panes {
+		grid-template-columns: 1fr;
+		gap: 24px;
+	}
+	.preview iframe {
+		height: clamp(462px, 65dvh, 580px);
+	}
+	.demo-header > div {
+		height: auto;
+		flex-wrap: wrap;
+		padding-top: 8px;
+	}
+	.example-links {
+		order: 3;
+		width: 100%;
+		height: 42px;
+		margin: 0;
+		gap: 24px;
+	}
+	.replay svg {
+		display: none;
+	}
+	.appearance {
+		gap: 12px;
+	}
+
+	.demo-header h1 {
+		font-size: 19px;
+	}
+	.mark {
+		scale: 0.8;
+		margin: 0 5px 0 -2px;
+	}
+	.theme button {
+		padding-inline: 8px;
+	}
+	.theme span {
+		position: absolute;
+		clip-path: inset(50%);
+	}
+	.comparison .appearance .fgui-switch {
+		font-size: 13px;
+		gap: 6px;
+	}
+	.controls {
+		flex-wrap: wrap;
+		margin: 20px 0 18px;
+	}
+	.scenes {
+		width: 100%;
+		gap: 0;
+	}
+	.choices.scenes button {
+		flex: 1;
+		padding: 6px 0;
+		font-size: 12px;
+		flex-direction: column;
+		gap: 4px;
+	}
+	.comparison .replay {
+		position: absolute;
+		right: 16px;
+		margin-top: 118px;
+		font-size: 13px;
+	}
+	.caption {
+		bottom: 24px;
+		left: 23px;
+	}
+}
+@media (max-width: 360px) {
+	.mark {
+		display: none;
+	}
+	.comparison .backgrounds button {
+		width: 34px;
+	}
+}
+
+.comparison .choices.fgui-sliding {
+	--fgui-indicator-fill: var(--selected);
+	--fgui-indicator-shadow: var(--ui-raised-shadow);
+	--fgui-indicator-radius: 11px;
+}
+.comparison .theme.fgui-sliding {
+	--fgui-indicator-radius: 18px;
+}
+.comparison .choices[data-fgui-indicator] button[aria-pressed="true"] {
+	background: transparent;
+	box-shadow: none;
+}
+.comparison .example-links.fgui-sliding {
+	--fgui-indicator-fill: var(--blue);
+}
+.comparison .example-links.fgui-sliding[data-fgui-indicator]::before {
+	top: auto;
+	bottom: -1px;
+	height: 2px;
+	transform: translateX(var(--fgui-indicator-x));
+}
+.example-links[data-fgui-indicator] a[aria-current="page"] {
+	border-color: transparent;
+}
+@media (max-width: 900px) and (min-width: 731px) {
+	.example-links {
+		gap: 16px;
+		margin-left: 20px;
+	}
+	.appearance {
+		gap: 10px;
+	}
+}

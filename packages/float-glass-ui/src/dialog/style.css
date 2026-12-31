@@ -1,0 +1,79 @@
+[data-skin="float-glass"] .fgu-form-dialog {
+	box-sizing: border-box;
+	margin: auto;
+	padding: 20px;
+	inset: 0;
+	width: min(
+		26rem,
+		calc(100% - 24px - var(--ui-safe-left) - var(--ui-safe-right))
+	);
+	max-height: calc(100% - 24px - var(--ui-safe-top) - var(--ui-safe-bottom));
+	overflow: auto;
+	border: 0;
+	overscroll-behavior: contain;
+}
+
+/* OverlayHost already paints the veil. */
+[data-skin="float-glass"] .fgu-form-dialog::backdrop {
+	background: transparent;
+}
+
+[data-skin="float-glass"] .fgu-form-dialog h2 {
+	margin: 0 0 16px;
+	font-size: 1.2rem;
+	font-weight: var(--ui-strong);
+}
+
+[data-skin="float-glass"] .fgu-form-fields {
+	display: grid;
+	gap: 12px;
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+[data-skin="float-glass"]
+	.fgu-form-fields
+	label:where(:not(.fgui-slider, .fgui-switch)) {
+	display: grid;
+	gap: 6px;
+}
+
+[data-skin="float-glass"]
+	.fgu-form-fields
+	:where(
+		input:not([type]),
+		input[type="text"],
+		input[type="search"],
+		input[type="number"],
+		input[type="tel"],
+		input[type="email"],
+		input[type="url"],
+		input[type="password"],
+		textarea,
+		select
+	):where(:not(.ui-search input)) {
+	box-sizing: border-box;
+	width: 100%;
+	min-height: 44px;
+	padding: 8px 12px;
+	border: 0;
+	border-radius: 11px;
+	background: var(--ui-fill);
+	color: var(--ui-ink);
+	font: inherit;
+	font-size: 16px;
+}
+
+[data-skin="float-glass"] .fgu-form-actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 8px;
+	margin-top: 18px;
+}
+
+[data-skin="float-glass"] .fgu-form-error {
+	color: var(--ui-danger);
+}

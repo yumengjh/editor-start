@@ -1,0 +1,194 @@
+.stage {
+	position: relative;
+	isolation: isolate;
+	height: 100dvh;
+	font: 400 15px / 1.4 var(--ui-font);
+	background: #20262f;
+	overflow: hidden;
+}
+.stage-photo {
+	position: absolute;
+	inset: 0;
+	background: var(--image) center / cover;
+	margin: auto;
+}
+.stage[data-format="方形"] .stage-photo {
+	width: min(100vw, 100dvh);
+	height: min(100vw, 100dvh);
+}
+.stage[data-format="竖幅"] .stage-photo {
+	width: min(100vw, 70dvh);
+}
+.stage::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: linear-gradient(transparent 53%, rgb(2 20 31 / 0.56));
+	pointer-events: none;
+}
+.stage-sample {
+	position: absolute;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	z-index: 1;
+	padding: 14px;
+}
+.stage-caption {
+	position: absolute;
+	bottom: 7%;
+	left: 6%;
+	right: 6%;
+	color: white;
+	z-index: 1;
+	text-shadow: 0 1px 9px #17222a42;
+	pointer-events: none;
+}
+.stage-caption h2 {
+	font-weight: 600;
+	line-height: 1.25;
+	overflow-wrap: anywhere;
+}
+.stage-caption p {
+	margin-top: 6px;
+}
+.stage[data-example="BottomBar"] .stage-caption {
+	bottom: 96px;
+}
+.stage .ui-edge {
+	display: none;
+}
+.stage[data-example="Screen"] .stage-sample {
+	display: block;
+	padding: 0;
+	background: var(--ui-paper);
+}
+.stage .ui-scroll section {
+	margin-bottom: 24px;
+}
+.stage .ui-screen .ui-edge {
+	display: block;
+}
+.stage-pad {
+	padding: 10px 14px;
+}
+.stage-panel,
+.stage-row,
+.stage-search {
+	width: min(340px, 100%);
+	min-width: 0;
+}
+.stage-panel {
+	padding: 18px;
+}
+.stage-row {
+	font: 400 15px var(--ui-font);
+	color: var(--ui-ink);
+}
+.stage-search {
+	display: grid;
+	gap: 12px;
+	color: var(--ui-ink);
+}
+.stage-pop {
+	width: min(270px, calc(100vw - 65px));
+	padding: 18px 18px 8px;
+}
+.stage-trigger {
+	position: absolute;
+	top: 8%;
+	left: 50%;
+	transform: translateX(-50%);
+}
+.stage-info {
+	display: grid;
+	gap: 12px;
+	padding: 8px 0;
+}
+.stage-icons {
+	display: grid;
+	justify-items: center;
+	gap: 10px;
+	padding: 22px;
+}
+.stage-icons > div {
+	display: grid;
+	grid-template-columns: repeat(4, 44px);
+}
+.stage-icons code {
+	color: var(--ui-soft);
+}
+@media (prefers-reduced-motion: no-preference) {
+	.stage-caption,
+	.stage-sample > :not(.ui-layer, .ui-screen, .stage-trigger) {
+		animation: stage-in 320ms var(--ui-glide);
+	}
+	.stage-photo {
+		animation: stage-photo 320ms ease-out;
+	}
+}
+@keyframes stage-in {
+	from {
+		translate: 0 8px;
+		opacity: 0;
+	}
+}
+@keyframes stage-photo {
+	from {
+		opacity: 0.6;
+	}
+}
+@media (max-width: 390px) {
+	.stage .fgui-tabs button {
+		padding-inline: 8px;
+		gap: 4px;
+	}
+	.stage .fgui-tabs {
+		gap: 0;
+	}
+	.stage .stage-pad {
+		padding-inline: 10px;
+	}
+}
+.stage-buttons {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 6px;
+	padding: 8px;
+}
+.stage-buttons .fgui-button {
+	padding-inline: 14px;
+}
+.stage-buttons .fgui-button[data-variant="primary"] {
+	min-width: 100px;
+}
+.stage[data-example="TextField"] h2 {
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	overflow: hidden;
+}
+.stage-panel textarea {
+	max-height: 34dvh;
+}
+
+.stage[data-example="Select"] .stage-sample {
+	padding-bottom: min(158px, 38dvh);
+}
+@supports (appearance: base-select) and selector(::picker(select)) {
+	@media (forced-colors: none) {
+		.stage[data-example="Select"] select[data-fgui-dropdown]::picker(select) {
+			margin-block: 26px;
+		}
+		.stage[data-example="Select"] option[data-photo]::before {
+			content: "";
+			width: 32px;
+			height: 26px;
+			flex: none;
+			border-radius: 7px;
+			background: var(--image) center / cover;
+			box-shadow: inset 0 0 0 0.5px var(--ui-edge);
+		}
+	}
+}

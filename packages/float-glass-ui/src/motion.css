@@ -1,0 +1,129 @@
+/* Keep glyphs still. Only the surrounding surface responds to a press. */
+[data-skin="float-glass"] .ui-btn[aria-expanded="true"]:not(.ui-danger) {
+	color: inherit;
+}
+[data-skin="float-glass"] :is(.ui-btn, .ui-done):has(> *):enabled:active {
+	scale: none;
+	filter: none;
+}
+[data-skin="float-glass"] .ui-done:has(> *):enabled:active {
+	box-shadow:
+		inset 0 0 0 100vmax var(--ui-press),
+		var(--ui-shadow);
+}
+
+[data-skin="float-glass"] .fgui-button:enabled:active {
+	box-shadow: inset 0 0 0 100vmax var(--ui-press);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	[data-skin="float-glass"] .fgui-button,
+	[data-skin="float-glass"] .fgu-action-sheet button,
+	[data-skin="float-glass"] button.fgui-list-row > .fgui-list-text {
+		transition: scale 300ms var(--ui-spring);
+	}
+
+	[data-skin="float-glass"]
+		.fgui-button:enabled:active:not(:has(svg, .fgui-button-icon)) {
+		scale: 0.95;
+		transition-duration: 80ms;
+	}
+
+	[data-skin="float-glass"]
+		.fgu-action-sheet
+		button:enabled:active:not(:has(span)),
+	[data-skin="float-glass"]
+		button.fgui-list-row:enabled:active
+		> .fgui-list-text {
+		scale: 0.985;
+		transition-duration: 80ms;
+	}
+
+	/* Animate page contents inside the panel so its anchor, dimensions,
+	   scroll container and existing entrance animation remain independent. */
+	[data-skin="float-glass"] .fgui-settings[data-page-motion] {
+		--fgui-page-offset: 8px;
+	}
+
+	[data-skin="float-glass"] .fgui-settings[data-page-motion="back"],
+	[data-skin="float-glass"]
+		.fgui-settings[data-page-motion="forward"]:dir(rtl) {
+		--fgui-page-offset: -8px;
+	}
+
+	[data-skin="float-glass"] .fgui-settings[data-page-motion="back"]:dir(rtl) {
+		--fgui-page-offset: 8px;
+	}
+
+	[data-skin="float-glass"] .fgui-settings[data-page-motion] .ui-item > * {
+		animation: fgui-menu-page 180ms var(--ui-push);
+	}
+
+	/* The bottom edge clears the safe area even on a tall sheet. */
+	[data-skin="float-glass"] .fgu-action-sheet {
+		--fgui-enter: translateY(calc(100% + 12px + var(--ui-safe-bottom)));
+		--fgui-exit: var(--fgui-enter);
+		--fgui-in-time: 400ms;
+		--fgui-in-ease: var(--ui-glide);
+		--fgui-out-time: 210ms;
+	}
+
+	[data-skin="float-glass"] .fgu-form-dialog {
+		--fgui-enter: translateY(14px) scale(0.92);
+		--fgui-exit: translateY(8px) scale(0.96);
+		--fgui-in-time: 350ms;
+		--fgui-in-ease: var(--ui-spring);
+		--fgui-out-time: 160ms;
+	}
+
+	/* close() restores focus immediately. Keep the surface in the top layer
+	   until it finishes moving, within OverlayHost's 260ms exit window. */
+	@supports (transition-behavior: allow-discrete) {
+		[data-skin="float-glass"] :is(.fgu-form-dialog, .fgu-action-sheet) {
+			opacity: 0;
+			transform: var(--fgui-exit);
+			pointer-events: none;
+			transition:
+				opacity var(--fgui-out-time) ease-in,
+				transform var(--fgui-out-time) var(--ui-leave),
+				display var(--fgui-out-time) allow-discrete,
+				overlay var(--fgui-out-time) allow-discrete;
+		}
+
+		[data-skin="float-glass"] :is(.fgu-form-dialog, .fgu-action-sheet)[open] {
+			opacity: 1;
+			transform: none;
+			pointer-events: auto;
+			transition:
+				opacity 160ms ease-out,
+				transform var(--fgui-in-time) var(--fgui-in-ease);
+		}
+
+		@starting-style {
+			[data-skin="float-glass"] :is(.fgu-form-dialog, .fgu-action-sheet)[open] {
+				opacity: 0;
+				transform: var(--fgui-enter);
+			}
+		}
+	}
+
+	@supports not (transition-behavior: allow-discrete) {
+		[data-skin="float-glass"] :is(.fgu-form-dialog, .fgu-action-sheet)[open] {
+			animation: fgui-dialog-enter var(--fgui-in-time) var(--fgui-in-ease);
+		}
+	}
+}
+
+@keyframes fgui-menu-page {
+	from {
+		opacity: 0.4;
+		translate: var(--fgui-page-offset) 0;
+	}
+}
+
+@keyframes fgui-dialog-enter {
+	from {
+		opacity: 0;
+		transform: var(--fgui-enter);
+	}
+}

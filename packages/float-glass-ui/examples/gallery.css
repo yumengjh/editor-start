@@ -1,0 +1,145 @@
+[data-photo="boats"] {
+	--image: url("./boats.jpg");
+}
+[data-photo="valley"] {
+	--image: url("./valley.jpg");
+}
+
+.gallery-scene {
+	position: relative;
+	isolation: isolate;
+	margin-top: 28px;
+	min-height: clamp(628px, calc(100dvh - 200px), 840px);
+	border-radius: 28px;
+	overflow: hidden;
+	display: flex;
+	align-items: center;
+}
+.gallery-photo,
+.gallery-scene::before {
+	position: absolute;
+	inset: 0;
+	z-index: -2;
+	background: var(--image) center / cover;
+}
+.gallery-scene::before {
+	content: "";
+	z-index: -1;
+	background: linear-gradient(180deg, transparent 48%, rgb(7 20 26 / 0.54));
+}
+.gallery-browser,
+.gallery-browser [role="tabpanel"],
+.gallery-settings,
+.gallery-results {
+	display: grid;
+	gap: 14px;
+	min-width: 0;
+}
+.gallery-browser {
+	position: relative;
+	width: 360px;
+	margin: 34px;
+	align-self: flex-start;
+}
+.gallery-results,
+.gallery-settings {
+	padding: 18px;
+}
+.gallery-browser .fgui-tabs {
+	display: flex;
+}
+.gallery-browser .fgui-chips {
+	padding-inline: 3px;
+}
+.gallery-browser .fgui-list-heading {
+	margin: 0 4px 10px;
+}
+.gallery-browser .ui-row-icon {
+	width: 40px;
+}
+.gallery .thumb {
+	display: block;
+	width: 40px;
+	height: 40px;
+	border-radius: 10px;
+	background: var(--image) center / cover;
+}
+.gallery .fgui-list-split {
+	padding-inline-end: 6px;
+	gap: 0;
+}
+.gallery .fgui-list-split .ui-row {
+	background: transparent;
+}
+.gallery .gallery-settings .ui-btn.ui-text {
+	color: var(--ui-accent);
+	justify-self: center;
+}
+.gallery-settings .fgui-slider {
+	padding: 8px 10px 0;
+}
+.gallery-caption {
+	position: absolute;
+	right: 5%;
+	left: 440px;
+	bottom: 8%;
+	color: #fff;
+	text-shadow: 0 1px 12px #18283652;
+	text-align: right;
+}
+.gallery-caption h2 {
+	font-weight: 600;
+	line-height: 1.25;
+	overflow-wrap: anywhere;
+}
+.gallery-caption p {
+	margin-top: 8px;
+	font-size: 16px;
+}
+.gallery-links {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	padding: 20px 0 28px;
+	color: var(--muted);
+	font-size: 13px;
+}
+.gallery-links a {
+	white-space: nowrap;
+}
+@media (max-width: 760px) {
+	.gallery-scene {
+		display: block;
+		margin-top: 16px;
+		min-height: 0;
+		padding: 0 12px 16px;
+	}
+	.gallery-browser {
+		margin: 0 auto;
+		width: min(100%, 390px);
+		gap: 10px;
+	}
+	.gallery-results,
+	.gallery-settings {
+		padding: 12px;
+	}
+	.gallery-browser [role="tabpanel"] {
+		gap: 10px;
+	}
+	.gallery-caption {
+		position: relative;
+		inset: auto;
+		padding: 50px 12px 20px;
+		text-align: left;
+	}
+	.gallery-scene::before {
+		background: linear-gradient(rgb(7 20 26 / 0.4), transparent 48%);
+	}
+	.gallery .gallery-browser .fgui-tabs button {
+		padding-inline: 7px;
+	}
+	.gallery-links {
+		align-items: flex-start;
+	}
+}

@@ -1,0 +1,71 @@
+[data-skin="float-glass"] .fgu-action-sheet {
+	box-sizing: border-box;
+	position: fixed;
+	inset: auto var(--ui-safe-right) calc(10px + var(--ui-safe-bottom))
+		var(--ui-safe-left);
+	margin: 0 auto;
+	width: min(
+		28rem,
+		calc(100% - 20px - var(--ui-safe-left) - var(--ui-safe-right))
+	);
+	max-height: calc(100% - 20px - var(--ui-safe-top) - var(--ui-safe-bottom));
+	padding: 10px;
+	border: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+[data-skin="float-glass"] .fgu-action-sheet::backdrop {
+	background: transparent;
+}
+[data-skin="float-glass"] .fgu-action-sheet .fgu-sheet-heading {
+	margin: 8px 10px 14px;
+}
+[data-skin="float-glass"] .fgu-action-sheet h2 {
+	outline: none;
+	margin: 0;
+	font-size: 1.15rem;
+	font-weight: var(--ui-strong);
+}
+[data-skin="float-glass"] .fgu-action-sheet p {
+	margin: 6px 0 0;
+	color: var(--ui-soft);
+}
+[data-skin="float-glass"] .fgu-action-sheet button {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	width: 100%;
+	min-height: 44px;
+	padding: 8px 12px;
+	border: 0;
+	border-radius: 14px;
+	background: transparent;
+	color: var(--ui-ink);
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+}
+[data-skin="float-glass"] .fgu-action-sheet button > span {
+	display: inline-flex;
+}
+[data-skin="float-glass"] .fgu-action-sheet button[data-danger] {
+	color: var(--ui-danger);
+}
+[data-skin="float-glass"] .fgu-action-sheet button:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+[data-skin="float-glass"] .fgu-action-sheet .fgu-sheet-cancel {
+	margin-top: 8px;
+	justify-content: center;
+	background: var(--ui-fill);
+	font-weight: var(--ui-strong);
+}
+@media (hover: hover) {
+	[data-skin="float-glass"] .fgu-action-sheet button:enabled:hover {
+		background: var(--ui-fill);
+	}
+}
+[data-skin="float-glass"] .fgu-action-sheet button:enabled:active {
+	background: var(--ui-press);
+}

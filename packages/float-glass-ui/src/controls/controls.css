@@ -1,0 +1,124 @@
+[data-skin="float-glass"] .fgui-search input {
+	box-sizing: border-box;
+	padding-inline: 44px 48px;
+}
+
+[data-skin="float-glass"] .fgui-search > svg {
+	left: auto;
+	inset-inline-start: 16px;
+}
+
+[data-skin="float-glass"] .fgui-search input::-webkit-search-cancel-button {
+	-webkit-appearance: none;
+}
+
+[data-skin="float-glass"] .fgui-search-clear {
+	position: absolute;
+	inset-block-start: 3px;
+	inset-inline-end: 3px;
+}
+
+[data-skin="float-glass"] .fgui-search-clear svg {
+	position: static;
+}
+
+[data-skin="float-glass"] .fgui-chips {
+	min-inline-size: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	color: var(--ui-ink);
+	font-family: var(--ui-font);
+}
+
+[data-skin="float-glass"] .fgui-switch {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	min-height: 44px;
+	gap: 10px;
+	color: var(--ui-ink);
+	font: 400 15px / 1.35 var(--ui-font);
+	cursor: pointer;
+}
+
+[data-skin="float-glass"] .fgui-switch input {
+	position: absolute;
+	inset: 0;
+	z-index: 1;
+	width: 100%;
+	height: 100%;
+	margin: 0;
+	opacity: 0;
+	cursor: inherit;
+}
+
+[data-skin="float-glass"] .fgui-switch-track {
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
+	flex: none;
+	width: 44px;
+	height: 26px;
+	padding: 3px;
+	border-radius: 13px;
+	background: var(--ui-press);
+}
+
+[data-skin="float-glass"] .fgui-switch-track::before {
+	width: 20px;
+	height: 20px;
+	border-radius: 50%;
+	background: var(--ui-on-accent);
+	box-shadow: var(--ui-raised-shadow);
+	content: "";
+}
+
+[data-skin="float-glass"] .fgui-switch input:checked + .fgui-switch-track {
+	background: var(--ui-accent);
+}
+
+[data-skin="float-glass"]
+	.fgui-switch
+	input:focus-visible
+	+ .fgui-switch-track {
+	outline: 2px solid var(--fgui-focus);
+	outline-offset: 2px;
+}
+
+[data-skin="float-glass"] .fgui-switch:has(input:disabled),
+[data-skin="float-glass"] .fgui-chips button:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+@media (forced-colors: active) {
+	[data-skin="float-glass"] .fgui-switch-track {
+		border: 1px solid ButtonText;
+	}
+	[data-skin="float-glass"] .fgui-switch-track::before {
+		background: ButtonText;
+		forced-color-adjust: none;
+	}
+}
+
+[data-skin="float-glass"]
+	.fgui-switch
+	input:checked
+	+ .fgui-switch-track::before {
+	transform: translateX(18px);
+}
+[data-skin="float-glass"]
+	.fgui-switch:dir(rtl)
+	input:checked
+	+ .fgui-switch-track::before {
+	transform: translateX(-18px);
+}
+@media (prefers-reduced-motion: no-preference) {
+	[data-skin="float-glass"] .fgui-switch-track {
+		transition: background 0.16s;
+	}
+	[data-skin="float-glass"] .fgui-switch-track::before {
+		transition: transform 0.28s var(--ui-spring);
+	}
+}

@@ -1,0 +1,66 @@
+[data-skin="float-glass"] .fgui-button {
+	display: inline-flex;
+	justify-content: center;
+	align-items: center;
+	box-sizing: border-box;
+	min-height: 44px;
+	gap: 7px;
+	padding: 9px 18px;
+	border: 0;
+	border-radius: 22px;
+	color: var(--ui-ink);
+	background: var(--ui-fill);
+	font: var(--ui-strong) 15px / 1.35 var(--ui-font);
+	cursor: pointer;
+	touch-action: manipulation;
+	overflow-wrap: anywhere;
+	-webkit-tap-highlight-color: transparent;
+}
+[data-skin="float-glass"] .fgui-button > span {
+	display: inline-flex;
+	flex: none;
+}
+[data-skin="float-glass"] .fgui-button[data-variant="primary"] {
+	background: var(--ui-accent);
+	color: var(--ui-on-accent);
+}
+[data-skin="float-glass"] .fgui-button[data-variant="danger"] {
+	background: color-mix(in srgb, var(--ui-danger) 13%, transparent);
+	color: color-mix(in srgb, var(--ui-danger) 65%, var(--ui-ink));
+}
+[data-skin="float-glass"] .fgui-button:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+[data-skin="float-glass"] .fgui-button[aria-busy="true"] {
+	opacity: 1;
+	box-shadow: inset 0 0 0 100vmax var(--ui-press);
+	cursor: progress;
+}
+[data-skin="float-glass"] .fgui-spinner {
+	width: 14px;
+	height: 14px;
+	border: 2px solid currentColor;
+	border-inline-start-color: transparent;
+	border-radius: 50%;
+}
+@media (hover: hover) {
+	[data-skin="float-glass"] .fgui-button:enabled:hover {
+		box-shadow: inset 0 0 0 100vmax var(--ui-fill);
+	}
+}
+@media (prefers-reduced-motion: no-preference) {
+	[data-skin="float-glass"] .fgui-spinner {
+		animation: fgui-spin 750ms linear infinite;
+	}
+}
+@keyframes fgui-spin {
+	to {
+		transform: rotate(1turn);
+	}
+}
+@media (forced-colors: active) {
+	[data-skin="float-glass"] .fgui-button {
+		border: 1px solid ButtonText;
+	}
+}

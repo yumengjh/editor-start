@@ -1,0 +1,54 @@
+{
+  "name": "@yumg/float-glass-ui",
+  "version": "0.1.0",
+  "description": "Accessible Float Glass React controls, navigation, menus, dialogs and forms",
+  "license": "MIT",
+  "type": "module",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./style.css": {
+      "types": "./dist/style.css.d.ts",
+      "default": "./dist/style.css"
+    },
+    "./package.json": "./package.json"
+  },
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "scripts": {
+    "build:base": "pnpm --dir ../float-glass build",
+    "build": "pnpm run build:base && vite build && tsc -p tsconfig.build.json",
+    "dev": "pnpm run build:base && vite --host 0.0.0.0",
+    "test": "pnpm run build:base && vitest run",
+    "build:example": "pnpm run build:base && vite build --mode example",
+    "typecheck": "tsc -p tsconfig.check.json",
+    "check:package": "node scripts/check-package.mjs",
+    "verify": "pnpm run build && pnpm run typecheck && vitest run && vite build --mode example && pnpm run check:package",
+    "prepack": "pnpm run build",
+    "test:browser": "node scripts/check-browser.mjs"
+  },
+  "peerDependencies": {
+    "@yumg/float-glass": "^0.1.0",
+    "react": ">=18.2"
+  },
+  "devDependencies": {
+    "jsdom": "26.1.0",
+    "typescript": "6.0.3",
+    "vite": "8.2.1",
+    "vitest": "4.1.10"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yumengjh/editor-start.git",
+    "directory": "packages/float-glass-ui"
+  }
+}

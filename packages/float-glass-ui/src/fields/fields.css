@@ -1,0 +1,170 @@
+[data-skin="float-glass"] .fgui-field {
+	--fgui-error-ink: color-mix(in srgb, var(--ui-danger) 54%, var(--ui-ink));
+	display: grid;
+	min-width: 0;
+	gap: 5px;
+	color: var(--ui-ink);
+	font: 400 15px / 1.4 var(--ui-font);
+	overflow-wrap: anywhere;
+}
+[data-skin="float-glass"] .fgui-field > label {
+	display: grid;
+	position: relative;
+	gap: 6px;
+	min-width: 0;
+}
+[data-skin="float-glass"] .fgui-field-label {
+	font-weight: 500;
+}
+[data-skin="float-glass"] .fgui-field-hint,
+[data-skin="float-glass"] .fgui-field-error {
+	font-size: 13px;
+}
+[data-skin="float-glass"] .fgui-field-hint {
+	color: color-mix(in srgb, var(--ui-soft) 68%, var(--ui-ink));
+}
+[data-skin="float-glass"] .fgui-field-label > span,
+[data-skin="float-glass"] .fgui-field-error {
+	color: var(--fgui-error-ink);
+}
+[data-skin="float-glass"]
+	.fgui-field
+	:is(input:not([type="checkbox"]), textarea, select) {
+	box-sizing: border-box;
+	width: 100%;
+	min-width: 0;
+	min-height: 44px;
+	margin: 0;
+	padding: 9px 12px;
+	border: 0;
+	border-radius: 12px;
+	background-color: var(--ui-fill);
+	font: 400 16px / 1.4 var(--ui-font);
+	color: var(--ui-ink);
+	caret-color: var(--ui-accent);
+}
+[data-skin="float-glass"] .fgui-field textarea {
+	resize: vertical;
+}
+[data-skin="float-glass"] .fgui-field :is(input, textarea)::placeholder {
+	color: var(--ui-soft);
+	opacity: 1;
+}
+[data-skin="float-glass"]
+	.fgui-field
+	:is(input:not([type="checkbox"]), textarea, select):focus {
+	outline: var(--fgui-field-outline, none);
+	background-color: var(--fgui-field-active);
+}
+[data-skin="float-glass"]
+	.fgui-field
+	:is(input:not([type="checkbox"]), textarea, select)[aria-invalid="true"] {
+	background-color: color-mix(in srgb, var(--ui-danger) 10%, var(--ui-fill));
+	caret-color: var(--fgui-error-ink);
+}
+[data-skin="float-glass"]
+	.fgui-field
+	:is(
+		input:not([type="checkbox"]),
+		textarea,
+		select
+	)[aria-invalid="true"]:focus {
+	background-color: color-mix(in srgb, var(--ui-danger) 15%, var(--ui-fill));
+}
+[data-skin="float-glass"]
+	.fgui-field:has(:is(input, textarea, select):disabled) {
+	opacity: 0.55;
+}
+
+[data-skin="float-glass"] .fgui-field[data-kind="checkbox"] > label {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: 44px;
+	cursor: pointer;
+}
+[data-skin="float-glass"]
+	.fgui-field[data-kind="checkbox"]:has(:disabled)
+	> label {
+	cursor: default;
+}
+[data-skin="float-glass"] .fgui-field[data-kind="checkbox"] > span {
+	padding-inline-start: 32px;
+}
+[data-skin="float-glass"] .fgui-field[data-kind="checkbox"] > label + span {
+	margin-block-start: -8px;
+}
+[data-skin="float-glass"] .fgui-field input[type="checkbox"] {
+	box-sizing: border-box;
+	width: 22px;
+	height: 22px;
+	min-width: 22px;
+	padding: 0;
+	margin: 0;
+	flex: none;
+	cursor: inherit;
+}
+[data-skin="float-glass"] .fgui-field input[type="checkbox"]:focus-visible {
+	outline: 2px solid var(--fgui-focus);
+	outline-offset: 2px;
+}
+
+/* Keep platform marks and disclosure arrows in forced colors. */
+@media (forced-colors: none) {
+	[data-skin="float-glass"] .fgui-field input[type="checkbox"] {
+		appearance: none;
+		display: grid;
+		place-items: center;
+		border: 0;
+		border-radius: 7px;
+		background: var(--ui-fill);
+		box-shadow: inset 0 0 0 1px var(--ui-line);
+	}
+	[data-skin="float-glass"]
+		.fgui-field
+		input[type="checkbox"]:is(:checked, :indeterminate) {
+		background: var(--ui-accent);
+		box-shadow: none;
+	}
+	[data-skin="float-glass"] .fgui-field input[type="checkbox"]::before {
+		content: "";
+		width: 10px;
+		height: 5px;
+		border: solid var(--ui-on-accent);
+		border-width: 0 0 2px 2px;
+		transform: translateY(-1px) rotate(-45deg);
+		scale: 0;
+	}
+	[data-skin="float-glass"] .fgui-field input[type="checkbox"]:checked::before {
+		scale: 1;
+	}
+	[data-skin="float-glass"]
+		.fgui-field
+		input[type="checkbox"]:indeterminate::before {
+		height: 0;
+		border-width: 0 0 2px;
+		transform: none;
+		scale: 1;
+	}
+}
+
+@media (forced-colors: active) {
+	[data-skin="float-glass"]
+		.fgui-field
+		:is(input:not([type="checkbox"]), textarea, select) {
+		border: 1px solid ButtonText;
+	}
+	[data-skin="float-glass"]
+		.fgui-field:has(:is(input, textarea, select):disabled) {
+		opacity: 1;
+		color: GrayText;
+	}
+}
+@media (prefers-reduced-motion: no-preference) {
+	[data-skin="float-glass"] .fgui-field :is(input, textarea, select) {
+		transition: background-color 180ms ease;
+	}
+	[data-skin="float-glass"] .fgui-field input[type="checkbox"]::before {
+		transition: scale 240ms var(--ui-spring);
+	}
+}

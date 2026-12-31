@@ -1,0 +1,24 @@
+[data-skin="float-glass"] .fgui-settings {
+	max-inline-size: calc(100vw - 16px);
+}
+
+[data-skin="float-glass"] .fgui-setting-value {
+	max-inline-size: 45%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--ui-soft);
+	font-size: 0.87em;
+}
+
+/* Mirror the directional affordances without flipping user-supplied icons. */
+[data-skin="float-glass"]
+	.fgui-settings:dir(rtl)
+	.ui-item[aria-haspopup="menu"]
+	> svg:last-child,
+[data-skin="float-glass"]
+	.fgui-settings:dir(rtl)
+	.ui-item:not([data-setting-id])
+	> svg:first-child {
+	scale: -1 1;
+}
