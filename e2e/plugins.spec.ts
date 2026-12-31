@@ -295,9 +295,10 @@ test.describe("to-dos on a computer", () => {
 		page,
 	}) => {
 		const long = "长".repeat(90);
+		// A date of another year: the editor leaves out the year it is.
 		await open(
 			page,
-			`- [x] 甲\n    - [x] 乙 ⏫\n    - [ ] 丙\n- [ ] 丁 📅 2027-03-04\n    - 戊\n- 己\n    - [ ] 庚\n- [x] ${long}\n- [ ] <span style="font-size: 24px">辛</span>\n- [ ] 壬`,
+			`- [x] 甲\n    - [x] 乙 ⏫\n    - [ ] 丙\n- [ ] 丁 📅 2099-03-04\n    - 戊\n- 己\n    - [ ] 庚\n- [x] ${long}\n- [ ] <span style="font-size: 24px">辛</span>\n- [ ] 壬`,
 			TODO,
 		);
 		// What lies over the text does not move the steps after it.

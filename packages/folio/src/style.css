@@ -3663,10 +3663,14 @@ fo-piece {
 	border-radius: 7px;
 	background: var(--fo-bg-1);
 }
-/* As many as there are: below the label where they do not fit beside it. */
-.fo-setting-fonts,
-.fo-setting-fonts .fo-choice {
+/* More than two: below the label, as wide as the panel and all alike. */
+.fo-setting-many,
+.fo-setting-many .fo-choice {
 	flex-wrap: wrap;
+}
+.fo-setting-many .fo-choice {
+	flex: 1 0 100%;
+	box-sizing: border-box;
 }
 .fo-choice button {
 	height: 1.5rem;
@@ -3677,6 +3681,11 @@ fo-piece {
 	color: var(--fo-text-2);
 	font-size: 0.75rem;
 	cursor: pointer;
+}
+.fo-setting-many .fo-choice button {
+	flex: 1 0 0;
+	min-width: max-content;
+	padding: 0 0.3rem;
 }
 .fo-choice button.on {
 	background: var(--fo-bg);

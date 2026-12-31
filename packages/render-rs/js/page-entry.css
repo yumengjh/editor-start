@@ -8,6 +8,7 @@
 @import "../../float-glass/src/reader.css";
 @import "../../timetable/src/style.css";
 @import "../../todo/src/style.css";
+@import "../../paper/src/style.css";
 
 html {
 	-webkit-text-size-adjust: 100%;
@@ -19,4 +20,10 @@ body {
 }
 .folio-view.folio-view {
 	font-size: var(--page-text, 17px);
+}
+/* What is behind a short text goes on to the end of the window. */
+@media screen {
+	.folio-view.folio-view {
+		min-height: 100vh;
+	}
 }

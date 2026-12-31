@@ -72,6 +72,7 @@ createEditor("#editor", { plugins: [todo, agent], skin: floatGlass });
 | [`timetable`](packages/timetable/README.md) | **课程表**：周表和一天的课，单双周、大节、撞课提醒；自己填，把教务系统的课表贴进来，或者交给 AI 整理；还能取出“下一节在哪” |
 | [`math`](packages/math/README.md) | **数学公式**：打 `$x^2$` 就是行内公式，`$$` 是单独一行；边写边看，写错说在哪里；手机上有一排常用符号。编辑器、预览和公开网页画出来一样 |
 | [`mermaid`](packages/mermaid/README.md) | **图表**：用 Mermaid 写流程图、时序图、思维导图、甘特图等，从现成的小图开始改，边写边画；没有图的文档不下载引擎 |
+| [`paper`](packages/paper/README.md) | **页面背景**：点阵、方格、横线或空白，在显示设置里选；存在文档里，编辑器、预览和公开网页一样 |
 | [`images`](packages/images/README.md) | **图床**：图片传到自己的 GitHub 仓库或 S3，文档里只留地址；先存在文档里，传好再换，不会丢图；能看有哪些图、清理没人用的 |
 | [`clipboard`](packages/clipboard/README.md) | **粘贴和复制**：认得网页、AI 对话、Word、Excel、VS Code 和手机 app 各自的写法，写成文字的 HTML 也变成内容；复制出去的表格、代码带样式 |
 | [`board`](packages/board/README.md) | **无限画布**：手写、便笺、形状、连线、文本和图片，风格类似 iOS 的无边记。作为一个块放进文档，也能单独使用（原生、React、Vue、CDN）。同一个包里还有插件 `pageInk()`：像 Apple 备忘录那样直接在文字上画，也能贴便笺、形状、文字和图片，见[直接在文字上画](packages/board/README.md#直接在文字上画) |
@@ -312,6 +313,11 @@ packages/mermaid/src/
 ├── format.ts schema.ts tools.ts  Markdown 读写、块的定义、给 AI 的工具
 └── mermaid.css editor.css  图的颜色 / 编辑时才要的
 
+packages/paper/src/
+├── plugin.ts       paperPlugin()：插件对象、设置里的那一行、全选删除时留住背景
+├── schema.ts       块的定义，入口 /reader 也用；不碰 DOM
+└── style.css       三种图案（`yp-` 前缀）
+
 packages/clipboard/src/
 ├── plugin.ts       clipboardPlugin()：插件对象
 ├── read.ts         剪贴板里用哪一种格式；代码编辑器
@@ -439,6 +445,7 @@ pnpm dev                 # http://localhost:3000
 | `cd packages/timetable && pnpm build` | 构建课程表插件（ESM、样式和类型声明） |
 | `cd packages/math && pnpm build` | 构建公式插件（ESM、样式、字体和类型声明） |
 | `cd packages/mermaid && pnpm build` | 构建图表插件（按种类分开的 ESM、样式和类型声明） |
+| `cd packages/paper && pnpm build` | 构建页面背景插件（ESM、样式和类型声明） |
 | `cd packages/images && pnpm build` | 构建图床插件（ESM、样式和类型声明） |
 | `cd packages/clipboard && pnpm build` | 构建剪贴板插件（ESM 和类型声明） |
 | `cd packages/loading && pnpm build` | 构建加载动画插件（ESM 和类型声明） |
@@ -446,7 +453,7 @@ pnpm dev                 # http://localhost:3000
 | `cd packages/agent && pnpm build` | 构建标记和对话的插件（ESM、样式和类型声明） |
 | `cd packages/float-glass && pnpm build` | 构建主题包（ESM、样式和类型声明） |
 | `cd packages/server-rs && cargo test` | Rust 服务核心的单元测试；先 `cargo build --release --example serve`，`pnpm test` 就会连同与 TypeScript 核心的对照测试一起跑，否则跳过 |
-| `cd packages/render-rs && node js/build.mjs && cargo test` | 重新打包 Rust 渲染用的脚本和样式，再测。改了渲染、浮岛的只读样式，或者课程表、待办、画板、文字上的笔迹、公式、图表的样子以后都要做，先构建编辑器；结果一起提交。公式和图表还要先 `node js/fixture.mjs`，它用 Node 画出对照的样本 |
+| `cd packages/render-rs && node js/build.mjs && cargo test` | 重新打包 Rust 渲染用的脚本和样式，再测。改了渲染、浮岛的只读样式，或者课程表、待办、画板、文字上的笔迹、公式、图表、页面背景的样子以后都要做，先构建编辑器；结果一起提交。公式和图表还要先 `node js/fixture.mjs`，它用 Node 画出对照的样本 |
 | `cd packages/script-rs && node js/build.mjs` | 重新打包 Mermaid，升级它或改了图表的 `engine.ts` 以后做；`mcp-rs` 的脚本用它自己的 `js/build.mjs` |
 | `pnpm typecheck` | TypeScript 检查 |
 | `pnpm check` | Biome 检查（格式化可用 `pnpm biome check --write`） |

@@ -219,6 +219,8 @@ export function SettingsPanel({
 	const store = useStore();
 	const { options, extras, api } = useRuntime();
 	const settings = useEditor((s) => s.settings);
+	// A plugin's row may be about the document.
+	useEditor((s) => (extras.plugins.some((p) => p.settings) ? s.revision : 0));
 	const t = useT();
 	const set = (patch: Partial<Settings>) => store.setSettings(patch);
 	const font = emojiFontName(emojiFont);
@@ -270,7 +272,7 @@ export function SettingsPanel({
 				<span>{t("settings.width")}</span>
 				{choice("width", ["narrow", "wide"])}
 			</div>
-			<div className="fo-setting fo-setting-fonts">
+			<div className="fo-setting fo-setting-many">
 				<span>{t("settings.font")}</span>
 				{/* biome-ignore lint/a11y/useSemanticElements: a fieldset cannot be laid out as this row is */}
 				<div className="fo-choice" role="group" aria-label={t("settings.font")}>
@@ -315,21 +317,48 @@ export function SettingsPanel({
 			{extras.plugins
 				.flatMap(({ settings = [] }) => settings)
 				.filter(({ visible }) => visible?.(api) ?? true)
-				.map(({ label, value, open }) => (
-					<button
-						key={label}
-						type="button"
-						className="fo-toggle-row fo-setting-leads"
-						onClick={() => {
-							onLeave?.();
-							open(api);
-						}}
-					>
-						<span>{t(label)}</span>
-						<span className="fo-setting-value">{value?.(api)}</span>
-						<Icons.ChevronRight size={16} />
-					</button>
-				))}
+				.map((row) => {
+					const label = t(row.label);
+					if (!("choices" in row))
+						return (
+							<button
+								key={row.label}
+								type="button"
+								className="fo-toggle-row fo-setting-leads"
+								onClick={() => {
+									onLeave?.();
+									row.open(api);
+								}}
+							>
+								<span>{label}</span>
+								<span className="fo-setting-value">{row.value?.(api)}</span>
+								<Icons.ChevronRight size={16} />
+							</button>
+						);
+					const now = row.value(api);
+					return (
+						<div
+							key={row.label}
+							className={`fo-setting${row.choices.length > 2 ? " fo-setting-many" : ""}`}
+						>
+							<span>{label}</span>
+							{/* biome-ignore lint/a11y/useSemanticElements: a fieldset cannot be laid out as this row is */}
+							<div className="fo-choice" role="group" aria-label={label}>
+								{row.choices.map(({ value, label }) => (
+									<button
+										key={value}
+										type="button"
+										className={now === value ? "on" : ""}
+										aria-pressed={now === value}
+										onClick={() => row.choose(api, value)}
+									>
+										{t(label)}
+									</button>
+								))}
+							</div>
+						</div>
+					);
+				})}
 		</div>
 	);
 }

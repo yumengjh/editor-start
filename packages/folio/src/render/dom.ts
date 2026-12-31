@@ -5,6 +5,8 @@
 
 import { emojiFontStyle } from "../emojiFont";
 import { escapeHtml } from "../model/inline";
+import { pageClassOf } from "../model/schema";
+import type { Block } from "../model/types";
 import { type Typography, typographyAttributes } from "../typography";
 import { type CodeToolLabels, enhanceCode, type Highlighter } from "./code";
 import { linkAttributes, safeLinkHref } from "./enhance";
@@ -108,8 +110,12 @@ export const ROOT_CLASS = "folio-view";
 /** Class of the server-rendered stand-in for the sections not rendered. */
 export const PLACEHOLDER_CLASS = "fo-view-placeholder";
 
-export function rootClassName(className: string | undefined): string {
-	return className ? `${ROOT_CLASS} ${className}` : ROOT_CLASS;
+/** With what the document itself asks for its page. */
+export function rootClassName(
+	className: string | undefined,
+	blocks: readonly Block[],
+): string {
+	return [ROOT_CLASS, className, pageClassOf(blocks)].filter(Boolean).join(" ");
 }
 
 /** Inline styles of the root: a "self" scroller scrolls without any stylesheet. */
@@ -120,6 +126,7 @@ export function rootStyle(scroller: "self" | "window" | "element"): string {
 /** The renderer's markup around an article's inner HTML (`virtual`: sections). */
 export function shellMarkup(
 	inner: string,
+	blocks: readonly Block[],
 	options: {
 		theme?: RenderTheme;
 		className?: string;
@@ -138,7 +145,7 @@ export function shellMarkup(
 	const typography = Object.entries(typographyAttributes(options.typography))
 		.map(([name, value]) => (value ? ` ${name}="${value}"` : ""))
 		.join("");
-	return `<div class="${escapeHtml(rootClassName(options.className))}" data-theme="${escapeHtml(options.theme ?? "auto")}" data-scroller="${escapeHtml(scroller)}"${options.font ? ` data-font="${escapeHtml(options.font)}"` : ""}${typography}${emoji ? ' data-emoji-font=""' : ""}${options.locale ? ` lang="${escapeHtml(options.locale)}"` : ""}${options.page ? ' data-page=""' : ""} data-folio-ssr=""${
+	return `<div class="${escapeHtml(rootClassName(options.className, blocks))}" data-theme="${escapeHtml(options.theme ?? "auto")}" data-scroller="${escapeHtml(scroller)}"${options.font ? ` data-font="${escapeHtml(options.font)}"` : ""}${typography}${emoji ? ' data-emoji-font=""' : ""}${options.locale ? ` lang="${escapeHtml(options.locale)}"` : ""}${options.page ? ' data-page=""' : ""} data-folio-ssr=""${
 		style ? ` style="${escapeHtml(style)}"` : ""
 	}><article class="fo-preview${options.virtual ? " fo-preview-virtual" : ""}">${inner}</article></div>`;
 }

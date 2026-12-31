@@ -1186,7 +1186,7 @@ Vue 里写 `<FolioView :markdown="body" scroller="window" @ready="onReady" />`�
 | `scroller` | 谁来滚动：默认 `"self"`，渲染器的根元素自己滚动，需要给父元素一个高度；`"window"` 跟随整页滚动，适合文章页；也可以传一个祖先元素。三种方式都支持分段渲染 |
 | `onReady` | 第一屏内容出现后调用一次，参数是同一组方法 |
 
-用 `defineBlock` 注册的自定义块输出它的 `toView`，没有就用 `toHtml`。插件的块先登记：`installPlugin(timetableReader)`（从 `@yumg/yuetimetable/reader` 导入，待办是 `@yumg/yuetodo/reader` 的 `todoReader`，画板是 `@yumg/yueboard/reader` 的 `boardReader()`，画在文字上的笔迹是同一处的 `pageInkReader`，公式是 `@yumg/yuemath/reader` 的 `mathReader`，图表是 `@yumg/yuemermaid/reader` 的 `mermaidReader`），再引入它们的样式；这几个入口没有编辑用的代码。数据坏掉、画不出来的块只空出它自己的位置，错误写在控制台。内置块的属性在生成 HTML 前会先校验：标题级别只取 1–6，提示框类型和表格对齐只取内置值，表格的合并范围不超出表格，单元格背景只取十六进制颜色，链接和图片地址过滤 `javascript:` 等协议（包括夹带空白和控制字符的写法），`data:` 只允许图片，以及浏览器只会下载、不会打开的附件。自定义块的 `toHtml`、`toView` 和自定义按钮的图标由注册方自己负责转义，渲染器不会再处理。
+用 `defineBlock` 注册的自定义块输出它的 `toView`，没有就用 `toHtml`。插件的块先登记：`installPlugin(timetableReader)`（从 `@yumg/yuetimetable/reader` 导入，待办是 `@yumg/yuetodo/reader` 的 `todoReader`，画板是 `@yumg/yueboard/reader` 的 `boardReader()`，画在文字上的笔迹是同一处的 `pageInkReader`，公式是 `@yumg/yuemath/reader` 的 `mathReader`，图表是 `@yumg/yuemermaid/reader` 的 `mermaidReader`，页面背景是 `@yumg/yuepaper/reader` 的 `paperReader`），再引入它们的样式；这几个入口没有编辑用的代码。数据坏掉、画不出来的块只空出它自己的位置，错误写在控制台。内置块的属性在生成 HTML 前会先校验：标题级别只取 1–6，提示框类型和表格对齐只取内置值，表格的合并范围不超出表格，单元格背景只取十六进制颜色，链接和图片地址过滤 `javascript:` 等协议（包括夹带空白和控制字符的写法），`data:` 只允许图片，以及浏览器只会下载、不会打开的附件。自定义块的 `toHtml`、`toView` 和自定义按钮的图标由注册方自己负责转义，渲染器不会再处理。
 
 样子和编辑器里一致，不只是颜色：提示框前面有图标，待办的勾选框、缩进、行距和编辑器里在同一个位置，做完的只有它自己的文字变灰、划线，下面的步骤不受影响，长的文字换行后对着上一行的字；列表的行距、缩进、每一层的圆点也相同，中间盖着贴纸或笔迹时，缩进和编号照样接着，附件是整行的卡片，整块都能点，比正文窄的图片居中。待办和它后面的项目符号各是一个列表。
 
@@ -1839,6 +1839,24 @@ schema: {
 - 看得见的每样东西标上 `data-id`，量位置时就能一样一样地说；看得穿的加 `data-open`（不算压住字），线写 `data-open="line"`。
 - 要放到某个高度，用 `openCover` 给的 `floatAt(y)`，它说该插在哪一块前面、从哪条线画起，见[盖住正文](#盖住正文)。
 
+#### 关于整页的块
+
+块说的是整页的事，例如背景，在 `schema` 里返回要加在整页上的类名：
+
+```ts
+schema: {
+	floats: () => true, // 它自己不占地方
+	pageClass: (block) => (block.props.pattern === "dots" ? "my-dots" : ""),
+	toHtml: () => "",
+}
+```
+
+- 编辑器和预览加在滚动的那个元素上（`.fo-scroller`），只读渲染器和 `renderToHtml(…, { shell: true })` 加在根元素上（`.folio-view`），样式写一份就都一样。源码那一栏不加。
+- 类名来自文档，只返回自己认得的几种，不要把 `props` 里的字直接拼进去。
+- 同一种块有几个时，以最后一个为准。
+- 插件盖住正文并放大时（`page.magnify`），变大的是 `.fo-page`，滚动区不变。背景要跟着放大，就在 `.fo-scroller[data-zoomed]` 时改画在 `.fo-page::before` 上，位置用 `--fo-ground-x`、`--fo-ground-y`、`--fo-ground-width`，写法见 `packages/paper/src/style.css`。
+- 自己写外层时，用 `pageClassOf(blocks)`（`core` 和 `render-server` 都有）取同样的类名。
+
 #### 块里的图片
 
 块里存了图片地址的，在 `schema` 里说有哪些、怎么换掉一张。图床一类的插件就能把它们传走，不用认识这种块：
@@ -1943,7 +1961,7 @@ createEditor("#editor", { plugins: [review] });
 | `sizes` | `(editor) => { size, label }[]`：有名字的字号，如“四号” | 排在原来的字号前面 |
 | `messages` | 各语言的文案 | `{ zh: { … }, en: { … } }`，用 `t("分组.键")` 读取；宿主的 `messages`、`translate` 优先，没有当前语言时用英文 |
 | `buttons` | 按钮 | 见[按钮](#按钮) |
-| `settings` | 编辑器的设置面板最下面加几行，`{ label, value?(editor), visible?(editor), open(editor) }`：名字、现在是什么（一两个词）、现在要不要这一行、点了打开自己的设置。面板先关上。不是往文档里加东西的，放这里，不要放进 `/` 和“＋” | |
+| `settings` | 编辑器的设置面板最下面加几行，`{ label, value?(editor), visible?(editor), open(editor) }`：名字、现在是什么（一两个词）、现在要不要这一行、点了打开自己的设置。面板先关上。不是往文档里加东西的，放这里，不要放进 `/` 和“＋” | 只有几个选项时不用另开面板：写 `{ label, visible?, choices: [{ value, label }], value(editor), choose(editor, value) }`，两个选项排在名字右边，和“页面宽度”一样；三个以上排在名字下面，撑满面板的宽度、每格一样宽；`value` 在每次文档改动后重新问。例子见 [`@yumg/yuepaper`](../paper/README.md) |
 | `panels` | 面板 | 见[面板](#面板) |
 | `slash` | 做一件事的 `/` 菜单项 | `{ id, label, icon, keywords, group, hint, run(editor) }`，也在手机的“＋”面板里。执行时打的 `/…` 已经去掉，光标在原处。插入块的菜单项不写在这里，由块自己的 `slash` 提供。`group` 写 `"structure"`（整理长文档的东西，如目录、题注）时，手机的“＋”面板分成“常用、结构、内容”三组，见[手机的“＋”面板](#手机的面板分组) |
 | `inputRules` | 打字时的转换 | 见[输入规则](#输入规则与粘贴) |

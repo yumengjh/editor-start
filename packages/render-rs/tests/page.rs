@@ -126,6 +126,23 @@ fn plugins_look_as_in_the_editor() {
 }
 
 #[test]
+fn the_page_is_as_the_document_says() {
+    let words = json!({ "id": "a", "type": "paragraph", "props": {}, "content": [{ "text": "字" }] });
+    let paper = |pattern: &str| page(&json!([words, { "id": "p", "type": "paper", "props": { "pattern": pattern } }]));
+    for pattern in ["dots", "grid", "lines"] {
+        let html = paper(pattern);
+        assert!(html.contains(&format!("<div class=\"folio-view yp-{pattern}\"")), "{html}");
+        assert!(html.contains(&format!(".yp-{pattern}")));
+        assert!(!html.contains(".yp-note"));
+        // It is only behind the text: that is the same with it and without.
+        assert_eq!(body(&html).trim(), body(&page(&json!([words]))).trim());
+    }
+    for html in [page(&json!([words])), paper("\"><script>")] {
+        assert!(html.contains("<div class=\"folio-view\"") && !html.contains("<script"));
+    }
+}
+
+#[test]
 fn looks_as_it_is_told() {
     let look: Look = serde_json::from_value(json!({
         "theme": "dark", "skin": "plain", "font": "kai", "textSize": 20, "spacing": false,

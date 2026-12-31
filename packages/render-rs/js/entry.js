@@ -9,6 +9,7 @@ import { extendSchema, installPlugin } from "@yumg/yueditor/core";
 import { renderToHtml } from "@yumg/yueditor/render-server";
 import { boardReader, pageInkReader } from "../../board/src/reader.ts";
 import { mathReader } from "../../math/src/reader.ts";
+import { paperReader } from "../../paper/src/reader.ts";
 import { mermaidSchema } from "../../script-rs/js/library.js";
 import { timetableReader } from "../../timetable/src/reader.ts";
 import { todoReader } from "../../todo/src/reader.ts";
@@ -18,7 +19,7 @@ const mermaidReader = {
 	blocks: [{ type: mermaidSchema.type, schema: mermaidSchema }],
 };
 
-for (const plugin of [timetableReader, todoReader, boardReader(), pageInkReader, mathReader, mermaidReader])
+for (const plugin of [timetableReader, todoReader, boardReader(), pageInkReader, mathReader, mermaidReader, paperReader])
 	installPlugin(plugin);
 
 /** For an application with blocks of its own: `yueditorPage.installPlugin(…)`. */

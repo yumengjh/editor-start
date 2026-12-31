@@ -38,6 +38,13 @@ export interface BlockSchema<P extends BlockProps = BlockProps> {
 	 * the editor the view does the same (`follow` of what `render` returns).
 	 */
 	follow?(element: HTMLElement, block: Block<P>, words: PageWords): void;
+	/**
+	 * Class names for the whole page that the document is on, for a block that is
+	 * about that, such as its background: for the element that scrolls in the
+	 * editor and in its preview, and for the root of the renderer. Of several
+	 * blocks of one type the last counts.
+	 */
+	pageClass?(block: Block<P>): string;
 	/** Serialize to Markdown. List items return only their inline text. */
 	toMarkdown(block: Block<P>, ctx: SerializeContext): string;
 	/** Serialize to HTML for export / clipboard. */
@@ -199,6 +206,9 @@ const extensions = new Map<string, SchemaExtension[]>();
 /** The two together: what everyone asks for. */
 const schemas = new Map<string, BlockSchema>();
 
+/** Asked for with every change, also of the selection. */
+let pageClasses = new WeakMap<readonly Block[], string>();
+
 const extensionsOf = (type: string) => [
 	...(extensions.get(type) ?? []),
 	...(extensions.get("*") ?? []),
@@ -238,6 +248,7 @@ function extended(schema: BlockSchema): BlockSchema {
 }
 
 function refresh(type: string) {
+	pageClasses = new WeakMap();
 	// A new object: texts cached for the old one are made again.
 	for (const [name, schema] of originals)
 		if (type === "*" || type === name) schemas.set(name, extended(schema));
@@ -341,6 +352,24 @@ export function isListBlock(block: Block | undefined): boolean {
  */
 export const floats = (block: Block | undefined): boolean =>
 	Boolean(block && getSchema(block.type)?.floats?.(block));
+
+/** What the blocks ask for the page they are on: see {@link BlockSchema.pageClass}. */
+export function pageClassOf(blocks: readonly Block[]): string {
+	const known = pageClasses.get(blocks);
+	if (known !== undefined) return known;
+	const names: string[] = [];
+	for (const { type, pageClass } of schemas.values()) {
+		if (!pageClass) continue;
+		// Not `findLast`: Chrome has it since 97.
+		let at = blocks.length - 1;
+		while (at >= 0 && blocks[at].type !== type) at--;
+		const name = at >= 0 && pageClass(blocks[at]);
+		if (name) names.push(name);
+	}
+	const all = names.join(" ");
+	pageClasses.set(blocks, all);
+	return all;
+}
 
 /**
  * Ordinal of each list item among its siblings (same indent, same type,

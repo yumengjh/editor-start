@@ -15,6 +15,7 @@ const plugins = {
 	todo: "todoPlugin()",
 	timetable: "timetablePlugin()",
 	images: "imageHosting({ providers: [] })",
+	paper: "paperPlugin()",
 	board: "pageInk()",
 };
 type Name = keyof typeof plugins;
@@ -38,6 +39,7 @@ const blocks = [
 	},
 	{ id: "timetable", type: "timetable", props: { courses: [] } },
 	{ id: "last", type: "paragraph", props: {}, content: [said("最后")] },
+	{ id: "paper", type: "paper", props: { pattern: "dots" } },
 ];
 
 async function open(page: Page, names: Name[]) {
@@ -90,6 +92,7 @@ for (const [title, names] of sets)
 			expect(page.locator(selector)).toHaveCount(is ? 1 : 0);
 		await drawn(".fo-math-view .katex-display", names.includes("math"));
 		await drawn(".fo-mermaid-view svg", names.includes("mermaid"));
+		await drawn(".fo-scroller.yp-dots", names.includes("paper"));
 
 		// Written, read, shown and compared: nothing of the others is lost.
 		const kept = await page.evaluate(() => {
@@ -106,7 +109,7 @@ for (const [title, names] of sets)
 			blocks.map(({ type }) => type),
 		);
 		for (const [i, { type, props }] of blocks.entries())
-			if (["math", "mermaid"].includes(type) && own(type))
+			if (type === "paper" || (["math", "mermaid"].includes(type) && own(type)))
 				expect((kept[1] as unknown[][])[i]).toEqual([type, props]);
 		expect(kept[1]).toHaveLength(blocks.length);
 		expect(kept[2]).toBe(true);
@@ -140,7 +143,7 @@ for (const [title, names] of sets)
 			// biome-ignore lint/suspicious/noExplicitAny: the page's globals
 			(window as any).a.getBlocks().map(({ id }: { id: string }) => id),
 		);
-		expect(left).toEqual(["words", "todo", "last"]);
+		expect(left).toEqual(["words", "todo", "last", "paper"]);
 		await page.keyboard.press("ControlOrMeta+z");
 		expect(errors).toEqual([]);
 	});

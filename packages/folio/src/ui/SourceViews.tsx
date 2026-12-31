@@ -15,7 +15,7 @@ import {
 } from "../dom/blockGeometry";
 import { isVirtual } from "../virtualConfig";
 import { BlockList } from "./BlockList";
-import { useEditor, useRuntime } from "./context";
+import { useEditor, useRuntime, useScrollerClass } from "./context";
 import { LazyBoundary, lazyPart } from "./LazyPart";
 import { retryableImport } from "./lazyImport";
 import {
@@ -142,6 +142,7 @@ function SourceView() {
 
 function SplitView() {
 	const { store } = useRuntime();
+	const className = useScrollerClass();
 	const ranges = useEditor((state) => {
 		void state.blocks;
 		void state.revision;
@@ -331,11 +332,7 @@ function SplitView() {
 				onWheel={claim("right")}
 				onFocus={claim("right")}
 			>
-				<div
-					className="fo-scroller fo-editor-scroller"
-					data-scroller=""
-					ref={right}
-				>
+				<div className={className} data-scroller="" ref={right}>
 					<div className="fo-page">
 						<BlockList sourceCursor={sourceCursor} />
 					</div>

@@ -19,7 +19,7 @@ const editor = resolve(process.argv[2] ?? here("../../folio"));
 
 /** Only where there is the editor, or a script. */
 const EDITOR =
-	/\[data-dark\]|\.(folio(?![\w-])|folio-layer|fo-(rich|table-block|blk|tb|ln|code-(tools|block|area))|tt-layer|yt-(dates|chip|quick|finished))/;
+	/\[data-dark\]|\.(folio(?![\w-])|folio-layer|fo-(rich|table-block|blk|tb|ln|code-(tools|block|area))|tt-layer|yt-(dates|chip|quick|finished)|yp-note)/;
 const PAGE = /\.(folio-view|fo-preview)/;
 const forPage = {
 	postcssPlugin: "for-page",

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
-import { useEditor, useRuntime } from "../context";
+import { useEditor, useRuntime, useScrollerClass } from "../context";
 import { readPreview, useKeptPlace } from "../place";
 import { setViewHandle } from "../viewHandles";
 import { elementPort } from "./scrollPort";
@@ -20,6 +20,7 @@ export function VirtualPreview({
 	overscan?: { before: number; after: number };
 }) {
 	const { store, api } = useRuntime();
+	const className = useScrollerClass();
 	const { locale } = api;
 	const own = useEditor((s) => s.blocks);
 	const indent = useEditor((s) => s.settings.paragraphIndent);
@@ -76,11 +77,7 @@ export function VirtualPreview({
 	}, [before, after]);
 
 	return (
-		<div
-			ref={scroller}
-			className="fo-scroller fo-editor-scroller"
-			data-scroller=""
-		>
+		<div ref={scroller} className={className} data-scroller="">
 			<div className="fo-page">
 				<article ref={article} className="fo-preview fo-preview-virtual" />
 			</div>

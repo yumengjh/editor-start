@@ -1,0 +1,75 @@
+/* What is behind the text. The editor and the renderer put one of the classes
+   on the element that scrolls, see `pageClass`. The color of the page itself
+   stays the look's. */
+.folio,
+.folio-view {
+	--yp-mark: rgb(60 60 67 / 0.17);
+	--yp-step: 24px;
+}
+.folio[data-theme="dark"],
+.folio-view[data-theme="dark"] {
+	--yp-mark: rgb(235 235 245 / 0.15);
+}
+@media (prefers-color-scheme: dark) {
+	.folio[data-theme="auto"],
+	.folio-view[data-theme="auto"] {
+		--yp-mark: rgb(235 235 245 / 0.15);
+	}
+}
+.yp-dots {
+	--yp-image: radial-gradient(
+		circle at center,
+		var(--yp-mark) 1.1px,
+		transparent 1.6px
+	);
+}
+.yp-grid {
+	--yp-image:
+		linear-gradient(to left, var(--yp-mark) 1px, transparent 1px),
+		linear-gradient(to top, var(--yp-mark) 1px, transparent 1px);
+}
+.yp-lines {
+	--yp-step: 28px;
+	--yp-image: linear-gradient(to top, var(--yp-mark) 1px, transparent 1px);
+}
+/* Two classes: the root of the renderer sets its `background` with one, and
+   the order of the stylesheets is not to matter. */
+:is(.yp-dots, .yp-grid, .yp-lines):is(.fo-scroller, .folio-view) {
+	background-image: var(--yp-image);
+	background-position: 0 0;
+	background-size: var(--yp-step) var(--yp-step);
+	/* It moves with the text. */
+	background-attachment: local;
+}
+/* While one draws and makes the page larger, it is on the page itself: drawn
+   larger with the text, and never beside it by a part of a pixel. */
+:is(.yp-dots, .yp-grid, .yp-lines).fo-scroller[data-zoomed] {
+	background-image: none;
+}
+:is(.yp-dots, .yp-grid, .yp-lines).fo-scroller[data-zoomed] > .fo-page::before {
+	content: "";
+	position: absolute;
+	top: var(--fo-ground-y, 0);
+	bottom: 0;
+	left: var(--fo-ground-x, 0);
+	z-index: -1;
+	width: var(--fo-ground-width, 100%);
+	background-image: var(--yp-image);
+	background-size: var(--yp-step) var(--yp-step);
+	pointer-events: none;
+}
+
+/* In a comparison, and only where something became of it. */
+.yp-note {
+	display: none;
+	position: absolute;
+	top: 0.75rem;
+	left: 0;
+	color: var(--fo-text-2);
+	font-size: 0.875rem;
+	white-space: nowrap;
+}
+:is(.is-added, .is-removed, .is-modified) > * .yp-note,
+[data-review] .yp-note {
+	display: block;
+}

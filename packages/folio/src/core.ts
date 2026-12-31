@@ -69,6 +69,7 @@ export {
 	type MarkdownBlockParser,
 	newId,
 	type ParseContext,
+	pageClassOf,
 	registerSchema,
 	type SchemaExtension,
 	type SerializeContext,
@@ -100,6 +101,8 @@ export {
 	type PluginPanel,
 	type PluginPiece,
 	type PluginSettings,
+	type PluginSettingsChoice,
+	type PluginSettingsLink,
 	type PluginSlashItem,
 	type SlotName,
 } from "./plugin";

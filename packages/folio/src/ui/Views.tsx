@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { serializeHtml } from "../markdown";
 import { isVirtual, type ResolvedVirtual } from "../virtualConfig";
 import { BlockList } from "./BlockList";
-import { useEditor, useRuntime } from "./context";
+import { useEditor, useRuntime, useScrollerClass } from "./context";
 import { CoverSurface } from "./cover";
 import { LazyBoundary, lazyPart } from "./LazyPart";
 import { retryableImport } from "./lazyImport";
@@ -24,6 +24,7 @@ import {
 /* ------------------------------------------------------------------ */
 
 export function WysiwygView() {
+	const className = useScrollerClass();
 	const { store } = useRuntime();
 	const scroller = useRef<HTMLDivElement>(null);
 	useKeptPlace(
@@ -31,11 +32,7 @@ export function WysiwygView() {
 		(place) => showBlocks(store, scroller.current, place),
 	);
 	return (
-		<div
-			ref={scroller}
-			className="fo-scroller fo-editor-scroller"
-			data-scroller=""
-		>
+		<div ref={scroller} className={className} data-scroller="">
 			<div className="fo-page fo-page-write">
 				<BlockList />
 			</div>
@@ -87,6 +84,7 @@ export function PreviewView() {
 
 /** The whole document in one piece. */
 function FullPreview() {
+	const className = useScrollerClass();
 	const blocks = useEditor((s) => s.blocks);
 	const { store, api } = useRuntime();
 	const indent = useEditor((s) => s.settings.paragraphIndent);
@@ -112,11 +110,7 @@ function FullPreview() {
 		(place) => showPreview(store, scroller.current, ref.current, place),
 	);
 	return (
-		<div
-			ref={scroller}
-			className="fo-scroller fo-editor-scroller"
-			data-scroller=""
-		>
+		<div ref={scroller} className={className} data-scroller="">
 			<div className="fo-page">
 				<article
 					ref={ref}

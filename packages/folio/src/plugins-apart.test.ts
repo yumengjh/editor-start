@@ -12,6 +12,7 @@ const PLUGINS = [
 	"loading",
 	"math",
 	"mermaid",
+	"paper",
 	"timetable",
 	"todo",
 ];

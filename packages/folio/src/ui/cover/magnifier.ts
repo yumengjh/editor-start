@@ -2,6 +2,11 @@ import type { Point } from "../../cover";
 import { ZOOMED } from "../virtual/blockGeometry";
 
 const MAX = 8;
+/**
+ * What is behind the text is on the scroller, which is not drawn larger. These
+ * say where that is, for the page to have it instead: from its own corner.
+ */
+const GROUND = ["--fo-ground-x", "--fo-ground-y", "--fo-ground-width"];
 
 /**
  * Makes the page larger under a cover. The text is only drawn larger: its lines
@@ -79,6 +84,7 @@ export class Magnifier {
 			delete scroller.dataset[ZOOMED];
 			for (const name of ["transform", "transformOrigin", "minHeight"] as const)
 				page.style[name] = "";
+			for (const name of GROUND) page.style.removeProperty(name);
 			surface.style.width = surface.style.height = "";
 			return;
 		}
@@ -92,6 +98,14 @@ export class Magnifier {
 		// From the corner of the cover, also where the text is in the middle.
 		page.style.transformOrigin = `${surface.offsetLeft - page.offsetLeft}px 0`;
 		page.style.transform = `scale(${zoom})`;
+		// Both are laid out in the same parent.
+		const from = [scroller, page].map((el) => [el.offsetLeft, el.offsetTop]);
+		const inside = page.offsetParent === scroller;
+		const [x, y] = [0, 1].map((i) => (inside ? 0 : from[0][i]) - from[1][i]);
+		const ground = [x, y, scroller.clientWidth];
+		GROUND.forEach((name, i) => {
+			page.style.setProperty(name, `${ground[i]}px`);
+		});
 		surface.style.width = `${width * zoom}px`;
 		surface.style.height = `${page.offsetHeight * zoom}px`;
 	}

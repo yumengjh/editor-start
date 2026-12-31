@@ -454,22 +454,36 @@ export type KeyCommand = (
 	// biome-ignore lint/suspicious/noConfusingVoidType: most commands return nothing
 ) => boolean | void;
 
+interface SettingsRow {
+	/** Message key or literal text. */
+	label: string;
+	/** Return false to leave it out for now; asked whenever they are shown. */
+	visible?(editor: FolioAPI): boolean;
+}
+
+/** A row of the editor's settings that leads to the plugin's own. */
+export interface PluginSettingsLink extends SettingsRow {
+	/** How it stands there now, in a word or two; asked whenever it is shown. */
+	value?(editor: FolioAPI): string | undefined;
+	open(editor: FolioAPI): void;
+}
+
+/** One with a few things to choose from right there, as the width of the page. */
+export interface PluginSettingsChoice extends SettingsRow {
+	/** `label`: message key or literal text, a word. */
+	choices: readonly { value: string; label: string }[];
+	/** Which it is now: asked again after every change of the document. */
+	value(editor: FolioAPI): string;
+	choose(editor: FolioAPI, value: string): void;
+}
+
+export type PluginSettings = PluginSettingsLink | PluginSettingsChoice;
+
 /**
  * Everything one feature adds to an editor, in one object: pass it in the
  * `plugins` option. Create it once, outside of rendering; the same object can
  * serve several editors, and keeps what belongs to one of them in `setup`.
  */
-/** A row of the editor's settings. */
-export interface PluginSettings {
-	/** Message key or literal text. */
-	label: string;
-	/** How it stands there now, in a word or two; asked whenever it is shown. */
-	value?(editor: FolioAPI): string | undefined;
-	/** Return false to leave it out for now; asked whenever they are shown. */
-	visible?(editor: FolioAPI): boolean;
-	open(editor: FolioAPI): void;
-}
-
 export interface FolioPlugin {
 	/** Unique, e.g. "todo". */
 	name: string;
@@ -582,7 +596,8 @@ export interface FolioPlugin {
 		[Name in keyof Services]?: (editor: FolioAPI) => Services[Name] | undefined;
 	};
 	/**
-	 * Rows at the end of the editor's settings, each leading to the plugin's own.
+	 * Rows at the end of the editor's settings: something to choose, or a way to
+	 * the plugin's own.
 	 * A host with a page of settings of its own can take them from there.
 	 */
 	settings?: PluginSettings[];

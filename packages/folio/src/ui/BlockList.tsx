@@ -1072,6 +1072,11 @@ export function BlockList(props: Props) {
 			].filter((id): id is string => Boolean(id))
 		: undefined;
 	const heightIndex = store.blockTree;
+	/** Nothing is written yet, whatever lies over the empty page. */
+	const isSingle =
+		blocks.length -
+			floatsAtEnds(blocks.length, (i) => floats(blocks[i])).length ===
+		1;
 
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: editor surface
@@ -1093,7 +1098,7 @@ export function BlockList(props: Props) {
 			{virtual && runtime ? (
 				<runtime.VirtualList
 					ref={virtualList}
-					className={`fo-blocks fo-blocks-virtual${blocks.length === 1 ? " fo-blocks-single" : ""}`}
+					className={`fo-blocks fo-blocks-virtual${isSingle ? " fo-blocks-single" : ""}`}
 					count={blocks.length}
 					heightIndex={heightIndex}
 					getKey={(index) => heightIndex.idAt(index)}
@@ -1116,10 +1121,7 @@ export function BlockList(props: Props) {
 					/>
 				</div>
 			) : (
-				<div
-					className="fo-blocks"
-					data-single={blocks.length === 1 ? "" : undefined}
-				>
+				<div className="fo-blocks" data-single={isSingle ? "" : undefined}>
 					{blocks.flatMap((_, index) => renderBlock(index))}
 				</div>
 			)}

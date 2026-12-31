@@ -251,7 +251,7 @@ class DocumentView implements RenderHandle {
 		const root = this.root;
 		const { theme = "auto", className } = this.settings;
 		const kind = scrollerKind(this.settings.scroller);
-		const name = rootClassName(className);
+		const name = rootClassName(className, this.blocks);
 		if (root.className !== name) root.className = name;
 		if (root.dataset.theme !== theme) root.dataset.theme = theme;
 		if (root.dataset.scroller !== kind) root.dataset.scroller = kind;

@@ -122,5 +122,8 @@ export function renderShell(
 	const result = virtual
 		? renderSections(blocks, options, new SectionHeights(SERVER_LAYOUT))
 		: renderWhole(blocks, options);
-	return { ...result, html: shellMarkup(result.html, { ...options, virtual }) };
+	return {
+		...result,
+		html: shellMarkup(result.html, blocks, { ...options, virtual }),
+	};
 }

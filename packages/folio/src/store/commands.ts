@@ -541,13 +541,17 @@ export function selectedBlocks(store: EditorStore): Block[] {
 
 /** Ensure there's an editable paragraph at the end (click below the document). */
 export function focusEnd(store: EditorStore) {
-	const last = store.state.blocks.at(-1);
+	const { blocks } = store.state;
+	// What lies over the text may be behind the last of it.
+	let at = blocks.length - 1;
+	while (floats(blocks[at])) at--;
+	const last = blocks[at] as Block | undefined;
 	if (last && last.type === "paragraph" && lengthOf(last.content) === 0) {
 		store.focus(last.id, "end");
 		return;
 	}
 	const fresh = createBlock("paragraph");
-	store.insertAfter(null, [fresh], {
+	store.insertAfter(last?.id ?? null, [fresh], {
 		focus: { blockId: fresh.id, position: "start" },
 	});
 }

@@ -10,6 +10,7 @@ import type { SlashItem } from "../blocks/registry";
 import type { BodyFont, BuiltInFont } from "../bodyFont";
 import type { CodeBlockOptions } from "../code/info";
 import type { Translate } from "../i18n";
+import { pageClassOf } from "../model/schema";
 import type { FolioAPI, ImageOptions, StickerOptions } from "../options";
 import { idleThrottle } from "../store/schedule";
 import type { EditorState, EditorStore } from "../store/store";
@@ -255,4 +256,10 @@ export function owns(runtime: Runtime, node: Node | null | undefined): boolean {
 	return Boolean(
 		runtime.root.current?.contains(node) || runtime.layer.contains(node),
 	);
+}
+
+/** The element that scrolls, with what the document asks for its page. */
+export function useScrollerClass(): string {
+	const page = useEditor((s) => pageClassOf(s.blocks));
+	return `fo-scroller fo-editor-scroller${page && ` ${page}`}`;
 }
