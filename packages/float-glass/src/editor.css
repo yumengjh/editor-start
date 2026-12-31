@@ -33,6 +33,9 @@
 	--fg-island:
 		inset 0 0.5px 0 0.5px var(--ui-rim), 0 0 0 0.5px var(--ui-edge),
 		var(--ui-shadow);
+	/* Read by the editor, and by plugins that draw a menu of their own. */
+	--fo-menu-radius: 22px;
+	--fo-menu-item-radius: 13px;
 	/* A row of a menu, and its text: a mouse needs less than a finger. */
 	--fg-row: 36px;
 	--fg-text: 14px;
@@ -1086,7 +1089,6 @@
 	gap: 11px;
 	min-height: var(--fg-row);
 	padding: 0 12px;
-	border-radius: 13px;
 	color: var(--ui-ink);
 	font-size: var(--fg-text);
 	transition: background-color 0.12s;

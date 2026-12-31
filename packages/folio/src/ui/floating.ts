@@ -203,10 +203,28 @@ function leaveCopy(el: HTMLElement, layer: HTMLElement): HTMLElement | null {
 	return copy;
 }
 
+/** Menus that are open, by where they were opened from. */
+const opened = new Map<Element, Element>();
+
+/** A press in this menu does not close the panel that its button is in. */
+export function useOpenedFrom(
+	menu: RefObject<HTMLElement | null>,
+	from: Element,
+) {
+	useLayoutEffect(() => {
+		const el = menu.current;
+		if (!el) return;
+		opened.set(el, from);
+		return () => {
+			opened.delete(el);
+		};
+	}, [menu, from]);
+}
+
 /** Call `onClose` on a mousedown outside `ref` or on Escape. */
 export function useDismiss(
 	ref: RefObject<HTMLElement | null>,
-	onClose: () => void,
+	onClose: (press?: MouseEvent) => void,
 	active = true,
 	except?: RefObject<HTMLElement | null>,
 ) {
@@ -215,7 +233,11 @@ export function useDismiss(
 		const down = (e: MouseEvent) => {
 			const target = e.target as Node;
 			if (except?.current?.contains(target)) return;
-			if (ref.current && !ref.current.contains(target)) onClose();
+			const el = ref.current;
+			if (!el || el.contains(target)) return;
+			for (const [menu, from] of opened)
+				if (menu.contains(target) && el.contains(from)) return;
+			onClose(e);
 		};
 		const key = (e: KeyboardEvent) => {
 			if (e.key === "Escape") onClose();

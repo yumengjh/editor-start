@@ -27,6 +27,7 @@ export { timetableSchema } from "./schema";
 export { timetableTools } from "./tools";
 export {
 	createTimetable,
+	type TimetableMenu,
 	type TimetableOptions,
 	type TimetableView,
 } from "./view";

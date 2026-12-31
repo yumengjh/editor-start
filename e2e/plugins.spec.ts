@@ -505,6 +505,188 @@ test.describe("to-dos on a computer", () => {
 	});
 });
 
+/** Buttons at the edges of the page, in the text and in a panel, each with a menu. */
+const MENUS = `const heart = "<svg viewBox='0 0 24 24' width='20' height='20'><circle cx='12' cy='12' r='6'/></svg>";
+window.log = [];
+const items = (name) => [
+	{ label: "demo.first", icon: heart, run: () => window.log.push(name + " first") },
+	{ label: "没有用", disabled: true, run: () => window.log.push("never") },
+	{ label: "删除", danger: true, run: () => window.log.push(name + " delete") },
+];
+window.menuAt = (editor, anchor, name) => { window.shut = editor.openMenu({ anchor, label: name, items: items(name), onClose: () => window.log.push("closed") }); };
+const corner = (name, style) => { const b = document.createElement("button"); b.textContent = name; b.style.cssText = "position:fixed;z-index:2;" + style; b.onclick = () => window.menuAt(window.a, b, name); document.body.append(b); };
+const demo = {
+	name: "demo",
+	messages: { zh: { demo: { first: "第一个" } }, en: {} },
+	extend: { paragraph: { slots: { end: (el, ctx) => { const b = document.createElement("button"); b.textContent = "⋯"; b.className = "in-text"; b.onmousedown = (e) => e.preventDefault(); b.onclick = () => window.menuAt(ctx.editor, b, "text"); el.append(b); } } } },
+	buttons: [{ key: "ask", title: "问一问", icon: heart, panel: "ask", in: { toolbar: true } }],
+	panels: { ask: { title: "问一问", render: (el, ctx) => { const b = document.createElement("button"); b.textContent = "里面"; b.onclick = () => window.menuAt(ctx.editor, b, "panel"); el.append(b); } } },
+};
+corner("右下", "right:4px;bottom:4px"); corner("左上", "left:4px;top:4px");`;
+
+test.describe("a menu of the editor, asked for by a plugin", () => {
+	const menu = (page: Page) => page.locator(".fo-asked-menu:not([data-leaving])");
+	const said = (page: Page) => run(page, (w) => w.log as string[]);
+	const row = (page: Page, name: string) =>
+		menu(page).getByRole("menuitem", { name });
+
+	test("stays on the screen, and looks like the others", async ({ page }) => {
+		await open(page, "one\n", WITH_DEMO, MENUS);
+		const size = page.viewportSize() as { width: number; height: number };
+		for (const name of ["右下", "左上"]) {
+			const button = page.getByRole("button", { name });
+			await button.click();
+			await expect(menu(page)).toBeVisible();
+			await expect(button).toHaveAttribute("aria-expanded", "true");
+			const box = await menu(page).boundingBox();
+			const from = await button.boundingBox();
+			if (!box || !from) throw new Error("no menu");
+			expect(box.x).toBeGreaterThanOrEqual(8);
+			expect(box.y).toBeGreaterThanOrEqual(8);
+			expect(box.x + box.width).toBeLessThanOrEqual(size.width - 8);
+			expect(box.y + box.height).toBeLessThanOrEqual(size.height - 8);
+			// Beside its button, not over it.
+			expect(
+				box.y >= from.y + from.height || box.y + box.height <= from.y,
+			).toBe(true);
+			// The same button closes it.
+			await button.click();
+			await expect(menu(page)).toHaveCount(0);
+			await expect(button).toHaveAttribute("aria-expanded", "false");
+		}
+		expect(await said(page)).toEqual(["closed", "closed"]);
+
+		await page.getByRole("button", { name: "左上" }).click();
+		await expect(row(page, "没有用")).toBeDisabled();
+		await expect(row(page, "第一个").locator("svg")).toBeVisible();
+		await expect(menu(page)).toHaveCSS("border-top-left-radius", "10px");
+		await expect(row(page, "删除")).toHaveCSS("border-top-left-radius", "6px");
+		// From one to the next: never two of them.
+		await page.getByRole("button", { name: "右下" }).click();
+		await expect(menu(page)).toHaveCount(1);
+		await expect(menu(page)).toHaveAttribute("aria-label", "右下");
+	});
+
+	test("is chosen from with the keys, and gives the focus back", async ({
+		page,
+	}) => {
+		await open(page, "one\n", WITH_DEMO, MENUS);
+		const button = page.getByRole("button", { name: "左上" });
+		await button.focus();
+		await page.keyboard.press("Enter");
+		await expect(menu(page)).toBeVisible();
+		await page.keyboard.press("ArrowDown");
+		await expect(row(page, "第一个")).toBeFocused();
+		// Past the one that is of no use, and round.
+		await page.keyboard.press("ArrowDown");
+		await expect(row(page, "删除")).toBeFocused();
+		await page.keyboard.press("ArrowDown");
+		await expect(row(page, "第一个")).toBeFocused();
+		await page.keyboard.press("ArrowUp");
+		await page.keyboard.press("Enter");
+		await expect(menu(page)).toHaveCount(0);
+		await expect(button).toBeFocused();
+		expect(await said(page)).toEqual(["closed", "左上 delete"]);
+		await page.keyboard.press("Enter");
+		await page.keyboard.press("ArrowUp");
+		await expect(row(page, "删除")).toBeFocused();
+		await page.keyboard.press("Escape");
+		await expect(menu(page)).toHaveCount(0);
+		await expect(button).toBeFocused();
+	});
+
+	test("leaves the caret in the text", async ({ page }) => {
+		await open(page, "one\n", WITH_DEMO, MENUS);
+		await rich(page).click();
+		await page.keyboard.press("End");
+		await page.locator(".in-text").first().click();
+		await row(page, "第一个").click();
+		await page.keyboard.type("!");
+		await expect(rich(page)).toHaveText("one!");
+		expect(await said(page)).toEqual(["closed", "text first"]);
+	});
+
+	test("does not close the panel that its button is in", async ({ page }) => {
+		await open(page, "one\n", WITH_DEMO, MENUS);
+		await rich(page).click();
+		await page
+			.locator(".fo-format-toolbar")
+			.getByRole("button", { name: "问一问" })
+			.click();
+		const panel = page.locator('[data-panel="ask"]:not([data-leaving])');
+		await panel.getByRole("button", { name: "里面" }).click();
+		// Escape is for the upper one alone.
+		await page.keyboard.press("Escape");
+		await expect(menu(page)).toHaveCount(0);
+		await expect(panel).toBeVisible();
+		await panel.getByRole("button", { name: "里面" }).click();
+		await row(page, "第一个").click();
+		await expect(menu(page)).toHaveCount(0);
+		await expect(panel).toBeVisible();
+		expect(await said(page)).toContain("panel first");
+		await rich(page).click();
+		await expect(panel).toHaveCount(0);
+	});
+
+	test("goes along when the page is scrolled, and closes with its button out of sight", async ({
+		page,
+	}) => {
+		await open(page, "one\n\n".repeat(60), WITH_DEMO, MENUS);
+		const button = page.locator(".in-text").nth(4);
+		await button.click();
+		const gap = async () => {
+			const box = await menu(page).boundingBox();
+			const from = await button.boundingBox();
+			if (!box || !from) return null;
+			return Math.round(box.y - from.y - from.height);
+		};
+		await expect(menu(page)).toBeVisible();
+		await expect.poll(gap).toBe(6);
+		const top = (await button.boundingBox())?.y ?? 0;
+		const scroller = page.locator(".fo-editor-scroller");
+		await scroller.evaluate((el) => el.scrollBy(0, 40));
+		await expect
+			.poll(async () => Math.round((await button.boundingBox())?.y ?? 0))
+			.toBe(Math.round(top - 40));
+		await expect.poll(gap).toBe(6);
+		await scroller.evaluate((el) => el.scrollBy(0, 1500));
+		await expect(menu(page)).toHaveCount(0);
+		expect(await said(page)).toEqual(["closed"]);
+	});
+
+	test("goes with the plugin, and with what opened it", async ({ page }) => {
+		await open(page, "one\n", WITH_DEMO, MENUS);
+		const button = page.getByRole("button", { name: "左上" });
+		await button.click();
+		await run(page, (w) => w.shut());
+		await expect(menu(page)).toHaveCount(0);
+		await button.click();
+		await expect(menu(page)).toBeVisible();
+		await run(page, (w) => w.a.update({ plugins: [] }));
+		await expect(menu(page)).toHaveCount(0);
+		expect(await said(page)).toEqual(["closed", "closed"]);
+	});
+
+	test.describe("on a phone", () => {
+		test.use(phone);
+		test("has rows for a finger, and closes with a tap beside it", async ({
+			page,
+		}) => {
+			await open(page, "one\n", WITH_DEMO, MENUS);
+			await page.getByRole("button", { name: "右下" }).tap();
+			const box = await row(page, "第一个").boundingBox();
+			expect(box?.height).toBeGreaterThanOrEqual(44);
+			await row(page, "第一个").tap();
+			await expect(menu(page)).toHaveCount(0);
+			await page.getByRole("button", { name: "右下" }).tap();
+			await expect(menu(page)).toBeVisible();
+			await page.touchscreen.tap(120, 300);
+			await expect(menu(page)).toHaveCount(0);
+			expect(await said(page)).toEqual(["closed", "右下 first", "closed"]);
+		});
+	});
+});
+
 test("a button looks as its plugin says: another icon, other words, a ring", async ({
 	page,
 }) => {

@@ -1262,6 +1262,7 @@ React 中通过 `ref` 获取，原生用法由 `createEditor` 返回（另有 `u
 | `scrollToBlock(id, align?)` | 滚动到一个块，隐藏着的先显示出来。`"center"`（默认）停在中间，`"start"` 停在最上面 |
 | `subscribeOutline(listener)` | 自己画目录用。`listener({ headings, current })`：所有标题（`id`、`level`、`text`）和正在看的是哪一个；订阅时先调用一次，之后标题改变、滚动到另一节时再调用；返回取消函数。跳过去用 `scrollToBlock(id, "start")` |
 | `openPanel(name, { anchor?, blockIds?, data? })`、`closePanel()` | 打开 / 关闭插件的面板（见“插件”） |
+| `openMenu({ anchor, label, items, onClose? })` | 在一个按钮旁打开菜单，样子和编辑器自己的一样，返回关闭它的函数，见[菜单](#菜单) |
 | `setHidden(owner, ids)`、`isHidden(id)` | 不显示一些块，文档不变（见“隐藏块”） |
 | `refresh()` | 文档以外的东西变了，让插槽和按钮重新算一次 |
 | `openSide(panel)`、`closeSide()`、`getSide()` | 正文旁边一直开着的面板，见[一直开着的侧面板](#一直开着的侧面板) |
@@ -1537,8 +1538,11 @@ const paper: Skin = {
 | `--fo-leave: 200` | 关闭后留一份副本这么久（毫秒，不带单位），带 `data-leaving` 属性，用来做离场动画。不写就立刻消失。菜单本身已经关闭，不影响操作和读屏 |
 | `--fo-from`、`transform-origin` | 编辑器写在菜单上：按钮宽 ÷ 菜单宽（0.16–0.5），以及按钮中心的位置。用 `transform: scale(var(--fo-from))` 就能从按钮里长出来 |
 | `data-side` | 编辑器写在菜单上：开在按钮的哪一边，`above` 或 `below` |
+| `--fo-menu-radius`、`--fo-menu-item-radius` | 菜单和菜单项的圆角，默认 `10px` 和 `6px`。插件自己画的菜单也读它（助手选模型的菜单） |
 
 只想改颜色、圆角时不需要 `skin`，直接覆盖上面的变量。
+
+页面用了 antd、shadcn 这类组件库时，可以把 `--fo-primary` `--fo-bg` `--fo-text` `--fo-border` 等变量对到它的颜色，编辑器就和页面一致。组件库的组件能放进[自定义块](#自定义块)和插件面板，但不能替换编辑器自己的按钮和菜单。放进面板的下拉框，要让弹层挂在面板里面（antd 用 `getPopupContainer`），挂在 `<body>` 上的话，点它会把面板关掉。
 
 ### 中英文混排
 
@@ -2253,6 +2257,37 @@ createEditor(el, {
 面板里的按钮不会让正文失去光标。面板里要放输入框的话，手机上只在 `keyboardPanels: "popover"` 时合适；顶替键盘的面板会被自己叫出来的键盘盖住，所以尽量只用按钮。样式写在自己的类名下，颜色用 `--fo-*` 变量，外层的 `.fo-plugin-panel[data-panel="名字"]` 可以用来定宽度。
 
 从别处打开：`editor.openPanel(name, { anchor?, blockIds?, data? })`，或插槽里的 `ctx.openPanel(name, anchor)`，后者自动带上所在的块。`anchor` 可以写成函数，给 `follows` 的面板用：那个元素可能会重新画出来。
+
+### 菜单
+
+几件事里选一件，不用自己画：给按钮和菜单项，位置、关闭、按键和外观由编辑器负责，换了 `skin` 也跟着变。宿主也能用。
+
+```ts
+const close = editor.openMenu({
+	anchor: button, // 从哪个按钮打开
+	label: "更多", // 读屏软件念的名字
+	items: [
+		{ label: "导入", icon: "<svg …>", run: () => {} },
+		{ label: "删除", danger: true, run: () => {} },
+	],
+	onClose: () => {}, // 不管怎么关都会调用，在 run 之前
+});
+```
+
+| 菜单项 | 说明 |
+| --- | --- |
+| `label` | 文案的键，或直接写文字 |
+| `icon` | SVG 源码，在 React 里也可以是元素 |
+| `danger`、`disabled` | 红字；不能选 |
+| `run()` | 选了它。这时菜单已经关上，光标在原处 |
+
+- **位置**：在按钮下方，放不下就到上方，总在屏幕内；比屏幕高时在里面滚动。页面滚动或窗口变了大小，它跟着按钮走；按钮滚出屏幕就关闭。
+- **关闭**：点外面、`Esc`、`Tab`、再点同一个按钮、选了一项。点在正文里只关菜单，不会同时点开下面的东西；点工具栏的按钮则立刻有反应。
+- **按键**：上下键选，跳过不能选的，到头了绕回来；关闭后焦点回到原来的地方。不按上下键时焦点不动，光标留在正文里。
+- **同时只有一个**。按钮在插件的面板里时，点菜单不会把面板关掉，`Esc` 也只关菜单。
+- 触屏上每行至少 44px 高。打开时按钮上写 `aria-expanded="true"`，关闭后是 `"false"`。
+- 手机的返回键：把返回的函数交给宿主，按返回时调用。
+- 有输入框、分段控件这类别的内容时，用[面板](#面板)。
 
 ### 夹在文字里的一个东西
 

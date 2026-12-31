@@ -991,6 +991,27 @@ export interface OpenPanelOptions {
 	data?: unknown;
 }
 
+export interface EditorMenuItem {
+	/** A message key or literal text. */
+	label: string;
+	icon?: IconSource;
+	danger?: boolean;
+	disabled?: boolean;
+	/** The menu is closed by then, and the caret where it was. */
+	run(): void;
+}
+
+/** A menu that the editor draws and places like its own. */
+export interface OpenMenuOptions {
+	/** The button that it opens from, and that closes it again. */
+	anchor: Element;
+	/** For screen readers: a message key or literal text. */
+	label: string;
+	items: readonly EditorMenuItem[];
+	/** However it closes; before the `run` of what was chosen. */
+	onClose?(): void;
+}
+
 /** Imperative handle of an editor instance. */
 export interface CopyOptions {
 	/**
@@ -1090,6 +1111,12 @@ export interface FolioAPI extends AnnotateAPI, CoverAPI, SideAPI, SuggestAPI {
 	openPanel(name: string, options?: OpenPanelOptions): void;
 	/** Close whichever panel of a plugin is open. */
 	closePanel(): void;
+	/**
+	 * Open a menu at a button. It stays on the screen and looks like the menus of
+	 * the editor, whatever the skin; there is one at a time. Returns what closes
+	 * it. From the button of the one that is open it only closes that.
+	 */
+	openMenu(options: OpenMenuOptions): () => void;
 	/**
 	 * Leave blocks out of the editor's view, such as what is folded. They stay in
 	 * the document, its Markdown and the preview, and the caret steps over them.

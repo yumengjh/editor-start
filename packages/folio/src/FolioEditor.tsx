@@ -102,6 +102,7 @@ import { LazyBoundary } from "./ui/LazyPart";
 import { retryableImport } from "./ui/lazyImport";
 import { gather, readPasted } from "./ui/plugins/extras";
 import { LoadingHost } from "./ui/plugins/loading";
+import { MenuController } from "./ui/plugins/menus";
 import { PluginHost } from "./ui/plugins/PluginHost";
 import { PanelController } from "./ui/plugins/panels";
 import { placeItems } from "./ui/plugins/place";
@@ -566,6 +567,7 @@ function EditorRoot({
 		() =>
 			new PanelController(store, (name) => extrasRef.current.panels.get(name)),
 	);
+	const [menus] = useState(() => new MenuController());
 	const [review] = useState(
 		() =>
 			new ReviewHost(
@@ -746,6 +748,7 @@ function EditorRoot({
 				panels.open(name, options, rootRef.current),
 			openPiece: (key) => activeController()?.openPiece(key) ?? false,
 			closePanel: panels.close,
+			openMenu: (options) => menus.open(options),
 			setHidden: (owner, ids) => store.setHidden(owner, ids),
 			isHidden: (id) => store.isHidden(id),
 			refresh: () => store.refresh(),
@@ -934,6 +937,7 @@ function EditorRoot({
 			options: viewOptions,
 			extras,
 			panels,
+			menus,
 			review,
 			annotations,
 			side,
@@ -974,6 +978,7 @@ function EditorRoot({
 			viewOptions,
 			extras,
 			panels,
+			menus,
 			review,
 			annotations,
 			side,

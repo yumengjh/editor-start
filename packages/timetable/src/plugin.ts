@@ -5,7 +5,11 @@ import { messages, type Translate } from "./locale";
 import { type Timetable, toTimetable } from "./model";
 import { TYPE } from "./schema";
 import { shownSchema } from "./still";
-import { createTimetable, type TimetableOptions } from "./view";
+import {
+	createTimetable,
+	type TimetableMenu,
+	type TimetableOptions,
+} from "./view";
 
 /** Whichever plugin of the editor is one. */
 interface Assistant {
@@ -22,6 +26,7 @@ export interface TimetableBlockContext {
 		readonly locale: string;
 		t: Translate;
 		use?(name: "assistant"): Assistant | undefined;
+		openMenu?(menu: TimetableMenu): () => void;
 	};
 	update(props: Record<string, unknown>): void;
 }
@@ -105,6 +110,8 @@ export function timetablePlugin(options: TimetablePluginOptions = {}) {
 			readOnly: ctx.readOnly,
 			locale: ctx.editor.locale,
 			onAsk: ask(),
+			// One without it leaves the timetable its own.
+			openMenu: ctx.editor.openMenu,
 		});
 		const view = createTimetable(el, {
 			...more,

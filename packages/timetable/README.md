@@ -28,7 +28,7 @@ createEditor("#editor", { plugins: [timetable] });
 
 | 选项 | 说明 | 默认 |
 | --- | --- | --- |
-| `onOpen(close)` `onClose()` | 卡片盖住页面时、收起时。Android 的返回键到不了网页，宿主在这里接住，按返回时调用 `close` | |
+| `onOpen(close)` `onClose()` | 卡片或“⋯”菜单打开时、收起时。Android 的返回键到不了网页，宿主在这里接住，按返回时调用 `close` | |
 | `onAsk({ editor, block, text, prompt })` | 「让 AI 整理」交给你自己的助手。`text` 是用户贴的、说的，`prompt` 是给模型的完整的话，`block` 是哪一张 | 交给编辑器里会这件事的插件；没有就没有这个按钮 |
 | `now()` | 现在几点，测试用 | `new Date()` |
 
@@ -64,6 +64,7 @@ view.destroy();
 | `was` | 原来的那张：画出加了、改了、去掉了哪些，点一门仍然能改 | |
 | `onAsk(text, table)` | 有它才有「让 AI 整理」 | |
 | `locale` `translate` | 语言（`zh`、`en`）和自己的文案 | 页面的 |
+| `openMenu({ anchor, label, items, onClose })` | 用你自己的菜单代替“⋯”的菜单，返回关闭它的函数。放进编辑器时自动用编辑器的 | 课程表自己的 |
 | `now` `onOpen` `onClose` | 同上 | |
 
 颜色跟着外面的 `--fo-*` 或 `--ui-*` 变量，深色看最近的 `data-theme`，没有就看系统。

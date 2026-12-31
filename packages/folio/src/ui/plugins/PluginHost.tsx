@@ -1,6 +1,7 @@
 import { type RefObject, useLayoutEffect } from "react";
 import { useRuntime } from "../context";
 import { runShortcut } from "./extras";
+import { AskedMenu } from "./menus";
 import { FloatingPanel } from "./panels";
 
 /**
@@ -21,6 +22,7 @@ export function PluginHost({
 		mac,
 		root,
 		panels,
+		menus,
 		annotations,
 		side,
 		cover,
@@ -45,10 +47,22 @@ export function PluginHost({
 			};
 		});
 		return () => {
+			menus.close();
 			panels.close();
 			for (const clean of cleanups.reverse()) clean();
 		};
-	}, [plugins, store, api, root, sibling, panels, annotations, side, cover]);
+	}, [
+		plugins,
+		store,
+		api,
+		root,
+		sibling,
+		panels,
+		menus,
+		annotations,
+		side,
+		cover,
+	]);
 
 	useLayoutEffect(() => {
 		const element = root.current;
@@ -65,5 +79,10 @@ export function PluginHost({
 		return () => element.removeEventListener("keydown", onKeyDown, true);
 	}, [extras, readOnly, api, mac, root]);
 
-	return <FloatingPanel />;
+	return (
+		<>
+			<FloatingPanel />
+			<AskedMenu />
+		</>
+	);
 }

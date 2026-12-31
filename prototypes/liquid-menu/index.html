@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>液态玻璃菜单</title>
+<meta name="claude:search" content="A working phone mock-up of a notes page with a liquid glass menu. Press the round ⋯ button and it melts into a menu that bends the text behind it; hold and slide to choose. Hand-written WebGL2 glass with refraction, frost, rim light and springs, light and dark, no libraries.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--paper:#fff;--ink:#1c1c1e;--soft:#8a8a8e;--line:#e4e4e8;--gold:#d99a00;--mark:#ffe9a8;--red:#e5342b;--out:#d9d4c7;--outink:#2c2a24;--hit:rgb(90 90 110/.13);--rim:inset 0 1px 1px -.5px rgb(255 255 255/.95),inset 0 0 0 .5px rgb(255 255 255/.5),inset 0 -1px 1.5px -.5px rgb(40 40 70/.16),0 1px 5px rgb(30 30 60/.07);--shine:rgb(255 255 255/.42);--rule:rgb(0 0 0/.1);--spring:cubic-bezier(.34,1.5,.5,1);--glide:cubic-bezier(.32,1.18,.4,1);color-scheme:light}
+:root.dark{--paper:#000;--ink:#f5f5f7;--soft:#98989f;--line:#2c2c2e;--gold:#ffcc33;--mark:#5b4708;--red:#ff5f57;--out:#1d1c19;--outink:#e9e5da;--hit:rgb(255 255 255/.12);--rim:inset 0 1px 1px -.5px rgb(255 255 255/.5),inset 0 0 0 .5px rgb(255 255 255/.13),0 1px 6px rgb(0 0 0/.18);--shine:rgb(255 255 255/.17);--rule:rgb(255 255 255/.14);color-scheme:dark}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+body{background:var(--out);color:var(--ink);font:17px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#phone{position:relative;width:100%;height:100%;overflow:hidden;background:var(--paper);isolation:isolate}
+#tips{display:none}
+#scroll{position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+#scroll::-webkit-scrollbar{display:none}
+#note{position:relative;min-height:100%;padding:calc(env(safe-area-inset-top,0px) + 74px) 22px calc(env(safe-area-inset-bottom,0px) + 130px)}
+#note h1{margin:0 0 10px;font-size:28px;line-height:1.25;font-weight:700}
+#note h2{margin:26px 0 8px;font-size:21px;line-height:1.3;font-weight:700}
+#note p{margin:0 0 12px}
+#note .day{margin:0 0 14px;color:var(--soft);font-size:13px;text-align:center}
+#note mark{background:var(--mark);color:inherit;border-radius:3px}
+#note svg.pic{display:block;width:100%;height:auto;margin:14px 0 16px}
+.todo{display:flex;gap:11px;width:100%;min-height:38px;padding:5px 0;border:0;background:none;color:inherit;font:inherit;text-align:start;cursor:pointer}
+.todo i{flex:none;width:22px;height:22px;margin-top:2px;border:1.6px solid var(--soft);border-radius:50%}
+.todo svg{display:none;width:22px;height:22px;margin:-1.6px}
+.todo[aria-checked=true] svg{display:block}
+.todo[aria-checked=true] i{border-color:var(--gold);background:var(--gold)}
+.todo[aria-checked=true] span{color:var(--soft)}
+#gl{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.glass{position:absolute;display:flex;align-items:center;will-change:transform,opacity;transition:transform .42s var(--spring),opacity .16s}
+.glass.press{transform:scale(var(--big));transition-duration:.16s;transition-timing-function:ease-out}
+#top.gone{opacity:0;transform:scale(1.28);pointer-events:none;transition:transform .3s cubic-bezier(.2,.8,.3,1),opacity .13s .02s}
+#top.back{transition:transform .4s var(--spring) .09s,opacity .12s .07s}
+.shot{position:absolute;left:-60px;top:-60px;z-index:-1;pointer-events:none;visibility:hidden}
+.lift>.shot{visibility:visible}
+.glow{position:absolute;inset:0;overflow:hidden;border-radius:34px;pointer-events:none}
+.glow i{position:absolute;left:-80px;top:-80px;width:160px;height:160px;border-radius:50%;background:radial-gradient(closest-side,rgb(255 255 255/.75),transparent);opacity:0;transition:opacity .25s}
+.dark .glow i{background:radial-gradient(closest-side,rgb(255 255 255/.2),transparent)}
+.press>.glow i{opacity:1}
+.glass button{display:grid;place-items:center;width:48px;height:48px;padding:0;border:0;background:none;color:inherit;cursor:pointer;touch-action:none}
+.glass svg,#menu svg{display:block;width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+button:focus-visible{outline:2px solid var(--gold);outline-offset:-3px;border-radius:24px}
+#scrim{position:absolute;inset:0;display:none;touch-action:none}
+#scrim.on{display:block}
+/* Played by the system, not by the script: only transform and opacity, and beziers. */
+#pull{position:absolute;width:258px;transform-origin:50% 0;transition:transform .5s var(--spring);pointer-events:none}
+#pull.held{transition:none}
+#menu{position:relative;padding:8px;transform-origin:calc(100% - 24px) 24px;transform:scale(.24,.15);opacity:0;visibility:hidden;touch-action:none;will-change:transform,opacity;transition:transform .3s cubic-bezier(.35,.1,.2,1),opacity .11s .1s,visibility 0s .3s}
+#menu.open{transform:none;opacity:1;visibility:visible;pointer-events:auto;transition:transform .44s var(--glide),opacity .09s,visibility 0s}
+#rows{opacity:0;transition:opacity .15s}
+.open>#rows{opacity:1;transition:opacity .2s .05s}
+#menu .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;margin-bottom:4px}
+#menu button{position:relative;display:flex;align-items:center;gap:13px;width:100%;height:46px;padding:0 15px;border:0;border-radius:23px;background:none;color:inherit;font:inherit;text-align:start;white-space:nowrap;cursor:pointer;outline-offset:-2px}
+#menu .tiles button{flex-direction:column;justify-content:center;gap:4px;height:70px;padding:0;border-radius:26px;font-size:13px;line-height:1.2}
+/* What lies under the finger: one light that glides from row to row. Two shapes of
+   it, for a row and for a tile, always in the same place; one of them is seen. */
+.light{position:absolute;left:0;top:0;z-index:-1;border-radius:23px;overflow:hidden;background:var(--hit);transform-origin:0 0;opacity:0;pointer-events:none;will-change:transform,opacity;transition:transform .3s cubic-bezier(.22,1.12,.36,1),opacity .16s}
+.light::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:var(--rim)}
+/* The shine stays inside of the light, wider than high, and goes along with the finger. */
+.light i{position:absolute;left:-95px;top:-48px;width:190px;height:96px;background:radial-gradient(closest-side,var(--shine),transparent);will-change:transform}
+.light.tile{border-radius:26px}
+.light.tile i{left:-60px;top:-60px;width:120px;height:120px}
+.light.on{opacity:1;transition-duration:.3s,.09s}
+#menu button.red{color:var(--red)}
+#menu small{margin-inline-start:auto;opacity:.62;font-size:15px}
+#menu hr{height:1px;margin:5px 15px;border:0;background:var(--rule)}
+#toast{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 92px);padding:9px 17px;border-radius:20px;background:var(--ink);color:var(--paper);font-size:15px;white-space:nowrap;opacity:0;transform:translate(-50%,10px);pointer-events:none;transition:opacity .2s,transform .3s}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+.plain .glass,.plain #menu{background:color-mix(in srgb,var(--paper) 72%,transparent);-webkit-backdrop-filter:blur(18px) saturate(1.7);backdrop-filter:blur(18px) saturate(1.7);box-shadow:0 6px 26px rgb(0 0 0/.16),inset 0 0 0 .5px var(--rule);border-radius:34px}
+@media(prefers-reduced-motion:reduce){.glass,#top.gone,#top.back,#pull,#menu,#menu.open,.light{transition-property:opacity,visibility;transition-duration:.15s;transition-delay:0s}#menu{transform:none}}
+@media(min-width:700px){
+body{display:flex;align-items:center;justify-content:center;gap:56px;padding:24px;color:var(--outink)}
+#phone{flex:none;width:393px;height:min(852px,100%);border-radius:54px;color:var(--ink);box-shadow:0 0 0 9px #17171a,0 34px 80px rgb(0 0 0/.32)}
+#tips{display:block;width:260px}
+#tips h1{margin:0 0 14px;font-size:34px;line-height:1.12;font-weight:700}
+#tips p{margin:0 0 12px;font-size:16px}
+}
+</style>
+</head>
+<body>
+<div id="phone">
+<div id="scroll"><div id="note">
+<p class="day">2026年12月31日 17:20</p>
+<h1>元旦去山里两天</h1>
+<p>早上八点从家里出发，<mark>先去加油</mark>，十点半到山脚。上山的路窄，对面来车时要靠边等。</p>
+<svg class="pic" viewBox="0 0 349 212" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="s" x2="0" y2="1"><stop stop-color="#2f6fd6"/><stop offset=".55" stop-color="#ff9f6b"/><stop offset="1" stop-color="#ffd98a"/></linearGradient><clipPath id="c"><rect width="349" height="212" rx="18"/></clipPath></defs><g clip-path="url(#c)"><rect width="349" height="212" fill="url(#s)"/><circle cx="246" cy="98" r="27" fill="#fff3c9"/><path d="M0 142L58 82l34 32 52-64 62 74 38-30 105 62v56H0z" fill="#5b5fa8"/><path d="M144 50l-23 28 14-4 10 9 9-11 13 4z" fill="#fff"/><path d="M0 172l72-42 66 34 74-46 137 60v34H0z" fill="#2c3f78"/><path d="M0 192q90-28 180-6t169-8v34H0z" fill="#14264d"/><path d="M40 188l9-30 9 30zm20 4l8-24 8 24zm222-2l10-34 10 34zm-24 4l7-22 7 22z" fill="#0b1833"/></g></svg>
+<h2>要带的东西</h2>
+<div id="todos"></div>
+<h2>路线</h2>
+<p>第一天走东边那条，慢一点，路过两个观景台。下午四点前回到住的地方，天黑以后山路没有灯。</p>
+<p>第二天看天气：晴就上到山顶看日出，要五点起；下雨就去镇上的旧书店，再吃那家豆花。</p>
+<h2>花费</h2>
+<p>住宿 420，油费大约 200，吃饭每人每天 80。<mark>停车场只收现金</mark>，记得取一点零钱。</p>
+<p>回来以后把照片整理好，发给一起去的人。上次拍的那几张云海也还没有发。</p>
+</div></div>
+<canvas id="gl"></canvas>
+<div class="glass" id="back"><button aria-label="返回"><svg viewBox="0 0 24 24"><path d="M14.5 5l-7 7 7 7"/></svg></button></div>
+<div class="glass" id="bar"><button aria-label="选项" data-say="格式"><svg viewBox="0 0 24 24"><path d="M3 18L7.5 6 12 18M4.6 14h5.8M20.5 11v7M20.5 14.5a3 3.3 0 1 1-6 0 3 3.3 0 0 1 6 0z"/></svg></button><button aria-label="清单" data-say="清单"><svg viewBox="0 0 24 24"><circle cx="5.5" cy="7" r="2.3"/><circle cx="5.5" cy="17" r="2.3"/><path d="M11.5 7H21M11.5 17H21"/></svg></button><button aria-label="附件" data-say="附件"><svg viewBox="0 0 24 24"><path d="M19.5 11.2l-7.6 7.6a4.6 4.6 0 0 1-6.5-6.5l8-8a3.1 3.1 0 0 1 4.4 4.4l-7.9 7.9a1.6 1.6 0 0 1-2.2-2.2l7-7"/></svg></button><button aria-label="画笔" data-say="画笔"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 18.5L12 7l3.5 11.5M10.6 11.6h2.8"/></svg></button></div>
+<div class="glass" id="new"><button aria-label="新备忘录" data-say="新备忘录"><svg viewBox="0 0 24 24"><path d="M19.5 12.5V18a2.5 2.5 0 0 1-2.5 2.5H6A2.5 2.5 0 0 1 3.500 18V7A2.500 2.500 0 0 1 6 4.500h5.500M9 15l.8-3.300 9-9 2.500 2.500-9 9z"/></svg></button></div>
+<div id="scrim"></div>
+<div class="glass" id="top"><button aria-label="共享" data-say="共享"><svg viewBox="0 0 24 24"><path d="M12 14.500V3.500M8 7l4-3.800L16 7M8 10.500H6.500a2 2 0 0 0-2 2V19a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6.500a2 2 0 0 0-2-2H16"/></svg></button><button id="more" aria-label="更多" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.900"/><circle cx="12" cy="12" r="1.900"/><circle cx="19" cy="12" r="1.900"/></g></svg></button></div>
+<div id="pull"><div id="menu"><div id="rows" role="menu" aria-label="更多"></div></div></div>
+<div id="toast" role="status"></div>
+</div>
+<aside id="tips"><h1>液态玻璃菜单</h1><p>点右上角的“⋯”。也可以按住它，直接滑到一项再松手。</p><p>菜单开着时往外拖，玻璃会被拉长。</p><p>滚动页面，看文字从玻璃边缘经过。菜单里能切换深色、横线和折射。</p></aside>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const root = document.documentElement, phone = $("phone"), scroller = $("scroll"), note = $("note"), canvas = $("gl"), menu = $("menu"), rows = $("rows"), puller = $("pull"), scrim = $("scrim"), more = $("more");
+const state = { pinned: false, paper: 0, bend: true };
+const asked = root.dataset.theme;
+root.classList.toggle("dark", asked ? asked === "dark" : matchMedia("(prefers-color-scheme: dark)").matches);
+
+/* ------------------------------ the note ------------------------------ */
+
+const todos = [["充电宝和两根线", true], ["厚袜子、手套", true], ["保温杯，路上没有热水", false], ["给妈妈带一盒茶", false], ["头灯，电池要新的", false]];
+$("todos").innerHTML = todos.map(([text, on]) => `<button class="todo" role="checkbox" aria-checked="${on}"><i><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 22 22" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5.8 11.4l3.4 3.3 6.8-7.4"/></svg></i><span>${text}</span></button>`).join("");
+$("todos").addEventListener("click", (e) => {
+	const row = e.target.closest(".todo");
+	if (!row) return;
+	row.setAttribute("aria-checked", String(row.getAttribute("aria-checked") !== "true"));
+	paint();
+});
+
+const PAPERS = ["无", "横线", "方格"];
+const icon = (d) => `<svg viewBox="0 0 24 24">${d}</svg>`;
+const ROWS = [
+	{ tile: 1, id: "scan", label: () => "扫描", icon: '<path d="M4 8.500V6a2 2 0 0 1 2-2h2.500M15.500 4H18a2 2 0 0 1 2 2v2.500M20 15.500V18a2 2 0 0 1-2 2h-2.500M8.500 20H6a2 2 0 0 1-2-2v-2.500M7.500 12h9"/>' },
+	{ tile: 1, id: "pin", label: () => (state.pinned ? "取消置顶" : "置顶"), icon: '<path d="M9 3.500h6l-.700 6.500 3.200 3.500h-11L9.700 10zM12 13.500V21"/>' },
+	{ tile: 1, id: "lock", label: () => "锁定", icon: '<rect x="5" y="10.500" width="14" height="10" rx="2.500"/><path d="M8 10.500V7.500a4 4 0 0 1 8 0v3"/>' },
+	{ id: "find", label: () => "在备忘录中查找", icon: '<circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21"/>' },
+	{ id: "move", label: () => "移动备忘录", icon: '<path d="M3 18V6.500A1.500 1.500 0 0 1 4.500 5H9l2 2.500h8.500A1.500 1.500 0 0 1 21 9v9a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 18z"/>' },
+	{ id: "paper", label: () => "线条与网格", hint: () => PAPERS[state.paper], icon: '<rect x="3.500" y="3.500" width="17" height="17" rx="3"/><path d="M3.500 9.200h17M3.500 14.800h17M9.200 3.500v17M14.800 3.500v17"/>' },
+	{ line: 1 },
+	{ id: "dark", label: () => (root.classList.contains("dark") ? "浅色外观" : "深色外观"), icon: '<circle cx="12" cy="12" r="8.500"/><path d="M12 3.500v17a8.500 8.500 0 0 0 0-17z" fill="currentColor"/>' },
+	{ id: "bend", label: () => "玻璃折射", hint: () => (state.bend ? "开" : "关"), icon: '<path d="M12 3.500c3.500 4.200 6 7 6 10.300a6 6 0 0 1-12 0c0-3.300 2.500-6.100 6-10.300zM9.200 14.500a3 3 0 0 0 2.600 2.700"/>' },
+	{ line: 1 },
+	{ id: "bin", red: 1, label: () => "删除", icon: '<path d="M4 6.500h16M9 6.500V4h6v2.500M6 6.500l1 14h10l1-14M10 10.500v6M14 10.500v6"/>' },
+];
+function fill() {
+	const one = (r) => r.line ? "<hr>" : `<button role="menuitem" data-id="${r.id}"${r.red ? ' class="red"' : ""}>${icon(r.icon)}<span>${r.label()}</span>${r.hint ? `<small>${r.hint()}</small>` : ""}</button>`;
+	rows.innerHTML = `<div class="tiles">${ROWS.filter((r) => r.tile).map(one).join("")}</div>${ROWS.filter((r) => !r.tile).map(one).join("")}`;
+}
+let toastTimer = 0;
+function say(text) {
+	$("toast").textContent = text;
+	$("toast").classList.add("on");
+	clearTimeout(toastTimer);
+	toastTimer = setTimeout(() => $("toast").classList.remove("on"), 1500);
+}
+const DO = {
+	pin() { state.pinned = !state.pinned; say(state.pinned ? "已置顶" : "已取消置顶"); },
+	paper() { state.paper = (state.paper + 1) % 3; paint(); },
+	dark() { root.classList.toggle("dark"); paint(); },
+	bend() { state.bend = !state.bend; },
+};
+
+/* ------------------- a picture of the page, for the glass ------------------- */
+/* A page cannot read its own pixels, so what lies behind the glass is drawn once more. */
+
+const sheet = document.createElement("canvas"), pen = sheet.getContext("2d");
+let sheetW = 1, sheetH = 1, sheetScale = 2, painted = 0;
+const pictures = new Map();
+function pictureOf(svg) {
+	const key = svg.outerHTML;
+	let image = pictures.get(key);
+	if (!image) {
+		image = new Image();
+		image.onload = () => paint();
+		const box = svg.getBoundingClientRect();
+		const copy = svg.cloneNode(true);
+		copy.setAttribute("width", box.width);
+		copy.setAttribute("height", box.height);
+		image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(copy.outerHTML)}`;
+		pictures.set(key, image);
+	}
+	return image;
+}
+/** Lines of paper: on the page itself, and in its picture. */
+function ruled(css) {
+	const step = 34, color = css.getPropertyValue("--line");
+	note.style.backgroundImage = [state.paper && `linear-gradient(${color} 1px,transparent 1px)`, state.paper === 2 && `linear-gradient(90deg,${color} 1px,transparent 1px)`].filter(Boolean).join(",");
+	note.style.backgroundSize = `${step}px ${step}px`;
+	if (!state.paper) return;
+	pen.fillStyle = color;
+	for (let y = 0; y < sheetH; y += step) pen.fillRect(0, y, sheetW, 1);
+	if (state.paper === 2) for (let x = 0; x < sheetW; x += step) pen.fillRect(x, 0, 1, sheetH);
+}
+function paint() {
+	const base = note.getBoundingClientRect(), css = getComputedStyle(root);
+	sheetW = base.width;
+	sheetH = base.height;
+	sheetScale = Math.min(2, 4000 / sheetH);
+	sheet.width = Math.round(sheetW * sheetScale);
+	sheet.height = Math.round(sheetH * sheetScale);
+	pen.setTransform(sheetScale, 0, 0, sheetScale, 0, 0);
+	pen.fillStyle = css.getPropertyValue("--paper");
+	pen.fillRect(0, 0, sheetW, sheetH);
+	ruled(css);
+	const solid = (c) => c && c !== "transparent" && !/, 0\)$/.test(c);
+	const visit = (el) => {
+		const box = el.getBoundingClientRect(), x = box.left - base.left, y = box.top - base.top;
+		if (el.tagName === "svg") {
+			if (!box.width) return;
+			const image = pictureOf(el);
+			if (image.complete && image.naturalWidth) pen.drawImage(image, x, y, box.width, box.height);
+			return;
+		}
+		const style = getComputedStyle(el);
+		if (el !== note) {
+			const r = Math.min(parseFloat(style.borderTopLeftRadius) || 0, 999), stroke = parseFloat(style.borderTopWidth);
+			for (const part of solid(style.backgroundColor) ? el.getClientRects() : []) {
+				pen.fillStyle = style.backgroundColor;
+				pen.beginPath();
+				const round = style.borderTopLeftRadius.includes("%") ? part.width / 2 : r;
+				pen.moveTo(part.left - base.left + round, part.top - base.top);
+				const [a, b, c, d] = [part.left - base.left, part.top - base.top, part.right - base.left, part.bottom - base.top];
+				pen.arcTo(c, b, c, d, round); pen.arcTo(c, d, a, d, round); pen.arcTo(a, d, a, b, round); pen.arcTo(a, b, c, b, round);
+				pen.fill();
+			}
+			if (stroke && el.tagName === "I") {
+				pen.strokeStyle = style.borderTopColor;
+				pen.lineWidth = stroke;
+				pen.beginPath();
+				pen.arc(x + box.width / 2, y + box.height / 2, box.width / 2 - stroke / 2, 0, 7);
+				pen.stroke();
+			}
+		}
+		for (const child of el.childNodes) {
+			if (child.nodeType === 1) visit(child);
+			else if (child.nodeType === 3 && child.data.trim()) letters(child, style, base);
+		}
+	};
+	visit(note);
+	painted++;
+	for (const p of pieces) if (p.lifted) picture(p);
+	draw();
+}
+/** Text line by line, where the browser has broken it. */
+function letters(node, style, base) {
+	pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+	pen.fillStyle = style.color;
+	pen.textBaseline = "alphabetic";
+	const up = pen.measureText("国").fontBoundingBoxAscent, down = pen.measureText("国").fontBoundingBoxDescent;
+	const range = document.createRange();
+	let line = "", at = null;
+	const put = () => { if (at && line.trim()) pen.fillText(line, at.left - base.left, at.top - base.top + (at.height - up - down) / 2 + up); };
+	for (let i = 0; i < node.length; i++) {
+		range.setStart(node, i);
+		range.setEnd(node, i + 1);
+		const box = range.getClientRects()[0];
+		if (!box) continue;
+		if (!at || Math.abs(box.top - at.top) > 4) { put(); line = ""; at = box; }
+		line += node.data[i];
+	}
+	put();
+}
+
+/* ------------------------------- the glass ------------------------------- */
+
+const VERT = `#version 300 es
+in vec2 a; uniform vec2 uScreen; uniform vec4 uRect; out vec2 p;
+void main(){ p = uRect.xy + a * (uRect.zw + 60.); vec2 c = p / uScreen * 2. - 1.; gl_Position = vec4(c.x, -c.y, 0., 1.); }`;
+const FRAG = `#version 300 es
+precision highp float;
+in vec2 p; out vec4 o;
+uniform sampler2D uPage; uniform vec4 uRect; uniform vec2 uPageSize, uPageAt; uniform vec3 uTint;
+uniform int uTaps;
+uniform float uRound, uFrost, uMilk, uBezel, uThick, uTexel, uPx, uDark, uBend, uShow;
+float box(vec2 q, vec2 b, float r){ q = abs(q) - b + r; return min(max(q.x, q.y), 0.) + length(max(q, 0.)) - r; }
+float shape(vec2 q){ return box(q - uRect.xy, uRect.zw, uRound); }
+vec3 behind(vec2 q, vec2 bend, float edge){
+	/* Taps on a spiral; the colours lie apart along the bend, as through a prism. */
+	vec3 sum = vec3(0.), all = vec3(0.);
+	float level = log2(max(1., uFrost * uTexel * .52));
+	for (int i = 0; i < uTaps; i++) {
+		float k = (float(i) + .5) / float(uTaps), turn = float(i) * 2.399963;
+		float hue = fract(float(i) * .381966);
+		vec3 w = mix(vec3(1.), max(vec3(0.), vec3(1.) - abs(hue - vec3(.12, .5, .88)) * 2.6) * 2.1, edge * .6);
+		vec2 s = q + bend * (1. + (hue - .5) * .13 * edge) + vec2(cos(turn), sin(turn)) * sqrt(k) * uFrost;
+		w *= 1. - k * .55;
+		sum += textureLod(uPage, (s - uPageAt) / uPageSize, level).rgb * w; all += w;
+	}
+	return sum / all;
+}
+void main(){
+	float d = shape(p);
+	float inside = clamp(.5 - d / uPx, 0., 1.);
+	/* The shadow: a wide soft one below, a thin one around. */
+	float far = shape(p - vec2(0., 9.));
+	float shade = (uDark > .5 ? .34 : .085) * exp(-pow(max(far, 0.) / mix(11., 22., smoothstep(30., 110., uRect.w)), 1.4)) + .055 * exp(-max(d, 0.) / 1.6);
+	if (inside <= 0.) { o = vec4(0., 0., 0., shade * uShow); return; }
+	vec2 e = vec2(.6, 0.);
+	vec2 n = vec2(shape(p + e.xy) - shape(p - e.xy), shape(p + e.yx) - shape(p - e.yx));
+	n /= max(length(n), 1e-4);
+	/* A round bevel: how steep it is says how far the light goes astray (Snell). */
+	float t = clamp(-d / uBezel, 0., 1.), x = 1. - t, x4 = x * x * x * x;
+	float high = pow(max(1. - x4, 1e-4), .25);
+	float steep = min(x * x * x / pow(max(1. - x4, 1e-4), .75), 7.);
+	vec3 ray = refract(vec3(0., 0., -1.), normalize(vec3(n * steep, 1.)), 1. / 1.5);
+	vec2 bend = ray.xy / max(-ray.z, .2) * (high * uBezel * .55 + uThick) * uBend;
+	float edge = smoothstep(.75, 0., t) * uBend;
+	vec3 c = behind(p, bend, edge);
+	float grey = dot(c, vec3(.3, .59, .11));
+	c = mix(vec3(grey), c, 1.55);
+	c = mix(c, uTint, uMilk * mix(1., .62, edge));
+	/* Light from the upper left, and what of it leaves on the other side. */
+	float lit = dot(n, normalize(vec2(-.62, -.78)));
+	float side = pow(abs(lit), 2.4) * (lit > 0. ? 1. : .72);
+	float rim = smoothstep(1.7, .3, -d) * (.24 + .9 * side);
+	float inner = smoothstep(uBezel * .85, 0., -d);
+	c *= 1. - inner * inner * (uDark > .5 ? .0 : .085) * (1. - .5 * side);
+	c += inner * inner * side * (uDark > .5 ? .1 : .05);
+	c = mix(c, vec3(1.), rim * (uDark > .5 ? .5 : .95));
+	o = vec4(clamp(c, 0., 1.) * inside + 0., inside + (1. - inside) * shade) * uShow;
+}`;
+const gl = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false });
+let u = null;
+function setUp() {
+	const program = gl.createProgram();
+	for (const [type, source] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, FRAG]]) {
+		const shader = gl.createShader(type);
+		gl.shaderSource(shader, source);
+		gl.compileShader(shader);
+		if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+		gl.attachShader(program, shader);
+	}
+	gl.linkProgram(program);
+	gl.useProgram(program);
+	gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+	gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+	const at = gl.getAttribLocation(program, "a");
+	gl.enableVertexAttribArray(at);
+	gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+	gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+	for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.MIRRORED_REPEAT], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+	gl.enable(gl.BLEND);
+	gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+	u = new Proxy({}, { get: (all, name) => (all[name] ??= gl.getUniformLocation(program, name)) });
+	uploaded = -1;
+}
+let uploaded = -1;
+if (gl) {
+	setUp();
+	canvas.addEventListener("webglcontextlost", (e) => e.preventDefault());
+	canvas.addEventListener("webglcontextrestored", () => { setUp(); draw(); });
+} else phone.classList.add("plain");
+
+/* ------------------------------ what floats ------------------------------ */
+/*
+ * While the page scrolls the script draws the glass, picture by picture. What
+ * is touched or opens is one picture, taken just before: from then on the
+ * system moves it, at the full rate of the screen, and the script has no part.
+ */
+
+const PAD = 60;
+const pieces = ["back", "bar", "new", "top"].map((id) => ({ id, el: $(id), x: 0, y: 0, w: 0, h: 0, lifted: false, timer: 0 }));
+const top_ = pieces[3], m = { el: menu, x: 0, y: 0, w: 0, h: 0, open: false };
+for (const p of [...pieces, m]) {
+	p.pic = document.createElement("canvas");
+	p.pic.className = "shot";
+	p.glow = document.createElement("div");
+	p.glow.className = "glow";
+	p.glow.innerHTML = "<i></i>";
+	p.el.prepend(p.pic, p.glow);
+}
+menu.classList.add("lift");
+
+let W = 1, H = 1, dpr = 1;
+function lay() {
+	W = phone.clientWidth;
+	H = phone.clientHeight;
+	dpr = Math.min(devicePixelRatio || 1, 3);
+	canvas.width = Math.round(W * dpr);
+	canvas.height = Math.round(H * dpr);
+	const probe = getComputedStyle(note), above = parseFloat(probe.paddingTop) - 74, below = parseFloat(probe.paddingBottom) - 130;
+	const high = Math.max(above + 6, innerWidth >= 700 ? 26 : 12), low = H - Math.max(below, 16) - 48;
+	const put = (p, x, y) => {
+		p.w = p.el.offsetWidth;
+		p.h = p.el.offsetHeight;
+		p.x = x < 0 ? W + x - p.w : x;
+		p.y = y;
+		p.el.style.left = `${p.x}px`;
+		p.el.style.top = `${p.y}px`;
+		p.el.style.setProperty("--big", p.w > 60 ? 1.06 : 1.14);
+	};
+	put(pieces[0], 16, high);
+	put(pieces[1], 18, low);
+	put(pieces[2], -18, low);
+	put(top_, -16, high);
+	m.w = menu.offsetWidth;
+	m.h = menu.offsetHeight;
+	m.x = top_.x + top_.w - m.w;
+	m.y = top_.y;
+	puller.style.left = `${m.x}px`;
+	puller.style.top = `${m.y}px`;
+	paint();
+	if (m.open) picture(m);
+}
+
+const isDark = () => root.classList.contains("dark");
+function begin() {
+	if (uploaded !== painted) {
+		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sheet);
+		gl.generateMipmap(gl.TEXTURE_2D);
+		uploaded = painted;
+	}
+	const base = note.getBoundingClientRect(), own = phone.getBoundingClientRect();
+	gl.viewport(0, 0, canvas.width, canvas.height);
+	gl.clearColor(0, 0, 0, 0);
+	gl.clear(gl.COLOR_BUFFER_BIT);
+	gl.uniform2f(u.uScreen, W, H);
+	gl.uniform2f(u.uPageSize, sheetW, sheetH);
+	gl.uniform2f(u.uPageAt, base.left - own.left, base.top - own.top);
+	gl.uniform1f(u.uTexel, sheetScale);
+	gl.uniform1f(u.uPx, 1 / dpr);
+	gl.uniform1f(u.uDark, isDark() ? 1 : 0);
+	gl.uniform1f(u.uBend, state.bend ? 1 : 0);
+	gl.uniform1f(u.uShow, 1);
+	gl.uniform3fv(u.uTint, isDark() ? [.12, .12, .135] : [1, 1, 1]);
+}
+function glass(p) {
+	const big = p === m, { x, y, w, h } = p;
+	gl.uniform4f(u.uRect, x + w / 2, y + h / 2, w / 2, h / 2);
+	gl.uniform1f(u.uRound, big ? 34 : h / 2);
+	gl.uniform1f(u.uFrost, big ? 10 : 4);
+	gl.uniform1i(u.uTaps, big ? 40 : 18);
+	gl.uniform1f(u.uMilk, big ? .7 : isDark() ? .54 : .56);
+	gl.uniform1f(u.uBezel, big ? 24 : 15);
+	gl.uniform1f(u.uThick, big ? 15 : 7);
+	gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+function draw() {
+	if (!gl) return;
+	begin();
+	for (const p of pieces) if (!p.lifted) glass(p);
+}
+/** One piece by itself, with its shadow, as it looks at this place now. */
+function picture(p) {
+	if (!gl) return;
+	begin();
+	glass(p);
+	const w = p.w + 2 * PAD, h = p.h + 2 * PAD, { pic } = p;
+	pic.width = Math.round(w * dpr);
+	pic.height = Math.round(h * dpr);
+	pic.style.width = `${w}px`;
+	pic.style.height = `${h}px`;
+	const left = Math.max(0, p.x - PAD), top = Math.max(0, p.y - PAD), right = Math.min(W, p.x + p.w + PAD), low = Math.min(H, p.y + p.h + PAD);
+	const box = [left, top, right - left, low - top].map((v) => v * dpr);
+	pic.getContext("2d").drawImage(canvas, ...box, (left - p.x + PAD) * dpr, (top - p.y + PAD) * dpr, box[2], box[3]);
+}
+/** From the canvas into its own picture, which then can be moved; and back. */
+function lift(p) {
+	clearTimeout(p.timer);
+	if (p.lifted) return;
+	picture(p);
+	p.lifted = true;
+	p.el.classList.add("lift");
+	draw();
+}
+function lower(p, after) {
+	clearTimeout(p.timer);
+	p.timer = setTimeout(() => {
+		p.lifted = false;
+		p.el.classList.remove("lift", "back");
+		draw();
+	}, after);
+}
+
+let until = 0, running = false;
+/** The page moves: the glass is drawn anew until it stands still. */
+function follow() {
+	until = performance.now() + 160;
+	for (const p of pieces) if (p.lifted && !p.el.matches(".press,.gone,.back")) lower(p, 0);
+	if (running) return;
+	running = true;
+	const frame = () => {
+		draw();
+		if (performance.now() < until) requestAnimationFrame(frame);
+		else running = false;
+	};
+	requestAnimationFrame(frame);
+}
+
+/* -------------------------------- by hand -------------------------------- */
+
+/** Pulled like rubber: the further, the harder. */
+const rubber = (v, most) => (v * most) / (Math.abs(v) + most * 1.6);
+const at = (e) => { const own = phone.getBoundingClientRect(); return [e.clientX - own.left, e.clientY - own.top]; };
+const shine = (p, e) => { const [x, y] = at(e); p.glow.firstChild.style.transform = `translate(${x - p.x}px,${y - p.y}px)`; };
+let hit = null;
+const lights = ["light", "light tile"].map((name) => {
+	const light = document.createElement("div");
+	light.className = name;
+	light.innerHTML = "<i></i>";
+	menu.insertBefore(light, rows);
+	return light;
+});
+function point(row) {
+	if (row === hit) return;
+	const fresh = !hit;
+	hit?.classList.remove("hit");
+	hit = row;
+	hit?.classList.add("hit");
+	const isTile = Boolean(row?.closest(".tiles"));
+	const shapes = [rows.querySelector("#rows > button"), rows.querySelector(".tiles button")];
+	lights.forEach((light, i) => {
+		light.classList.toggle("on", Boolean(row) && isTile === (i === 1));
+		if (!row) return;
+		const w = shapes[i].offsetWidth, h = shapes[i].offsetHeight;
+		light.style.width = `${w}px`;
+		light.style.height = `${h}px`;
+		// It lights up where the finger lands, and glides only from there on.
+		if (fresh) light.style.transition = "opacity .09s";
+		light.style.transform = `translate(${row.offsetLeft}px,${row.offsetTop}px) scale(${row.offsetWidth / w},${row.offsetHeight / h})`;
+		if (fresh) { light.getBoundingClientRect(); light.style.transition = ""; }
+	});
+}
+/** Between two rows the last one stays lit; outside of the menu none is. */
+function trace(e) {
+	const row = rowAt(e), box = menu.getBoundingClientRect();
+	const inside = e.clientX > box.left && e.clientX < box.right && e.clientY > box.top && e.clientY < box.bottom;
+	point(row ?? (inside ? hit : null));
+	if (!hit) return;
+	const under = hit.getBoundingClientRect();
+	const x = ((e.clientX - under.left) / under.width) * hit.offsetWidth, y = Math.max(0, Math.min(1, (e.clientY - under.top) / under.height)) * hit.offsetHeight;
+	for (const light of lights) light.firstChild.style.transform = `translate(${x}px,${y}px)`;
+}
+function release() {
+	puller.classList.remove("held");
+	puller.style.transform = "";
+	point(null);
+}
+function setOpen(open, byKey) {
+	if (m.open === open) return;
+	m.open = open;
+	if (open) {
+		lift(top_);
+		picture(m);
+		draw();
+		top_.el.classList.remove("press", "back");
+		// The pictures are in place before anything moves.
+		menu.getBoundingClientRect();
+	} else {
+		top_.el.classList.add("back");
+		lower(top_, 520);
+	}
+	top_.el.classList.toggle("gone", open);
+	menu.classList.toggle("open", open);
+	scrim.classList.toggle("on", open);
+	more.setAttribute("aria-expanded", String(open));
+	release();
+	if (byKey) requestAnimationFrame(() => (open ? rows.querySelector("button") : more).focus({ preventScroll: true }));
+}
+function choose(row, byKey) {
+	const { id } = row.dataset, name = row.querySelector("span").textContent;
+	setOpen(false, byKey);
+	// After the menu is gone: it is a picture, and would keep the old look.
+	setTimeout(() => {
+		if (DO[id]) DO[id]();
+		else say(`${name}：demo 里没有做`);
+		fill();
+		for (const p of pieces) if (p.lifted) picture(p);
+		draw();
+	}, 300);
+}
+/** The row under a finger; by where they lie, as one finger began outside of them. */
+const rowAt = (e) => document.elementsFromPoint(e.clientX, e.clientY).find((el) => el.closest?.("#rows button"))?.closest("button") ?? null;
+function pull(e) {
+	const [x, y] = at(e), right = m.x + m.w, low = m.y + m.h;
+	const dx = rubber(x < m.x ? x - m.x : x > right ? x - right : 0, 34), dy = rubber(y < m.y ? y - m.y : y > low ? y - low : 0, 46);
+	puller.classList.add("held");
+	puller.style.transform = `translate(${dx * .6}px,${dy * .5}px) scale(${1 + Math.abs(dx) / m.w * .5 - Math.abs(dy) / m.h * .25},${1 + Math.abs(dy) / m.h * .8 - Math.abs(dx) / m.w * .15})`;
+}
+/** One finger from here on: over the rows, past the edge, and what it lets go of. */
+function hold(e, moved) {
+	const { pointerId } = e, from = [e.clientX, e.clientY];
+	let slid = moved;
+	const move = (e) => {
+		if (e.pointerId !== pointerId) return;
+		if (Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 8) slid = true;
+		if (!m.open || !slid) return;
+		// First back into shape, or the row would be read off a stretched menu.
+		pull(e);
+		trace(e);
+	};
+	const up = (e) => {
+		if (e.pointerId !== pointerId) return;
+		for (const [type, fn] of [["pointermove", move], ["pointerup", up], ["pointercancel", up]]) removeEventListener(type, fn);
+		const row = e.type === "pointerup" && slid && m.open ? hit : null;
+		release();
+		if (row) choose(row);
+	};
+	addEventListener("pointermove", move);
+	addEventListener("pointerup", up);
+	addEventListener("pointercancel", up);
+}
+for (const p of pieces)
+	p.el.addEventListener("pointerdown", (e) => {
+		const button = e.target.closest("button");
+		if (!button || m.open) return;
+		lift(p);
+		p.el.classList.remove("back");
+		shine(p, e);
+		p.el.getBoundingClientRect();
+		p.el.classList.add("press");
+		let timer = 0;
+		const isMore = button === more, start = [e.clientX, e.clientY];
+		const done = (e) => {
+			clearTimeout(timer);
+			for (const [type, fn] of [["pointermove", slide], ["pointerup", done], ["pointercancel", done]]) removeEventListener(type, fn);
+			if (m.open) return;
+			p.el.classList.remove("press");
+			lower(p, 460);
+			if (e.type !== "pointerup" || !button.contains(document.elementFromPoint(e.clientX, e.clientY))) return;
+			if (isMore) setOpen(true);
+			else say(button.dataset.say ? `${button.dataset.say}：demo 里没有做` : "这里是笔记列表的位置");
+		};
+		const long = () => { if (!m.open) { setOpen(true); hold(e, false); } };
+		const slide = (e) => {
+			shine(p, e);
+			if (isMore && Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 10) { clearTimeout(timer); long(); }
+		};
+		if (isMore) timer = setTimeout(long, 200);
+		addEventListener("pointermove", slide);
+		addEventListener("pointerup", done);
+		addEventListener("pointercancel", done);
+	});
+more.addEventListener("click", (e) => { if (!e.detail) setOpen(!m.open, true); });
+menu.addEventListener("pointerdown", (e) => {
+	if (!m.open) return;
+	trace(e);
+	pull(e);
+	hold(e, true);
+});
+menu.addEventListener("click", (e) => { if (!e.detail && e.target.closest("button")) choose(e.target.closest("button"), true); });
+menu.addEventListener("pointermove", (e) => { if (m.open && e.pointerType === "mouse" && !e.buttons) trace(e); });
+menu.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse" && !e.buttons) point(null); });
+scrim.addEventListener("pointerdown", () => setOpen(false));
+addEventListener("keydown", (e) => {
+	if (!m.open) return;
+	if (e.key === "Escape") return setOpen(false, true);
+	const by = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+	if (!by) return;
+	e.preventDefault();
+	const all = [...rows.querySelectorAll("button")];
+	all[(all.indexOf(document.activeElement) + by + all.length) % all.length].focus();
+});
+scroller.addEventListener("scroll", follow, { passive: true });
+addEventListener("resize", lay);
+
+fill();
+lay();
+document.fonts?.ready.then(paint);
+}
+</script>
+</body>
+</html>

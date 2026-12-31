@@ -520,7 +520,9 @@ test.describe("on a phone", () => {
 		const button = await page.locator('[data-do="more"]').boundingBox();
 		if (!box || !button) throw new Error("no menu");
 		expect(box.width).toBeLessThan(260);
-		expect(box.y).toBeCloseTo(button.y + button.height + 8, 0);
+		// Drawn by the editor, like its own.
+		await expect(menu).toHaveClass(/fo-asked-menu/);
+		expect(box.y).toBeCloseTo(button.y + button.height + 6, 0);
 		await expect(menu.getByRole("menuitem")).toHaveText([
 			"从教务系统导入",
 			"课程表设置",
@@ -534,6 +536,41 @@ test.describe("on a phone", () => {
 		expect(seen[0]).toBeGreaterThan((page.viewportSize()?.height ?? 0) - 60);
 		const end = seen[seen.length - 1];
 		expect(Math.min(...seen)).toBeGreaterThanOrEqual(end - 1);
+	});
+
+	test("tells the host of the small menu, for the back button", async ({
+		page,
+	}) => {
+		await open(page, {
+			note: NOTE,
+			options:
+				"{ plugins: [timetablePlugin({ now, onOpen: (close) => { window.back = close; }, onClose: () => { window.back = null; } })] }",
+		});
+		const more = page.getByRole("button", { name: "更多" });
+		await more.tap();
+		await expect(page.getByRole("menu")).toBeVisible();
+		await run(page, (w) => w.back());
+		await expect(page.getByRole("menu")).toHaveCount(0);
+		expect(await run(page, (w) => w.back)).toBeNull();
+		// A tap on a lesson closes it, and only the next one opens the lesson.
+		await more.tap();
+		await expect(page.getByRole("menu")).toBeVisible();
+		await course(page, "大学物理").tap();
+		await expect(page.getByRole("menu")).toHaveCount(0);
+		await page.waitForTimeout(300);
+		await expect(page.locator(".tt-card")).toHaveCount(0);
+		await course(page, "大学物理").tap();
+		await expect(page.locator(".tt-card")).toBeVisible();
+		await page.locator(".tt-card [data-do=close]").tap();
+		await expect(page.locator(".tt-card")).toHaveCount(0);
+		// Again from the start, and its own button closes it, too.
+		await more.tap();
+		await expect(page.getByRole("menu")).toBeVisible();
+		await more.tap();
+		await expect(page.getByRole("menu")).toHaveCount(0);
+		await expect(page.locator('[data-do="more"]')).not.toHaveAttribute(
+			"data-on",
+		);
 	});
 
 	test("can be moved and deleted with a finger", async ({ page }) => {

@@ -1254,7 +1254,7 @@
 	max-width: calc(100vw - 32px);
 	max-height: min(420px, 60vh);
 	padding: 6px;
-	border-radius: 20px;
+	border-radius: var(--fo-menu-radius, 20px);
 	background: var(--fo-elev);
 	box-shadow: var(--fo-shadow);
 	scrollbar-width: thin;
@@ -1287,7 +1287,7 @@
 	min-height: 38px;
 	gap: 8px;
 	padding: 5px 8px;
-	border-radius: 13px;
+	border-radius: var(--fo-menu-item-radius, 13px);
 }
 .ya-menu > .ya-menu-row {
 	width: 100%;

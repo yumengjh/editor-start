@@ -44,6 +44,15 @@ import {
 import { openAsk, openImport, openSettings } from "./settings";
 import { escapeHtml as esc, wordsOf } from "./words";
 
+export interface TimetableMenu {
+	/** The button that it opens from. */
+	anchor: Element;
+	label: string;
+	items: { icon: string; label: string; run(): void }[];
+	/** However it closes; before the `run` of what was chosen. */
+	onClose(): void;
+}
+
 export interface TimetableOptions {
 	table: Timetable;
 	readOnly?: boolean;
@@ -67,6 +76,11 @@ export interface TimetableOptions {
 	 * this there is a button for it.
 	 */
 	onAsk?(text: string): void;
+	/**
+	 * Draws the menu of the rarely used in place of its own, as an editor does for
+	 * all of its menus. Returns what closes it.
+	 */
+	openMenu?(menu: TimetableMenu): () => void;
 	/**
 	 * A card covers the page. `close` closes it: for an app whose back button does
 	 * not reach the page.
@@ -108,7 +122,7 @@ export function createTimetable(
 	let mode: "week" | "day" = "week";
 	let evening = false;
 	let found: Found | null = null;
-	let layer: Layer | null = null;
+	let layer: Pick<Layer, "close"> | null = null;
 	let undo: { from: Timetable; to: Timetable } | null = null;
 	let undoTimer: ReturnType<typeof setTimeout> | undefined;
 	let drawnAt = "";
@@ -485,7 +499,8 @@ export function createTimetable(
 	}
 	/** What is seldom wanted, below the button it comes out of. */
 	function more(from: Element) {
-		if (layer) return;
+		// Its own button closes it, where that is not covered meanwhile.
+		if (layer) return layer.close();
 		const { t } = words();
 		const item = (
 			icon: string,
@@ -493,14 +508,20 @@ export function createTimetable(
 			run: (from: Element) => void,
 		) => ({ icon, label: t(name), run: () => run(from) });
 		from.setAttribute("data-on", "");
-		layer = openMenu({
-			...covering(t("options"), from),
-			items: [
-				...(options.onAsk ? [item(icons.spark, "ask", ask)] : []),
-				item(icons.take, "import", importSchool),
-				item(icons.set, "more", settings),
-			],
-		});
+		const items = [
+			...(options.onAsk ? [item(icons.spark, "ask", ask)] : []),
+			item(icons.take, "import", importSchool),
+			item(icons.set, "more", settings),
+		];
+		const around = covering(t("options"), from);
+		if (!options.openMenu) {
+			layer = openMenu({ ...around, items });
+			return;
+		}
+		const { label, onClose, onOpen } = around;
+		const close = options.openMenu({ anchor: from, label, items, onClose });
+		layer = { close };
+		onOpen?.(close);
 	}
 	const covering = (label: string, from?: Element | null) => ({
 		home: root,

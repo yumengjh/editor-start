@@ -19,6 +19,7 @@ import type { AnnotationHost } from "./annotations/host";
 import type { CoverHost } from "./cover/host";
 import type { Anchor } from "./floating";
 import type { Extras } from "./plugins/extras";
+import type { MenuController } from "./plugins/menus";
 import type { PanelController } from "./plugins/panels";
 import type { ReviewHost } from "./review/host";
 import type { SideHost } from "./side/host";
@@ -88,6 +89,8 @@ export interface Runtime {
 	extras: Extras;
 	/** Which of the plugins' panels is open. */
 	panels: PanelController;
+	/** The menu that somebody asked for. */
+	menus: MenuController;
 	/** Proposed changes, shown in the text. */
 	review: ReviewHost;
 	/** What plugins show at places in the text. */
