@@ -236,6 +236,36 @@ describe("block markdown", () => {
 			"<ul><li>a<ul!><li> b</li></ul><ul><li>c</li></ul></li><li>d</li></ul>",
 		);
 	});
+
+	it("goes on with nested lists after what lies over the text", () => {
+		const html = (at: number, source: string) => {
+			const blocks = parseMarkdown(source);
+			const over = createBlock("sticker", { src: "/a.png", place: "free" });
+			blocks.splice(at, 0, over, { ...over, id: "other" });
+			return serializeHtml(blocks)
+				.replace(/<div.*?<\/div>/gs, "~")
+				.replace(/<input[^>]*>|\n/g, "")
+				.replace(/ class="task-list"/g, "!")
+				.replace(/<li class="goes-on"[^>]*>/g, "<on>");
+		};
+		expect(html(2, "- [ ] a\n  - [x] b\n  - [ ] c\n- [ ] d\n")).toBe(
+			"<ul!><li> a<ul!><li> b</li></ul></li></ul>~~<ul!><on><ul!><li> c</li></ul></li><li> d</li></ul>",
+		);
+		// The holder has the number of the last item, and the next goes on from it.
+		expect(html(3, "1. a\n2. b\n    1. c\n    2. d\n3. e\n")).toBe(
+			'<ol><li>a</li><li>b<ol><li>c</li></ol></li></ol>~~<ol start="2"><on><ol start="2"><li>d</li></ol></li><li>e</li></ol>',
+		);
+		// Right under its parent, and at the end of what is inside.
+		expect(html(1, "- a\n  - b\n- c\n")).toBe(
+			"<ul><li>a</li></ul>~~<ul><on><ul><li>b</li></ul></li><li>c</li></ul>",
+		);
+		expect(html(2, "- a\n  - b\n- c\n")).toBe(
+			"<ul><li>a<ul><li>b</li></ul></li></ul>~~<ul><li>c</li></ul>",
+		);
+		expect(html(2, "- a\n  - b\n\ntext\n\n- c\n")).toBe(
+			"<ul><li>a<ul><li>b</li></ul></li></ul>~~<p>text</p><ul><li>c</li></ul>",
+		);
+	});
 });
 
 describe("styles", () => {

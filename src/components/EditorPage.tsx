@@ -25,6 +25,8 @@ import "../../packages/agent/src/usage.css";
 import "../../packages/board/src/style.css";
 import "../../packages/emoji/style.css";
 import "../../packages/images/src/style.css";
+import "../../packages/math/src/style.css";
+import "../../packages/mermaid/src/style.css";
 import "../../packages/timetable/src/style.css";
 import "../../packages/todo/src/style.css";
 import {
@@ -38,6 +40,8 @@ import { github } from "../../packages/images/src/github";
 import { imageHosting } from "../../packages/images/src/index";
 import { s3 } from "../../packages/images/src/s3";
 import { loadingPlugin } from "../../packages/loading/src/index";
+import { mathPlugin } from "../../packages/math/src/index";
+import { mermaidPlugin } from "../../packages/mermaid/src/index";
 import { timetablePlugin } from "../../packages/timetable/src/index";
 import { todoPlugin } from "../../packages/todo/src/index";
 import { localizePath } from "../i18n/routing";
@@ -70,6 +74,9 @@ const IMAGES = imageHosting({
 });
 const TODO = todoPlugin();
 const CLIPBOARD = clipboardPlugin();
+// "$x^2$" and "/" → 公式: drawn by KaTeX.
+const MATH = mathPlugin();
+const MERMAID = mermaidPlugin();
 // A caret that writes, until the editor is there; begun by the script below.
 const LOADING = loadingPlugin();
 
@@ -245,6 +252,8 @@ export function EditorPage() {
 		TIMETABLE,
 		IMAGES,
 		CLIPBOARD,
+		MATH,
+		MERMAID,
 		LOADING,
 		...(agent ? [agent] : []),
 		...(full ? [] : [homeMenu(agent)]),

@@ -304,6 +304,11 @@ registerSchema<{ indent: number; start?: number }>({
 	toHtml: (b, ctx) => listHtml(b, ctx.inlineHtml),
 });
 
+function tickBox({ props, content }: Block): string {
+	const size = leadingSize(content);
+	return `<input type="checkbox" disabled${props.checked ? " checked" : ""}${size ? ` style="font-size: ${size}"` : ""}>`;
+}
+
 registerSchema<{ indent: number; checked: boolean }>({
 	type: "todo",
 	content: true,
@@ -314,10 +319,11 @@ registerSchema<{ indent: number; checked: boolean }>({
 	list: { marker: () => "-" },
 	toMarkdown: (b, ctx) =>
 		`[${b.props.checked ? "x" : " "}] ${ctx.inline(b.content)}`,
-	toHtml: (b, ctx) => {
-		const size = leadingSize(b.content);
-		return `<input type="checkbox" disabled${b.props.checked ? " checked" : ""}${size ? ` style="font-size: ${size}"` : ""}> ${ctx.inlineHtml(b.content)}`;
-	},
+	toHtml: (b, ctx) => `${tickBox(b)} ${ctx.inlineHtml(b.content)}`,
+	// The text apart from the box, so that its lines stay beside it, and apart
+	// from the steps beneath, so that only it is struck out: see render.css.
+	toView: (b, ctx) =>
+		`${tickBox(b)} <span class="task-text">${ctx.inlineHtml(b.content)}</span>`,
 });
 
 /* ------------------------------------------------------------------ */

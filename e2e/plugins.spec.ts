@@ -291,6 +291,93 @@ text
 `;
 
 test.describe("to-dos on a computer", () => {
+	test("stand in the preview where they stand in the editor", async ({
+		page,
+	}) => {
+		const long = "长".repeat(90);
+		await open(
+			page,
+			`- [x] 甲\n    - [x] 乙 ⏫\n    - [ ] 丙\n- [ ] 丁 📅 2027-03-04\n    - 戊\n- 己\n    - [ ] 庚\n- [x] ${long}\n- [ ] <span style="font-size: 24px">辛</span>\n- [ ] 壬`,
+			TODO,
+		);
+		// What lies over the text does not move the steps after it.
+		await run(page, (w) => {
+			const over = (id: string) => ({
+				id,
+				type: "sticker",
+				props: { src: "data:image/gif;base64,R0lGODlhAQABAAAAACw=", place: "free", x: 0.9, y: 0, width: 0.05 },
+				content: [],
+			});
+			const blocks = w.a.getBlocks();
+			w.a.setBlocks([
+				...blocks.slice(0, 2),
+				over("s1"),
+				...blocks.slice(2, 4),
+				over("s2"),
+				...blocks.slice(4),
+			]);
+		});
+		await expect(page.locator(".fo-blocks .fo-blk")).toHaveCount(12);
+		/** By the letters: the first of each text, its box, and what is under it. */
+		const places = () =>
+			page.evaluate(() => {
+				const root = document.querySelector(".fo-preview, .fo-blocks");
+				if (!root) return {};
+				const found: Record<string, number[]> = {};
+				let from: DOMRect | undefined;
+				const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+				for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+					const text = node as Text;
+					if (!/^[甲乙丙丁戊己庚辛壬长]/.test(text.data)) continue;
+					const range = document.createRange();
+					range.setStart(text, 0);
+					range.setEnd(text, 1);
+					const letter = range.getBoundingClientRect();
+					from ??= letter;
+					const row = text.parentElement?.closest("li, .fo-blk");
+					const box = row?.querySelector(
+						":scope > input, :scope:not(li) .fo-todo-box",
+					);
+					const facts = row?.querySelector(
+						":scope > .yt-facts, :scope:not(li) .yt-facts",
+					)?.firstElementChild;
+					found[text.data[0]] = [
+						letter.x - from.x,
+						letter.y - from.y,
+						...[box, facts].flatMap((el) => {
+							const at = el?.getBoundingClientRect();
+							return at ? [at.x - letter.x, at.y - letter.y, at.width] : [];
+						}),
+					];
+				}
+				return found;
+			});
+		const editor = await places();
+		expect(Object.keys(editor)).toHaveLength(10);
+		await run(page, (w) => w.a.setMode("preview"));
+		const preview = page.locator(".fo-preview");
+		await expect(preview.locator(".yt-steps")).toHaveText("1/2");
+		const shown = await places();
+		for (const [letter, at] of Object.entries(editor)) {
+			expect(shown[letter], letter).toHaveLength(at.length);
+			for (const [i, n] of at.entries())
+				expect(Math.abs(shown[letter][i] - n), `${letter} ${i}`).toBeLessThan(
+					// How far down it is: a little adds up on the way.
+					i === 1 ? 3 : 1.1,
+				);
+		}
+		const line = (text: string) =>
+			preview
+				.locator(".task-text", { hasText: text })
+				.evaluate((el) => getComputedStyle(el).textDecorationLine);
+		expect(await line("甲")).toBe("line-through");
+		expect(await line("丙")).toBe("none");
+		await expect(preview.locator("input").first()).toHaveCSS(
+			"appearance",
+			"none",
+		);
+	});
+
 	test("show steps, date and star, and keep them in Markdown", async ({
 		page,
 	}) => {

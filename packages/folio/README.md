@@ -1154,9 +1154,9 @@ Vue 里写 `<FolioView :markdown="body" scroller="window" @ready="onReady" />`�
 | `scroller` | 谁来滚动：默认 `"self"`，渲染器的根元素自己滚动，需要给父元素一个高度；`"window"` 跟随整页滚动，适合文章页；也可以传一个祖先元素。三种方式都支持分段渲染 |
 | `onReady` | 第一屏内容出现后调用一次，参数是同一组方法 |
 
-用 `defineBlock` 注册的自定义块输出它的 `toView`，没有就用 `toHtml`。插件的块先登记：`installPlugin(timetableReader)`（从 `@yumg/yuetimetable/reader` 导入，待办是 `@yumg/yuetodo/reader` 的 `todoReader`，画板是 `@yumg/yueboard/reader` 的 `boardReader()`），再引入它们的样式；这几个入口没有编辑用的代码。数据坏掉、画不出来的块只空出它自己的位置，错误写在控制台。内置块的属性在生成 HTML 前会先校验：标题级别只取 1–6，提示框类型和表格对齐只取内置值，表格的合并范围不超出表格，单元格背景只取十六进制颜色，链接和图片地址过滤 `javascript:` 等协议（包括夹带空白和控制字符的写法），`data:` 只允许图片，以及浏览器只会下载、不会打开的附件。自定义块的 `toHtml`、`toView` 和自定义按钮的图标由注册方自己负责转义，渲染器不会再处理。
+用 `defineBlock` 注册的自定义块输出它的 `toView`，没有就用 `toHtml`。插件的块先登记：`installPlugin(timetableReader)`（从 `@yumg/yuetimetable/reader` 导入，待办是 `@yumg/yuetodo/reader` 的 `todoReader`，画板是 `@yumg/yueboard/reader` 的 `boardReader()`，公式是 `@yumg/yuemath/reader` 的 `mathReader`，图表是 `@yumg/yuemermaid/reader` 的 `mermaidReader`），再引入它们的样式；这几个入口没有编辑用的代码。数据坏掉、画不出来的块只空出它自己的位置，错误写在控制台。内置块的属性在生成 HTML 前会先校验：标题级别只取 1–6，提示框类型和表格对齐只取内置值，表格的合并范围不超出表格，单元格背景只取十六进制颜色，链接和图片地址过滤 `javascript:` 等协议（包括夹带空白和控制字符的写法），`data:` 只允许图片，以及浏览器只会下载、不会打开的附件。自定义块的 `toHtml`、`toView` 和自定义按钮的图标由注册方自己负责转义，渲染器不会再处理。
 
-样子和编辑器里一致，不只是颜色：提示框前面有图标，做完的待办变灰、划线（要支持 `:has()` 的浏览器），附件是整行的卡片，整块都能点，比正文窄的图片居中。待办和它后面的项目符号各是一个列表。
+样子和编辑器里一致，不只是颜色：提示框前面有图标，待办的勾选框、缩进、行距和编辑器里在同一个位置，做完的只有它自己的文字变灰、划线，下面的步骤不受影响，长的文字换行后对着上一行的字；列表的行距、缩进、每一层的圆点也相同，中间盖着贴纸或笔迹时，缩进和编号照样接着，附件是整行的卡片，整块都能点，比正文窄的图片居中。待办和它后面的项目符号各是一个列表。
 
 **服务端渲染**：`<FolioView>` 在服务端输出正文。虚拟化启用时，它先输出若干段，并用估算高度的占位元素代表其余内容。浏览器接管视口内的服务端段。高亮器在浏览器按需下载。若需要在 React 服务端 HTML 中生成高亮，可先 `await loadHighlighter()`（从 `render-react` 导入），否则浏览器会在接管时补上高亮。
 
@@ -1238,6 +1238,7 @@ React 中通过 `ref` 获取，原生用法由 `createEditor` 返回（另有 `u
 | --- | --- |
 | `getMarkdown()` / `setMarkdown(md, { history? })` | 读写 Markdown。`getMarkdown()` 按需拼接全文，复用未改动且列表上下文相同的块文本。生成结果缓存到下次修改。`history: false` 同时清空撤销栈 |
 | `getBlocks()` / `setBlocks(blocks)` | 读写块数组 |
+| `floats(block)` | 这个块是不是盖在文字上、不占地方（盖着的贴纸、笔迹）。它不算在前后两块之间，数“下面有几个步骤”这类事要跳过它 |
 | `storage`、`storageKey` | 插件存东西的地方，和这是哪一篇，见[存储](#存储) |
 | `use(name)` | 找会做某件事的插件，见[插件之间互相帮忙](#插件之间互相帮忙) |
 | `getHTML()` / `getTitle()` | 导出 HTML / 文档标题（第一个标题或第一行） |
@@ -1676,13 +1677,31 @@ defineBlock<{ src: string }>({
 
 直接用 `registerBlockView(type, View, { tap })` 注册时规则相同。
 
-Markdown 转换：不写 `schema.toMarkdown` 时，块会以 ```` ```block:video ```` 加 JSON 的形式无损保存；需要自定义语法时，提供 `schema.toMarkdown`、`schema.toHtml` 和 `schema.parsers`。
+Markdown 转换：不写 `schema.toMarkdown` 时，块会以 ```` ```block:video ```` 加 JSON 的形式无损保存；需要自定义语法时，提供 `schema.toMarkdown`、`schema.toHtml` 和 `schema.parsers`。语法不在 ` ``` ` 里的（例如公式的 `$$`），给这条 `parser` 加上 `sign`：一个正则，粘贴的纯文字里有它，就按 Markdown 读。不写的话，只有这种语法的一段文字会被当成普通文字，一行变一段。
 
-HTML 有两份：`toHtml` 给复制和导出，那边不一定有你的样式，写成到哪里都看得懂的；`toView(block, ctx)` 给预览和只读渲染器，有你的样式、没有你的脚本，写成编辑器里的样子，`ctx.locale` 是要用的语言。不写 `toView` 就都用 `toHtml`。例如课程表导出是一行一次课，预览里是画出来的那张表。
+HTML 有两份：`toHtml` 给复制和导出，那边不一定有你的样式，写成到哪里都看得懂的；`toView(block, ctx)` 给预览和只读渲染器，有你的样式、没有你的脚本，写成编辑器里的样子，`ctx.locale` 是要用的语言，`ctx.blocks`、`ctx.index` 是它在哪些块中间、第几个（长文档只给它所在的一段，缩进在它下面的一定都在；盖在文字上的不算），待办的步骤进度就是这样数的。不写 `toView` 就都用 `toHtml`。例如课程表导出是一行一次课，预览里是画出来的那张表。
 
 **在审阅和版本对比里自己画**：默认把旧的和新的各画一遍。给出 `compare`（写法和 `render` 一样）就只画一次（版本对比的“双栏”除外，那里左右各一份），`ctx.was` 是原来的块，新加的块没有 `ctx.was`。里面仍然能用 `ctx.update` 改，改的是还在等决定的那一份；`ctx.readOnly` 时只能看。例子见课程表插件。
 
-**给 AI 的工具**：块在 `schema.tools` 里声明，助手（`@yumg/yueagent`）和 [MCP](../mcp-rs/README.md#块自带的工具) 都会接上，不用在那边再写。
+#### 画之前要等的，和画不出来的
+
+块要靠一个很大的库才能画、大多数文档又用不到它时，写 `schema.load`；内容可能写错时，写 `schema.wrong`。例子见 [`@yumg/yuemermaid`](../mermaid/README.md)。
+
+```ts
+schema: {
+	toView: (block) => draw(block.props.code) ?? source(block), // 库还没到时先显示这个
+	load: (block) => (ready(block) ? undefined : import("big-library").then(use)),
+	wrong: (block) => mistakeIn(block.props.code), // "Line 2: a bracket is missing"；没错是 undefined
+}
+```
+
+- **`load(block)`** 返回一个 Promise，或 `undefined`（什么都不缺）。编辑器的预览和 `renderDocument` 先显示 `toView` 当时给的，到了再换掉那一块。没下载成功就停在原处，不影响别的块。编辑器里的视图由块自己画，也由它自己等。
+- 服务端没有“稍后”，要先等：`await loadBlocks(blocks)`，从 `@yumg/yueditor/core` 或 `render-server` 引入。有几个没装上也不会抛错。
+- **`wrong(block)`** 是给 AI 看的，写英文，写明在哪里、那里该是什么，它才改得对。助手和 MCP 写进文档之前会问；有错就整个不写，把这句话还给它。改动之前就有的错不算。人写的不拦，怎么显示由块自己决定。自己调用 `edit()`、按钮是人按的，就传 `{ asIs: true }`，照原样写进去。
+
+#### 给 AI 的工具
+
+块在 `schema.tools` 里声明，助手（`@yumg/yueagent`）和 [MCP](../mcp-rs/README.md#块自带的工具) 都会接上，不用在那边再写。
 
 ```ts
 schema: {
@@ -1794,6 +1813,7 @@ createEditor("#editor", { plugins: [review] });
 | --- | --- | --- |
 | `name` | 名字 | 必填，不能和别的插件相同 |
 | `blocks` | 新的块类型 | 每一项和 `defineBlock` 的参数相同（见[自定义块](#自定义块)） |
+| `inline` | 夹在文字里、不能拆开的东西，例如公式 | 见[夹在文字里的一个东西](#夹在文字里的一个东西) |
 | `extend` | 改已有的块类型 | 见[扩展已有的块](#扩展已有的块)；键是类型名，`"*"` 表示所有类型 |
 | `blockStyle` | 一段自己没有写时，它的对齐和行高实际是多少：`(block, editor) => { align?, lineHeight? }` | 工具栏和手机面板显示这个值；选回同样的值时不在那一段留记号 |
 | `textStyles` | 编辑器自己没有的文字样式，例如字体：`{ key: "x-font", css, read, draw?, merge?, title, reset, choices, current?, toolbar? }` | 工具栏多一个菜单，手机“Aa”面板多一排，见[插件加文字样式](#插件加文字样式) |
@@ -1822,7 +1842,13 @@ createEditor("#editor", { plugins: [review] });
 
 ### 插件之间互相帮忙
 
-插件不要引用另一个插件，也不要判断它装没装。想请别人做一件事，按**这件事的名字**找：
+**每个插件都能单独装，少装哪个都不报错，先后顺序也不影响。** 插件不要引用另一个插件，也不要判断它装没装：
+
+- 自己有什么，写在自己的对象里（块的 `tools`、`wrong`，文字里的 `inline`……），谁用得上谁来取。粘贴时想知道网页上的一个元素是不是公式，问编辑器 `tools.pieceOf(元素)`，不去认识公式插件。
+- 交给别人的东西用编辑器本来就有的块。例如剪贴板插件把思源画好的图读成代码块，写明语言；装了图表插件，由它变成图，没装就是一段完整的代码。
+- 文档里有块、却没装它的插件时，编辑器原样留着：能选中、移动、删除，数据不丢，装上插件又画出来。
+
+想请别人做一件事，按**这件事的名字**找：
 
 ```ts
 // 会这件事的插件
@@ -1986,7 +2012,7 @@ definePlugin({
 | `toMarkdown(markdown, block, ctx)` | 收到它原来写出的 Markdown，返回改过的。列表项收到的是一项的文字，不含前面的 `- ` |
 | `fromMarkdown(block)` | 刚从 Markdown 读出来的块；把 `toMarkdown` 写进去的取回来。返回新的块，不要改原来的 |
 | `toHtml(html, block, ctx)` | 导出 HTML 和复制时用；没有写 `toView` 时，预览和只读渲染器也用 |
-| `toView(html, block, ctx)` | 只给预览和只读渲染器：`html` 是这个类型画的，返回改好的。写了它，那里就不再问 `toHtml`。`ctx.locale` 是语言 |
+| `toView(html, block, ctx)` | 只给预览和只读渲染器：`html` 是这个类型画的，返回改好的。写了它，那里就不再问 `toHtml`。`ctx.locale` 是语言，`ctx.blocks`、`ctx.index` 是它在哪些块中间 |
 | `plainText(text, block)` | 算作它的文字的内容，用于字数和标题 |
 | `split(created, from)` | 在末尾按回车时新的一块要带上哪些 props。不写时只继承级别和对齐，**不会**带上插件自己的 props |
 | `tasks` | 只对 `todo` 有用：给待办加了日期这类内容时，告诉 AI 工具怎样列出它们、怎样听懂说的日期（类型 `TaskRules`，从 `@yumg/yueditor/edit` 导出）。没有插件写它，助手就没有待办的工具 |
@@ -2046,11 +2072,28 @@ extendBlock("todo", {
 | `corner` | 右上角，给打开[侧面板](#一直开着的侧面板)这类按钮。有顶栏时排在顶栏最后，编辑器不宽于 980px、按钮放不下时它留在原处，别的按钮在它左边滑，切掉的地方渐隐；没有顶栏时在格式工具栏的最右端；工具栏也没有、或工具栏在底部时，单独在右上角。手机这样窄的地方也一样，宿主不用自己再放一个；它不进键盘工具栏。页面在右上角有自己的按钮时，要给它让出位置。`"start"` 是左上角，规则一样，有顶栏时排在顶栏最前 | `true` 或 `"start"` |
 | `inline` | 选中文字时的浮动工具栏 | `true` |
 | `image` | 选中图片时的浮动工具栏，这时 `editor.getTargets()` 就是那张图片 | `true`，或 `{ before?, after?, instead? }` |
+| `block` | 单独选中这几种块时的浮动工具栏，不管是哪个插件的块，`"image"`、`"sticker"` 也行。原来没有工具栏的会多出一条，见[选中一个块时的工具栏](#选中一个块时的工具栏) | `{ types, before?, after?, instead? }` |
 | `menu` | 手柄菜单 | `true`，菜单里显示 `label`，没有时显示 `title` |
 
 `before`、`after` 写内置项的名字或别的按钮的 `key`；没写、或那一项不在时放在最后。
 
 `instead` 写一个内置项的名字，按钮就顶替它：做的事比它多时用，工具栏不会变长。按钮的 `visible` 返回 `false` 时，内置的那个会回来；宿主的列表里没有那一项时，按钮也不出现。
+
+#### 选中一个块时的工具栏
+
+块自己的写在 `toolbar` 里，不写就没有：
+
+```ts
+blocks: [{
+	type: "math", /* … */
+	toolbar: { items: ["math-edit", "|", "math-copy"], frame: ".my-view" },
+}],
+buttons: [{ key: "math-edit", title: "编辑", icon, in: {}, onClick: (editor) => open(editor.getTargets()[0]) }],
+```
+
+- `items` 是按钮的 `key`，自己的或别的插件的都行，`"|"` 是分隔线。按钮的 `state`、`visible`、`disabled` 照常。
+- `frame` 是块里的一个选择器，工具栏贴着它；不写就贴着整块。
+- 单独选中这一块、不是只读时才出现。移动、复制、删除别处已经有，不要放进来。
 
 #### 手机的面板分组
 
@@ -2070,6 +2113,8 @@ extendBlock("todo", {
 | `active(editor)` `disabled(editor)` | 高亮、不可用；编辑器状态变化时重新计算 |
 | `state(editor)` | 现在的样子和平时不同时，返回 `{ icon?, title?, label?, progress? }`，没写的照旧；返回 `null` 就是平时的样子。见下 |
 | `visible(editor)` | 返回 `false` 时不出现，例如光标不在相应的块里 |
+
+**图标的大小**由放它的地方定：`/` 和“＋”菜单里和内置图标一样大、对齐在同一条线上，SVG 上写的 `width`、`height` 不算数。画的时候用 `viewBox="0 0 24 24"`、1.7 的圆头线条，和内置的就是一套；画法见[浮岛的图标规范](../../docs/design/float-glass-ui.md#7-图标)。
 
 **图标跟着状态变**：不用为每种状态各做一个按钮，再用 `visible` 换来换去。`progress` 把图标换成进度圈：0 到 1 是走了多少，`true` 是一直转，用在不知道要多久的事情上。
 
@@ -2113,11 +2158,39 @@ createEditor(el, {
 
 - **手机键盘工具栏在的时候**，和“插入”“文字样式”一样是工具栏的面板：按 `keyboardPanels` 顶替键盘或浮在工具栏上方，从按钮处长出来，关闭后键盘回来。选中整块时没有键盘，同样可用。
 - **`floats: true` 的面板**总是浮在按钮旁边，手机上键盘先收起：给和光标所在的地方无关、关于整个页面的面板用，例如“更多”菜单和目录。
+- **`follows: true` 的面板**用来打字、改旁边那个东西，例如公式的源码。打开后焦点在第一个输入框；旁边的东西变大变小、页面滚动，它都跟着；手机上贴在键盘上，和屏幕一样宽，正在改的东西留在它上面看得见。不管怎么关都会调用 `destroy`，在那里把写的存下来。旁边的东西可能很高时，用 `var(--fo-following-room)` 限制高度，它是面板旁边还剩多少。
 - **其他时候**浮在按钮或 `anchor` 旁边。点外面、按 `Esc` 或再点按钮关闭；用键盘打开时，焦点进入面板，关闭后回到按钮。
 
 面板里的按钮不会让正文失去光标。面板里要放输入框的话，手机上只在 `keyboardPanels: "popover"` 时合适；顶替键盘的面板会被自己叫出来的键盘盖住，所以尽量只用按钮。样式写在自己的类名下，颜色用 `--fo-*` 变量，外层的 `.fo-plugin-panel[data-panel="名字"]` 可以用来定宽度。
 
-从别处打开：`editor.openPanel(name, { anchor?, blockIds?, data? })`，或插槽里的 `ctx.openPanel(name, anchor)`，后者自动带上所在的块。
+从别处打开：`editor.openPanel(name, { anchor?, blockIds?, data? })`，或插槽里的 `ctx.openPanel(name, anchor)`，后者自动带上所在的块。`anchor` 可以写成函数，给 `follows` 的面板用：那个元素可能会重新画出来。
+
+### 夹在文字里的一个东西
+
+公式、脚注、提到某人：在文字中间，但不是一个字一个字打的。光标一步走过去，退格一次删掉，点一下打开。
+
+```ts
+inline: [{
+	key: "x-math",           // 文字上的标记，要以 x- 开头
+	starts: "$",             // 在 Markdown 里可能以哪些字符开头
+	read: (src, at) => null, // src[at] 开始的是一个，就返回 { text: 源码, end: 在哪里结束 }
+	write: (text, { before, after }) => `$${text}$`, // 写成 Markdown；旁边的字也给你，免得连在一起读错
+	view: (text) => html,    // 画出来的样子：编辑器、预览、只读渲染用同一个，要自己转义
+	html: (text) => html,    // 复制和导出，那边没有你的样式；不写就用 view
+	css: "…",                // view 的样式：编辑器里画在 shadow root 中，页面的样式进不去
+	fromHtml: (el) => null,  // 粘贴的网页里，这个元素是一个，就返回源码
+	wrong: (text) => undefined, // 同块的 wrong
+	open(editor, piece) {},  // 点它，或 editor.openPiece("x-math")
+}]
+```
+
+- `view` 返回的 HTML 原样放进页面，里面的换行不动；只有文字自己的换行才变成 `<br>`。
+- 粘贴的纯文字里有它，整段就按 Markdown 读，不用自己写 `readPasted`。
+- **存的就是一段文字**：内容是源码，带着你的标记。查找、字数、同步、版本都不用懂它；没装插件的编辑器显示源码，不会丢。
+- 打字打到 `read` 认得的结尾时自动变成它，撤销一次回到打的字。普通文字里本来就像它的，写成 Markdown 时前面加反斜线。
+- `open` 收到的 `piece`：`text`、`blockId`、`element`，`draft(text)` 只改显示、不动文档，`write(text)` 写进去（一步撤销，`""` 是删掉），`leave()` 把光标放回它后面。
+- `editor.openPiece(key)`：光标旁有就打开，选中了文字就变成它，都没有就新建一个；不在写字时返回 `false`。
+- 例子见 [`@yumg/yuemath`](../math/README.md)，为什么这样画见[设计](../../docs/design/2026-12-30-math.md#行内公式要补的核心接口)。
 
 ### 输入规则与粘贴
 
@@ -2129,7 +2202,7 @@ inputRules: [
 ],
 ```
 
-每次打字后，看光标前的文字是不是以 `match` 结尾，不用自己写 `$`。`apply(match, block)` 返回 `{ text?, type?, props? }`：匹配到的文字换成 `text`（不写就删掉），块换成 `type`、`props`；返回 `null` 什么都不做。用输入法打的字在上屏之后检查，撤销一次回到打的原文。规则在内置的 `# `、`- ` 之前执行，`markdownShortcuts: false` 时也有效。
+每次打字后，看光标前的文字是不是以 `match` 结尾，不用自己写 `$`。`apply(match, block)` 返回 `{ text?, type?, props?, after? }`：匹配到的文字换成 `text`（不写就删掉），块换成 `type`、`props`；返回 `null` 什么都不做。`after(editor, id)` 在变好以后执行，例如打开这一块的面板。用输入法打的字在上屏之后检查，撤销一次回到打的原文。规则在内置的 `# `、`- ` 之前执行，`markdownShortcuts: false` 时也有效。
 
 剪贴板有三个接口，都可以只写一个：
 
@@ -2146,7 +2219,7 @@ transformCopied: ({ text, html }, blocks, editor) => ({ text, html: withStyles(h
 ```
 
 - `readPasted(data, tools)`：按 `plugins` 的顺序问，第一个返回内容的说了算。返回 `{ blocks }`，或 `{ text }`（插进光标所在的行，选中文字时粘贴网址会变成链接）；`null` 或空的内容表示不处理。`html`、`text` 没有时是 `""`，`getData(类型)` 读别的格式。手机键盘一次输入多行文字时也会问，这时只有 `text`。从编辑器复制的块不问，原样粘贴。
-- `tools` 是做块要用的东西：`createBlock`、`parseMarkdown`（认得这个编辑器里的所有块类型）、`isMarkdown(text)`（有没有列表符号以外的 Markdown 语法）、`toRuns(blocks)`（把块变成表格单元格那样只能放文字的内容）、`marksOf(style)`（编辑器自己的 `span` 上的颜色和字号）、`editor`。
+- `tools` 是做块要用的东西：`createBlock`、`parseMarkdown`（认得这个编辑器里的所有块类型）、`isMarkdown(text)`（有没有列表符号以外的 Markdown 语法，包括插件的：`parsers` 的 `sign` 和夹在文字里的东西）、`toRuns(blocks)`（把块变成表格单元格那样只能放文字的内容）、`marksOf(style)`（编辑器自己的 `span` 上的颜色和字号）、`pieceOf(element)`（网页上的这个元素是不是[夹在文字里的一个东西](#夹在文字里的一个东西)，例如公式；是就把返回的放进文字，里面的不用再读）、`editor`。
 - `transformPasted(blocks, editor)` 收到粘贴内容转换成的块，返回要插入的块，所有插件依次执行。粘贴一行普通文字、网址和文件时不经过它。
 - `transformCopied(copied, blocks, editor)`：`Ctrl/⌘ + C`、剪切和“复制全文”时执行。`text` 平时是 Markdown，“复制全文”时是不带符号的文字；编辑器自己的格式不经过它。“复制为 Markdown”也不经过，要的就是源码。
 

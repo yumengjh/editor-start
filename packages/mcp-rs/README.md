@@ -82,8 +82,7 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 - 从反向代理后面来的请求，`proxies` 写代理有几层，否则按地址限制的密钥会看到代理的地址。写 0 时不相信 `X-Forwarded-For`。
 - **文件夹默认没有**（`Names::folder` 是 `None`），有的应用自己打开，见[文件夹](#文件夹)。
 - 编辑器装了 `@yumg/yuetodo` 的，要三处一起写：`Names` 的 `todos: Some("待办")`（为待办新建的那篇叫什么），`Script::new(Some(script::TODOS))`，读权限用 `Grant::parse_with(…, tools::TODOS)`。少了脚本，agent 看不到日期，它写的 `📅` 也只是文字。
-- 编辑器装了 `@yumg/yuetimetable` 的，脚本里加上 `script::TIMETABLE`；几段脚本用换行接在一起。
-- 编辑器装了 `@yumg/yuetimetable` 的，脚本里再加 `script::TIMETABLE`，和待办的用换行接起来：`Script::new(Some(&format!("{}\n{}", script::TODOS, script::TIMETABLE)))`。没有另外的工具和权限：课程表对 agent 是一段 ```` ```timetable ```` 的文字。少了脚本，它改过的课程表会变成代码块。
+- 编辑器装了课程表、公式、图表的，脚本里加上 `script::TIMETABLE`、`script::MATH`、`script::MERMAID`，几段用换行接起来：`Script::new(Some(&[script::TODOS, script::TIMETABLE, script::MATH, script::MERMAID].join("\n")))`。不用另外的权限，工具见[块自带的工具](#块自带的工具)。少了脚本，agent 改过的课程表和图表会变成代码块，公式会变成普通文字。
 - **贴纸默认没有**（`Names::stickers` 是 `false`），见[贴纸](#贴纸)。
 - 自己的工具用 `endpoint.tool(…)` 加。这时要换一个认识它们的 `gate`：把 `tools::endpoint` 返回的列表加上自己的，交给 `Permissions::new`。不在列表里的工具，谁也看不到。
 - 正式构建不要设 `panic = "abort"`：工具里出错崩溃时，这里只让那一次调用失败；设了它，整个后端都会停。
@@ -169,19 +168,24 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 
 ### 块自带的工具
 
-脚本里装的块可以自己带工具（[`schema.tools`](../folio/README.md)），这里照着清单接上，不用开关，也不认识是哪种块。随包附带的课程表脚本 `script::TIMETABLE` 就有三个：
+脚本里装的块可以自己带工具（[`schema.tools`](../folio/README.md)），这里照着清单接上，不用开关，也不认识是哪种块。随包附带的几段脚本就有这些：
 
 | 工具 | 做什么 | 权限 |
 | --- | --- | --- |
 | `read_timetable` | 整张表，或某一天、某一周实际上的课和钟点 | `read` |
 | `set_timetable` | 整张换掉；那篇里没有就新建一张 | `blocks.edit` |
 | `update_timetable` | 加、改、去掉几门课，改开学日期、周数、作息 | `blocks.edit` |
+| `set_formula` | 写一条单独一行的公式，新的，或换掉一条（`script::MATH`） | `blocks.edit` |
+| `set_diagram` | 画一张 Mermaid 图，新的，或换掉一张的源码（`script::MERMAID`） | `blocks.edit` |
 
 - 读的工具不写 `id` 看全部文档，回收站除外。回答在 `found` 里，每一条有文档的 `id`、`title` 和块的 `block`。`today` 是用户那里的日期，见[时间](#时间)。
 - 改的工具必须写 `id`，和别的改动走同一条路：权限、审阅、重发只做一次。
 - 只看不改的密钥没有改的工具。
 - 两个工具重名时，`tools::endpoint` 返回错误。
 - 没有装脚本时，课程表对 agent 只是一段代码，改完会真的变成代码块。
+- **公式和图表平时就在 Markdown 里读写**：`$…$`、`$$…$$` 和 ```` ```mermaid ````，所有写的工具都行，上面两个只是更省事。
+- **写进去之前先画一遍**，不管用的是哪个工具：画不出来就整个不写，回答里说明在第几行（公式是第几个字）、那里该是什么。原来就错着的不算，不会挡住别的修改。这是块自己声明的（`schema.wrong`）。
+- 检查图表要用 Mermaid，它有 2.6 MB，**碰到图时才装上**，约 0.15 秒，内存上限在那时多给 96 MB，闲置一分钟后收掉。不写图的服务器什么都不多花。
 
 ### 写
 

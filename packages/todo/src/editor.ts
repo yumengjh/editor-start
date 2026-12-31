@@ -9,6 +9,8 @@ export interface TodoEditor {
 	readonly locale: string;
 	t(key: string, vars?: Record<string, string | number>): string;
 	getBlocks(): TodoBlock[];
+	/** It lies over the text, and is not between two to-dos. Not in older editors. */
+	floats?(block: TodoBlock): boolean;
 	getTargets(): TodoBlock[];
 	updateBlocks(
 		ids: readonly string[],

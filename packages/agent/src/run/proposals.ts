@@ -208,9 +208,12 @@ export class Proposals {
 	insert(id: string, by: string, markdown: string, after: string | null) {
 		const blocks = this.blocks();
 		const there = after !== null && blocks.some((block) => block.id === after);
-		const edited = edit(blocks, [
-			there ? { do: "insert", after, markdown } : { do: "append", markdown },
-		]);
+		const edited = edit(
+			blocks,
+			[there ? { do: "insert", after, markdown } : { do: "append", markdown }],
+			// Someone pressed the button for it: a formula with a mistake comes, too.
+			{ asIs: true },
+		);
 		if (edited.wrong !== undefined) return;
 		const next = edited.blocks.map((block) =>
 			typeof block === "number" ? blocks[block] : block,

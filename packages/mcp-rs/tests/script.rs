@@ -242,6 +242,72 @@ fn a_timetable() {
     assert_eq!(changed["props"]["courses"][0]["times"][0]["place"], "B305");
 }
 
+/// Formulas and diagrams are text to an agent, and it is told what is wrong
+/// with one that it wrote: as a tool, or as Markdown.
+#[test]
+fn formulas_and_diagrams() {
+    let script = Script::with_threads(1, Some(&format!("{}\n{}", script::MATH, script::MERMAID))).unwrap();
+    let document = [
+        json!({ "id": "p", "type": "paragraph", "props": {}, "content": [
+            { "text": "设 " }, { "text": "x^2", "marks": { "x-math": true } }, { "text": " 为" },
+        ] }),
+        json!({ "id": "m", "type": "math", "props": { "tex": "a+b" }, "content": [] }),
+        json!({ "id": "d", "type": "mermaid", "props": { "code": "flowchart TD\n    A --> B" }, "content": [] }),
+    ];
+    let said: Vec<_> = script.markdown(&document).unwrap().into_iter().map(|piece| piece.markdown).collect();
+    assert_eq!(said.concat().trim(), "设 $x^2$ 为\n\n$$\na+b\n$$\n\n```mermaid\nflowchart TD\n    A --> B\n```");
+    let names: Vec<_> = script.block_tools().unwrap().into_iter().map(|tool| tool.name).collect();
+    assert_eq!(names, ["set_formula", "set_diagram"]);
+
+    let edit = |edit: Json| script.edit(&document, &[edit]).unwrap();
+    let tool = |name: &str, block: &str, args: Json| {
+        edit(json!({ "do": "tool", "tool": name, "block": block, "args": args }))
+    };
+    let done = tool("set_diagram", "d", json!({ "code": "pie\n    \"甲\" : 1" })).unwrap();
+    assert_eq!(different(&done), [2]);
+    let done = tool("set_formula", "m", json!({ "tex": "\\frac{a}{b}" })).unwrap();
+    assert_eq!(different(&done), [1]);
+
+    let wrong = tool("set_diagram", "d", json!({ "code": "flowchart TD\n    A[甲 --> B" })).unwrap_err();
+    assert!(wrong.contains("Line 2, column") && wrong.contains("A[甲 --> B"), "{wrong}");
+    let wrong = tool("set_formula", "m", json!({ "tex": "\\foo" })).unwrap_err();
+    assert!(wrong.contains("\\foo is not known"), "{wrong}");
+    let set = |markdown: &str| edit(json!({ "do": "set", "block": "p", "markdown": markdown }));
+    assert!(set("又 $\\foo$ 了").unwrap_err().contains("\\foo is not known"));
+    assert!(set("```mermaid\n什么\n```").unwrap_err().contains("first line"));
+    assert_eq!(different(&set("又 $y$ 了，花了 $5 和 $6").unwrap()), [0]);
+}
+
+/// An application has some of the plugins, and they come in any order.
+#[test]
+fn each_plugin_by_itself() {
+    use script::{MATH, MERMAID, TIMETABLE, TODOS};
+    let document = [
+        json!({ "id": "p", "type": "paragraph", "props": {}, "content": [{ "text": "x^2", "marks": { "x-math": true } }] }),
+        json!({ "id": "m", "type": "math", "props": { "tex": "a+b" } }),
+        json!({ "id": "d", "type": "mermaid", "props": { "code": "pie\n    \"a\" : 1" } }),
+        json!({ "id": "t", "type": "timetable", "props": { "courses": [] } }),
+        json!({ "id": "z", "type": "paragraph", "props": {}, "content": [{ "text": "字" }] }),
+    ];
+    let all = [TODOS, TIMETABLE, MATH, MERMAID];
+    let mut sets = vec![vec![], all.to_vec(), all.into_iter().rev().collect()];
+    for one in all {
+        sets.push(vec![one]);
+        sets.push(all.into_iter().filter(|it| *it != one).collect());
+    }
+    for set in sets {
+        let script = Script::with_threads(1, Some(&set.join("\n"))).unwrap();
+        assert_eq!(script.markdown(&document).unwrap().len(), document.len());
+        let edit = json!({ "do": "set", "block": "z", "markdown": "改 $5" });
+        // The blocks of the others stay just as they are.
+        assert_eq!(different(&script.edit(&document, &[edit]).unwrap().unwrap()), [4]);
+        let tools = script.block_tools().unwrap();
+        for (name, of) in [("set_formula", MATH), ("set_diagram", MERMAID), ("set_timetable", TIMETABLE)] {
+            assert_eq!(tools.iter().any(|tool| tool.name == name), set.contains(&of), "{name}");
+        }
+    }
+}
+
 /// Tools that a block of the application brings along: nothing here knows it.
 #[test]
 fn tools_of_blocks() {
@@ -264,7 +330,9 @@ fn tools_of_blocks() {
     assert_eq!(ask(None).unwrap(), [json!({ "votes": "tea", "today": "2027-03-08", "block": "p" })]);
     assert!(ask(Some("q")).unwrap_err().contains("no poll"));
     let vote = |args: Json| {
-        script.edit(std::slice::from_ref(&poll), blocks(&json!([{ "do": "tool", "tool": "vote", "args": args }]))).unwrap()
+        script
+            .edit(std::slice::from_ref(&poll), blocks(&json!([{ "do": "tool", "tool": "vote", "args": args }])))
+            .unwrap()
     };
     let [Made::New(changed)] = &vote(json!({ "for": "milk" })).unwrap().blocks[..] else { panic!("nothing new") };
     assert_eq!((&changed["id"], &changed["props"]["votes"]), (&json!("p"), &json!("milk")));

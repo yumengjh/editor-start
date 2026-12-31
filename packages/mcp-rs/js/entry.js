@@ -9,7 +9,7 @@ import { amountOf, askBlocks as ask, blockTools as offered, cutOf, edit as doEdi
 import { applyChanges, makeChanges } from "@yumg/yueditor/review";
 
 /** For plugins: `yueditor.installPlugin({ name, blocks, extend })`. */
-export { extendSchema, installPlugin } from "@yumg/yueditor/core";
+export { extendSchema, floats, installPlugin } from "@yumg/yueditor/core";
 
 export const edit = ([blocks, edits]) => doEdits(blocks, edits);
 

@@ -51,7 +51,7 @@ createEditor("#editor", { plugins: [clipboard] });
 | 行内代码、代码块里的标签 | 原样，那是在讲 HTML |
 | 只提到标签（“用 `<b>` 标签”）、`a < b`、`List<String>`、不认识的标签 | 原样显示 |
 
-思源等软件用 `<span data-type="strong code">` 表示格式，`code` `kbd` `strong` `em` `s` `u` `a`（地址在 `data-href`）都认，公式（`inline-math`）写成 `$…$`。
+思源等软件用 `<span data-type="strong code">` 表示格式，`code` `kbd` `strong` `em` `s` `u` `a`（地址在 `data-href`）都认，公式和 Mermaid 图见下。
 
 没有写在代码里、又成对出现的标签分不出是“在讲 HTML”还是“就是 HTML”，按后一种处理。不想要就撤销一次，或把 `htmlSource` 设成 `false`。
 
@@ -91,7 +91,7 @@ createEditor("#editor", { plugins: [clipboard] });
 
 **手机**：系统菜单的“粘贴”和电脑上一样。有些键盘的剪贴板把内容当作打字输入，含多行时同样按上面的规则分块。手机 app 复制出来的如果只有纯文本，标题级别、加粗和代码语言已经丢了，编辑器只能还原分段、列表和表格；想保留全部格式，用回复下方的“复制”按钮，不要选中文字复制。
 
-**目前的限制**：编辑器没有公式块，Markdown 里的 `$…$` 按普通文字保留；从网页选中复制的公式会变成重复的字符，请用“复制”按钮。
+**公式和图表**：编辑器装了 [`@yumg/yuemath`](../math/README.md) 时，网页上 KaTeX（ChatGPT、Notion 等）、MathJax、维基百科和思源的公式都变成公式，单独一行的还是单独一行。没装时，思源的写成 `$…$`，其他网页的会变成重复的字符，请用“复制”按钮。思源画好的图（Mermaid、ECharts 等）读成写明语言的代码块；其中 `mermaid` 的，装了 [`@yumg/yuemermaid`](../mermaid/README.md) 就由它变成图。这个插件自己不认识公式和图表，也不需要它们：它拿着网页上的元素问编辑器（`tools.pieceOf`），装了公式插件才有人回答。
 
 ## 复制
 

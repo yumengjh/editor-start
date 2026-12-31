@@ -262,6 +262,7 @@ export const en = {
 	source: { placeholder: "Write Markdown here…" },
 	toolbar: {
 		label: "Formatting toolbar",
+		block: "Toolbar of the block",
 		mixed: "Block type",
 		text: "text",
 		linkText: "link text",

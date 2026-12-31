@@ -2,6 +2,7 @@ import type { ComponentType } from "react";
 import type { BlockTap, BlockViewProps, SlashItem } from "./blocks/registry";
 import { toFencedJson } from "./markdown";
 import { escapeHtml } from "./model/inline";
+import { addPiece, type InlinePiece } from "./model/pieces";
 import {
 	type BlockSchema,
 	extendSchema,
@@ -83,12 +84,26 @@ export type SlotName = "prefix" | "end" | "below" | "after";
 export interface BlockLook<P extends BlockProps = BlockProps> {
 	/** Extra class names on the block, for styles of your own. */
 	className?(block: Block<P>): string;
+	/**
+	 * A toolbar for it, as pictures have one. Its buttons are among the plugin's
+	 * `buttons`; `getTargets()` is the block. What all blocks have is elsewhere:
+	 * to move it, copy it, take it away.
+	 */
+	toolbar?: BlockToolbar;
 	/** Hint in an empty text block: text or a message key. */
 	placeholder?(block: Block<P>): string;
 	/** Slots in plain DOM… */
 	slots?: Partial<Record<SlotName, DomSlot<P>>>;
 	/** …or as React components, which may use the hooks of `/react`. */
 	components?: Partial<Record<SlotName, ComponentType<BlockViewProps<P>>>>;
+}
+
+/** What the toolbar over a block has while that block alone is selected. */
+export interface BlockToolbar {
+	/** The `key` of buttons of this plugin or others, and "|" between them. */
+	items: readonly string[];
+	/** What it goes over: a selector inside the block. Default: all of it. */
+	frame?: string;
 }
 
 /** Changes to a block type that exists: how it is written, and how it looks. */
@@ -208,6 +223,11 @@ export interface PluginButton extends CustomItem {
 		inline?: boolean;
 		/** The toolbar over a selected image, which is `getTargets()` then. */
 		image?: boolean | Place;
+		/**
+		 * The toolbar over a selected block of these types, of whichever plugin,
+		 * "image" and "sticker" too. One without a toolbar gets one.
+		 */
+		block?: Place & { types: readonly string[] };
 		/** The menu of the handle beside a block. */
 		menu?: boolean;
 	};
@@ -273,6 +293,17 @@ export interface PluginPanel {
 	 * the caret: a phone's keyboard goes away for it. Default false.
 	 */
 	floats?: boolean;
+	/**
+	 * For a panel to type in that changes what it opened next to, such as the
+	 * source of a formula. It stays beside that while it grows or the page is
+	 * scrolled, and nothing else is selected; on a phone it lies on the keyboard
+	 * as wide as the screen, with what it is about in view above it. What may be
+	 * too tall for that can go by `var(--fo-following-room)`, the height that is
+	 * left beside the panel. Its first
+	 * field has the focus. `anchor` may be left out for a block that was only just
+	 * put in. Whatever closes it calls `destroy`: keep there what was typed.
+	 */
+	follows?: boolean;
 	/** Fill `el`… */
 	render?(
 		el: HTMLElement,
@@ -297,7 +328,40 @@ export interface InputRule {
 	apply(
 		match: RegExpMatchArray,
 		block: Block,
-	): { type?: string; props?: BlockProps; text?: string } | null;
+	): {
+		type?: string;
+		props?: BlockProps;
+		text?: string;
+		/** Once that is done, such as to open a panel for the block. */
+		after?(editor: FolioAPI, id: string): void;
+	} | null;
+}
+
+/** One piece in the text of an editor, for as long as something is open for it. */
+export interface PieceHandle {
+	/** Its source in the document; "" for one that is yet to be written. */
+	readonly text: string;
+	/** The block that it is in. */
+	readonly blockId: string;
+	/** Where it is on the screen. */
+	readonly element: HTMLElement;
+	/** Draw it as this instead; the document stays as it is. Null: as it is there. */
+	draft(text: string | null): void;
+	/** Write it into the document, as one step to undo. "" takes it out. */
+	write(text: string): void;
+	/**
+	 * Back to the text, with the caret behind it. Where nobody was writing before,
+	 * as after a tap on a phone, the keyboard does not come up for that.
+	 */
+	leave(): void;
+}
+
+/** Something in the middle of a text that is one thing, such as a formula. */
+export interface PluginPiece extends InlinePiece {
+	/** The styles of what `view` draws: the page's do not reach it in the editor. */
+	css?: string;
+	/** Someone pressed it, or asked for it with `editor.openPiece`. */
+	open?(editor: FolioAPI, piece: PieceHandle): void;
 }
 
 /** What is on the clipboard, or was put in at once by a phone keyboard. */
@@ -324,6 +388,11 @@ export interface PasteTools {
 	toRuns(blocks: readonly Block[]): Run[];
 	/** Colour, size and the like, from the `style` of a span that is the editor's own. */
 	marksOf(style: string): Marks;
+	/**
+	 * What a plugin with `inline` makes of this element of the page, such as a
+	 * formula: put it in the text, and leave out what is in the element.
+	 */
+	pieceOf(element: Element): Run | null;
 }
 
 /** What is put on the clipboard, besides the editor's own format. */
@@ -386,6 +455,12 @@ export interface FolioPlugin {
 	messages?: Record<string, Record<string, unknown>>;
 	/** Styles of text that the editor does not have, such as the font. */
 	textStyles?: PluginTextStyle[];
+	/**
+	 * Things in a text that are one thing each: the caret steps over them, and a
+	 * press opens them. Typing the end of its Markdown makes one. In the text of a
+	 * block it is a run whose text is its source, with its `key` as a mark.
+	 */
+	inline?: PluginPiece[];
 	/** Sizes of text, in pixels, that have a name: listed before the others. */
 	sizes?(editor: FolioAPI): { size: number; label: string }[];
 	/**
@@ -494,6 +569,7 @@ export function installPlugin(plugin: FolioPlugin) {
 	if (installed.has(plugin)) return;
 	installed.add(plugin);
 	for (const style of plugin.textStyles ?? []) addTextStyle(style);
+	for (const piece of plugin.inline ?? []) addPiece(piece);
 	for (const def of plugin.blocks ?? []) registerSchema(schemaOf(def));
 	for (const [type, extension] of Object.entries(plugin.extend ?? {}))
 		extendSchema(type, extension);

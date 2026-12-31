@@ -4,6 +4,7 @@ import {
 	parseStyleCss,
 	styleCss,
 } from "../model/inline";
+import { pieceOf, readAsPieces, readPiece } from "../model/pieces";
 import {
 	type MarkKey,
 	type Marks,
@@ -16,7 +17,7 @@ import {
 /* Parse                                                               */
 /* ------------------------------------------------------------------ */
 
-const ESCAPABLE = /[\\`*_{}[\]()#+\-.!~|<>=]/;
+const ESCAPABLE = /[\\`*_{}[\]()#+\-.!~|<>=$]/;
 
 function isWordChar(ch: string | undefined) {
 	return ch !== undefined && /[\p{L}\p{N}]/u.test(ch);
@@ -31,6 +32,12 @@ function findClose(src: string, from: number, delim: string): number {
 	let i = from;
 	while (i < src.length) {
 		const ch = src[i];
+		// What is in a piece is its own, also a `*`.
+		const piece = readPiece(src, i);
+		if (piece) {
+			i = piece.end;
+			continue;
+		}
 		if (ch === "\\") {
 			i += 2;
 			continue;
@@ -164,6 +171,19 @@ export function parseInline(src: string, marks: Marks = {}): Run[] {
 	let i = 0;
 	while (i < src.length) {
 		const ch = src[i];
+		const found = readPiece(src, i);
+		if (found) {
+			flush();
+			// As in `domToRuns`: never one right after the other.
+			if (pieceOf(out[out.length - 1]?.marks))
+				out.push({ text: " ", marks: { ...marks } });
+			out.push({
+				text: found.text,
+				marks: { ...marks, [found.piece.key]: true },
+			});
+			i = found.end;
+			continue;
+		}
 		if (ch === "\\" && i + 1 < src.length && ESCAPABLE.test(src[i + 1])) {
 			buf += src[i + 1];
 			i += 2;
@@ -337,10 +357,12 @@ type Open = { key: MarkKey | "style"; value: string | true };
 
 function wanted(marks?: Marks): Open[] {
 	const out: Open[] = [];
+	const piece = pieceOf(marks)?.key as string | undefined;
 	const css = styleCss(marks, true);
 	if (css) out.push({ key: "style", value: css });
 	for (const key of MARK_ORDER) {
 		if (key === "code" || STYLE_MARKS.includes(key as StyleMark)) continue;
+		if (key === piece) continue;
 		const value = marks?.[key];
 		if (value) out.push({ key, value });
 	}
@@ -374,6 +396,27 @@ export function serializeInline(runs: Run[] = []): string {
 	let out = "";
 	const stack: Open[] = [];
 	let pendingSpace = "";
+	/** The whole text, where only what is plain can be mistaken for a piece. */
+	const plain = runs
+		.map(({ text, marks }) =>
+			marks?.code || pieceOf(marks) ? "\0".repeat(text.length) : text,
+		)
+		.join("");
+	const literal = readAsPieces(plain);
+	/** `text` begins at `from` in the whole. */
+	const escaped = (text: string, from: number) => {
+		let done = "";
+		let at = 0;
+		for (const place of literal) {
+			if (place < from + at || place >= from + text.length) continue;
+			done += `${escapeText(text.slice(at, place - from))}\\`;
+			at = place - from;
+			// The sign itself is not looked at again.
+			done += text[at++];
+		}
+		return done + escapeText(text.slice(at));
+	};
+	let start = 0;
 
 	const closeTo = (keep: Open[]) => {
 		// pop until everything left on the stack is also wanted next
@@ -390,12 +433,16 @@ export function serializeInline(runs: Run[] = []): string {
 		out += pendingSpace;
 		pendingSpace = "";
 		let text = run.text;
+		let from = start;
+		start += text.length;
+		const piece = pieceOf(run.marks);
 		const toOpen = want.filter((w) => !stack.some((s) => same(s, w)));
 		if (toOpen.length) {
 			// leading whitespace belongs outside the delimiters
 			const lead = text.match(/^\s+/)?.[0] ?? "";
 			out += escapeText(lead);
 			text = text.slice(lead.length);
+			from += lead.length;
 			for (const o of toOpen) {
 				stack.push(o);
 				out += opener(o);
@@ -404,12 +451,17 @@ export function serializeInline(runs: Run[] = []): string {
 		const nextWant = wanted(runs[r + 1]?.marks);
 		const willClose =
 			stack.length > 0 && !stack.every((o) => nextWant.some((k) => same(o, k)));
-		if (willClose && !run.marks?.code) {
+		if (willClose && !run.marks?.code && !piece) {
 			const trail = text.match(/\s+$/)?.[0] ?? "";
 			text = text.slice(0, text.length - trail.length);
 			pendingSpace = escapeText(trail);
 		}
-		out += run.marks?.code ? codeSpan(text) : escapeText(text);
+		if (piece)
+			out += piece.write(text, {
+				before: out.at(-1) ?? "",
+				after: willClose ? "" : (runs[r + 1]?.text[0] ?? ""),
+			});
+		else out += run.marks?.code ? codeSpan(text) : escaped(text, from);
 	}
 	closeTo([]);
 	out += pendingSpace;

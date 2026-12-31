@@ -29,8 +29,7 @@ use yueditor_mcp::write::{Keep, NewItem, Writer};
 use yueditor_server::storage::SqliteStore;
 use yueditor_server::{Action, Error, ErrorCode, Policy, Result, ServerCore};
 
-const NAMES: Names =
-    Names { document: "note", documents: "notes", folder: None, todos: None, stickers: false };
+const NAMES: Names = Names { document: "note", documents: "notes", folder: None, todos: None, stickers: false };
 /// 2027-01-15T08:00:00Z
 const NOW: i64 = 1_800_000_000_000;
 /// 2026-09-21

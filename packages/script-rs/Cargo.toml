@@ -5,7 +5,7 @@ edition = "2021"
 rust-version = "1.88"
 description = "Runs the scripts of Yueditor in a Rust program: QuickJS on threads of its own, with limits of memory and time, no network and no files."
 license = "MIT"
-include = ["src", "README.md"]
+include = ["src", "js/mermaid.js", "README.md"]
 
 [dependencies]
 getrandom = { version = "0.4", features = ["std"] }

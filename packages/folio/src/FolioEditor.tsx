@@ -26,7 +26,7 @@ import {
 	withParagraphIndent,
 } from "./markdown";
 import { formatBytes } from "./model/media";
-import { createBlock, hasContent } from "./model/schema";
+import { createBlock, floats, hasContent } from "./model/schema";
 import type { Block, ViewMode } from "./model/types";
 import {
 	ALL_MODES,
@@ -67,6 +67,7 @@ import {
 import { AnnotationControls } from "./ui/annotations";
 import { AnnotationHost } from "./ui/annotations/host";
 import { readPlace, readRange } from "./ui/annotations/places";
+import { BlockToolbar } from "./ui/BlockToolbar";
 import {
 	MODES,
 	ModeSwitch,
@@ -699,6 +700,7 @@ function EditorRoot({
 			undo: () => store.undo(),
 			redo: () => store.redo(),
 			getBlock: (id) => store.get(id),
+			floats,
 			getTargets: () =>
 				targetBlockIds(store)
 					.map((id) => store.get(id))
@@ -717,6 +719,7 @@ function EditorRoot({
 			isReadOnly: () => Boolean(propsRef.current.readOnly),
 			openPanel: (name, options = {}) =>
 				panels.open(name, options, rootRef.current),
+			openPiece: (key) => activeController()?.openPiece(key) ?? false,
 			closePanel: panels.close,
 			setHidden: (owner, ids) => store.setHidden(owner, ids),
 			isHidden: (id) => store.isHidden(id),
@@ -1146,7 +1149,12 @@ function EditorRoot({
 						}
 					/>
 				)}
-				{props.readOnly ? null : <StickerToolbar />}
+				{props.readOnly ? null : (
+					<>
+						<StickerToolbar />
+						<BlockToolbar />
+					</>
+				)}
 				{keyboardBar.Toolbar ? (
 					<keyboardBar.Toolbar
 						items={props.keyboardToolbar}

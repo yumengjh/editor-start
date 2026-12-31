@@ -54,23 +54,19 @@
 .yt-star svg {
 	fill: currentColor;
 }
-.fo-tb-todo.done .yt-star {
+.fo-tb-todo.done .yt-star,
+input:checked ~ .yt-facts .yt-star {
 	color: inherit;
 }
 .yt-steps {
 	font-variant-numeric: tabular-nums;
 }
 
-/* On a page that stands still: smaller than the text, and under it. */
+/* On a page that stands still, where no slot of the editor is around it. */
 .yt-facts[data-still] {
-	/* On a line of its own, and out of reach of what strikes a finished one out. */
-	display: inline-flex;
-	box-sizing: border-box;
-	width: 100%;
-	min-height: 0;
-	margin: 0;
-	padding-left: 1.6em;
-	vertical-align: top;
+	min-height: 1.4em;
+	margin: 1px 0 0 -2px;
+	padding-bottom: 0;
 	color: var(--fo-text-3);
 	font-size: 0.8125rem;
 	line-height: 1.4;
@@ -78,7 +74,6 @@
 .yt-facts[data-still] .yt-due {
 	cursor: auto;
 }
-
 /* After a list with finished to-dos */
 .yt-finished {
 	display: inline-flex;

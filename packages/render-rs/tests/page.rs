@@ -47,11 +47,50 @@ fn a_page_stands_by_itself() {
     }
 }
 
+/// `js/fixture.mjs` has them drawn in Node, by what the editor draws with.
+#[test]
+fn formulas_and_diagrams_are_the_same_as_in_the_editor() {
+    let drawings: Vec<Value> = serde_json::from_str(include_str!("drawings.json")).unwrap();
+    let blocks = drawings
+        .iter()
+        .enumerate()
+        .map(|(at, it)| json!({ "id": format!("d{at}"), "type": it["type"], "props": it["props"] }));
+    let html = page(&Value::Array(blocks.collect()));
+    for drawing in &drawings {
+        assert!(html.contains(drawing["html"].as_str().unwrap()), "{}", drawing["props"]);
+    }
+    let lower = html.to_lowercase();
+    for never in ["<script", "@import", "url(http", "javascript:", "fo-mermaid-wait"] {
+        assert!(!lower.contains(never), "{never}");
+    }
+    assert!(!html.contains(".fo-mermaid-panel") && !html.contains(".fo-math-panel"));
+}
+
+/// Their fonts are half a megabyte: only for who has formulas, and only those used.
+#[test]
+fn fonts_only_as_they_are_needed() {
+    let text = |marks: Value| {
+        page(
+            &json!([{ "id": "a", "type": "paragraph", "props": {}, "content": [{ "text": "x^2", "marks": marks }] }]),
+        )
+    };
+    let plain = text(json!({}));
+    assert!(!plain.contains("KaTeX_") && !plain.contains(".fo-mermaid"));
+    let formula = text(json!({ "x-math": true }));
+    assert!(formula.contains("class=\"fo-math\""), "{}", body(&formula));
+    let has = |face: &str| formula.contains(&format!("@font-face{{font-family:KaTeX_{face};"));
+    assert!(has("Main") && has("Math"));
+    assert!(!has("Fraktur") && !has("Size1") && !has("AMS"));
+    assert!(formula.len() < plain.len() + 200_000, "{} and {}", formula.len(), plain.len());
+}
+
 #[test]
 fn plugins_look_as_in_the_editor() {
     let html = page(&json!([
         { "id": "a", "type": "todo", "props": { "checked": false, "due": "2027-03-01", "time": "09:30", "important": true },
           "content": [{ "text": "交作业" }] },
+        { "id": "a1", "type": "todo", "props": { "checked": true, "indent": 1 }, "content": [{ "text": "查资料" }] },
+        { "id": "a2", "type": "todo", "props": { "checked": false, "indent": 1 }, "content": [{ "text": "写" }] },
         { "id": "b", "type": "timetable", "props": {
             "name": "课程表", "start": "2027-03-01", "weeks": 16,
             "periods": [{ "from": "08:00", "to": "08:45" }, { "from": "08:55", "to": "09:40" }],
@@ -64,6 +103,7 @@ fn plugins_look_as_in_the_editor() {
     ]));
     let body = body(&html);
     assert!(body.contains("2027年3月1日 09:30") && body.contains("yt-star"), "{body}");
+    assert!(body.contains(">1/2</span>") && body.contains("<span class=\"task-text\">查资料</span>"), "{body}");
     assert!(
         body.contains("class=\"tt\" data-still") && body.contains("高等数学") && body.contains("A101"),
         "{body}"

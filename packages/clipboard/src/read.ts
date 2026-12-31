@@ -89,7 +89,7 @@ function readCode(
 /* ------------------------------------------------------------------ */
 
 const FORMATTED =
-	/<(h[1-6]|ul|ol|li|table|blockquote|pre|strong|b|em|i|code|hr|s|del|u|dl)[\s>]|font-weight:\s*(bold|[6-9]00)|font:[^;"']*\bbold\b|font-style:\s*italic|line-through|mso-list|<span[^>]*\sdata-type=/i;
+	/<(h[1-6]|ul|ol|li|table|blockquote|pre|strong|b|em|i|code|hr|s|del|u|dl)[\s>]|font-weight:\s*(bold|[6-9]00)|font:[^;"']*\bbold\b|font-style:\s*italic|line-through|mso-list|<span[^>]*\sdata-type=|<math[\s>]|class=["'](?:katex|mjx)|data-subtype=/i;
 const STRUCTURED = /<(p|br|a|img|figure|details)[\s/>]/i;
 
 const filledLines = (text: string) =>

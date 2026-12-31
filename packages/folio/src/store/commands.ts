@@ -597,8 +597,10 @@ export function updateBlocks(
 		const { type = block.type, content } = patch;
 		const props = { ...patch.props };
 		const kept = content && block.content ? { ...block, content } : block;
-		const next = type === block.type ? kept : convertBlock(kept, type, props);
+		let next = type === block.type ? kept : convertBlock(kept, type, props);
 		if (!next) return block;
+		// One without text becomes one that has some.
+		if (content && next.content && !kept.content) next = { ...next, content };
 		const all = { ...next.props, ...props };
 		for (const key of Object.keys(props))
 			if (props[key] === undefined) delete all[key];

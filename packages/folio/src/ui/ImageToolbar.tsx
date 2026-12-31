@@ -9,6 +9,7 @@ import {
 } from "../model/media";
 import type { Block } from "../model/types";
 import type { CustomImageItem, CustomItem, ImageToolbarItem } from "../options";
+import { placeOver } from "./BlockToolbar";
 import { CustomButton } from "./CustomButton";
 import { useEditor, useRuntime } from "./context";
 import { floatingPortal } from "./floating";
@@ -56,7 +57,7 @@ export function ImageToolbar({ items }: { items: ImageToolbarItem[] }) {
 			items={placeItems(
 				items as (string | CustomItem)[],
 				buttons,
-				(button) => button.in.image,
+				(button) => button.in.image ?? placeOver("image")(button),
 			)}
 		/>
 	);

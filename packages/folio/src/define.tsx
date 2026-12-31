@@ -36,7 +36,13 @@ function registerView<P extends BlockProps>(def: BlockDefinition<P>) {
 			domView(def.compare, { className: "fo-custom-block" }),
 		);
 	if (def.schema?.content) registerTextBlock(type, {});
-	if (def.slots || def.components || def.className || def.placeholder)
+	if (
+		def.slots ||
+		def.components ||
+		def.className ||
+		def.placeholder ||
+		def.toolbar
+	)
 		registerLook(type, lookOf(def));
 
 	if (def.slash === false) return;

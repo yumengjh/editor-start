@@ -1,4 +1,10 @@
-import { newId, plainTextOf } from "@yumg/yueditor/core";
+import {
+	floats,
+	getSchema,
+	loadBlocks,
+	newId,
+	plainTextOf,
+} from "@yumg/yueditor/core";
 import {
 	amountOf,
 	askBlocks,
@@ -205,6 +211,24 @@ function goOn(signal: AbortSignal) {
 	if (signal.aborted) throw signal.reason ?? new Error("Stopped");
 }
 
+/** Blocks that only what draws them can check, and it is not there yet. */
+class Unseen extends Error {
+	constructor(readonly blocks: DocBlock[]) {
+		super("Not loaded yet");
+	}
+}
+/** What would not load the first time is not waited for again. */
+const asked = new WeakSet<Promise<unknown>>();
+function seen(blocks: DocBlock[]) {
+	const waiting = blocks.filter((block) => {
+		const loading = getSchema(block.type)?.load?.(block);
+		if (!loading || asked.has(loading)) return false;
+		asked.add(loading);
+		return true;
+	});
+	if (waiting.length) throw new Unseen(waiting);
+}
+
 function tool(
 	name: string,
 	description: string,
@@ -226,7 +250,15 @@ function tool(
 		async run(args, signal) {
 			goOn(signal);
 			const error = invalid(args, parameters, "Arguments");
-			return error ? wrong(error) : run(args, signal);
+			if (error) return wrong(error);
+			try {
+				return await run(args, signal);
+			} catch (error) {
+				if (!(error instanceof Unseen)) throw error;
+				await loadBlocks(error.blocks);
+				goOn(signal);
+				return run(args, signal);
+			}
 		},
 	};
 }
@@ -567,6 +599,9 @@ function draftOf(blocks: DocBlock[], edits: Edit[], linked?: string) {
 				: wrong(text),
 		};
 	}
+	seen(
+		edited.blocks.filter((item): item is DocBlock => typeof item !== "number"),
+	);
 	const known = new Map<string, string>();
 	const existing = new Set<string>(linked === undefined ? [] : [linked]);
 	for (const [i, block] of blocks.entries()) {
@@ -1949,7 +1984,8 @@ export function makeTools(desk: Desk): Tool[] {
 					limit?: number;
 				};
 				const today = desk.today();
-				const found = rules.list(desk.blocks(), {
+				const text = desk.blocks().filter((block) => !floats(block));
+				const found = rules.list(text, {
 					view,
 					done: finished,
 					today,

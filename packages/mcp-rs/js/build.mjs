@@ -1,8 +1,9 @@
 /**
- * Bundles the core of the editor into core.js, the to-dos into todos.js and the
- * timetable into timetable.js, which `script.rs` has inside; and writes what tools the server has in common
- * with the assistant in the editor into tools.json and
- * context-tools.json, for `src/tools`.
+ * Bundles the core of the editor into core.js and the plugins into todos.js,
+ * timetable.js, math.js and mermaid.js, which `script.rs` has inside; and writes
+ * what tools the server has in common with the assistant in the editor into
+ * tools.json and context-tools.json, for `src/tools`. Mermaid itself is in
+ * `script-rs`.
  *
  *     node js/build.mjs [the package of the editor, already built]
  *
@@ -45,6 +46,8 @@ async function bundle(entry, file, name) {
 await bundle("entry.js", "core.js", "yueditor");
 await bundle("todos-entry.js", "todos.js", "yueditorTodos");
 await bundle("timetable-entry.js", "timetable.js", "yueditorTimetable");
+await bundle("math-entry.js", "math.js", "yueditorMath");
+await bundle("mermaid-entry.js", "mermaid.js", "yueditorDiagrams");
 
 const { CONTEXT_LIMITS, CONTEXT_TOOLS, DOCUMENT_TOOLS } = await import(
 	pathToFileURL(`${editor}/dist/edit.js`).href

@@ -14,6 +14,7 @@ import { changedSpan } from "../markdown";
 import { stickerProps } from "../model/sticker";
 import { blockTool, meantBy } from "./block-tools";
 import { asPicture, FILE, FILES, forgiving, Parts } from "./blocks";
+import { wrongWith } from "./check";
 import { type Look, looking, same, Wrong, wrong } from "./look";
 
 import { Replacing, type WordRule } from "./words";
@@ -596,8 +597,20 @@ class Editing {
 const quoted = (text: string) =>
 	JSON.stringify(text.length > 80 ? `${text.slice(0, 80)}…` : text);
 
+export interface EditOptions {
+	/**
+	 * Also what cannot be shown as it is meant (`BlockSchema.wrong`): when a
+	 * person asks for just these words, and nobody would put them right.
+	 */
+	asIs?: boolean;
+}
+
 /** Does the edits, one after the other: all of them, or none. */
-export function edit(blocks: Block[], edits: Edit[]): Edited {
+export function edit(
+	blocks: Block[],
+	edits: Edit[],
+	{ asIs = false }: EditOptions = {},
+): Edited {
 	const editing = new Editing(blocks);
 	try {
 		edits.forEach((each, index) => {
@@ -614,6 +627,9 @@ export function edit(blocks: Block[], edits: Edit[]): Edited {
 		throw error;
 	}
 	const places = new Map(blocks.map((block, i) => [block, i]));
+	const made = () => editing.blocks.filter((block) => !places.has(block));
+	const mistake = asIs ? undefined : wrongWith(made(), blocks);
+	if (mistake) return { wrong: mistake };
 	return {
 		blocks: editing.blocks.map((block) => places.get(block) ?? block),
 		touched: editing.touched,

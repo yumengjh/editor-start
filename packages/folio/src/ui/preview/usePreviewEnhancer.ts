@@ -1,4 +1,5 @@
 import { type RefObject, useCallback, useEffect } from "react";
+import { drawWaiting } from "../../markdown";
 import { useRuntime } from "../context";
 import { viewRendered } from "../images";
 import { markImages, onOpenImage } from "../images/rendered";
@@ -9,7 +10,8 @@ export function usePreviewEnhancer(): (root: ParentNode) => void {
 	const { t, options } = useRuntime();
 	const { codeBlock } = options;
 	return useCallback(
-		(root) => {
+		function enhance(root) {
+			drawWaiting(root, () => enhance(root));
 			enhancePreview(root, codeBlock, {
 				wrap: t("code.wrap"),
 				copy: t("code.copy"),

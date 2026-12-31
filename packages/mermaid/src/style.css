@@ -1,0 +1,3 @@
+/* From the sources: `vite build` writes one file. */
+@import "./mermaid.css";
+@import "./editor.css";

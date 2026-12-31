@@ -248,11 +248,14 @@ for (const blocks of [50, 300]) {
 			if (!bench) throw new Error("window.__folioBench is missing");
 			const expected = document.createElement("template");
 			expected.innerHTML = bench.editor.getHTML();
+			// How many steps of a to-do are done is only said where it is shown.
+			const shown = element.cloneNode(true) as Element;
+			for (const steps of shown.querySelectorAll(".yt-steps")) steps.remove();
 			const tags = (root: ParentNode) => [...root.children].map((child) => child.tagName);
 			return {
 				actual: tags(element),
 				expected: tags(expected.content),
-				sameText: element.textContent === expected.content.textContent,
+				sameText: shown.textContent === expected.content.textContent,
 			};
 		});
 		expect(compared.actual).toEqual(compared.expected);

@@ -332,7 +332,7 @@ describe("input rules", () => {
 				text: "‼ ",
 			}),
 		};
-		expect(applyRules([rule], store, block, runs, 5)).toBe(true);
+		expect(applyRules([rule], store, block, runs, 5, {} as never)).toBe(true);
 		expect(store.state.blocks[0]).toMatchObject({
 			type: "callout",
 			props: { variant: "danger" },
@@ -342,9 +342,9 @@ describe("input rules", () => {
 	it("only looks right before the caret, in its types", () => {
 		const { store, block, runs } = open("paragraph", "!! later");
 		const apply = vi.fn(() => ({ text: "" }));
-		expect(applyRules([{ match: /!!/, apply }], store, block, runs, 8)).toBe(
-			false,
-		);
+		expect(
+			applyRules([{ match: /!!/, apply }], store, block, runs, 8, {} as never),
+		).toBe(false);
 		expect(
 			applyRules(
 				[{ match: /!!/, types: ["todo"], apply }],
@@ -352,6 +352,7 @@ describe("input rules", () => {
 				block,
 				runs,
 				2,
+				{} as never,
 			),
 		).toBe(false);
 		expect(apply).not.toHaveBeenCalled();
@@ -437,6 +438,18 @@ describe("updateBlocks", () => {
 		commands.updateBlocks(store, [block.id], { props: { checked: false } });
 		commands.updateBlocks(store, [block.id], () => null);
 		expect(store.state.revision).toBe(0);
+	});
+	it("gives text to a block that had none", () => {
+		const block = createBlock("divider");
+		const store = new EditorStore([block]);
+		commands.updateBlocks(store, [block.id], {
+			type: "paragraph",
+			content: [{ text: "new" }],
+		});
+		expect(store.state.blocks[0]).toMatchObject({
+			type: "paragraph",
+			content: [{ text: "new" }],
+		});
 	});
 	it("turns blocks into another type with their text", () => {
 		const block = createBlock("paragraph", {}, [{ text: "a" }]);

@@ -1,7 +1,7 @@
 import type { ComponentType, ReactNode } from "react";
 import type { Block, BlockProps } from "../model/types";
 import type { FolioAPI } from "../options";
-import type { SlotName } from "../plugin";
+import type { BlockToolbar, SlotName } from "../plugin";
 import type { IconComponent } from "../ui/icons";
 
 export interface BlockViewProps<P extends BlockProps = BlockProps> {
@@ -33,6 +33,7 @@ export type Slots = Partial<Record<SlotName, ComponentType<BlockViewProps>>>;
 export interface BlockLook {
 	className?(block: Block): string;
 	placeholder?(block: Block): string;
+	toolbar?: BlockToolbar;
 	slots: Slots;
 }
 

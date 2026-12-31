@@ -37,6 +37,8 @@ export interface PasteTools {
 	isMarkdown(text: string): boolean;
 	toRuns(blocks: readonly Block[]): Run[];
 	marksOf(style: string): Marks;
+	/** Not in editors before formulas. */
+	pieceOf?(element: Element): Run | null;
 }
 export interface CopiedData {
 	text: string;

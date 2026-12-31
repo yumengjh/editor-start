@@ -20,7 +20,9 @@ core.installPlugin({
 	},
 });
 
-core.tasks = collectTasks;
+// What lies over the text is not between a to-do and its steps.
+core.tasks = (blocks) =>
+	collectTasks(blocks.filter((block) => !core.floats(block)));
 
 /** The places of those that are in a list, in its order. */
 core.tasksIn = ([tasks, view, today]) =>

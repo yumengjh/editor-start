@@ -1,4 +1,5 @@
 import { marksEqual, normalize, textOf } from "../model/inline";
+import { pieceOf } from "../model/pieces";
 import type { Marks, Run } from "../model/types";
 import { type CanonicalBlock, canonicalJson, tableRows } from "./canonical";
 
@@ -571,6 +572,29 @@ function appendInline(edits: InlineEdit[], edit: InlineEdit): void {
 	}
 }
 
+/** Before the source of a piece among the words, to know it from the same text. */
+const PIECE = "\0";
+
+/** As `diffWords`, and a piece is one word, not some of the letters in its source. */
+function diffRunWords(before: Run[], after: Run[]): TextEdit[] {
+	const pieces = [...before, ...after].some(({ marks }) => pieceOf(marks));
+	if (!pieces) return diffWords(textOf(before), textOf(after));
+	const words = (runs: Run[]) =>
+		runs.flatMap(({ text, marks }) =>
+			pieceOf(marks) ? [PIECE + text] : (text.match(WORDS) ?? []),
+		);
+	const edits: TextEdit[] = [];
+	for (const { kind, parts } of diffParts(words(before), words(after)))
+		appendText(
+			edits,
+			kind,
+			parts
+				.map((part) => (part.length > 1 ? part.replace(PIECE, "") : part))
+				.join(""),
+		);
+	return edits;
+}
+
 /** Project text edits onto normalized run boundaries, preserving both sides' marks. */
 export function diffInline(
 	before: Run[] = [],
@@ -581,7 +605,7 @@ export function diffInline(
 	const left = new RunCursor(previous);
 	const right = new RunCursor(current);
 	const edits: InlineEdit[] = [];
-	for (const { kind, text } of diffWords(textOf(previous), textOf(current))) {
+	for (const { kind, text } of diffRunWords(previous, current)) {
 		let offset = 0;
 		while (offset < text.length) {
 			let length = text.length - offset;

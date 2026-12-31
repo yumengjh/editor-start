@@ -944,9 +944,10 @@ export interface BlockChange {
 export interface OpenPanelOptions {
 	/**
 	 * What it opens next to. On a phone, while the keyboard toolbar is there, it
-	 * opens with the toolbar instead. Default: the first block it is about.
+	 * opens with the toolbar instead. Default: the first block it is about. As a
+	 * function for a panel that `follows` something which may be drawn anew.
 	 */
-	anchor?: Element;
+	anchor?: Element | (() => Element | null | undefined);
 	/** The blocks it is about. Default: those at the caret or selected, always. */
 	blockIds?: string[];
 	/** Handed to the panel as it is. */
@@ -1013,6 +1014,8 @@ export interface FolioAPI extends AnnotateAPI, SideAPI, SuggestAPI {
 	undo(): void;
 	redo(): void;
 	getBlock(id: string): Block | undefined;
+	/** Whether it lies over the text: it is not between the blocks before and after it. */
+	floats(block: Block): boolean;
 	/** The selected blocks, or the one with the caret, or that had it last. */
 	getTargets(): Block[];
 	/**
@@ -1040,6 +1043,12 @@ export interface FolioAPI extends AnnotateAPI, SideAPI, SuggestAPI {
 	 */
 	subscribeStats(listener: (stats: TextStats) => void): () => void;
 	isReadOnly(): boolean;
+	/**
+	 * Open the piece of a plugin beside the caret, by its `key`. Where there is
+	 * none, the selected text becomes one, or a new one goes to the caret. False
+	 * when nobody writes in a text.
+	 */
+	openPiece(key: string): boolean;
 	/** Open a panel of a plugin, by its name; from its own `anchor`, close it. */
 	openPanel(name: string, options?: OpenPanelOptions): void;
 	/** Close whichever panel of a plugin is open. */
@@ -1054,8 +1063,8 @@ export interface FolioAPI extends AnnotateAPI, SideAPI, SuggestAPI {
 	isHidden(id: string): boolean;
 	/** Have slots and buttons look again, after a change outside the document. */
 	refresh(): void;
-	/** Insert a block after the current one (or at the end). */
-	insertBlock(type: string, props?: BlockProps): void;
+	/** Insert a block after the current one (or at the end); returns its id. */
+	insertBlock(type: string, props?: BlockProps): string;
 	/** Convert the current / selected blocks; toggles back to text. */
 	setBlockType(type: string, props?: BlockProps): void;
 	/** Toggle an inline mark on the selected text, or all text of the selected blocks. */

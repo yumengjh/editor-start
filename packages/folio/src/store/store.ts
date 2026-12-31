@@ -1195,6 +1195,12 @@ export class EditorStore {
 		}
 	}
 
+	/** Something else has the focus: no block is to take it any more. */
+	yieldFocus() {
+		this.pendingFocus = null;
+		this.clearSelection();
+	}
+
 	/** Called after every render of the block list. */
 	flushFocus() {
 		const target = this.pendingFocus;

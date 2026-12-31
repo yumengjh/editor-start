@@ -251,6 +251,24 @@
 .fo-custom-icon > svg {
 	display: block;
 }
+/* Among icons of the editor one of a plugin is as large as they are, and in the
+ * middle also where a skin draws them all larger. */
+.fo-icon-fit {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+}
+.fo-icon-fit > .fo-custom-icon {
+	flex: none;
+	width: 100%;
+	height: 100%;
+}
+.fo-icon-fit > .fo-custom-icon > svg {
+	flex: none;
+	width: 100%;
+	height: 100%;
+}
 .fo-custom-block {
 	min-height: 1.5rem;
 }
@@ -2015,6 +2033,12 @@ button.fo-code-lang[aria-expanded="true"] {
 	border: 0;
 	background: none;
 }
+/* A panel that follows what it changes stands in its place. */
+.folio[data-following] .fo-rest,
+.folio-layer[data-following] .fo-dock {
+	opacity: 0;
+	pointer-events: none;
+}
 /* Mounted, but waiting for the keyboard or just left. */
 .fo-dock:not([data-open]) {
 	visibility: hidden;
@@ -3294,6 +3318,50 @@ button.fo-code-lang[aria-expanded="true"] {
 	box-shadow: var(--fo-shadow);
 	font-family: var(--fo-font-sans);
 	animation: float-in 0.12s ease-out;
+}
+/* A panel that types into what it lies beside. */
+.fo-following {
+	box-sizing: border-box;
+	width: min(100vw - 16px, 420px);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+.fo-following:not([data-wide]) {
+	width: calc(100vw - 16px);
+	border-radius: 16px;
+	animation: none;
+	transform: translateY(12px);
+	opacity: 0;
+}
+.fo-following[data-ready]:not([data-wide]) {
+	transform: none;
+	opacity: 1;
+	transition:
+		transform 0.28s cubic-bezier(0.2, 0.9, 0.25, 1),
+		opacity 0.12s;
+}
+@media (prefers-reduced-motion: reduce) {
+	.fo-following[data-ready]:not([data-wide]) {
+		transition: none;
+	}
+}
+/* With no width at all, Chromium has no place for the caret behind the last. */
+.fo-blocks img[data-fo-beside] {
+	display: inline;
+	max-width: none;
+	width: 1px;
+	margin-right: -1px;
+	height: 1em;
+	vertical-align: text-top;
+}
+/* Pieces in a text: drawn in a shadow root, which takes these from here. */
+.fo-blocks [contenteditable="true"] fo-piece {
+	--fo-piece-hover: var(--fo-hover);
+	cursor: pointer;
+}
+fo-piece {
+	--fo-piece-open: var(--fo-accent-soft, #6366f12e);
+	--fo-piece-selected: var(--fo-sel, Highlight);
 }
 @keyframes float-in {
 	from {

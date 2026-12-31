@@ -10,7 +10,7 @@
 | `tokens.css` | 变量 `--ui-*` | 只想用同一套颜色和动画 |
 | `ui.css` | 控件，类名都以 `ui-` 开头 | 不用 React 的页面 |
 | `editor.css` | 编辑器和画板的外观，要先有 `tokens.css` | 只给编辑器换外观 |
-| `reader.css` | 只读文档的外观（`.folio-view` 和预览），要先有 `tokens.css`；`editor.css` 里已经包括 | 只有文档、没有编辑器的页面，例如 [Rust 渲染的网页](../render-rs/README.md) |
+| `reader.css` | 只读文档的外观（`.folio-view` 和预览），要先有 `tokens.css`；`editor.css` 里已经包括，直接引 `src` 里的也一样 | 只有文档、没有编辑器的页面，例如 [Rust 渲染的网页](../render-rs/README.md) |
 | `@yumg/float-glass` | `floatGlass`（编辑器的 `skin`）、`icons`、`iconSvg()` | |
 | `@yumg/float-glass/react` | React 组件，需要 React 18.2 以上 | |
 

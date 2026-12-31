@@ -1,0 +1,55 @@
+{
+  "name": "@yumg/yuemermaid",
+  "version": "0.1.0",
+  "description": "Mermaid diagrams for @yumg/yueditor: written as text, checked while writing, and the same in the editor, the preview and on pages made by a server.",
+  "license": "MIT",
+  "type": "module",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./reader": {
+      "types": "./dist/types/reader.d.ts",
+      "import": "./dist/reader.js"
+    },
+    "./all": {
+      "types": "./dist/types/all.d.ts",
+      "import": "./dist/all.js"
+    },
+    "./style.css": "./dist/style.css",
+    "./package.json": "./package.json"
+  },
+  "sideEffects": [
+    "*.css",
+    "./dist/all.js",
+    "./src/all.ts",
+    "./src/whole.ts"
+  ],
+  "scripts": {
+    "build": "vite build && tsc -p tsconfig.build.json"
+  },
+  "keywords": [
+    "mermaid",
+    "diagram",
+    "flowchart",
+    "editor plugin"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yumengjh/editor-start.git",
+    "directory": "packages/mermaid"
+  },
+  "homepage": "https://yueditor.yumg.cn",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}

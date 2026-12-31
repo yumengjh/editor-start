@@ -1,5 +1,8 @@
 import { textOf } from "./inline";
 import { floats } from "./sticker";
+
+export { floats };
+
 import type { BlockTool } from "./tool";
 import type { Block, BlockProps, Run } from "./types";
 
@@ -33,6 +36,19 @@ export interface BlockSchema<P extends BlockProps = BlockProps> {
 	 * it, `toHtml`, which has to do where there is no stylesheet either.
 	 */
 	toView?(block: Block<P>, ctx: ViewContext): string;
+	/**
+	 * What has to be loaded before `toView` can draw this one, such as a large
+	 * library that few documents need; undefined: nothing, or it is there. In a
+	 * browser the preview shows what `toView` gives until then, and asks again.
+	 * Whoever makes HTML on a server waits first: `await loadBlocks(blocks)`.
+	 */
+	load?(block: Block<P>): Promise<unknown> | undefined;
+	/**
+	 * What is wrong with one that cannot be shown as it is meant, in English and
+	 * so that it can be put right: where, and what is expected there. An agent
+	 * that writes such a block is told, and nothing is changed. People may.
+	 */
+	wrong?(block: Block<P>): string | undefined;
 	/** Block-level Markdown parsers, tried in priority order (higher first). */
 	parsers?: MarkdownBlockParser[];
 	/** Plain-text projection used for counting and search. */
@@ -66,6 +82,13 @@ export interface SerializeContext {
 export interface ViewContext extends SerializeContext {
 	/** What words and dates are to be written in: "zh", "en". */
 	locale: string;
+	/**
+	 * What stands around the block, and where it is among them: the document, or
+	 * a part of a long one that has all that is indented beneath the block.
+	 * What lies over the text is not among them.
+	 */
+	blocks: readonly Block[];
+	index: number;
 }
 
 export interface ParseContext {
@@ -92,6 +115,12 @@ export interface MarkdownBlockParser {
 	): { blocks: Block[]; next: number; spans?: number[] } | null;
 	/** Whether this construct can interrupt a running paragraph. */
 	interruptsParagraph?: boolean;
+	/**
+	 * For a syntax of your own: a pasted text without formatting that has this is
+	 * read as Markdown. Else each of its lines may become a paragraph. Not needed
+	 * for what is between ``` and for inline pieces, which are found by themselves.
+	 */
+	sign?: RegExp;
 }
 
 /**

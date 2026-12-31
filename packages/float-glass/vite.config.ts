@@ -16,7 +16,10 @@ function emitStyles(): Plugin {
 			const parts = {
 				"tokens.css": read("tokens.css"),
 				"ui.css": read("ui.css"),
-				"editor.css": `${reader}\n${read("editor.css")}`,
+				"editor.css": read("editor.css").replace(
+					'@import "./reader.css";',
+					() => reader,
+				),
 			};
 			const files = {
 				...parts,
