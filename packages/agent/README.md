@@ -13,11 +13,17 @@
 - **跟着正文走**：在前后写字、拆开段落、剪切到别处、撤销，标记都还在原来的字上。找不到时变灰，写明当时的原文，不会自己消失。
 - **一处一处点**：手机上不用精确选字，点一句就标上。
 
-不需要 React，只用编辑器公开的[插件接口](../folio/README.md#插件)。标记没有依赖；对话的循环用 [Pi](https://www.npmjs.com/package/@earendil-works/pi-agent-core)，第一次发出去时才下载，界面第一次打开时才下载。导入导出技能用 [`fflate`](https://www.npmjs.com/package/fflate) 解压和打包，用到时才下载。连 MCP 的部分取自 `@earendil-works/pi-mcp`，已经打在包里，不用另装。
+不需要 React，只用编辑器公开的[插件接口](../folio/README.md#插件)。标记没有依赖；对话的循环用 [Pi](https://www.npmjs.com/package/@earendil-works/pi-agent-core)，第一次发出去时才下载，界面第一次打开时才下载。导入导出技能用 [`fflate`](https://www.npmjs.com/package/fflate) 解压和打包，用到时才下载。连 MCP 的部分取自 `@earendil-works/pi-mcp`，MIT 许可证，已经打在包里，不用另装。
 
-> 还没有发布到 npm。目前可以在本仓库里从 `packages/agent/src` 引入（样式是 `style.css` 和 `chat.css` 两份），或先构建出 `dist`（`pnpm --dir packages/agent build`，样式合成一份）。演示站[首页](https://yueditor.yumg.cn/)的编辑器装了它（照着接：`src/components/demoAgent.ts`，标记、对话和密钥存在哪里都有），`/trial#mark` 是另一篇专门试标记的；对话默认接一个假的模型，不花钱、什么都不发出去。为什么这样设计见[设计文档](../../docs/design/2026-12-26-agent.md)。
+演示站[首页](https://yueditor.yumg.cn/)的编辑器装了它（照着接：`src/components/demoAgent.ts`，标记、对话和密钥存在哪里都有），`/trial#mark` 是另一篇专门试标记的；对话默认接一个假的模型，不花钱、什么都不发出去。为什么这样设计见[设计文档](../../docs/design/2026-12-26-agent.md)。
 
 ## 使用
+
+```bash
+pnpm add @yumg/yueagent @yumg/yueditor react react-dom
+```
+
+编辑器要 0.4.0 以上。
 
 ```ts
 import { createEditor } from "@yumg/yueditor";

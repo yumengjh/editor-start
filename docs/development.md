@@ -279,7 +279,7 @@ createEditor(el, { plugins: [todoPlugin()] });
 
 ## 部署
 
-网站由 Vercel 从 `main` 部署，不再通过 GitHub Pages 自动发布。推送到 `main` 不再自动跑 CI，检查在本地跑；需要时在 GitHub 的 Actions 页面手动运行 CI，提 Pull Request 时仍会自动运行。从 `main` 打与包版本一致的 `v*` tag 会通过 npm Trusted Publishing 发包。
+网站由 Vercel 从 `main` 部署，不再通过 GitHub Pages 自动发布。推送到 `main` 不再自动跑 CI，检查在本地跑；需要时在 GitHub 的 Actions 页面手动运行 CI，提 Pull Request 时仍会自动运行。从 `main` 打与包版本一致的 `v*` tag 会通过 npm Trusted Publishing 发包。插件用 Actions → 发布插件 手动发，见[发包](../packages/folio/README.md#发包)。
 
 两样会让演示站部署失败、而本机看不出来的事，都是 pnpm 11 的安装检查：
 

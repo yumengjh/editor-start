@@ -20,7 +20,15 @@
 
 没有别的依赖，样式不会自动导入。
 
+## 安装
+
+```bash
+pnpm add @yumg/float-glass
+```
+
 ## 给编辑器换外观
+
+编辑器要 0.4.0 以上。
 
 ```ts
 import { createEditor } from "@yumg/yueditor";
@@ -255,4 +263,4 @@ stop?.();
 pnpm build
 ```
 
-生成 `dist/`：两个 ESM 入口、样式和类型声明。还没有发布到 npm，鱼忘用的是本地打的包。
+生成 `dist/`：两个 ESM 入口、样式和类型声明。鱼忘用的是本地打的包，可能比 npm 上的新。

@@ -50,7 +50,7 @@ import "@yumg/yueditor/style.css";
 
 容器要有高度，编辑器会撑满它。界面是用 React 写的，所以原生和 Vue 页面也要装 `react` 和 `react-dom`，但你不用写 React。[Vue 的写法](packages/folio/README.md#vue)、[用 `<script>` 引入](packages/folio/README.md#cdn-引入)和全部[配置项](packages/folio/README.md#配置项)见包文档。
 
-> npm 上有编辑器本身。下面的[插件](#插件)，包括 AI，都还没有发布到 npm，要从仓库的 `packages/` 里构建。
+> [插件](#插件)里的 AI、待办、画板和浮岛在 npm 上，包名写在表里；其余的还没有发布，要从仓库的 `packages/` 里构建。
 
 不同的场景这样用：
 
@@ -126,19 +126,23 @@ import "@yumg/yueditor/style.css";
 
 编辑器自带写作要用的基本功能，其余的用哪个装哪个，不装的不下载。插件之间互不依赖。
 
+```bash
+pnpm add @yumg/yueagent @yumg/yuetodo @yumg/float-glass
+```
+
 ```ts
 const todo = todoPlugin(); // 每个插件只创建一次
-const agent = createAgent();
+const agent = createAgent({ chat: true }); // 正文里的标记，和右边的对话
 
 createEditor("#editor", { plugins: [todo, agent], skin: floatGlass });
 ```
 
 | 包 | 加上什么 |
 | --- | --- |
-| [`agent`](packages/agent/README.md) | **AI**：在正文里标记、在右边对话，改动逐处审阅 |
+| [`agent`](packages/agent/README.md)<br>`@yumg/yueagent` | **AI**：在正文里标记、在右边对话，改动逐处审阅 |
 | [`document`](packages/document/README.md) | **长文档**：标题编号、题注、引用、目录、分页预览，打开和存成 Word。演示站还没有装 |
-| [`board`](packages/board/README.md) | **无限画布**：手写、便笺、形状和连线，放进文档或单独使用；也能[直接在文字上画](packages/board/README.md#直接在文字上画) |
-| [`todo`](packages/todo/README.md) | **待办**：日期、重要、步骤进度，Markdown 用 Obsidian Tasks 的写法 |
+| [`board`](packages/board/README.md)<br>`@yumg/yueboard` | **无限画布**：手写、便笺、形状和连线，放进文档或单独使用；也能[直接在文字上画](packages/board/README.md#直接在文字上画) |
+| [`todo`](packages/todo/README.md)<br>`@yumg/yuetodo` | **待办**：日期、重要、步骤进度，Markdown 用 Obsidian Tasks 的写法 |
 | [`math`](packages/math/README.md) | **数学公式**：打 `$x^2$` 就是行内公式，`$$` 单独一行，边写边看 |
 | [`mermaid`](packages/mermaid/README.md) | **图表**：流程图、时序图、思维导图、甘特图，从现成的小图开始改 |
 | [`timetable`](packages/timetable/README.md) | **课程表**：单双周、大节、撞课提醒，能贴进教务系统的课表 |
@@ -148,7 +152,7 @@ createEditor("#editor", { plugins: [todo, agent], skin: floatGlass });
 | [`images`](packages/images/README.md) | **图床**：图片传到自己的 GitHub 仓库或 S3，能清理没人用的 |
 | [`clipboard`](packages/clipboard/README.md) | **粘贴和复制**：从网页、AI 对话、Word、Excel、VS Code 粘贴时保留结构 |
 | [`loading`](packages/loading/README.md) | **加载动画**：等编辑器时光标写出两行，0.3 秒内加载完就不出现 |
-| [`float-glass`](packages/float-glass/README.md) | **整套外观“浮岛”**：毛玻璃、细线条图标，开头那张图用的就是它 |
+| [`float-glass`](packages/float-glass/README.md)<br>`@yumg/float-glass` | **整套外观“浮岛”**：毛玻璃、细线条图标，开头那张图用的就是它 |
 | [`emoji`](packages/emoji/README.md)、[`fonts`](packages/fonts/README.md) | **字体**：各种设备上一样的 emoji；给手机用的宋体、仿宋、楷体 |
 
 想自己写：新的块、按钮、面板、`/` 菜单项、快捷键和输入规则，写在一个对象里就行，见[插件接口](packages/folio/README.md#插件)和[自定义块](packages/folio/README.md#自定义块)。

@@ -8,7 +8,7 @@
 - **数据是普通 JSON**，读入时逐项检查；静态图可以在浏览器、Node 或 Worker 里生成 SVG。
 - **样式隔离**：类名带 `yb-` 前缀，CSS 变量带 `--yb-` 前缀。
 
-> 还没有发布到 npm。下面的安装命令和 CDN 地址在发布后才可用；目前可以在本仓库里从 `packages/board/src` 引入，或先构建出 `dist`。演示页是 `/board`。
+在线试：[yueditor.yumg.cn/board](https://yueditor.yumg.cn/board)。
 
 ## 安装与引入
 

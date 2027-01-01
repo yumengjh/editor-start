@@ -1844,7 +1844,7 @@ defineBlock({
 
 不写 `toMarkdown` 时，文字和格式也会无损保存在 JSON 里。只想改内置的块，见[扩展已有的块](#扩展已有的块)；除了块还要加按钮、面板时，写成[插件](#插件)。
 
-现成的例子：画板 [`@yumg/yueboard`](../board/README.md)（尚未发布到 npm）用 `defineBlock(boardBlock())` 就能加进来，文档里显示静态图，点开后全屏手写、贴便笺、画流程图。
+现成的例子：画板 [`@yumg/yueboard`](../board/README.md)用 `defineBlock(boardBlock())` 就能加进来，文档里显示静态图，点开后全屏手写、贴便笺、画流程图。
 
 #### 浮着的块
 
@@ -2779,3 +2779,5 @@ python3 -m http.server 4178 --directory packages/folio
 `yumengjh` / `editor-start` / `npm-publish.yml`。不配置长期 npm Token。
 升级 `packages/folio/package.json` 版本并合入 `main` 后，打与之对应的版本 tag。
 正式版本走 `latest`；预发布走 `next`。现有 GitHub Pages 工作流已取消，演示站由 Vercel 部署。
+
+插件是另一个流程，手动触发：改好各自 `package.json` 的版本，合入 `main`，在 Actions → 发布插件 里写上文件夹名，勾上“发布到 npm”。不勾就只构建和试装：打好的包连同 npm 上的编辑器装进一个新项目，构建，在浏览器里打开。npm 上已经有的版本会跳过。第一次发一个新的包要用仓库 Secrets 里的 `NPM_TOKEN`，之后可以在 npm 上给它绑定 Trusted Publishing（`npm-plugins.yml`）。插件用到编辑器新加的接口时，先发编辑器，再发插件，并改插件的 `peerDependencies`。

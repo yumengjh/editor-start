@@ -9,9 +9,13 @@
 - **数据函数**：`@yumg/yuetodo/tasks` 从文档里取出所有待办，用来做跨文档的“今天”“重要”页面，不需要编辑器，也不碰 DOM。
 - **零依赖**，不需要 React。只用了编辑器公开的[插件接口](../folio/README.md#插件)，想自己写插件可以照着看。
 
-> 还没有发布到 npm。目前可以在本仓库里从 `packages/todo/src` 引入，或先构建出 `dist`（`pnpm --dir packages/todo build`）。
-
 ## 使用
+
+```bash
+pnpm add @yumg/yuetodo @yumg/yueditor react react-dom
+```
+
+编辑器要 0.4.0 以上。
 
 ```ts
 import { createEditor } from "@yumg/yueditor";

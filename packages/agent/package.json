@@ -51,6 +51,6 @@
     "fflate": "0.8.4"
   },
   "peerDependencies": {
-    "@yumg/yueditor": "*"
+    "@yumg/yueditor": ">=0.4.0"
   }
 }

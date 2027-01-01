@@ -1,0 +1,67 @@
+# The packages besides the editor, to npm. Only by hand: Actions → 发布插件 → Run workflow.
+# Each is packed, put into a new project with the editor from npm, and opened in a browser first.
+# The version is the one in its package.json; one that is on npm already is left out.
+name: 发布插件
+on:
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: packages/ 下的文件夹名，用空格隔开
+        type: string
+        default: agent float-glass todo board
+      publish:
+        description: 发布到 npm（不勾就只构建和试装）
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: npm-plugins
+env:
+  PACKAGES: ${{ inputs.packages || 'agent float-glass todo board' }}
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 11.10.0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, registry-url: "https://registry.npmjs.org", cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm typecheck
+      - run: pnpm test
+      # Types of the others are read from these builds.
+      - run: pnpm --dir packages/folio build
+      - run: pnpm --dir packages/todo build
+      - name: Build and pack
+        run: |
+          mkdir packed
+          for name in $PACKAGES; do
+            [ "$name" = todo ] || pnpm --dir "packages/$name" build
+            (cd "packages/$name" && npm pack --pack-destination ../../packed)
+          done
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Use them in a new project, with the editor from npm
+        run: node scripts/try-plugins.mjs packed
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: tried, path: "packed/*.png", if-no-files-found: ignore }
+      - name: Publish
+        if: inputs.publish
+        env:
+          # npm asks for a token only the first time a package is published; after
+          # that, trusted publishing can be set up for it on npmjs.com.
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          for name in $PACKAGES; do
+            cd "$GITHUB_WORKSPACE/packages/$name"
+            id=$(node -p 'const p = require("./package.json"); `${p.name}@${p.version}`')
+            if npm view "$id" version >/dev/null 2>&1; then echo "$id is on npm already"; continue; fi
+            npm publish --access public
+          done
