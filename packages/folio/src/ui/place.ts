@@ -24,7 +24,8 @@ const places = new WeakMap<EditorStore, Place>();
 
 /** The view that is open now. */
 interface Shown {
-	read(): Place;
+	/** So much below the top of it, px; 0: where it opens again. */
+	read(below?: number): Place;
 	go(place: Place): void;
 	/** What it is held at, or `null`. */
 	held(): Place;
@@ -46,7 +47,7 @@ interface KeptPlace {
 
 /** A view opens where the one before it was, and hands its own place on. */
 export function useKeptPlace(
-	read: () => Place,
+	read: (below?: number) => Place,
 	show: (place: Place) => void,
 	{ scroller, go = show }: KeptPlace = {},
 ) {
@@ -76,7 +77,7 @@ export function useKeptPlace(
 			);
 		};
 		const view: Shown = {
-			read: () => latest.current.read(),
+			read: (below) => latest.current.read(below),
 			go(place) {
 				latest.current.go(place);
 				holdAt(place);
@@ -234,6 +235,10 @@ export function readDocumentPlace(store: EditorStore): DocumentPlace | null {
 	const block = place && store.state.blocks[place.index];
 	return block ? { block: block.id, part: place.part } : null;
 }
+
+/** What is so much below the top of the view that is open. */
+export const readShown = (store: EditorStore, below: number): Place =>
+	shown.get(store)?.read(below) ?? null;
 
 /** Somebody is taken to a block: that counts from now on. */
 export const leavePlace = (store: EditorStore) => shown.get(store)?.release();
@@ -423,9 +428,11 @@ export function readSource(
 	store: EditorStore,
 	scroller: HTMLElement | null,
 	g: SourceGeometry | null,
+	below = 0,
 ): Place {
-	if (!scroller || !g?.lineCount() || scroller.scrollTop <= 0) return null;
-	const at = readingLine(scroller);
+	if (!scroller || !g?.lineCount()) return null;
+	if (!below && scroller.scrollTop <= 0) return null;
+	const at = readingLine(scroller) + below;
 	const index = store.indexAtSourceLine(g.lineAt(at));
 	const lines = linesOf(store, g, index);
 	return (
@@ -495,9 +502,12 @@ export function readPreview(
 	store: EditorStore,
 	scroller: HTMLElement | null,
 	article: HTMLElement | null,
+	below = 0,
 ): Place {
-	if (!scroller || !article || scroller.scrollTop <= 0) return null;
-	const at = across(marks(store, scroller, article), 1, readingLine(scroller));
+	if (!scroller || !article) return null;
+	if (!below && scroller.scrollTop <= 0) return null;
+	const line = readingLine(scroller) + below;
+	const at = across(marks(store, scroller, article), 1, line);
 	const index = Math.min(Math.floor(at), store.state.blocks.length - 1);
 	return index < 0 ? null : { index, part: within(at - index) };
 }

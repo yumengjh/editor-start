@@ -1,0 +1,44 @@
+{
+  "name": "@yumg/yueoutline",
+  "version": "0.1.0",
+  "description": "The headings of a document for @yumg/yueditor: a list beside the text, a row of dashes at its edge, and a drawer on phones, also for pages of the host.",
+  "license": "MIT",
+  "type": "module",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./style.css": "./dist/style.css",
+    "./package.json": "./package.json"
+  },
+  "sideEffects": [
+    "*.css"
+  ],
+  "scripts": {
+    "build": "vite build && tsc -p tsconfig.build.json"
+  },
+  "keywords": [
+    "outline",
+    "table of contents",
+    "drawer",
+    "editor plugin"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yumengjh/editor-start.git",
+    "directory": "packages/outline"
+  },
+  "homepage": "https://yueditor.yumg.cn",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}

@@ -59,7 +59,12 @@ function roomIn(root: HTMLElement | null): number {
 			scroller.clientLeft +
 			scroller.clientWidth
 		: document.documentElement.clientWidth;
-	const room = edge - list.getBoundingClientRect().right - GAP - 20;
+	// Of something that a plugin has at that edge the cards keep clear.
+	const taken = Number.parseFloat(
+		root?.style.getPropertyValue("--fo-right") ?? "",
+	);
+	const room =
+		edge - list.getBoundingClientRect().right - GAP - Math.max(20, taken || 0);
 	return room < LEAST ? 0 : Math.min(Math.round(room), MOST);
 }
 

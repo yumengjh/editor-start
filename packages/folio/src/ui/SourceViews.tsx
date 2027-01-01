@@ -121,7 +121,13 @@ function SourceView() {
 		last.current = place;
 		showSource(store, scroller.current, geometry.current, place);
 	};
-	useKeptPlace(() => last.current, show);
+	useKeptPlace(
+		(below) =>
+			below
+				? readSource(store, scroller.current, geometry.current, below)
+				: last.current,
+		show,
+	);
 	return (
 		<SourcePane
 			lineNumbers

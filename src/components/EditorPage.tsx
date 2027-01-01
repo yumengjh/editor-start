@@ -27,6 +27,7 @@ import "../../packages/emoji/style.css";
 import "../../packages/images/src/style.css";
 import "../../packages/math/src/style.css";
 import "../../packages/mermaid/src/style.css";
+import "../../packages/outline/src/style.css";
 import "../../packages/paper/src/style.css";
 import "../../packages/place/src/style.css";
 import "../../packages/timetable/src/style.css";
@@ -46,6 +47,7 @@ import { s3 } from "../../packages/images/src/s3";
 import { loadingPlugin } from "../../packages/loading/src/index";
 import { mathPlugin } from "../../packages/math/src/index";
 import { mermaidPlugin } from "../../packages/mermaid/src/index";
+import { outlinePlugin } from "../../packages/outline/src/index";
 import { paperPlugin } from "../../packages/paper/src/index";
 import { placePlugin } from "../../packages/place/src/index";
 import { timetablePlugin } from "../../packages/timetable/src/index";
@@ -86,6 +88,8 @@ const MERMAID = mermaidPlugin();
 // 显示设置 → 页面背景: dots, a grid or lines behind the text.
 const PAPER = paperPlugin();
 const PLACE = placePlugin();
+/** Not with a header: that page is the editor as it is by itself, with its own outline. */
+const OUTLINE = outlinePlugin();
 const PAGE_INK = pageInk();
 // A caret that writes, until the editor is there; begun by the script below.
 const LOADING = loadingPlugin();
@@ -278,6 +282,7 @@ export function EditorPage() {
 		// The pen in the toolbar: draw over the text.
 		PAGE_INK,
 		LOADING,
+		...(full ? [] : [OUTLINE]),
 		...(agent ? [agent] : []),
 		...(full ? [] : [homeMenu(agent)]),
 	]);

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-skin="float-glass">
+<head>
+<meta charset="utf-8">
+<title>目录样品</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="../../packages/float-glass/src/tokens.css">
+<link rel="stylesheet" href="../../packages/float-glass/src/ui.css">
+<style>
+/* The frame around the sample: choose what to look at. The sample itself is app.html. */
+html,body{height:100%;margin:0;overflow:hidden}
+body{display:flex;flex-direction:column;background:#e6e6ea;color:var(--ui-ink);font:400 14px/1.35 var(--ui-font)}
+[data-theme="dark"] body{background:#0c0c0e}
+#stage{flex:1;min-height:0;display:grid;place-items:center}
+iframe{display:block;width:100%;height:100%;border:0;background:var(--ui-paper)}
+[data-view="phone"] iframe{width:390px;height:min(800px,calc(100% - 24px));border-radius:44px;box-shadow:0 0 0 9px #1c1c1e,0 30px 80px rgb(0 0 0/.3)}
+#bar{flex:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 18px;padding:8px 14px calc(8px + var(--ui-safe-bottom));border-top:.5px solid var(--ui-line);background:var(--ui-paper)}
+#bar>div{display:flex;align-items:center;gap:8px;color:var(--ui-soft)}
+#bar .ui-segment{color:var(--ui-ink)}
+[data-view="phone"] .pc,[data-view="pc"] .phone{display:none!important}
+@media (max-width:700px){[data-view] iframe{width:100%;height:100%;border-radius:0;box-shadow:none}.wide{display:none!important}}
+</style>
+</head>
+<body>
+<div id="stage"><iframe title="样品"></iframe></div>
+<div id="bar"></div>
+<script>
+const narrow = innerWidth <= 700;
+const asked = Object.fromEntries(new URLSearchParams(location.search));
+const now = { view: narrow ? "phone" : "pc", side: "left", theme: "light", speed: "1", ...asked };
+const CHOICES = [
+	["view", "看哪个", [["pc", "电脑"], ["phone", "手机"]], "wide"],
+	["side", "抽屉在", [["left", "左边"], ["right", "右边"]], "phone"],
+	["theme", "颜色", [["light", "浅色"], ["dark", "深色"]], ""],
+	["speed", "动画", [["1", "正常"], ["0.2", "放慢 5 倍"]], ""],
+];
+const frame = document.querySelector("iframe");
+const bar = document.querySelector("#bar");
+function draw() {
+	document.documentElement.dataset.view = now.view;
+	document.documentElement.dataset.theme = now.theme;
+	bar.replaceChildren(...CHOICES.map(([key, label, options, cls]) => {
+		const row = document.createElement("div");
+		row.className = cls;
+		const segments = document.createElement("div");
+		segments.className = "ui-segments";
+		segments.role = "group";
+		segments.setAttribute("aria-label", label);
+		for (const [value, text] of options) {
+			const button = document.createElement("button");
+			button.className = "ui-segment";
+			button.textContent = text;
+			button.setAttribute("aria-pressed", String(now[key] === value));
+			button.onclick = () => {
+				if (now[key] === value) return;
+				now[key] = value;
+				draw();
+				if (key === "view") load();
+				else frame.contentWindow.app.set({ [key]: value });
+			};
+			segments.append(button);
+		}
+		row.append(label, segments);
+		return row;
+	}));
+}
+const load = () => { frame.src = "app.html?" + new URLSearchParams({ mode: now.view, side: now.side, theme: now.theme, speed: now.speed }); };
+draw();
+load();
+</script>
+</body>
+</html>

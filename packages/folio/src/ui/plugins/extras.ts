@@ -48,6 +48,8 @@ interface Shortcut {
 /** What the plugins of one editor add to it. */
 export interface Extras {
 	plugins: readonly FolioPlugin[];
+	/** One of them shows the headings itself. */
+	outline: boolean;
 	textStyles: readonly PluginTextStyle[];
 	/** Sizes with a name; undefined where no plugin has any. */
 	sizes?(editor: FolioAPI): { size: number; label: string }[];
@@ -119,6 +121,7 @@ export function gather(plugins: readonly FolioPlugin[]): Extras {
 	};
 	return {
 		plugins,
+		outline: plugins.some(({ outline }) => outline),
 		textStyles: plugins.flatMap((plugin) =>
 			(plugin.textStyles ?? []).filter(
 				(style): style is PluginTextStyle => "choices" in style,

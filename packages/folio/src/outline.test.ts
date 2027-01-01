@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { foldsOf, outlineRows } from "./outline";
+import { foldsOf, outlineRows, readAt } from "./outline";
 import type { EditorStore } from "./store/store";
 
 /** "1 a", "2 b": level and id. */
@@ -65,4 +65,23 @@ it("folds are shared by the lists of one editor", () => {
 	foldsOf(store).toggle("a");
 	expect(told).toBe(2);
 	expect(foldsOf({} as EditorStore).get().size).toBe(0);
+});
+
+describe("readAt: which height of the window is being read", () => {
+	const port = { clientHeight: 800, scrollHeight: 4000, top: 0 };
+	it("is below the edge, and below what lies over it", () => {
+		expect(readAt({ ...port, scrollTop: 1000 })).toBe(80);
+		expect(readAt({ ...port, scrollTop: 1000, top: 120 })).toBe(152);
+	});
+	it("goes down to the end of the page over the last screen", () => {
+		expect(readAt({ ...port, scrollTop: 2400 })).toBe(80);
+		expect(readAt({ ...port, scrollTop: 2800 })).toBe(250);
+		expect(readAt({ ...port, scrollTop: 3200 })).toBe(760);
+	});
+	it("stays at the top of a short page until it is scrolled", () => {
+		const short = { clientHeight: 800, scrollHeight: 900, top: 0 };
+		expect(readAt({ ...short, scrollTop: 0 })).toBe(80);
+		expect(readAt({ ...short, scrollTop: 100 })).toBe(760);
+		expect(readAt({ ...short, scrollHeight: 700, scrollTop: 0 })).toBe(80);
+	});
 });

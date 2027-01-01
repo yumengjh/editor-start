@@ -64,7 +64,7 @@ export function VirtualPreview({
 
 	// Only some of it is there to measure: the block itself is what it can find.
 	useKeptPlace(
-		() => readPreview(store, scroller.current, article.current),
+		(below) => readPreview(store, scroller.current, article.current, below),
 		(place) => {
 			const block = place && store.state.blocks[place.index];
 			if (block) view.current?.scrollToBlock(block.id);

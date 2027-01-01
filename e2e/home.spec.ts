@@ -9,7 +9,7 @@ const blocks = (page: Page) => page.locator(".fo-blocks > .fo-blk");
 const menu = (page: Page) => page.locator(".home-menu");
 const item = (page: Page, name: string | RegExp) =>
 	menu(page).getByRole("button", { name });
-const outline = (page: Page) => page.locator('[data-item="homeOutline"]');
+const outline = (page: Page) => page.locator('[data-item="toc"]');
 const more = (page: Page) => page.locator('[data-item="homeMore"]');
 const toast = (page: Page) => page.locator('.ui-toast[data-open="true"]');
 
@@ -82,11 +82,12 @@ for (const skin of LOOKS) {
 		await mark.tap();
 		await expect(mark).toHaveAttribute("aria-pressed", "false");
 
-		// The outline is a list there: it closes and goes to the heading, and
-		// leaves the keyboard where it is.
+		// The outline is in a drawer there: it closes and goes to the heading, and
+		// no keyboard comes up.
 		await outline(page).tap();
-		await menu(page).getByRole("button", { name: "代码与表格" }).tap();
-		await expect(menu(page)).toHaveCount(0);
+		const drawer = page.locator(".yol-drawer");
+		await drawer.getByRole("button", { name: "代码与表格" }).tap();
+		await expect(drawer).toHaveCount(0);
 		const heading = blocks(page).filter({ hasText: /^代码与表格$/ });
 		await expect
 			.poll(async () => (await heading.boundingBox())?.y)
@@ -120,40 +121,36 @@ for (const skin of LOOKS) {
 	});
 }
 
-test("headings fold in the outline beside the text and in the list", async ({
+test("headings fold in the outline beside the text and in the drawer", async ({
 	page,
 }) => {
 	await page.setViewportSize({ width: 1360, height: 800 });
 	await open(page);
-	const beside = page.locator(".fo-outline");
-	const heads = beside.locator(".fo-heading");
+	const beside = page.locator(".yol");
+	const rows = page.locator(".yol-list .yol-row");
 	await expect(outline(page)).toHaveAttribute("aria-pressed", "true");
-	const all = await heads.count();
-	const fold = beside.getByRole("button", { name: "折叠: 快速上手" });
-	await expect(fold).toHaveAttribute("aria-expanded", "true");
-	await fold.click();
-	await expect(heads).toHaveCount(all - 3);
-	// What is read in it is shown by the heading it is folded into.
-	await blocks(page)
-		.filter({ hasText: /^移动和选择$/ })
-		.evaluate((el) => el.scrollIntoView({ block: "start" }));
-	await expect(beside.locator("[aria-current]")).toHaveText("快速上手");
+	const all = await rows.count();
+	await page.getByRole("button", { name: "折叠“快速上手”" }).click();
+	await expect(rows).toHaveCount(all - 3);
 
+	// Put away, the dashes are left of it; they have all of the headings.
 	await outline(page).click();
-	await expect(beside).toHaveCount(0);
+	await expect(beside).toHaveAttribute("data-look", "dashes");
+	await expect(page.locator(".yol-dashes > i")).toHaveCount(all);
 	await expect(outline(page)).toHaveAttribute("aria-pressed", "false");
 	await outline(page).click();
-	await expect(heads).toHaveCount(all - 3);
+	await expect(beside).toHaveAttribute("data-look", "list");
 
-	// Without room for it the same button opens it as a list, still folded.
+	// Without room for it the same button opens the drawer, still folded.
 	await page.setViewportSize({ width: 900, height: 800 });
 	await expect(outline(page)).toHaveAttribute("aria-pressed", "false");
 	await outline(page).click();
-	await expect(menu(page).locator(".fo-heading")).toHaveCount(all - 3);
-	await menu(page).getByRole("button", { name: "展开: 快速上手" }).click();
-	await expect(menu(page).locator(".fo-heading")).toHaveCount(all);
-	await outline(page).click();
-	await expect(menu(page)).toHaveCount(0);
+	const drawer = page.locator(".yol-drawer");
+	await expect(drawer.locator(".yol-row")).toHaveCount(all - 3);
+	await drawer.getByRole("button", { name: "展开“快速上手”" }).click();
+	await expect(drawer.locator(".yol-row")).toHaveCount(all);
+	await page.keyboard.press("Escape");
+	await expect(drawer).toHaveCount(0);
 });
 
 test("the menu has all that the bar had", async ({ page }) => {

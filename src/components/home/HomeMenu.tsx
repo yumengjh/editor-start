@@ -3,7 +3,6 @@ import {
 	type FolioAPI,
 	Icons,
 	ModeSwitch,
-	OutlineList,
 	type PanelContext,
 	SettingsPanel,
 	useEditor,
@@ -56,22 +55,14 @@ const ImportPage = lazy(() =>
 
 /** Beside the text there is only room for notes and lines on a wide screen. */
 const ROOM_BESIDE = 1000;
-/** From here on the editor has the outline beside the text. */
-const ROOM_FOR_OUTLINE = 1180;
-
-const buttonOf = (event: MouseEvent) =>
-	(event.target as Element | null)?.closest("button") ?? undefined;
-const hasRoom = (editor: FolioAPI) =>
-	(editor.root ?? document.documentElement).clientWidth > ROOM_FOR_OUTLINE &&
-	editor.getMode() !== "split";
 /** The tools are at the keyboard: there is no bar of them to put away. */
 const isPhone = () =>
 	window.matchMedia("(pointer: coarse) and (max-width: 720px)").matches;
 
 /**
- * The home page's own buttons in the corners: the outline, and a menu with all
- * that would otherwise fill a bar above the text. On a phone also "Mark": the
- * tools have it, but those are only there while one writes.
+ * The home page's own button in the corner: a menu with all that would otherwise
+ * fill a bar above the text. On a phone also "Mark", at the other end: the tools
+ * have it, but those are only there while one writes. The outline is a plugin.
  */
 export const homeMenu = (agent: AgentPlugin | null) =>
 	definePlugin({
@@ -81,18 +72,6 @@ export const homeMenu = (agent: AgentPlugin | null) =>
 			en: { home: { more: "More" } },
 		},
 		buttons: [
-			{
-				key: "homeOutline",
-				title: "outline.title",
-				icon: <Icons.Outline size={17} />,
-				active: (editor) => editor.getSettings().outline && hasRoom(editor),
-				onClick(editor, event) {
-					if (hasRoom(editor))
-						editor.setSettings({ outline: !editor.getSettings().outline });
-					else editor.openPanel("homeOutline", { anchor: buttonOf(event) });
-				},
-				in: { corner: "start" },
-			},
 			...(agent
 				? [
 						{
@@ -114,35 +93,21 @@ export const homeMenu = (agent: AgentPlugin | null) =>
 				in: { corner: true },
 			},
 		],
-		/** What the buttons show depends on the window as well. */
+		/** Whether "Mark" is there depends on the window as well. */
 		setup(editor) {
-			const now = () => `${hasRoom(editor)} ${isPhone()}`;
-			let last = now();
+			let last = isPhone();
 			const look = () => {
-				if (last === now()) return;
-				last = now();
+				if (last === isPhone()) return;
+				last = isPhone();
 				editor.refresh();
 			};
 			window.addEventListener("resize", look);
 			return () => window.removeEventListener("resize", look);
 		},
 		panels: {
-			homeOutline: {
-				title: "outline.title",
-				floats: true,
-				component: Headings,
-			},
 			homeMore: { title: "home.more", floats: true, component: Menu },
 		},
 	});
-
-function Headings({ close }: PanelContext) {
-	return (
-		<div className="home-menu">
-			<OutlineList onGo={close} />
-		</div>
-	);
-}
 
 /** Drawn by the look's own icons, without a component for each. */
 const Drawn = ({ svg }: { svg: string }) => (

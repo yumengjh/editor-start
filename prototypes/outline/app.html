@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-skin="float-glass" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>目录样品</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="../../packages/float-glass/src/tokens.css">
+<link rel="stylesheet" href="../../packages/float-glass/src/ui.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body data-outline="open">
+<main id="scroll"><article id="note"></article></main>
+<nav id="rail" aria-label="目录"></nav>
+<button id="card" type="button" tabindex="-1" class="ui-glass"></button>
+<nav id="outline" aria-label="目录"></nav>
+<div class="ui-layer">
+	<div class="ui-edge"></div>
+	<div class="ui-top-left ui-glass"></div>
+	<div class="ui-top-right ui-glass"></div>
+</div>
+<nav id="notes" class="ui-glass ui-popover" aria-label="笔记"></nav>
+<aside id="chat" class="ui-glass" aria-label="对话"><strong>对话</strong><p>这里只是占个位置，看目录怎么让开：收成短横，贴在它的左边。</p></aside>
+<div id="away" hidden></div>
+<nav id="drawer" class="ui-glass" aria-label="目录和笔记"></nav>
+<script src="app.js"></script>
+</body>
+</html>

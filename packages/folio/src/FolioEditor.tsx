@@ -93,6 +93,7 @@ import { EmojiPicker } from "./ui/emoji/EmojiPicker";
 import { FormatToolbar } from "./ui/FormatToolbar";
 import { compressImage, readAttachment, readDataUrl } from "./ui/fileData";
 import { Find } from "./ui/find/Find";
+import { goToBlock } from "./ui/goTo";
 import { highlightCode } from "./ui/highlight";
 import { ImageToolbar } from "./ui/ImageToolbar";
 import { InlineToolbar } from "./ui/InlineToolbar";
@@ -101,7 +102,7 @@ import { cropImage } from "./ui/images";
 import { useKeyboardToolbar } from "./ui/keyboard/useKeyboardToolbar";
 import { LazyBoundary } from "./ui/LazyPart";
 import { retryableImport } from "./ui/lazyImport";
-import { goToDocumentPlace, leavePlace, readDocumentPlace } from "./ui/place";
+import { goToDocumentPlace, readDocumentPlace } from "./ui/place";
 import { gather, readPasted } from "./ui/plugins/extras";
 import { LoadingHost } from "./ui/plugins/loading";
 import { MenuController } from "./ui/plugins/menus";
@@ -112,6 +113,7 @@ import { useButtons } from "./ui/plugins/useButtons";
 import { richControllers } from "./ui/RichText";
 import { RecordsOverlay, ReviewControls } from "./ui/review";
 import { ReviewHost } from "./ui/review/host";
+import { RoomHost } from "./ui/room/host";
 import { SlashMenu } from "./ui/SlashMenu";
 import { StickerToolbar } from "./ui/StickerToolbar";
 import { blocksFormat } from "./ui/selection/commands";
@@ -615,6 +617,25 @@ function EditorRoot({
 			}),
 	);
 	useEffect(() => () => cover.drop(), [cover]);
+	const [room] = useState(
+		() =>
+			new RoomHost(() => rootRef.current, {
+				has: () =>
+					review.getState()?.open === true ||
+					Boolean(
+						annotations.getShown()?.all.some(({ annotation: a }) => a.card),
+					),
+				subscribe(listener) {
+					const offs = [
+						review.subscribe(listener),
+						annotations.subscribe(listener),
+					];
+					return () => {
+						for (const off of offs) off();
+					};
+				},
+			}),
+	);
 	const [suggestions] = useState(
 		() =>
 			new Suggestions(
@@ -677,6 +698,7 @@ function EditorRoot({
 			get sync() {
 				return syncRef.current;
 			},
+			layer,
 			review,
 			storage: records,
 			storageKey: props.storageKey,
@@ -739,11 +761,8 @@ function EditorRoot({
 					.filter((block): block is Block => block !== undefined),
 			updateBlocks: (ids, change, options) =>
 				updateBlocks(store, ids, change, options),
-			scrollToBlock: (id, align = "center") => {
-				leavePlace(store);
-				store.reveal(id);
-				store.scrollToBlock(id, align);
-			},
+			scrollToBlock: (id, align = "center") =>
+				goToBlock(store, rootRef.current, id, align),
 			getPlace: () => readDocumentPlace(store),
 			goToPlace: (place) => goToDocumentPlace(store, place),
 			subscribeOutline: (listener) =>
@@ -772,6 +791,8 @@ function EditorRoot({
 			openCover: (given) => cover.open(given, handle),
 			closeCover: () => cover.close(),
 			getCover: () => cover.getName(),
+			setRoom: (owner, needs) => room.set(owner, needs),
+			subscribeRoom: (listener) => room.subscribe(listener),
 			insertBlock: (type, blockProps) => insertBlock(store, type, blockProps),
 			setBlockType: (type, blockProps) =>
 				setBlocksType(store, type, blockProps),
@@ -950,6 +971,7 @@ function EditorRoot({
 			annotations,
 			side,
 			cover,
+			room,
 			suggestions,
 			root: rootRef,
 			layer,
@@ -991,6 +1013,7 @@ function EditorRoot({
 			annotations,
 			side,
 			cover,
+			room,
 			suggestions,
 			layer,
 			slash,
@@ -1367,7 +1390,7 @@ function Frame({
 }
 
 function Body({ toolbarItems }: { toolbarItems: ToolbarItem[] }) {
-	const { store, options } = useRuntime();
+	const { store, options, extras } = useRuntime();
 	const mode = useEditor((s) => s.mode);
 	const sourcePreload = useEditor((s) =>
 		preloadsNow(options.virtualSource, s.blocks.length),
@@ -1382,7 +1405,7 @@ function Body({ toolbarItems }: { toolbarItems: ToolbarItem[] }) {
 		if (previewPreload) return whenIdle(preloadVirtualPreview);
 	}, [previewPreload]);
 	const settings = useEditor((s) => s.settings);
-	const showOutline = settings.outline && mode !== "split";
+	const showOutline = settings.outline && !extras.outline && mode !== "split";
 	return (
 		<>
 			{toolbarItems.length && settings.toolbar && mode !== "preview" ? (
@@ -1429,7 +1452,7 @@ function Header(props: {
 	onNew(): void;
 	onHelp(): void;
 }) {
-	const { store, t, api, mac, options } = useRuntime();
+	const { store, t, api, mac, options, extras } = useRuntime();
 	const settings = useEditor((s) => s.settings);
 	const mode = useEditor((s) => s.mode);
 	const canUndo = useEditor((s) => s.canUndo);
@@ -1540,6 +1563,7 @@ function Header(props: {
 					: null;
 			case "outline":
 				// Where the page has no room for one, neither the button is shown.
+				if (extras.outline) return null;
 				return toggle("outline", "outline.toggle", Icons.Outline, {
 					className: "fo-outline-toggle",
 					disabled: mode === "split",

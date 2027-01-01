@@ -34,12 +34,12 @@ import {
 	useDismiss,
 	useFloating,
 } from "./floating";
+import { goToBlock } from "./goTo";
 import { type IconComponent, Icons } from "./icons";
 import { useWeights } from "./StyleControls";
 import type { ShortcutGroup } from "./shortcuts";
 import { preloadSourceViews } from "./sourceViewLoader";
 import { preloadVirtualPreview } from "./Views";
-import { getViewHandle } from "./viewHandles";
 
 /* ------------------------------------------------------------------ */
 /* Popover                                                             */
@@ -341,7 +341,7 @@ export function SettingsPanel({
 				: toggle("spacing")}
 			{toolbar ? toggle("toolbar") : null}
 			{options.inlineToolbar ? toggle("inlineToolbar") : null}
-			{toggle("outline")}
+			{extras.outline ? null : toggle("outline")}
 			{toggle("focusMode")}
 			{toggle("typewriter")}
 			{toggle("syncScroll")}
@@ -449,40 +449,15 @@ export function OutlineList({ onGo }: { onGo?(): void }) {
 
 	const go = (id: string) => {
 		onGo?.();
-		const state = store.state;
-		if (state.mode === "source") {
-			const range = store.rangeOf(id);
-			const source = getViewHandle(store, "source");
-			if (source) {
-				source.scrollToLine(range?.from ?? 0);
-				return;
-			}
-			const scroller = root.current?.querySelector<HTMLElement>(
-				".fo-source-scroller",
-			);
-			const line = scroller?.querySelectorAll<HTMLElement>(
-				".fo-code-area-layer .fo-ln",
-			)[range?.from ?? 0];
-			if (scroller && line)
-				scroller.scrollTo({ top: line.offsetTop - 24, behavior: "smooth" });
-			return;
-		}
-		if (state.mode === "preview") {
-			const preview = getViewHandle(store, "preview");
-			if (preview) {
-				preview.scrollToBlock(id);
-				return;
-			}
-			const index = store.getOutline().findIndex((h) => h.id === id);
-			const el = root.current?.querySelectorAll<HTMLElement>(
-				".fo-preview :is(h1,h2,h3,h4,h5,h6)",
-			)[index];
-			el?.scrollIntoView({ behavior: "smooth", block: "start" });
-			return;
-		}
+		const { mode } = store.state;
 		// On a touch screen the caret would bring the keyboard over the text.
-		if (!window.matchMedia("(pointer: coarse)").matches) store.focus(id, "end");
-		store.scrollToBlock(id, "start");
+		if (
+			mode !== "source" &&
+			mode !== "preview" &&
+			!window.matchMedia("(pointer: coarse)").matches
+		)
+			store.focus(id, "end");
+		goToBlock(store, root.current, id, "start");
 	};
 
 	function renderRow({ id, level, text, open, marked }: OutlineRow) {

@@ -73,6 +73,7 @@ createEditor("#editor", { plugins: [todo, agent], skin: floatGlass });
 | [`math`](packages/math/README.md) | **数学公式**：打 `$x^2$` 就是行内公式，`$$` 是单独一行；边写边看，写错说在哪里；手机上有一排常用符号。编辑器、预览和公开网页画出来一样 |
 | [`mermaid`](packages/mermaid/README.md) | **图表**：用 Mermaid 写流程图、时序图、思维导图、甘特图等，从现成的小图开始改，边写边画；没有图的文档不下载引擎 |
 | [`paper`](packages/paper/README.md) | **页面背景**：点阵、方格、横线或空白，在显示设置里选；存在文档里，编辑器、预览和公开网页一样 |
+| [`outline`](packages/outline/README.md) | **目录**：宽窗口里在正文右边，收起后是一列短横，指针移过去像波浪一样变长，旁边出卡片；手机上是从左边或右边滑出来的抽屉。宿主自己的页（如别的笔记）也能放进来 |
 | [`place`](packages/place/README.md) | **续读**：长文档再打开，就在上次离开的地方；别的设备后来又读过，提示一下，点了才过去。关闭、这台设备、所有设备，在显示设置里选 |
 | [`images`](packages/images/README.md) | **图床**：图片传到自己的 GitHub 仓库或 S3，文档里只留地址；先存在文档里，传好再换，不会丢图；能看有哪些图、清理没人用的 |
 | [`clipboard`](packages/clipboard/README.md) | **粘贴和复制**：认得网页、AI 对话、Word、Excel、VS Code 和手机 app 各自的写法，写成文字的 HTML 也变成内容；复制出去的表格、代码带样式 |
@@ -319,6 +320,14 @@ packages/paper/src/
 ├── schema.ts       块的定义，入口 /reader 也用；不碰 DOM
 └── style.css       三种图案（`yp-` 前缀）
 
+packages/outline/src/
+├── plugin.ts       outlinePlugin()：插件对象、按钮、设置里的两行
+├── view.ts         一个编辑器里的全部：什么时候出现什么，谁开着
+├── fit.ts rows.ts  多宽放什么、哪些标题列出来；只有数字，不碰 DOM
+├── list.ts dashes.ts drawer.ts pages.ts  列表 / 短横和卡片 / 抽屉 / 宿主的页
+├── go.ts prefs.ts  跳过去、闪一下 / 选了什么，存在哪里
+└── style.css       （`yol-` 前缀）
+
 packages/place/src/
 ├── plugin.ts       placePlugin()：插件对象、设置里的那一行
 ├── follow.ts       打开时去哪里、什么时候记、什么时候提示
@@ -453,6 +462,7 @@ pnpm dev                 # http://localhost:3000
 | `cd packages/math && pnpm build` | 构建公式插件（ESM、样式、字体和类型声明） |
 | `cd packages/mermaid && pnpm build` | 构建图表插件（按种类分开的 ESM、样式和类型声明） |
 | `cd packages/paper && pnpm build` | 构建页面背景插件（ESM、样式和类型声明） |
+| `cd packages/outline && pnpm build` | 构建目录插件（ESM、样式和类型声明） |
 | `cd packages/place && pnpm build` | 构建续读插件（ESM、样式和类型声明） |
 | `cd packages/images && pnpm build` | 构建图床插件（ESM、样式和类型声明） |
 | `cd packages/clipboard && pnpm build` | 构建剪贴板插件（ESM 和类型声明） |
@@ -512,6 +522,7 @@ pnpm dev                 # http://localhost:3000
 - [存储，导出和导入](docs/design/2026-12-28-storage.md)：为什么由核心给统一的接口而不是插件各存各的、数据分哪三层、密钥怎么对待、导出分哪几类、导入时合并还是覆盖、还没有做的
 - [加载动画](docs/design/2026-12-27-loading.md)：编辑器的和 AI 助手的各放在哪个包、怎么赶在编辑器之前开始、怎么接到标题和输入框、量过的帧数、试过没用的版本
 - [接着上次的地方读](docs/design/2027-01-01-reading-place.md)：记什么、存在哪里、几台设备怎么办、核心加了什么
+- [目录插件](docs/design/2027-01-01-outline.md)：为什么由插件接管、核心加了什么、短横和抽屉的手感怎么定的、试过不行的；先做的样品在 `prototypes/outline/index.html`
 - [字体像语雀，字重可以调](docs/design/2027-01-01-weight.md)：语雀用的是什么字体、哪些没有照搬、为什么只给四种粗细、标题字重为什么是设置
 - [浮岛主题包与外观接口](docs/design/2026-12-24-float-glass-theme.md)：为什么加 `skin` 选项、哪些没有采用、样式怎么组织
 - [浮岛毛玻璃（Float Glass）UI 设计规范](docs/design/float-glass-ui.md)：画板的界面风格，给其他项目和 agent 复用：令牌、组件、弹层、动效、图标、检查清单，以及画板全部功能与细节

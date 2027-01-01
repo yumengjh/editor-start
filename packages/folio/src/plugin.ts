@@ -524,6 +524,12 @@ export interface FolioPlugin {
 	):
 		| { align?: "left" | "center" | "right" | "justify"; lineHeight?: number }
 		| undefined;
+	/**
+	 * It shows the headings itself: the editor's own list of them, its button and
+	 * its row in the settings are left out. For a button in the place of that one:
+	 * `in: { header: { instead: "outline" } }`.
+	 */
+	outline?: boolean;
 	buttons?: PluginButton[];
 	/** Opened by a button's `panel`, by `editor.openPanel` or from a slot. */
 	panels?: Record<string, PluginPanel>;

@@ -17,6 +17,7 @@ const plugins = {
 	images: "imageHosting({ providers: [] })",
 	paper: "paperPlugin()",
 	place: "placePlugin()",
+	outline: "outlinePlugin()",
 	board: "pageInk()",
 };
 type Name = keyof typeof plugins;

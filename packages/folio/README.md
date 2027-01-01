@@ -1306,15 +1306,17 @@ React 中通过 `ref` 获取，原生用法由 `createEditor` 返回（另有 `u
 | `getStats()`、`subscribeStats(listener)` | 自己画字数统计用。`{ words, chars, minutes, selected }`：`selected` 是选中部分的 `{ words, chars, blocks }`，没有选中时为 `null`；一个块里、跨块、整块、源码和预览里的选择都算。订阅时先调用一次，之后写字或改变选择时在空闲时调用；返回取消函数 |
 | `getBlock(id)`、`getTargets()` | 按 id 取一个块；选中的块，没有选中时是光标所在（或刚离开）的块 |
 | `updateBlocks(ids, change)` | 修改几个块，算一个撤销步骤，光标和键盘不动。`change` 是 `{ type?, props?, content? }`，props 是合并，`undefined` 去掉一项；也可以是函数，收到每个块，返回它的改动或 `null` |
-| `scrollToBlock(id, align?)` | 滚动到一个块，隐藏着的先显示出来。`"center"`（默认）停在中间，`"start"` 停在最上面 |
+| `scrollToBlock(id, align?)` | 滚动到一个块，隐藏着的先显示出来。`"center"`（默认）停在中间，`"start"` 停在最上面；源码和预览里总是停在最上面 |
 | `getPlace()` | 读到哪里：`{ block, part }`，最上面是哪一块、它的几分之几已经过去；一块算到下一块的顶部为止，中间的空白归上一块。在最开头时是 `null`。四种视图都有。可以存起来，换了宽度的屏幕上还是同一处 |
 | `goToPlace(place)` | 去那里，不动光标，不弹出键盘。插件在 `setup` 里调用，文档一打开就在那里，不会先看到开头。之后 5 秒内，晚到的图片改变了版面，会重新对准；有人按键、点按、滚动，或调用 `scrollToBlock`，就不再管。那一块不在了返回 `false`。要记住进度，用现成的[续读插件](../place/README.md) |
-| `subscribeOutline(listener)` | 自己画目录用。`listener({ headings, current })`：所有标题（`id`、`level`、`text`）和正在看的是哪一个；订阅时先调用一次，之后标题改变、滚动到另一节时再调用；返回取消函数。跳过去用 `scrollToBlock(id, "start")` |
+| `subscribeOutline(listener)` | 自己画目录用。`listener({ headings, current })`：所有标题（`id`、`level`、`text`）和正在看的是哪一个；订阅时先调用一次，之后标题改变、滚动到另一节时再调用；返回取消函数。四种视图都有。跳过去用 `scrollToBlock(id, "start")`：之后 `current` 一直是这个标题，直到有人滚动、点按或按键，靠近文末滚不到顶上的也对。现成的见[目录插件](../outline/README.md) |
 | `openPanel(name, { anchor?, blockIds?, data? })`、`closePanel()` | 打开 / 关闭插件的面板（见“插件”） |
 | `openMenu({ anchor, label, items, onClose? })` | 在一个按钮旁打开菜单，样子和编辑器自己的一样，返回关闭它的函数，见[菜单](#菜单) |
 | `setHidden(owner, ids)`、`isHidden(id)` | 不显示一些块，文档不变（见“隐藏块”） |
 | `refresh()` | 文档以外的东西变了，让插槽和按钮重新算一次 |
 | `openSide(panel)`、`closeSide()`、`getSide()` | 正文旁边一直开着的面板，见[一直开着的侧面板](#一直开着的侧面板) |
+| `setRoom(owner, { left?, right? } \| null)`、`subscribeRoom(listener)` | 正文两边留出地方，见[正文两边的位置](#正文两边的位置) |
+| `layer` | 编辑器外面、盖在整页上面的元素，带着编辑器的主题、外观和字体。放抽屉这类东西，用完自己拿掉；菜单也在里面，`z-index` 从 50 起 |
 | `openCover(cover)`、`closeCover()`、`getCover()` | 插件暂时接管整页，见[盖住正文](#盖住正文) |
 | `measure({ blocks?, around?, width? })` | 在看不见的地方按正文宽度（或 `width`）排一遍，返回每个字、每张图在哪（`PageLayout`）：`find` 几个字的位置，`fit` 在旁边、某个角（`side: "top right"`）或正中（`"center"`）找空地方，放不到要的那一边时带 `missed`，`covers` 会压住什么，`map` 一张文字版的地图。单位是正文宽度的百分之几。`around` 只量这几块前后 |
 | `suggestNow()` | 不等停笔，马上问一次，给按钮用 |
@@ -1668,6 +1670,8 @@ createEditor(el, {
 **不要顶栏、按钮放进自己的菜单**：`header: false`，用一个插件在角上放按钮（`in: { corner: true }` 或 `"start"`），面板写 `floats: true`。React 里可以把编辑器自己的几块放进面板的 `component`：`<ModeSwitch />`（视图切换）、`<SettingsPanel emojiFont={…} />`（显示设置）、`<OutlineList onGo={close} />`（目录，见下）。演示站的首页就是这样做的，见 `src/components/home/HomeMenu.tsx`。
 
 **大纲**：有下级的标题右边有箭头，点它折叠，点文字跳过去；折叠时箭头朝右，展开时朝下。正在看的一节被折叠进去时，标出包着它的那一条；它总在大纲看得见的地方。全部标题都在同一个大标题下面时，那个大标题不能折叠（折了就什么都不剩）。折叠只影响大纲，不影响正文，也不保存，刷新后全部展开；同一个编辑器的几处目录折叠状态相同。触屏上每行 44px，点标题只滚动、不放光标，免得键盘弹起来盖住正文。
+
+插件写 `outline: true`，就由它接管：编辑器自己的这一栏、顶栏的 `outline` 按钮和显示设置里的一行都不出现。按钮要放在原来的位置，写 `in: { header: { instead: "outline" } }`。现成的是[目录插件](../outline/README.md)：能收成一列短横，手机上是抽屉。
 
 内置顶栏项：`logo` `title` `mode` `undo` `redo` `toolbar` `outline` `focus` `file` `history` `settings` `help` `theme`。
 
@@ -2538,6 +2542,22 @@ setup(editor) {
 - 换颜色：`.fo-rich[data-suggestion]::after`，默认是 `--fo-text-3`。
 
 助手的[自动预测](../agent/README.md#设置)就是这样做的，为什么见[设计](../../docs/design/2026-12-29-prediction.md)。
+
+### 正文两边的位置
+
+插件在正文旁边放自己画的东西，又不是一个面板时（例如目录），先要地方：
+
+```ts
+editor.setRoom("outline", { right: 288 }); // 离编辑器的边多少 px，正文不进来
+editor.setRoom("outline", null); // 不要了
+const off = editor.subscribeRoom(({ width, cards }) => { /* 放得下什么 */ });
+```
+
+- 正文留在中间，只要两边够；不够就往旁边移，最后才变窄。移过去是动画（380ms），正文只排一次版。
+- 几个插件都要时，每一边取最多的。插件拆掉时自动还回去。
+- `width` 是编辑器的宽度，不算停在右边的侧面板。`cards`：正文右边有没有审阅、备注的卡片要显示，它们从正文的右边起要 312px，放不下就去底部。
+- 东西自己画，放进 `editor.root`，位置自己定。对照视图和紧凑布局里没有地方，要了也不留。
+- 样式里能读到 `--fo-left`、`--fo-right`（现在留了多少）。
 
 ### 一直开着的侧面板
 

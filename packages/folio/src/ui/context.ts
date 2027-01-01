@@ -23,6 +23,7 @@ import type { Extras } from "./plugins/extras";
 import type { MenuController } from "./plugins/menus";
 import type { PanelController } from "./plugins/panels";
 import type { ReviewHost } from "./review/host";
+import type { RoomHost } from "./room/host";
 import type { SideHost } from "./side/host";
 import type { Suggestions } from "./suggestions";
 import type { Uploads } from "./uploads";
@@ -100,6 +101,8 @@ export interface Runtime {
 	side: SideHost;
 	/** A plugin that has taken over the page, such as to draw on it. */
 	cover: CoverHost;
+	/** What plugins have beside the text. */
+	room: RoomHost;
 	suggestions: Suggestions;
 	/** The editor's root element. */
 	root: { current: HTMLElement | null };

@@ -12,6 +12,7 @@ import type { Block, BlockProps, Run, ViewMode } from "./model/types";
 import type { DocumentOutline } from "./outline";
 import type { FolioPlugin } from "./plugin";
 import type { ReviewAPI, ReviewSettings } from "./review/types";
+import type { RoomAPI } from "./room";
 import type { Services } from "./services";
 import type { SideAPI } from "./side";
 import type { Skin } from "./skin";
@@ -86,6 +87,7 @@ export type {
 	ReviewSettings,
 	ReviewState,
 } from "./review/types";
+export type { RoomAPI, RoomState, TextRoom } from "./room";
 export type { OpenSide, SideAPI, SideLook, SidePanel } from "./side";
 export type { Skin, SkinDefaults } from "./skin";
 export type { SelectionStats, TextStats } from "./stats";
@@ -1056,10 +1058,21 @@ export interface CopyOptions {
 	ids?: readonly string[];
 }
 
-export interface FolioAPI extends AnnotateAPI, CoverAPI, SideAPI, SuggestAPI {
+export interface FolioAPI
+	extends AnnotateAPI,
+		CoverAPI,
+		RoomAPI,
+		SideAPI,
+		SuggestAPI {
 	readonly store: EditorStore;
 	/** The editor's root element (null before mount / after destroy). */
 	readonly root: HTMLElement | null;
+	/**
+	 * For what lies over the whole page, such as a drawer: an element outside of
+	 * the editor with its theme, its look and its fonts. Put yours in it, and take
+	 * it away again; menus are in it too, with a `z-index` of 50 and more.
+	 */
+	readonly layer: HTMLElement;
 	/** The sync session when the `sync` option is set: status, `pull()`, `flush()`. */
 	readonly sync: SyncSession | null;
 	/** Changes someone proposes, shown in the text to accept or reject. */
@@ -1116,7 +1129,12 @@ export interface FolioAPI extends AnnotateAPI, CoverAPI, SideAPI, SuggestAPI {
 		change: BlockChange | ((block: Block) => BlockChange | null),
 		options?: CommitOptions,
 	): void;
-	/** Bring a block into view, and out of hiding: to the middle, or the top. */
+	/**
+	 * Bring a block into view, and out of hiding: to the middle, or the top. In the
+	 * source and the preview to the top in either case. A heading that is brought
+	 * to the top is the `current` one of `subscribeOutline` until somebody scrolls,
+	 * also where the page ends before it gets there.
+	 */
 	scrollToBlock(id: string, align?: "center" | "start"): void;
 	/**
 	 * Where one is reading, in any of the views: the block at the top and how much
@@ -1133,8 +1151,8 @@ export interface FolioAPI extends AnnotateAPI, CoverAPI, SideAPI, SuggestAPI {
 	goToPlace(place: DocumentPlace): boolean;
 	/**
 	 * For an outline of your own: the headings and which one is in view, now and
-	 * whenever that changes; returns an unsubscribe function. Go to one with
-	 * `scrollToBlock(id, "start")`.
+	 * whenever that changes, in every view; returns an unsubscribe function. Go to
+	 * one with `scrollToBlock(id, "start")`.
 	 */
 	subscribeOutline(listener: (outline: DocumentOutline) => void): () => void;
 	/** Words, characters and minutes to read, of all of it and of what is selected. */

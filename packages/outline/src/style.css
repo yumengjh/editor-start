@@ -1,0 +1,532 @@
+/* The headings beside the text, and the drawer. Colors are the look's own, by the
+   editor's variables; the box of what floats is `.fo-floating`. Only transform
+   and opacity change on the way. */
+.folio {
+	--yol-push: var(--ui-push, cubic-bezier(0.32, 0.72, 0, 1));
+	--yol-leave: var(--ui-leave, cubic-bezier(0.4, 0, 0.7, 0.2));
+	--yol-glide: var(--ui-glide, cubic-bezier(0.34, 1.2, 0.42, 1));
+}
+.folio-layer {
+	--yol-push: var(--ui-push, cubic-bezier(0.32, 0.72, 0, 1));
+	--yol-glide: var(--ui-glide, cubic-bezier(0.34, 1.2, 0.42, 1));
+}
+.yol {
+	--edge: var(--bar, 0px);
+	color: var(--fo-text);
+	font-family: var(--fo-font-sans);
+}
+/* At the left of a panel beside the document. */
+.folio[data-side="docked"] > .yol {
+	--edge: calc(var(--bar, 0px) + var(--fo-side, 0px));
+}
+:is(.yol, .yol-panel, .yol-drawer) [hidden] {
+	display: none !important;
+}
+/* Something else has the page, such as drawing on it. What floats at the left
+   stays: its button does too. */
+.yol {
+	transition: opacity 0.2s;
+}
+.folio[data-cover] > .yol {
+	opacity: 0;
+	visibility: hidden;
+	pointer-events: none;
+	transition:
+		opacity 0.2s,
+		visibility 0s 0.2s;
+}
+.yol[data-still],
+.yol[data-still] * {
+	transition: none !important;
+}
+
+/* --------------------------------- rows -------------------------------- */
+
+.yol-scroll {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: none;
+}
+.yol-scroll::-webkit-scrollbar {
+	display: none;
+}
+.yol-scroll > ul {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.yol-scroll li {
+	position: relative;
+	display: flex;
+	align-items: stretch;
+	margin: 0;
+	padding: 0 0 0 calc(20px + var(--depth, 0) * 14px);
+	border-radius: 10px;
+}
+.yol-scroll ul[data-many] > li {
+	content-visibility: auto;
+	contain-intrinsic-size: auto 30px;
+}
+:is(.folio, .folio-layer) :is(.yol-row, .yol-fold) {
+	margin: 0;
+	border: 0;
+	border-radius: 10px;
+	background: none;
+	color: inherit;
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+	-webkit-touch-callout: none;
+	-webkit-user-select: none;
+	user-select: none;
+}
+.yol-row {
+	flex: 1;
+	min-width: 0;
+	padding: 5px 10px 5px 4px;
+	font: 400 14px / 20px var(--fo-font-sans);
+	text-align: start;
+	transition: color 0.2s;
+}
+.yol-row > span {
+	display: block;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.yol-scroll li[data-title] .yol-row {
+	font-weight: 600;
+}
+.yol-scroll li[aria-current] .yol-row {
+	color: var(--fo-primary);
+}
+.yol-fold {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: calc(var(--depth, 0) * 14px);
+	display: grid;
+	place-items: center;
+	width: 20px;
+	padding: 0;
+}
+:is(.folio, .folio-layer) .yol-fold {
+	color: var(--fo-text-2);
+}
+.yol-fold > svg {
+	width: 14px;
+	height: 14px;
+	transition: rotate 0.28s var(--yol-push);
+}
+.yol-fold[aria-expanded="true"] > svg {
+	rotate: 90deg;
+}
+@media (hover: hover) {
+	:is(.folio, .folio-layer) :is(.yol-row, .yol-fold):hover {
+		background: var(--fo-hover);
+	}
+}
+:is(.folio, .folio-layer) :is(.yol-row, .yol-fold):active {
+	background: var(--fo-active);
+}
+:is(.folio, .folio-layer) :is(.yol-row, .yol-fold):focus-visible {
+	outline-offset: -2px;
+}
+/* It glides from row to row. */
+.yol-mark {
+	position: absolute;
+	z-index: 1;
+	top: 0;
+	left: 0;
+	width: 3px;
+	height: 16px;
+	border-radius: 2px;
+	background: var(--fo-primary);
+	pointer-events: none;
+	transition: transform 0.36s var(--yol-push);
+}
+.yol-none {
+	margin: 0;
+	padding: 8px 12px 14px;
+	color: var(--fo-text-2);
+	font: 400 14px / 1.5 var(--fo-font-sans);
+}
+.yol-head {
+	flex: none;
+	display: flex;
+	gap: 2px;
+	align-items: center;
+}
+.yol-head > strong {
+	flex: 1;
+	color: var(--fo-text-2);
+	font: 600 13px / 1 var(--fo-font-sans);
+}
+
+/* ---------------------------- beside the text -------------------------- */
+
+.yol-list {
+	position: absolute;
+	z-index: 5;
+	top: var(--top);
+	right: calc(var(--edge) + 14px);
+	display: flex;
+	flex-direction: column;
+	box-sizing: border-box;
+	width: 244px;
+	max-height: calc(100% - var(--top, 0px) - var(--bottom, 0px));
+	padding: 0 6px 6px;
+	transition:
+		opacity 0.24s 0.06s,
+		transform 0.34s var(--yol-push),
+		visibility 0s;
+}
+.yol:not([data-look="list"]) > .yol-list {
+	opacity: 0;
+	transform: translateX(12px);
+	visibility: hidden;
+	pointer-events: none;
+	transition:
+		opacity 0.18s,
+		transform 0.24s var(--yol-leave),
+		visibility 0s 0.24s;
+}
+.yol-list > .yol-head {
+	height: 36px;
+	padding-left: 24px;
+}
+:is(.folio, .folio-layer) :is(.yol-list, .yol-rail) .fo-icon-btn {
+	min-width: 0;
+	width: 30px;
+	height: 30px;
+	padding: 0;
+	border-radius: 10px;
+	color: var(--fo-text-2);
+}
+:is(.yol-list, .yol-rail) .fo-icon-btn > svg {
+	width: 18px;
+	height: 18px;
+}
+
+/* ------------------------------ the dashes ----------------------------- */
+
+/* One for each heading. Those near the pointer grow towards the text, as a wave
+   that goes along with it. They are as long as they can get, and made shorter. */
+.yol-rail {
+	position: absolute;
+	z-index: 5;
+	top: var(--middle, 50%);
+	right: var(--edge);
+	width: 48px;
+	transform: translateY(-50%);
+	transition: opacity 0.2s;
+}
+.yol:not([data-look="dashes"]) > .yol-rail {
+	opacity: 0;
+	visibility: hidden;
+	pointer-events: none;
+	transition:
+		opacity 0.12s,
+		visibility 0s 0.12s;
+}
+.yol-dashes {
+	position: relative;
+	padding: 8px 0;
+	outline: 0;
+	cursor: pointer;
+	touch-action: none;
+}
+.yol-dashes > i {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	height: var(--pitch);
+	padding-right: 14px;
+}
+.yol-dashes > i::before {
+	content: "";
+	width: 26px;
+	height: 2px;
+	border-radius: 1px;
+	background: var(--fo-text);
+	opacity: 0.24;
+	transform: scaleX(var(--long));
+	transform-origin: 100% 50%;
+	transition:
+		transform 0.32s var(--yol-push),
+		opacity 0.2s;
+}
+.yol-dashes > i.near::before {
+	opacity: 0.5;
+}
+.yol-dashes > i.on::before {
+	opacity: 1;
+}
+/* Right behind the pointer; the longer way is for coming and going. */
+.yol-rail[data-follows] .yol-dashes > i::before {
+	transition:
+		transform 0.11s ease-out,
+		opacity 0.12s;
+}
+.yol-dashes:focus-visible {
+	border-radius: 10px;
+	box-shadow: inset 0 0 0 2px var(--fo-primary);
+}
+.folio .yol-rail > .yol-bring {
+	position: absolute;
+	right: 7px;
+	bottom: 100%;
+	opacity: 0;
+	transform: translateY(5px);
+	transition:
+		opacity 0.16s,
+		transform 0.3s var(--yol-push);
+}
+.folio .yol-rail:is([data-follows], :focus-within, :hover) > .yol-bring {
+	opacity: 1;
+	transform: none;
+}
+
+/* What the heading under the pointer is, and how its part begins. */
+.yol > .yol-card.yol-card.yol-card {
+	position: absolute;
+	z-index: 60;
+	top: 0;
+	right: calc(var(--edge) + 50px);
+	box-sizing: border-box;
+	width: 320px;
+	max-width: calc(100% - var(--edge) - 66px);
+	margin: 0;
+	padding: 11px 14px 12px;
+	border-radius: 18px;
+	color: var(--fo-text);
+	text-align: start;
+	cursor: pointer;
+	opacity: 0;
+	visibility: hidden;
+	transform: translate(8px, var(--y, 0px)) scale(0.97);
+	transform-origin: 100% 50%;
+	animation: none;
+	transition:
+		opacity 0.14s,
+		transform 0.2s var(--yol-leave),
+		visibility 0s 0.2s;
+}
+.yol > .yol-card.yol-card.yol-card[data-open] {
+	opacity: 1;
+	visibility: visible;
+	transform: translate(0, var(--y, 0px));
+	transition:
+		opacity 0.16s,
+		transform 0.3s var(--yol-push);
+}
+.yol-card > b {
+	display: block;
+	overflow: hidden;
+	font: 600 14px / 20px var(--fo-font-sans);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.yol-card > span {
+	display: -webkit-box;
+	overflow: hidden;
+	margin-top: 3px;
+	color: var(--fo-text-2);
+	font: 400 13px / 20px var(--fo-font-sans);
+	overflow-wrap: anywhere;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 3;
+}
+
+/* ------------------------- pages beside the text ------------------------ */
+
+.folio > .yol-panel.yol-panel.yol-panel {
+	position: absolute;
+	z-index: 12;
+	top: var(--top);
+	left: calc(12px + var(--ui-safe-left, 0px));
+	display: flex;
+	flex-direction: column;
+	box-sizing: border-box;
+	width: 256px;
+	height: calc(100% - var(--top, 0px) - var(--bottom, 0px));
+	overflow: hidden;
+	padding: 4px 6px 6px;
+	opacity: 0;
+	transform: scale(0.3);
+	animation: none;
+	transition:
+		transform 0.22s var(--yol-leave),
+		opacity 0.16s 0.04s;
+}
+.folio > .yol-panel.yol-panel.yol-panel[data-open] {
+	opacity: 1;
+	transform: none;
+	transition:
+		transform 0.46s var(--yol-glide),
+		opacity 0.1s;
+}
+.yol-panel > .yol-head {
+	min-height: 44px;
+	padding-left: 12px;
+}
+.yol-pages {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+}
+.yol-page {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	transition:
+		opacity 0.2s,
+		transform 0.34s var(--yol-push),
+		visibility 0s;
+}
+.yol-page[data-off] {
+	opacity: 0;
+	visibility: hidden;
+	transition:
+		opacity 0.12s,
+		transform 0.34s var(--yol-push),
+		visibility 0s 0.2s;
+}
+.yol-page[data-off="before"] {
+	transform: translateX(-22px);
+}
+.yol-page[data-off="after"] {
+	transform: translateX(22px);
+}
+
+/* -------------------------------- drawer -------------------------------- */
+
+/* What is beside it closes it, and is not darkened. */
+.yol-beside {
+	position: fixed;
+	z-index: 40;
+	inset: 0;
+	touch-action: none;
+}
+.folio-layer > .yol-drawer.yol-drawer.yol-drawer {
+	position: fixed;
+	z-index: 41;
+	top: calc(8px + var(--ui-safe-top, env(safe-area-inset-top, 0px)));
+	bottom: max(
+		calc(8px + var(--ui-safe-bottom, env(safe-area-inset-bottom, 0px))),
+		calc(8px + var(--low, 0px))
+	);
+	display: flex;
+	flex-direction: column;
+	box-sizing: border-box;
+	width: min(318px, calc(100vw - 64px));
+	padding: 6px;
+	border-radius: 30px;
+	color: var(--fo-text);
+	outline: 0;
+	touch-action: pan-y;
+	transform: translateX(var(--out));
+	animation: none;
+	transition: transform 0.28s var(--yol-push);
+	will-change: transform;
+}
+/* A list in it that scrolls would take the swipe back to the edge as well. */
+.yol-drawer * {
+	touch-action: pan-y;
+}
+.folio-layer > .yol-drawer[data-side="left"] {
+	left: calc(8px + var(--ui-safe-left, env(safe-area-inset-left, 0px)));
+	--out: calc(-100% - 24px - var(--ui-safe-left, 0px));
+}
+.folio-layer > .yol-drawer[data-side="right"] {
+	right: calc(8px + var(--ui-safe-right, env(safe-area-inset-right, 0px)));
+	--out: calc(100% + 24px + var(--ui-safe-right, 0px));
+}
+.folio-layer > .yol-drawer.yol-drawer.yol-drawer[data-open] {
+	transform: none;
+	transition: transform 0.5s var(--yol-glide);
+}
+.folio-layer > .yol-drawer.yol-drawer.yol-drawer[data-held] {
+	transition: none;
+}
+/* As high with a button as without one: the tabs stay where they are. */
+.yol-drawer > .yol-head {
+	gap: 4px;
+	box-sizing: border-box;
+	min-height: 52px;
+	padding: 2px 0 6px 4px;
+}
+.yol-drawer > .yol-head > strong {
+	padding-left: 12px;
+	color: var(--fo-text);
+	font-size: 16px;
+}
+:is(.yol-drawer, .yol-panel) > .yol-head > .fo-choice {
+	flex: 1;
+	display: flex;
+}
+:is(.yol-drawer, .yol-panel) > .yol-head > .fo-choice > button {
+	flex: 1 0 0;
+}
+.yol-drawer > .yol-head > .fo-choice > button {
+	height: 36px;
+	font-size: 14px;
+}
+.folio-layer .yol-drawer .yol-action > .fo-icon-btn {
+	width: 44px;
+	height: 44px;
+	border-radius: 22px;
+}
+.yol-drawer .yol-action > .fo-icon-btn > svg {
+	width: 24px;
+	height: 24px;
+}
+.yol-drawer .yol-scroll li {
+	padding-left: calc(30px + var(--depth, 0) * 14px);
+	border-radius: 16px;
+}
+.yol-drawer .yol-scroll ul[data-many] > li {
+	contain-intrinsic-size: auto 44px;
+}
+.folio-layer .yol-drawer .yol-row {
+	padding: 11px 12px 11px 4px;
+	border-radius: 16px;
+	font-size: 16px;
+	line-height: 22px;
+}
+/* There is no pointer to rest on it, to read what was cut off. */
+.yol-drawer .yol-row > span {
+	display: -webkit-box;
+	white-space: normal;
+	overflow-wrap: anywhere;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+}
+.folio-layer .yol-drawer .yol-fold {
+	width: 32px;
+	border-radius: 12px;
+}
+.yol-drawer .yol-mark {
+	height: 20px;
+}
+.yol-drawer .yol-none {
+	padding: 12px;
+	font-size: 15px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	:is(.yol, .yol-panel, .yol-drawer),
+	:is(.yol, .yol-panel, .yol-drawer) * {
+		transition-duration: 0.01s !important;
+		transition-delay: 0s !important;
+	}
+}
+@media print {
+	.yol,
+	.yol-panel {
+		display: none;
+	}
+}

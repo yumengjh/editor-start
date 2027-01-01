@@ -26,6 +26,7 @@ export function PluginHost({
 		annotations,
 		side,
 		cover,
+		room,
 	} = useRuntime();
 	const { plugins } = extras;
 	const { readOnly } = options;
@@ -44,6 +45,7 @@ export function PluginHost({
 				annotations.clear(plugin.name);
 				side.drop(plugin.name);
 				cover.drop(plugin.name);
+				room.set(plugin.name, null);
 			};
 		});
 		return () => {
@@ -62,6 +64,7 @@ export function PluginHost({
 		annotations,
 		side,
 		cover,
+		room,
 	]);
 
 	useLayoutEffect(() => {

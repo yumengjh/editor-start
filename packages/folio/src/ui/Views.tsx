@@ -107,7 +107,7 @@ function FullPreview() {
 	useFollower(ref, shown, html);
 	const scroller = useRef<HTMLDivElement>(null);
 	useKeptPlace(
-		() => readPreview(store, scroller.current, ref.current),
+		(below) => readPreview(store, scroller.current, ref.current, below),
 		(place) => showPreview(store, scroller.current, ref.current, place),
 		{ scroller: () => scroller.current },
 	);

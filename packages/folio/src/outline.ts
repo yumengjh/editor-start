@@ -1,7 +1,9 @@
 import { blockIndexAtOffset } from "./dom/blockGeometry";
+import { scrollRoom } from "./dom/scrollRoom";
 import type { OutlineItem } from "./store/derived";
 import { idleThrottle } from "./store/schedule";
 import type { EditorStore } from "./store/store";
+import { readShown } from "./ui/place";
 
 /** The headings of a document, and which one the text in view belongs to. */
 export interface DocumentOutline {
@@ -13,22 +15,90 @@ export interface DocumentOutline {
 
 /** Text this far below the top edge counts as read: headings stop above it. */
 const READ_AT = 80;
+/** They stop this far below what lies over the text, at the most. */
+const STOPS = 32;
 
-/** Undefined where the text is not shown as blocks: then it cannot be told. */
+/**
+ * How far down in the window the text counts as read. Over the last screen that
+ * goes down with the eye, as the page cannot go on: so the last heading gets its
+ * turn too. Less so where there is not a whole screen to scroll.
+ */
+export function readAt(port: {
+	scrollTop: number;
+	clientHeight: number;
+	scrollHeight: number;
+	/** Of controls over its upper edge. */
+	top: number;
+}): number {
+	const { scrollTop, clientHeight, scrollHeight, top } = port;
+	const at = Math.max(READ_AT, top + STOPS);
+	const all = scrollHeight - clientHeight;
+	if (all <= 0) return at;
+	const left = Math.max(0, all - Math.max(0, scrollTop));
+	const share = Math.max(0, 1 - left / Math.min(all, clientHeight));
+	return at + Math.max(0, clientHeight - at - 40) * share ** 2;
+}
+
+/** Undefined where no view is open: then it cannot be told. */
 function headingInView(store: EditorStore, root: HTMLElement | null) {
-	const scroller = root?.querySelector<HTMLElement>(".fo-editor-scroller");
-	const list = scroller?.querySelector<HTMLElement>(".fo-blocks");
-	if (!scroller || !list) return undefined;
+	const picked = chosen.get(store)?.id;
+	if (picked && store.get(picked)) return picked;
+	const { mode } = store.state;
+	const scroller = root?.querySelector<HTMLElement>(
+		mode === "source" || mode === "preview"
+			? "[data-scroller]"
+			: ".fo-editor-scroller",
+	);
+	if (!scroller) return undefined;
+	const { top } = scrollRoom(scroller);
+	const { scrollTop, clientHeight, scrollHeight } = scroller;
+	const at = readAt({ scrollTop, clientHeight, scrollHeight, top });
 	const tree = store.blockTree;
-	const offset =
-		scroller.getBoundingClientRect().top +
-		READ_AT -
-		list.getBoundingClientRect().top;
-	const index = blockIndexAtOffset(list, tree, offset);
+	let index: number;
+	if (mode === "source" || mode === "preview")
+		index = readShown(store, at - top)?.index ?? 0;
+	else {
+		const list = scroller.querySelector<HTMLElement>(".fo-blocks");
+		if (!list) return undefined;
+		const offset =
+			scroller.getBoundingClientRect().top +
+			at -
+			list.getBoundingClientRect().top;
+		index = blockIndexAtOffset(list, tree, offset);
+	}
 	const heading = tree.headingAt(
 		Math.max(0, tree.headingsBefore(index + 1) - 1),
 	);
 	return heading < 0 ? null : tree.idAt(heading);
+}
+
+/** One that somebody asked for, until they do something else. */
+interface Chosen {
+	id: string;
+	end(): void;
+}
+const chosen = new WeakMap<EditorStore, Chosen>();
+const watchers = new WeakMap<EditorStore, Set<() => void>>();
+const OTHERS = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+
+/**
+ * Taken to a heading, that is the one that is read, also where the page ends
+ * before it gets to the top.
+ */
+export function choose(
+	store: EditorStore,
+	root: HTMLElement | null,
+	id: string,
+) {
+	chosen.get(store)?.end();
+	const end = () => {
+		chosen.delete(store);
+		for (const type of OTHERS) root?.removeEventListener(type, end, true);
+	};
+	for (const type of OTHERS)
+		root?.addEventListener(type, end, { capture: true, passive: true });
+	chosen.set(store, { id, end });
+	for (const look of watchers.get(store) ?? []) look();
 }
 
 /**
@@ -60,8 +130,11 @@ export function watchOutline(
 	});
 	// Captured at the root: the scroller is another one after a change of mode.
 	root?.addEventListener("scroll", onScroll, { capture: true, passive: true });
+	const all = watchers.get(store) ?? new Set();
+	watchers.set(store, all.add(onScroll));
 	look();
 	return () => {
+		all.delete(onScroll);
 		off();
 		changed.cancel();
 		root?.removeEventListener("scroll", onScroll, { capture: true });

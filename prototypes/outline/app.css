@@ -1,0 +1,114 @@
+/* Only for the sample. What is good goes into packages/outline and the look. */
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+body{position:relative;background:var(--ui-paper);color:var(--ui-ink);font:400 16px/1.75 var(--ui-font);-webkit-font-smoothing:antialiased;--chat:0px}
+button{-webkit-tap-highlight-color:transparent;cursor:pointer}
+[hidden]{display:none!important}
+#scroll{position:absolute;inset:0;overflow-y:auto;overscroll-behavior:contain}
+[data-mode="phone"] #scroll{scrollbar-width:none}
+#note{position:relative;box-sizing:border-box;padding:96px 0 50vh;left:var(--left);width:var(--width)}
+[data-mode="phone"] #note{left:0;width:100%;padding:calc(76px + var(--ui-safe-top)) 20px 50vh}
+#note h1,#note h2,#note h3{position:relative;margin:0;line-height:1.35}
+#note h1{font-size:30px;margin-bottom:12px}
+#note h2{font-size:23px;margin:34px 0 8px}
+#note h3{font-size:18px;margin:24px 0 6px}
+#note p{margin:0 0 12px}
+/* Where one was taken to: seen for a moment. */
+#note :is(h1,h2,h3)::before{content:"";position:absolute;inset:-4px -12px;border-radius:12px;background:var(--ui-tint);opacity:0;pointer-events:none}
+#note .here::before{animation:here 1.1s ease-out}
+@keyframes here{0%{opacity:0}18%{opacity:1}45%{opacity:1}100%{opacity:0}}
+.ui-layer{z-index:3}
+:is(.ui-top-left,.ui-top-right)>.ui-btn{flex:none}
+
+/* While it grows, what it had stays where it is. */
+.ui-top-right{justify-content:flex-end}
+.ui-top-left{justify-content:flex-start}
+
+/* ------------------------------- rows ------------------------------- */
+.list{position:relative;margin:0;padding:0;list-style:none}
+.list li{position:relative;display:flex;align-items:stretch;border-radius:10px;padding-inline-start:calc(var(--depth,0)*14px)}
+.row{flex:1;min-width:0;margin:0;padding:5px 10px 5px 4px;border:0;border-radius:10px;background:none;color:var(--ui-ink);font:400 14px/20px var(--ui-font);text-align:start;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:color .2s,background .15s}
+.fold{flex:none;display:grid;place-items:center;width:20px;margin:0;padding:0;border:0;border-radius:8px;background:none;color:var(--ui-soft)}
+.fold svg{transition:rotate .28s var(--ui-push)}
+.fold[aria-expanded="true"] svg{rotate:90deg}
+.fold[disabled]{visibility:hidden}
+li[aria-current] .row{color:var(--ui-accent)}
+@media (hover:hover){.row:hover,.fold:hover{background:var(--ui-fill)}}
+.row:active{background:var(--ui-press)}
+:is(.row,.fold,.icon):focus-visible{outline:2.5px solid var(--ui-accent);outline-offset:-2px}
+.icon{flex:none;display:grid;place-items:center;width:30px;height:30px;margin:0;padding:0;border:0;border-radius:10px;background:none;color:var(--ui-soft);transition:background .15s,scale .35s var(--ui-spring)}
+@media (hover:hover){.icon:hover{background:var(--ui-fill);color:var(--ui-ink)}}
+.icon:active{scale:.88}
+
+/* --------------------------- beside the text -------------------------- */
+#outline{position:absolute;z-index:2;top:72px;right:calc(var(--chat) + 14px);display:flex;flex-direction:column;width:244px;max-height:calc(100% - 96px);padding:6px;box-sizing:border-box;transition:opacity .24s .06s,transform .34s var(--ui-push),visibility 0s}
+[data-outline="line"] #outline{opacity:0;transform:translateX(12px);visibility:hidden;pointer-events:none;transition:opacity .18s,transform .24s var(--ui-leave),visibility 0s .24s}
+.head{flex:none;display:flex;align-items:center;gap:2px;height:36px;padding:0 4px 0 24px;color:var(--ui-soft);font:600 13px/1 var(--ui-font)}
+.head span{flex:1}
+.body{position:relative;flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
+.body::-webkit-scrollbar{display:none}
+/* It glides from row to row. */
+.mark{position:absolute;z-index:1;top:0;left:0;width:3px;height:16px;border-radius:2px;background:var(--ui-accent);transition:transform .36s var(--ui-push),opacity .2s;pointer-events:none}
+
+/* ------------------------------ the dashes ----------------------------- */
+/* One for each heading. Those near the pointer grow towards the text, as a wave
+   that goes along with it. They are as long as they can get, and made shorter:
+   nothing but transform and opacity changes. */
+#rail{position:absolute;z-index:3;top:50%;right:var(--chat);width:48px;transform:translateY(-50%);transition:opacity .2s}
+[data-outline="open"] #rail{opacity:0;pointer-events:none;visibility:hidden;transition:opacity .12s,visibility 0s .12s}
+.dashes{position:relative;padding:8px 0;outline:0;cursor:pointer;touch-action:none}
+.dashes i{display:flex;align-items:center;justify-content:flex-end;height:var(--pitch);padding-inline-end:14px}
+.dashes i::before{content:"";width:26px;height:2px;border-radius:1px;background:var(--ui-ink);opacity:.24;transform:scaleX(var(--long));transform-origin:100% 50%;transition:transform .32s var(--ui-push),opacity .2s}
+.dashes i.near::before{opacity:.5}
+.dashes i.on::before{opacity:1}
+/* Right behind the pointer; the longer way is for coming and going. */
+#rail.follows .dashes i::before{transition:transform .11s ease-out,opacity .12s}
+.dashes:focus-visible{border-radius:10px;box-shadow:inset 0 0 0 2px var(--ui-accent)}
+#rail>.icon{position:absolute;right:7px;bottom:100%;opacity:0;transform:translateY(5px);transition:opacity .16s,transform .3s var(--ui-push),background .15s}
+#rail:is(.follows,:focus-within)>.icon{opacity:1;transform:none}
+#rail>.icon[disabled]{visibility:hidden}
+
+/* What the heading under the pointer is, and how its part begins. */
+#card{position:absolute;z-index:4;top:0;right:calc(var(--chat) + 50px);box-sizing:border-box;width:320px;max-width:calc(100% - var(--chat) - 66px);margin:0;padding:11px 14px 12px;border:0;border-radius:18px;color:var(--ui-ink);text-align:start;cursor:pointer;opacity:0;visibility:hidden;transform:translate(8px,var(--y,0px)) scale(.97);transform-origin:100% 50%;transition:opacity .14s,transform .2s var(--ui-leave),visibility 0s .2s}
+#card[data-open]{opacity:1;visibility:visible;transform:translate(0,var(--y,0px));transition:opacity .16s,transform .3s var(--ui-push)}
+#card b{display:block;overflow:hidden;font:600 14px/20px var(--ui-font);text-overflow:ellipsis;white-space:nowrap}
+#card span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;margin-top:3px;color:var(--ui-soft);font:400 13px/20px var(--ui-font)}
+[data-mode="phone"] :is(#rail,#card,#outline,#notes,#chat){display:none}
+
+/* ------------------------------- notes -------------------------------- */
+#notes{position:absolute;z-index:3;top:68px;left:12px;display:flex;flex-direction:column;width:256px;max-height:calc(100% - 82px);overflow:hidden;box-sizing:border-box;padding:4px 6px 6px}
+.search{position:relative;flex:none;margin:4px 4px 6px}
+.search svg{position:absolute;top:50%;left:12px;translate:0 -50%;color:var(--ui-soft)}
+.search input{box-sizing:border-box;width:100%;height:36px;padding:0 12px 0 36px;border:0;border-radius:11px;outline:0;background:var(--ui-fill);color:inherit;font:400 14px/1.35 var(--ui-font)}
+.search input::placeholder{color:var(--ui-soft);opacity:1}
+.book .row{display:flex;gap:9px;padding-inline-start:12px;font-weight:600}
+.book .row span{flex:1}
+.book small{color:var(--ui-soft);font-weight:400;font-size:13px}
+.in .row{padding-inline-start:38px}
+
+/* ------------------------------ assistant ------------------------------ */
+#chat{position:absolute;z-index:3;top:68px;right:12px;bottom:12px;width:336px;box-sizing:border-box;padding:16px 18px;transform-origin:100% 0;transform:scale(.3);opacity:0;visibility:hidden;transition:transform .22s var(--ui-leave),opacity .16s,visibility 0s .22s}
+[data-chat="on"] #chat{transform:none;opacity:1;visibility:visible;transition:transform .46s var(--ui-glide),opacity .1s}
+#chat p{color:var(--ui-soft);font-size:14px}
+
+/* -------------------------------- drawer ------------------------------- */
+#away{position:absolute;z-index:5;inset:0;touch-action:none}
+#drawer{position:absolute;z-index:6;top:calc(8px + var(--ui-safe-top));bottom:calc(8px + var(--ui-safe-bottom));display:flex;flex-direction:column;width:min(318px,calc(100% - 64px));box-sizing:border-box;padding:6px;border-radius:30px;touch-action:pan-y;visibility:hidden;transform:translateX(var(--out));transition:transform .28s var(--ui-push),visibility 0s .28s;will-change:transform}
+#drawer[data-side="left"]{left:8px;--out:calc(-100% - 24px)}
+#drawer[data-side="right"]{right:8px;--out:calc(100% + 24px)}
+#drawer[data-open]{transform:none;visibility:visible;transition:transform .5s var(--ui-glide)}
+#drawer[data-held]{transition:none}
+.dhead{flex:none;display:flex;align-items:center;gap:4px;padding:2px 0 6px 4px}
+.dhead .ui-segments{flex:1}
+.pages{position:relative;flex:1;min-height:0}
+.page{position:absolute;inset:0;display:flex;flex-direction:column;transition:opacity .2s,transform .34s var(--ui-push),visibility 0s}
+.page[data-off]{opacity:0;visibility:hidden;transition:opacity .12s,transform .34s var(--ui-push),visibility 0s .2s}
+.page[data-off="before"]{transform:translateX(-22px)}
+.page[data-off="after"]{transform:translateX(22px)}
+#drawer .list li{border-radius:16px}
+#drawer .row{padding:11px 12px 11px 4px;border-radius:16px;font-size:16px;line-height:22px}
+#drawer .fold{width:30px;border-radius:12px}
+#drawer .book .row{padding-inline-start:12px}
+#drawer .in .row{padding-inline-start:40px}
+#drawer .search input{height:44px;border-radius:14px;font-size:16px}
+#drawer .mark{height:20px}
+@media (prefers-reduced-motion:reduce){*{transition-duration:.01s!important;transition-delay:0s!important}}

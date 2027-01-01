@@ -7814,6 +7814,39 @@ button.fo-review-rest::after,
 		min(312px - var(--gutter), var(--rest))
 	);
 }
+/* A plugin has something beside the text (ui/room). That stays in the middle
+   while it is clear of it, then moves aside, and is made narrower last; with a
+   panel it leaves the cards their place as above. */
+.folio[data-room]:not([data-layout="compact"], [data-mode="split"]) .fo-stage
+	> .fo-scroller
+	> .fo-page {
+	--most: calc(var(--page-w) + var(--gutter) * 2);
+	--before: max(0px, var(--fo-left, 0px) - var(--gutter));
+	--after: max(0px, var(--fo-right, 0px) - var(--gutter));
+	--wide: min(var(--most), 100% - var(--before) - var(--after));
+	width: var(--wide);
+	max-width: none;
+	margin-right: auto;
+	margin-left: max(
+		var(--before),
+		min(
+			(100% - var(--wide)) /
+			2,
+			100% -
+			var(--wide) -
+			max(var(--after), var(--cards, 0px))
+		)
+	);
+}
+.folio[data-room]:not([data-layout="compact"], [data-mode="split"])
+	.fo-stage
+	> .fo-scroller
+	> .fo-source-page {
+	--most: calc(var(--page-w) + 8rem);
+}
+.folio[data-room][data-side="docked"][data-mode="wysiwyg"] {
+	--cards: calc(312px - var(--gutter));
+}
 .folio[data-side="docked"] > .fo-review-controls {
 	left: calc((100% - var(--fo-side, 0px)) / 2);
 }
