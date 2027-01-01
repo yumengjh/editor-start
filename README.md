@@ -1,12 +1,14 @@
 # Folio
 
-**像 Notion 一样按块编辑、存成 Markdown 的富文本编辑器**，装进你自己的网页里用。原生 JavaScript、React、Vue 都能接，小到评论框，大到几百万字的长文档。
+**面向复杂文档的人机协同编辑系统**：人在正文里指出哪里要改，AI 提出改动，改动用红绿标在原来的位置，由人一处一处决定。没有接受之前，文档一个字都不变。
+
+它也是一个可以装进自己网页的富文本编辑器，像 Notion 一样按块编辑，存成 Markdown。原生 JavaScript、React、Vue 都能接，小到评论框，大到几百万字的长文档；不用 AI 时，AI 插件不用装。
 
 **在线体验：<https://yueditor.yumg.cn/>**，不用注册，手机上也能打开。
 
-<p align="center"><a href="docs/images/editor.webp"><img src="docs/images/editor.webp" width="720" alt="编辑器：上面一排工具，左边是大纲，正文里有图片、待办和表格，选中的字上方浮着格式按钮"></a></p>
+<p align="center"><a href="docs/images/review.webp"><img src="docs/images/review.webp" width="720" alt="一篇技术方案：文字、表格和代码的改动都用红绿标在原处，右边的卡片写着谁改的、为什么"></a></p>
 
-- **让 AI 改文档，看得清它改了什么**：改动用红绿标在正文原处，一处一处接受或拒绝，没接受之前文档一个字都不变。用你自己的模型和密钥。
+- **再复杂的改动也看得清**：文字标到字，表格标到格，代码按行，图片并排；换了位置的用线连起来，必须一起改的绑在一起决定。用你自己的模型和密钥。
 - **十万块也不卡**：约 500 万字的文档 0.6 秒打开，按键到显示约 5 毫秒，滚动 60 帧。见[性能](#性能)。
 - **一行代码就能用**：工具栏、`/` 菜单、大纲、查找、自动保存、版本历史都装好了，不要的逐个关掉。
 - **手机上也好写**：键盘上方的工具栏跟着光标变，能跨段选字、拖动选格、双指调图片。
@@ -27,6 +29,8 @@ Folio 是编辑器的名字，npm 上的包名是 [`@yumg/yueditor`](https://www
 - **换样子**：“⋯”里可以换主题、外观和语言。
 
 ## 用起来
+
+<p align="center"><a href="docs/images/editor.webp"><img src="docs/images/editor.webp" width="720" alt="编辑器：上面一排工具，左边是大纲，正文里有图片、待办和表格，选中的字上方浮着格式按钮"></a></p>
 
 ```bash
 pnpm add @yumg/yueditor react react-dom
@@ -86,9 +90,8 @@ import "@yumg/yueditor/style.css";
 
 ### 每种改动都有合适的对比方式
 
-一次改动常常同时动了文字、表格、代码和先后次序，还可能来自几个人。点图看大图：
+一次改动常常同时动了文字、表格、代码和先后次序，还可能来自几个人，[开头那张图](docs/images/review.webp)就是这样。点图看大图：
 
-<p align="center"><a href="docs/images/review.webp"><img src="docs/images/review.webp" width="640" alt="一篇技术方案同时有两个人的提议：文字标到字，表格标到格，删掉一行，代码按行标出增删，旁边的卡片写着谁改的和为什么"></a></p>
 
 <table>
 <tr>
