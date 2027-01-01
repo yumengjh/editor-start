@@ -367,3 +367,69 @@ test("a picture that loads above the viewport does not move the text, while scro
 	expect(grown).toBeGreaterThan(200);
 	expect(Math.abs(moved)).toBeLessThan(2);
 });
+
+test("the outline and the other views know where a long preview is", async ({ page }) => {
+	await openBench(page, 1);
+	await page.evaluate(() => {
+		const editor = window.__folioBench?.editor;
+		if (!editor) throw new Error("The editor bench did not open");
+		const text = (id: string, type: string, text: string, props = {}) => ({
+			id, type, props, content: [{ text }],
+		});
+		// Parts of very different heights, so that going by share would be far off.
+		editor.setBlocks(
+			Array.from({ length: 300 }, (_, i) => [
+				text(`h${i}`, "heading", `Part ${i}`, { level: 2 }),
+				text(`p${i}`, "paragraph", "Words that take up some room. ".repeat(i < 150 ? 60 : 1)),
+				...[1, 2, 3].map((n) => text(`l${i}-${n}`, "bulleted", `Item ${n}`)),
+			]).flat(),
+			{ history: false },
+		);
+		editor.setMode("preview");
+	});
+	await expect(page.locator(SECTION).first()).toBeVisible();
+	/** The last heading that begins at most so far below the top edge. */
+	const above = (selector: string, below: number) =>
+		page.evaluate(
+			({ scroller, selector, below }) => {
+				const port = document.querySelector(scroller);
+				const top = port?.getBoundingClientRect().top ?? 0;
+				return [...document.querySelectorAll(selector)]
+					.filter((h) => h.getBoundingClientRect().top - top <= below)
+					.at(-1)?.textContent;
+			},
+			{ scroller: SCROLLER, selector, below },
+		);
+	const current = () =>
+		page.evaluate(
+			() =>
+				new Promise<string | null>((resolve) => {
+					const off = window.__folioBench?.editor.subscribeOutline(({ headings, current }) =>
+						resolve(headings.find(({ id }) => id === current)?.text ?? null),
+					);
+					off?.();
+				}),
+		);
+	for (const share of [0.3, 0.8, 0.55]) {
+		await page.evaluate(
+			({ scroller, share }) => {
+				const port = document.querySelector(scroller);
+				if (port) port.scrollTop = port.scrollHeight * share;
+			},
+			{ scroller: SCROLLER, share },
+		);
+		await settle(page);
+		const room = await page
+			.locator(SCROLLER)
+			.evaluate((port) => Number.parseFloat(getComputedStyle(port).scrollPaddingTop) || 0);
+		const read = await above(".fo-preview-section h2", Math.max(80, room + 32));
+		expect(read).toMatch(/^Part \d+$/);
+		expect(await current()).toBe(read);
+	}
+	const part = await current();
+	for (const mode of ["wysiwyg", "preview"] as const) {
+		await page.evaluate((mode) => window.__folioBench?.editor.setMode(mode), mode);
+		await settle(page);
+		expect(await current(), mode).toBe(part);
+	}
+});

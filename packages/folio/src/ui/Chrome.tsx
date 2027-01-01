@@ -1,4 +1,5 @@
 import {
+	memo,
 	type ReactNode,
 	useCallback,
 	useEffect,
@@ -17,6 +18,7 @@ import type { Theme } from "../options";
 import {
 	type DocumentOutline,
 	foldsOf,
+	markedRow,
 	type OutlineRow,
 	outlineRows,
 	watchOutline,
@@ -429,10 +431,19 @@ export function OutlineList({ onGo }: { onGo?(): void }) {
 	}));
 	const folds = foldsOf(store);
 	const folded = useSyncExternalStore(folds.subscribe, folds.get, folds.get);
-	const rows = useMemo(() => outlineRows(outline, folded), [outline, folded]);
+	const { headings } = outline;
+	const groups = useMemo(() => {
+		const rows = outlineRows(headings, folded);
+		const groups: OutlineRow[][] = [];
+		for (let start = 0; start < rows.length; start += OUTLINE_GROUP_SIZE)
+			groups.push(rows.slice(start, start + OUTLINE_GROUP_SIZE));
+		return groups;
+	}, [headings, folded]);
 	const list = useRef<HTMLDivElement>(null);
-	let min = 6;
-	for (const h of outline.headings) if (h.level < min) min = h.level;
+	const min = useMemo(
+		() => headings.reduce((min, { level }) => Math.min(min, level), 6),
+		[headings],
+	);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: another mode has another scroller
 	useEffect(
@@ -441,87 +452,122 @@ export function OutlineList({ onGo }: { onGo?(): void }) {
 	);
 
 	// In a long outline, the one that is read stays in view.
-	const marked = rows.find((row) => row.marked)?.id;
+	const marked = useMemo(
+		() => markedRow(outline, groups.flat()),
+		[outline, groups],
+	);
 	useEffect(() => {
 		if (marked)
 			showRow(list.current?.querySelector<HTMLElement>("[aria-current]"));
 	}, [marked]);
 
-	const go = (id: string) => {
-		onGo?.();
-		const { mode } = store.state;
-		// On a touch screen the caret would bring the keyboard over the text.
-		if (
-			mode !== "source" &&
-			mode !== "preview" &&
-			!window.matchMedia("(pointer: coarse)").matches
-		)
-			store.focus(id, "end");
-		goToBlock(store, root.current, id, "start");
-	};
-
-	function renderRow({ id, level, text, open, marked }: OutlineRow) {
-		const fold = t(open ? "outline.fold" : "outline.unfold");
-		return (
-			<li
-				key={id}
-				className="fo-heading-row"
-				style={{ paddingLeft: `${(level - min) * 12}px` }}
-			>
-				<button
-					type="button"
-					className={`fo-heading${marked ? " on" : ""}`}
-					aria-current={marked || undefined}
-					title={text || undefined}
-					onClick={() => go(id)}
-				>
-					{text || t("outline.untitled")}
-				</button>
-				{open === undefined ? null : (
-					<button
-						type="button"
-						className="fo-heading-fold"
-						aria-expanded={open}
-						aria-label={`${fold}: ${text || t("outline.untitled")}`}
-						title={fold}
-						onClick={() => folds.toggle(id)}
-					>
-						<Icons.ChevronRight size={14} />
-					</button>
-				)}
-			</li>
-		);
-	}
-
-	// Contain batches instead of individual rows so the browser can skip
-	// entire offscreen subtrees while keeping all buttons in the tab order.
-	const groups: ReactNode[] = [];
-	if (rows.length > OUTLINE_GROUP_SIZE) {
-		for (let start = 0; start < rows.length; start += OUTLINE_GROUP_SIZE) {
-			const group = rows.slice(start, start + OUTLINE_GROUP_SIZE);
-			groups.push(
-				<ul
-					key={start}
-					style={{
-						contentVisibility: "auto",
-						containIntrinsicBlockSize: `auto ${group.length * 1.75}rem`,
-					}}
-				>
-					{group.map(renderRow)}
-				</ul>,
-			);
-		}
-	}
+	const latest = useRef(onGo);
+	latest.current = onGo;
+	const go = useCallback(
+		(id: string) => {
+			latest.current?.();
+			const { mode } = store.state;
+			// On a touch screen the caret would bring the keyboard over the text.
+			if (
+				mode !== "source" &&
+				mode !== "preview" &&
+				!window.matchMedia("(pointer: coarse)").matches
+			)
+				store.focus(id, "end");
+			goToBlock(store, root.current, id, "start");
+		},
+		[store, root],
+	);
 
 	return (
 		<div ref={list} className="fo-headings">
-			{rows.length === 0 ? (
+			{groups.length === 0 ? (
 				<p className="fo-outline-empty">{t("outline.empty")}</p>
 			) : null}
-			{groups.length ? groups : <ul>{rows.map(renderRow)}</ul>}
+			{groups.map((rows) => (
+				<OutlineGroup
+					key={rows[0].id}
+					rows={rows}
+					min={min}
+					marked={rows.some(({ id }) => id === marked) ? marked : undefined}
+					many={groups.length > 1}
+					go={go}
+					toggle={folds.toggle}
+				/>
+			))}
 		</div>
 	);
 }
+
+/**
+ * Some of the rows. While somebody scrolls only the group is drawn again where
+ * the mark comes or goes, and the browser skips those that are out of sight;
+ * all the buttons stay in the tab order.
+ */
+const OutlineGroup = memo(function OutlineGroup({
+	rows,
+	min,
+	marked,
+	many,
+	go,
+	toggle,
+}: {
+	rows: readonly OutlineRow[];
+	min: number;
+	/** The one the text in view belongs to, if it is among these. */
+	marked: string | undefined;
+	many: boolean;
+	go(id: string): void;
+	toggle(id: string): void;
+}) {
+	const t = useT();
+	return (
+		<ul
+			style={
+				many
+					? {
+							contentVisibility: "auto",
+							containIntrinsicBlockSize: `auto ${rows.length * 1.75}rem`,
+						}
+					: undefined
+			}
+		>
+			{rows.map(({ id, level, text, open }) => {
+				const fold = t(open ? "outline.fold" : "outline.unfold");
+				const on = id === marked;
+				return (
+					<li
+						key={id}
+						className="fo-heading-row"
+						style={{ paddingLeft: `${(level - min) * 12}px` }}
+					>
+						<button
+							type="button"
+							className={`fo-heading${on ? " on" : ""}`}
+							aria-current={on || undefined}
+							title={text || undefined}
+							onClick={() => go(id)}
+						>
+							{text || t("outline.untitled")}
+						</button>
+						{open === undefined ? null : (
+							<button
+								type="button"
+								className="fo-heading-fold"
+								aria-expanded={open}
+								aria-label={`${fold}: ${text || t("outline.untitled")}`}
+								title={fold}
+								onClick={() => toggle(id)}
+							>
+								<Icons.ChevronRight size={14} />
+							</button>
+						)}
+					</li>
+				);
+			})}
+		</ul>
+	);
+});
 
 export function Outline() {
 	const t = useT();

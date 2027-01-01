@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { useEditor, useRuntime, useScrollerClass } from "../context";
-import { readPreview, useKeptPlace } from "../place";
+import { type Place, useKeptPlace } from "../place";
 import { setViewHandle } from "../viewHandles";
 import { elementPort } from "./scrollPort";
 import { SectionedView } from "./sectionedView";
@@ -31,8 +31,18 @@ export function VirtualPreview({
 	const view = useRef<SectionedView | null>(null);
 	const enhance = usePreviewEnhancer();
 	usePreviewImages(article);
-	const latest = useRef({ blocks, overscan, enhance });
-	latest.current = { blocks, overscan, enhance };
+	// Only some of it is there to measure: the view knows which blocks those are.
+	const read = (below = 0): Place => {
+		if (!view.current) return left.current;
+		if (!below && !((scroller.current?.scrollTop ?? 0) > 0)) return null;
+		const at = view.current.blockAt(below);
+		const index = at ? store.indexOf(at.id) : -1;
+		return at && index >= 0 ? { index, part: at.part } : null;
+	};
+	/** Where it was when it closed: that is asked for once nothing is drawn. */
+	const left = useRef<Place>(null);
+	const latest = useRef({ blocks, overscan, enhance, read });
+	latest.current = { blocks, overscan, enhance, read };
 
 	useLayoutEffect(() => {
 		const port = scroller.current;
@@ -53,6 +63,7 @@ export function VirtualPreview({
 		});
 		return () => {
 			unregister();
+			left.current = latest.current.read();
 			active.destroy();
 			view.current = null;
 		};
@@ -62,9 +73,8 @@ export function VirtualPreview({
 		view.current?.setBlocks(blocks);
 	}, [blocks]);
 
-	// Only some of it is there to measure: the block itself is what it can find.
 	useKeptPlace(
-		(below) => readPreview(store, scroller.current, article.current, below),
+		read,
 		(place) => {
 			const block = place && store.state.blocks[place.index];
 			if (block) view.current?.scrollToBlock(block.id);

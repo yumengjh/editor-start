@@ -205,41 +205,32 @@ export function sectionOfBlock(
 }
 
 /**
- * Which top-level element of a section's HTML renders the section's block
- * `local`: the element itself for a plain block, the outermost list for a
- * list item. -1 for a block that renders nothing (an unknown type).
+ * Which top-level element of a section's HTML renders each of its blocks: the
+ * element itself for a plain block, the outermost list for a list item. -1 for
+ * a block that renders nothing (an unknown type).
  */
-export function topLevelElementOf(
-	blocks: readonly Block[],
-	local: number,
-): number {
+export function topLevelElements(blocks: readonly Block[]): number[] {
 	let element = -1;
 	const stack: Array<{ kind: string; indent: number }> = [];
-	for (let i = 0; i <= local && i < blocks.length; i++) {
-		const block = blocks[i];
+	return blocks.map((block) => {
 		const schema = getSchema(block.type);
-		if (schema?.list) {
-			const indent = indentOf(block);
-			const kind = listKind(block.type);
-			while (stack.length) {
-				const top = stack[stack.length - 1];
-				if (top.indent < indent || (top.indent === indent && top.kind === kind))
-					break;
-				stack.pop();
-			}
+		if (!schema?.list) {
+			stack.length = 0;
+			return schema ? ++element : -1;
+		}
+		const indent = indentOf(block);
+		const kind = listKind(block.type);
+		while (stack.length) {
 			const top = stack[stack.length - 1];
-			if (!top || top.indent !== indent) {
-				if (!stack.length) element++;
-				stack.push({ kind, indent });
-			}
-			continue;
+			if (top.indent < indent || (top.indent === indent && top.kind === kind))
+				break;
+			stack.pop();
 		}
-		stack.length = 0;
-		if (!schema) {
-			if (i === local) return -1;
-			continue;
+		const top = stack[stack.length - 1];
+		if (!top || top.indent !== indent) {
+			if (!stack.length) element++;
+			stack.push({ kind, indent });
 		}
-		element++;
-	}
-	return element;
+		return element;
+	});
 }

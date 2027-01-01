@@ -1,6 +1,7 @@
 import { type RefObject, useLayoutEffect, useRef } from "react";
 import { relativeTop } from "../dom/blockGeometry";
 import { scrollRoom } from "../dom/scrollRoom";
+import type { Block } from "../model/types";
 import type { EditorStore } from "../store/store";
 import { useStore } from "./context";
 import type { SourceGeometry } from "./source/types";
@@ -457,6 +458,19 @@ export function showSource(
 
 /* -------------------------------- the preview -------------------------------- */
 
+/** Asked for on every frame while somebody scrolls. */
+const headingIndices = new WeakMap<readonly Block[], number[]>();
+function headingsIn(blocks: readonly Block[]): number[] {
+	let indices = headingIndices.get(blocks);
+	if (!indices) {
+		indices = blocks.flatMap((block, i) =>
+			block.type === "heading" ? [i] : [],
+		);
+		headingIndices.set(blocks, indices);
+	}
+	return indices;
+}
+
 /**
  * Its HTML does not say which block it is from. The headings are the same ones
  * in the same order, and between two of them it goes by share.
@@ -473,9 +487,7 @@ function marks(
 	const headings = article.querySelectorAll(
 		":scope > :is(h1, h2, h3, h4, h5, h6)",
 	);
-	const indices = blocks.flatMap((block, i) =>
-		block.type === "heading" ? [i] : [],
-	);
+	const indices = headingsIn(blocks);
 	if (headings.length === indices.length)
 		indices.forEach((index, i) => {
 			at.push([index, relativeTop(headings[i], scroller)]);

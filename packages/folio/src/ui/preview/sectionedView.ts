@@ -214,6 +214,11 @@ export class SectionedView {
 		if (!this.destroyed) this.window.scrollToBlock(id);
 	}
 
+	/** The block so many px below the top of what can be read, and how far into it that is. */
+	blockAt(below: number): { id: string; part: number } | null {
+		return this.destroyed ? null : this.window.blockAt(below);
+	}
+
 	/** Run `enhance` again on every mounted section (e.g. once a highlighter has loaded). */
 	enhanceMounted(): void {
 		if (!this.enhance) return;

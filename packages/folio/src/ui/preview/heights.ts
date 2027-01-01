@@ -178,13 +178,31 @@ export class SectionHeights {
 		let before = 0;
 		for (let i = 0; i < local && i < section.blocks.length; i++)
 			before += estimateBlock(section.blocks[i], this.layout);
+		return before * this.scaleOf(section);
+	}
+
+	/** The block that is estimated to be at an offset, and how far into it that is. */
+	blockInside(
+		section: HtmlSection,
+		offset: number,
+	): { local: number; part: number } {
+		const scale = this.scaleOf(section);
+		const last = section.blocks.length - 1;
+		let left = offset;
+		for (let local = 0; ; local++) {
+			const height = estimateBlock(section.blocks[local], this.layout) * scale;
+			if (left < height || local >= last)
+				return { local, part: height > 0 ? Math.min(1, left / height) : 0 };
+			left -= height;
+		}
+	}
+
+	private scaleOf(section: HtmlSection): number {
 		const estimate = this.estimateOf(section);
 		const measured = this.measured.get(section);
-		const scale =
-			measured !== undefined && estimate > 0
-				? measured / estimate
-				: this.applied;
-		return before * scale;
+		return measured !== undefined && estimate > 0
+			? measured / estimate
+			: this.applied;
 	}
 
 	/** Record a measured height; returns whether it changed. */

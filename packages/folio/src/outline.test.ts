@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { foldsOf, outlineRows, readAt } from "./outline";
+import { foldsOf, markedRow, outlineRows, readAt } from "./outline";
 import type { EditorStore } from "./store/store";
 
 /** "1 a", "2 b": level and id. */
@@ -14,16 +14,20 @@ const shown = (
 	list: string,
 	folded: string[] = [],
 	current: string | null = null,
-) =>
-	outlineRows(outline(list, current), new Set(folded)).map(
-		({ id, open, marked }) =>
-			`${id}${open === undefined ? "" : open ? "-" : "+"}${marked ? "*" : ""}`,
+) => {
+	const all = outline(list, current);
+	const rows = outlineRows(all.headings, new Set(folded));
+	const marked = markedRow(all, rows);
+	return rows.map(
+		({ id, open }) =>
+			`${id}${open === undefined ? "" : open ? "-" : "+"}${id === marked ? "*" : ""}`,
 	);
+};
 
 describe("outlineRows", () => {
 	it("offers to fold what has something beneath it", () => {
 		expect(shown("2 a, 3 b, 3 c, 2 d")).toEqual(["a-", "b", "c", "d"]);
-		expect(outlineRows({ headings: [], current: null }, new Set())).toEqual([]);
+		expect(outlineRows([], new Set())).toEqual([]);
 	});
 	it("leaves out all that is deeper, until the next as high", () => {
 		expect(shown("2 a, 3 b, 4 c, 3 d, 2 e", ["a"])).toEqual(["a+", "e"]);

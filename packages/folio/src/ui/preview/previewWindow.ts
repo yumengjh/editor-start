@@ -1,7 +1,7 @@
 import {
 	type HtmlSection,
 	sectionOfBlock,
-	topLevelElementOf,
+	topLevelElements,
 } from "../../markdown/sections";
 import type { Block } from "../../model/types";
 import { AnchorTracker, type ScrollModel } from "../virtual/anchoring";
@@ -68,6 +68,8 @@ export class PreviewWindow {
 	private readonly tracker = new AnchorTracker();
 	private readonly elements = new Map<string, HTMLElement>();
 	private readonly keys = new WeakMap<Element, string>();
+	/** For each block of a section, which of its elements that is in. */
+	private readonly elementsOf = new WeakMap<HtmlSection, number[]>();
 	private readonly observer: ResizeObserver;
 	private readonly unlisten: () => void;
 	private syncing = false;
@@ -329,7 +331,7 @@ export class PreviewWindow {
 		const local = blockIndex - model.starts[index];
 		const element = this.elements.get(section.key);
 		if (element) {
-			const at = topLevelElementOf(section.blocks, local);
+			const at = this.elementOf(section)[local];
 			const child = at >= 0 ? element.children[at] : undefined;
 			if (child)
 				return (
@@ -338,6 +340,68 @@ export class PreviewWindow {
 				);
 		}
 		return this.heights.offsetInside(section, local);
+	}
+
+	private elementOf(section: HtmlSection): number[] {
+		let elements = this.elementsOf.get(section);
+		if (!elements) {
+			elements = topLevelElements(section.blocks);
+			this.elementsOf.set(section, elements);
+		}
+		return elements;
+	}
+
+	/**
+	 * The block so many px below the top of what can be read, and how far into
+	 * it that is, 0 to 1. Asked for on every frame while somebody scrolls: it
+	 * looks at one section only, never at the whole document.
+	 */
+	blockAt(below: number): { id: string; part: number } | null {
+		const model = this.host.read();
+		const { top, listTop, portTop } = this.viewport();
+		const room = this.port.room().top;
+		const offset = top + room + below - listTop;
+		const index = model.heights.indexAtOffset(offset);
+		const section = model.sections[index];
+		if (!section?.blocks.length) return null;
+		const element = this.elements.get(section.key);
+		const found =
+			(element && this.drawnAt(section, element, portTop + room + below)) ??
+			this.heights.blockInside(
+				section,
+				Math.max(0, offset - model.heights.offsetOf(index)),
+			);
+		return { id: section.blocks[found.local].id, part: found.part };
+	}
+
+	/** The same where the section is on the page; `y` in the window. */
+	private drawnAt(
+		section: HtmlSection,
+		element: HTMLElement,
+		y: number,
+	): { local: number; part: number } | null {
+		const { children } = element;
+		// The last one that begins above it.
+		let low = 0;
+		let high = children.length;
+		while (low < high) {
+			const mid = (low + high) >> 1;
+			if (children[mid].getBoundingClientRect().top <= y) low = mid + 1;
+			else high = mid;
+		}
+		const at = Math.max(0, low - 1);
+		const elements = this.elementOf(section);
+		const first = elements.indexOf(at);
+		if (first < 0) return null;
+		// A list is one element with a block for each item: there it goes by share.
+		const count = elements.lastIndexOf(at) - first + 1;
+		const from = children[at].getBoundingClientRect().top;
+		const to =
+			children[at + 1]?.getBoundingClientRect().top ??
+			element.getBoundingClientRect().bottom;
+		const share = Math.min(1, Math.max(0, (y - from) / Math.max(1, to - from)));
+		const step = Math.min(count - 1, Math.floor(share * count));
+		return { local: first + step, part: share * count - step };
 	}
 
 	private readUserScroll(

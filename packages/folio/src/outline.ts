@@ -39,16 +39,24 @@ export function readAt(port: {
 	return at + Math.max(0, clientHeight - at - 40) * share ** 2;
 }
 
-/** Undefined where no view is open: then it cannot be told. */
-function headingInView(store: EditorStore, root: HTMLElement | null) {
-	const picked = chosen.get(store)?.id;
-	if (picked && store.get(picked)) return picked;
+/** What scrolls in the view that is open. */
+function scrollerOf(store: EditorStore, root: HTMLElement | null) {
 	const { mode } = store.state;
-	const scroller = root?.querySelector<HTMLElement>(
+	return root?.querySelector<HTMLElement>(
 		mode === "source" || mode === "preview"
 			? "[data-scroller]"
 			: ".fo-editor-scroller",
 	);
+}
+
+/** Undefined where no view is open: then it cannot be told. */
+function headingInView(
+	store: EditorStore,
+	scroller: HTMLElement | null | undefined,
+) {
+	const picked = chosen.get(store)?.id;
+	if (picked && store.get(picked)) return picked;
+	const { mode } = store.state;
 	if (!scroller) return undefined;
 	const { top } = scrollRoom(scroller);
 	const { scrollTop, clientHeight, scrollHeight } = scroller;
@@ -112,10 +120,17 @@ export function watchOutline(
 ): () => void {
 	let last: DocumentOutline | null = null;
 	let frame: number | null = null;
+	// To look for it takes longer than all the rest, in a long outline before it.
+	let scroller: HTMLElement | null | undefined;
+	let mode = store.state.mode;
 	const look = () => {
 		frame = null;
 		const headings = store.getOutline();
-		const seen = headingInView(store, root);
+		if (!scroller?.isConnected || mode !== store.state.mode) {
+			mode = store.state.mode;
+			scroller = scrollerOf(store, root);
+		}
+		const seen = headingInView(store, scroller);
 		const current = seen === undefined ? (last?.current ?? null) : seen;
 		if (last?.headings === headings && last.current === current) return;
 		last = { headings, current };
@@ -146,8 +161,6 @@ export function watchOutline(
 export interface OutlineRow extends OutlineItem {
 	/** Whether what is beneath it shows; undefined where nothing is. */
 	open?: boolean;
-	/** The text in view belongs to it, or to one that is folded into it. */
-	marked: boolean;
 }
 
 /**
@@ -155,7 +168,7 @@ export interface OutlineRow extends OutlineItem {
  * are beneath cannot be folded: nothing would be left.
  */
 export function outlineRows(
-	{ headings, current }: DocumentOutline,
+	headings: readonly OutlineItem[],
 	folded: ReadonlySet<string>,
 ): OutlineRow[] {
 	const title = headings[0];
@@ -165,16 +178,27 @@ export function outlineRows(
 	let under = Number.POSITIVE_INFINITY;
 	headings.forEach((heading, i) => {
 		const { id, level } = heading;
-		if (level > under) {
-			if (id === current) rows[rows.length - 1].marked = true;
-			return;
-		}
+		if (level > under) return;
 		const parent = headings[i + 1]?.level > level && !(titled && i === 0);
 		const open = parent ? !folded.has(id) : undefined;
-		rows.push({ ...heading, open, marked: id === current });
+		rows.push({ ...heading, open });
 		under = open === false ? level : Number.POSITIVE_INFINITY;
 	});
 	return rows;
+}
+
+/** The row that the text in view belongs to, or that its heading is folded into. */
+export function markedRow(
+	{ headings, current }: DocumentOutline,
+	rows: readonly OutlineRow[],
+): string | undefined {
+	if (current === null) return undefined;
+	let row = 0;
+	for (const { id } of headings) {
+		if (rows[row]?.id === id) row++;
+		if (id === current) return rows[row - 1]?.id;
+	}
+	return undefined;
 }
 
 /** Which headings are folded in the lists of one editor, until it is gone. */

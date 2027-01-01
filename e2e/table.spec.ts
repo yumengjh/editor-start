@@ -192,7 +192,9 @@ for (const glass of [false, true]) {
 			expect(await markdown(page)).toContain(
 				"<!-- table: no-end-borders; no-side-borders; no-inner-borders -->",
 			);
-			// While one is at it the cells can be seen.
+			// While one is at it the cells can be seen. The pointer has to move: the
+			// browser does not always notice that the menu above the table is gone.
+			await cell(page, "1:1").hover();
 			await expect.poll(lines).toEqual(["none", "hidden", "1px"]);
 			await page.mouse.move(2, 2);
 			await page.getByText("after").click();

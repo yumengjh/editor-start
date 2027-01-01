@@ -10,7 +10,7 @@ import {
 	joinSections,
 	sectionOfBlock,
 	sectionStarts,
-	topLevelElementOf,
+	topLevelElements,
 } from "./sections";
 
 const SAMPLE = `# Title
@@ -192,7 +192,7 @@ describe("html sections", () => {
 		];
 		for (const [label, element] of expected) {
 			expect(at(label), label).toBeGreaterThanOrEqual(0);
-			expect(topLevelElementOf(blocks, at(label)), label).toBe(element);
+			expect(topLevelElements(blocks)[at(label)], label).toBe(element);
 		}
 		expect(sections.length).toBeGreaterThan(1);
 	});
