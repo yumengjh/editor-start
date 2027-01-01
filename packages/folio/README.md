@@ -513,6 +513,7 @@ createEditor("#editor", { plugins: [clipboardPlugin()] });
 | Markdown 文字 | 对应的块和格式 | 一样 |
 | 普通多行文字 | 每行一段 | 一样 |
 | `•` 开头的行、制表符分隔的行 | 按文字粘贴，每行一段 | 列表、表格 |
+| 没有任何标记的文字（手机键盘的剪贴板） | 每行一段 | 认出一部分：有编号的标题、单独成段的空格表格、代码；撤销一次变回每行一段。[认不出来的](../clipboard/README.md#没有任何标记的文字) |
 | `<p>…</p>` 这样写成文字的 HTML | 原样显示 | 变成它表示的内容 |
 | VS Code 里复制的代码 | 按文字粘贴 | 代码块 |
 
@@ -2416,6 +2417,7 @@ transformCopied: ({ text, html }, blocks, editor) => ({ text, html: withStyles(h
 
 - `readPasted(data, tools)`：按 `plugins` 的顺序问，第一个返回内容的说了算。返回 `{ blocks }`，或 `{ text }`（插进光标所在的行，选中文字时粘贴网址会变成链接）；`null` 或空的内容表示不处理。`html`、`text` 没有时是 `""`，`getData(类型)` 读别的格式。手机键盘一次输入多行文字时也会问，这时只有 `text`。从编辑器复制的块不问，原样粘贴。
 - `tools` 是做块要用的东西：`createBlock`、`parseMarkdown`（认得这个编辑器里的所有块类型）、`isMarkdown(text)`（有没有列表符号以外的 Markdown 语法，包括插件的：`parsers` 的 `sign` 和夹在文字里的东西）、`toRuns(blocks)`（把块变成表格单元格那样只能放文字的内容）、`marksOf(style)`（编辑器自己的 `span` 上的颜色和字号）、`pieceOf(element)`（网页上的这个元素是不是[夹在文字里的一个东西](#夹在文字里的一个东西)，例如公式；是就把返回的放进文字，里面的不用再读）、`editor`。
+- `{ blocks, plain }`：有一部分是猜的时，`plain` 放没猜的样子。编辑器先插入 `plain`，再换成 `blocks`，各是一步撤销：猜错了，撤销一次就是 `plain`。光标在表格的单元格里时只用 `plain`；替换跨块选区或整块时只有一步撤销。
 - `transformPasted(blocks, editor)` 收到粘贴内容转换成的块，返回要插入的块，所有插件依次执行。粘贴一行普通文字、网址和文件时不经过它。
 - `transformCopied(copied, blocks, editor)`：`Ctrl/⌘ + C`、剪切和“复制全文”时执行。`text` 平时是 Markdown，“复制全文”时是不带符号的文字；编辑器自己的格式不经过它。“复制为 Markdown”也不经过，要的就是源码。
 

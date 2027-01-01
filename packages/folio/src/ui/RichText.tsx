@@ -644,7 +644,7 @@ function RichTextImpl(props: RichTextProps) {
 			}
 			if (payload.kind === "blocks") {
 				const inserted = blocksToRuns(
-					payload.blocks,
+					payload.plain ?? payload.blocks,
 					props.multiline ? "\n" : " ",
 				);
 				const next = insertRuns(

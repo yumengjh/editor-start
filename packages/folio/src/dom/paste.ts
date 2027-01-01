@@ -10,7 +10,12 @@ export const isMarkdownFile = (file: File) =>
 	/\.(md|markdown|txt)$/i.test(file.name);
 
 export type PastePayload =
-	| { kind: "blocks"; blocks: Block[] }
+	| {
+			kind: "blocks";
+			blocks: Block[];
+			/** The same without what a plugin guessed: see `Pasted`. */
+			plain?: Block[];
+	  }
 	| { kind: "text"; text: string }
 	| { kind: "files"; files: File[] };
 
@@ -43,9 +48,11 @@ function given(pasted: Pasted | null): PastePayload | null {
 	if (!pasted) return null;
 	if ("text" in pasted)
 		return pasted.text ? { kind: "text", text: pasted.text } : null;
-	return pasted.blocks.length
-		? { kind: "blocks", blocks: pasted.blocks }
-		: null;
+	const { blocks, plain } = pasted;
+	if (!blocks.length) return null;
+	return plain?.length
+		? { kind: "blocks", blocks, plain }
+		: { kind: "blocks", blocks };
 }
 
 function plainPayload(source: string): PastePayload | null {

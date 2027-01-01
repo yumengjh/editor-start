@@ -3,11 +3,13 @@ import type { Block, Pasted, PastedData, PasteTools, Run } from "./editor";
 import { htmlToBlocks } from "./html";
 import { lengthOf, textOf } from "./runs";
 import { readSource, withoutSource } from "./source";
-import { cleanText, surelyMarkdown, textToBlocks } from "./text";
+import { cleanText, readLines, surelyMarkdown, textToBlocks } from "./text";
 
 export interface ReadOptions {
 	/** Turn HTML that is written as text into what it says. */
 	source: boolean;
+	/** Look for structure in text that has lost all formatting. */
+	guess: boolean;
 }
 
 /** Text without formatting: from the clipboard, or put in at once by a phone keyboard. */
@@ -22,8 +24,14 @@ function readText(
 	if (oneLine && /^https?:\/\/\S+$/.test(text.trim())) return { text };
 	const html = options.source ? readSource(text, tools) : null;
 	if (html) return html;
-	const read = textToBlocks(text, tools);
-	const blocks = options.source ? withoutSource(read, tools) : read;
+	const { blocks: read, guessed } = readLines(
+		text,
+		tools,
+		options.guess && !oneLine,
+	);
+	const finished = (all: Block[]) =>
+		options.source ? withoutSource(all, tools) : all;
+	const blocks = finished(read);
 	const same = blocks.length === 1 && blocks[0] === read[0];
 	// A plain line keeps its spaces.
 	if (
@@ -33,7 +41,10 @@ function readText(
 		!tools.isMarkdown(text)
 	)
 		return { text };
-	return blocks.length ? { blocks } : { text };
+	if (!blocks.length) return { text };
+	return guessed
+		? { blocks, plain: finished(textToBlocks(text, tools)) }
+		: { blocks };
 }
 
 /* ------------------------------------------------------------------ */

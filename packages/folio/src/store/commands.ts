@@ -459,10 +459,35 @@ export function insertBlocksAt(
 	start: number,
 	end: number,
 	inserted: Block[],
+	/** Goes in first, as an undo step of its own: undo brings it back. */
+	plain?: Block[],
 ) {
 	const block = store.get(id);
 	if (!block?.content || !inserted.length) return;
-	const runs = deleteRange(block.content, start, end);
+	const index = store.indexOf(id);
+	let count = 1;
+	for (const blocks of plain?.length ? [plain, inserted] : [inserted]) {
+		const { out, focus } = mergeBlocks(
+			block,
+			block.content,
+			start,
+			end,
+			blocks,
+		);
+		store.splice(index, count, out, { focus });
+		count = out.length;
+	}
+}
+
+/** The blocks that `block` becomes when `inserted` goes in at a range of its text. */
+function mergeBlocks(
+	block: Block,
+	content: Run[],
+	start: number,
+	end: number,
+	inserted: Block[],
+): { out: Block[]; focus: { blockId: string; position: FocusPosition } } {
+	const runs = deleteRange(content, start, end);
 	const before = sliceRuns(runs, 0, start);
 	const after = sliceRuns(runs, start);
 	const items = inserted.map((b) => ({ ...b, id: newId() }));
@@ -513,9 +538,7 @@ export function insertBlocksAt(
 	} else {
 		focusId = tail.id;
 	}
-	store.splice(store.indexOf(id), 1, out, {
-		focus: { blockId: focusId, position },
-	});
+	return { out, focus: { blockId: focusId, position } };
 }
 
 /** Text in a block that the caret is in, from `from` to `to`. */

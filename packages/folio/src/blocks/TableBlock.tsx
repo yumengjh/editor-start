@@ -294,9 +294,10 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 				uploads.insertAfter(id, payload.files);
 				return true;
 			}
-			if (payload.kind !== "blocks" || payload.blocks.length !== 1)
-				return false;
-			const [pasted] = payload.blocks;
+			if (payload.kind !== "blocks") return false;
+			// Filling other cells takes more than a guess.
+			const [pasted, ...others] = payload.plain ?? payload.blocks;
+			if (others.length) return false;
 			const current = store.get(id)?.props as TableProps | undefined;
 			if (pasted.type !== "table" || !current) return false;
 			store.updateProps(

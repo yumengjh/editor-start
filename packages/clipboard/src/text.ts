@@ -1,5 +1,7 @@
 /** Plain text from the clipboard → blocks. No DOM: also runs in Node. */
 import type { Block, PasteTools, Run } from "./editor";
+import { guessCode, guessHeadings, spacedTables } from "./guess";
+import { completeTables, tabsToMarkdown, tabTables } from "./table";
 
 /** One kind of line break, without invisible characters. iOS apps separate lines with U+2028. */
 export function cleanText(text: string): string {
@@ -43,41 +45,97 @@ function markdownBullets(lines: string[]): string[] {
 
 const ITEM = /^\s*(?:[-*+]|\d{1,3}[.)])[ \t]+\S/;
 
-/** Cells copied as text: the same number of tabs in every line. */
-function tabTable(lines: string[], tools: PasteTools): Block | null {
-	const tabs = lines[0].split("\t").length;
-	if (lines.length < 2 || tabs < 2 || !lines[0].split("\t")[0].trim())
-		return null;
-	const rows = lines.map((line) => line.split("\t"));
-	if (rows.some((row) => row.length !== tabs)) return null;
-	return tools.createBlock("table", {
+const tableBlock = (rows: string[][], tools: PasteTools) =>
+	tools.createBlock("table", {
 		rows: rows.map((row) =>
-			row.map((cell): Run[] => (cell.trim() ? [{ text: cell.trim() }] : [])),
+			row.map((cell): Run[] => (cell ? [{ text: cell }] : [])),
 		),
-		align: Array(tabs).fill(null),
+		align: rows[0].map(() => null),
 	});
+
+export interface ReadText {
+	blocks: Block[];
+	/** Some of it was guessed from the words alone. */
+	guessed: boolean;
 }
 
-/** Markdown becomes its blocks; in other text every line is a block of its own. */
-export function textToBlocks(source: string, tools: PasteTools): Block[] {
+/**
+ * Markdown becomes its blocks; in other text every line is a block of its own.
+ * `guess` also looks for tables, headings and code that lost their formatting.
+ */
+export function readLines(
+	source: string,
+	tools: PasteTools,
+	guess: boolean,
+): ReadText {
 	const text = cleanText(source).replace(/^\n+|[ \n]+$/g, "");
-	if (!text) return [];
-	const lines = text.split("\n");
-	if (tools.isMarkdown(text))
-		return tools.parseMarkdown(markdownBullets(lines).join("\n"));
+	if (!text) return { blocks: [], guessed: false };
+	const lines = completeTables(text.split("\n"));
+	if (!guess || surelyMarkdown(lines.join("\n")))
+		return linesToBlocks(lines, tools, guess, false);
+	// Code first: its comments look like Markdown headings.
+	const codes = guessCode(lines);
+	const blocks: Block[] = [];
+	let guessed = codes.size > 0;
+	let from = 0;
+	const add = (to: number | undefined) => {
+		const read = linesToBlocks(
+			lines.slice(from, to),
+			tools,
+			true,
+			to !== undefined,
+		);
+		for (const block of read.blocks) blocks.push(block);
+		guessed ||= read.guessed;
+	};
+	for (const [at, { end, code, language }] of codes) {
+		add(at);
+		blocks.push(tools.createBlock("code", { code, language }));
+		from = end;
+	}
+	add(undefined);
+	return { blocks, guessed };
+}
+
+export const textToBlocks = (source: string, tools: PasteTools): Block[] =>
+	readLines(source, tools, false).blocks;
+
+/** `followed`: there is more after these lines. */
+function linesToBlocks(
+	lines: string[],
+	tools: PasteTools,
+	guess: boolean,
+	followed: boolean,
+): ReadText {
+	if (tools.isMarkdown(lines.join("\n")))
+		return {
+			blocks: tools.parseMarkdown(
+				markdownBullets(tabsToMarkdown(lines)).join("\n"),
+			),
+			guessed: false,
+		};
 	const written = markdownBullets(lines);
-	const table = written.some((l) => ITEM.test(l))
-		? null
-		: tabTable(lines, tools);
-	if (table) return [table];
+	const tables = tabTables(lines);
+	const spaced = guess && !tables.size ? spacedTables(lines) : null;
+	for (const [at, table] of spaced ?? []) tables.set(at, table);
+	const headings = guess ? guessHeadings(lines, followed) : null;
 	const out: Block[] = [];
 	for (let i = 0; i < written.length; ) {
-		if (!written[i].trim()) i++;
+		const table = tables.get(i);
+		const level = headings?.get(i);
+		if (table) {
+			out.push(tableBlock(table.rows, tools));
+			i = table.end;
+		} else if (level) {
+			const content = [{ text: lines[i++].trim() }];
+			out.push(tools.createBlock("heading", { level }, content));
+		} else if (!written[i].trim()) i++;
 		else if (ITEM.test(written[i])) {
 			const from = i++;
 			// Items, blank lines between them and indented further lines.
 			while (
 				i < written.length &&
+				!tables.has(i) &&
 				(!written[i].trim() ||
 					ITEM.test(written[i]) ||
 					/^(?: {2,}|\t)/.test(written[i]))
@@ -96,5 +154,5 @@ export function textToBlocks(source: string, tools: PasteTools): Block[] {
 				tools.createBlock("paragraph", {}, [{ text: written[i++].trimEnd() }]),
 			);
 	}
-	return out;
+	return { blocks: out, guessed: !!(spaced?.size || headings?.size) };
 }

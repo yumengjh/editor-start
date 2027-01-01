@@ -255,9 +255,14 @@ export function transformPasted<T extends PastePayload | null>(
 	editor: FolioAPI,
 ): T {
 	if (payload?.kind !== "blocks") return payload;
-	const blocks = extras.plugins.reduce(
-		(all, plugin) => plugin.transformPasted?.(all, editor) ?? all,
-		payload.blocks,
-	);
-	return blocks === payload.blocks ? payload : { ...payload, blocks };
+	const transform = (given: Block[]) =>
+		extras.plugins.reduce(
+			(all, plugin) => plugin.transformPasted?.(all, editor) ?? all,
+			given,
+		);
+	const blocks = transform(payload.blocks);
+	const plain = payload.plain && transform(payload.plain);
+	return blocks === payload.blocks && plain === payload.plain
+		? payload
+		: { ...payload, blocks, plain };
 }

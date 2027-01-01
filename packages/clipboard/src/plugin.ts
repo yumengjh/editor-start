@@ -8,6 +8,11 @@ export interface ClipboardPluginOptions {
 	 * of a page a code block. False: it is pasted as it is written. Default true.
 	 */
 	htmlSource?: boolean;
+	/**
+	 * Find headings, tables and code in text without any formatting, as phone
+	 * keyboards put it in. The first undo takes the guess back. Default true.
+	 */
+	guess?: boolean;
 	/** Give copied tables, code and quotes a look of their own. Default true. */
 	copyLooks?: boolean;
 }
@@ -20,11 +25,13 @@ export interface ClipboardPlugin {
 
 export function clipboardPlugin({
 	htmlSource = true,
+	guess = true,
 	copyLooks = true,
 }: ClipboardPluginOptions = {}): ClipboardPlugin {
 	return {
 		name: "clipboard",
-		readPasted: (data, tools) => read(data, tools, { source: htmlSource }),
+		readPasted: (data, tools) =>
+			read(data, tools, { source: htmlSource, guess }),
 		transformCopied: (copied) =>
 			copyLooks ? { ...copied, html: withLooks(copied.html) } : copied,
 	};

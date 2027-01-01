@@ -423,7 +423,14 @@ function TextBlockImpl(props: BlockViewProps) {
 					only.type === "paragraph"
 				)
 					return false;
-				insertBlocksAt(store, id, sel.start, sel.end, wanted.blocks);
+				insertBlocksAt(
+					store,
+					id,
+					sel.start,
+					sel.end,
+					wanted.blocks,
+					wanted.plain,
+				);
 				return true;
 			}
 			return false;

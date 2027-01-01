@@ -327,6 +327,47 @@ test("pasting where there is text already", async ({ page }) => {
 	await expect.poll(() => markdown(page)).toBe("# 标题一 二");
 });
 
+test("tables in text, with other lines around them", async ({ page }) => {
+	const table = "| 名称 | 价格 | 说明 |\n| --- | --- | --- |\n| 甲 | 1 | 好 |\n| 乙 | 2 | 坏 |";
+	await check(page, [
+		[
+			{ text: "前面\n\n名称\t价格\t说明\n甲\t1\t好\n乙\t2\t坏\n• 列表\n后面" },
+			`前面\n\n${table}\n\n- 列表\n\n后面`,
+		],
+		// Only a part of the Markdown was selected.
+		[
+			{ text: "| 甲 | 1 | 好 |\n| 乙 | 2 | 坏 |\n\n后面" },
+			"| 甲 | 1 | 好 |\n| --- | --- | --- |\n| 乙 | 2 | 坏 |\n\n后面",
+		],
+	]);
+});
+
+test("phone keyboards: text without formatting", async ({ page }) => {
+	const text = "一、对比\n\n项目 现状 缺什么\n测试 只有 120 名同事 外部用户\n颜色 团队自定 来源说明\n\n后面";
+	await start(page);
+	// These keyboards type the text: there is no paste event.
+	await page.locator(rich).first().evaluate((el, data) => {
+		el.dispatchEvent(
+			new InputEvent("beforeinput", { inputType: "insertText", data, bubbles: true, cancelable: true }),
+		);
+	}, text);
+	const result =
+		"## 一、对比\n\n| 项目 | 现状 | 缺什么 |\n| --- | --- | --- |\n| 测试 | 只有 120 名同事 | 外部用户 |\n| 颜色 | 团队自定 | 来源说明 |\n\n后面";
+	await expect.poll(() => markdown(page)).toBe(result);
+	// The first undo takes back the guess, the second the text.
+	await page.evaluate(() => (window as Win).a.undo());
+	await expect
+		.poll(() => markdown(page))
+		.toBe("一、对比\n\n项目 现状 缺什么\n\n测试 只有 120 名同事 外部用户\n\n颜色 团队自定 来源说明\n\n后面");
+	await page.evaluate(() => (window as Win).a.undo());
+	await expect.poll(() => markdown(page)).toBe("");
+	await page.evaluate(() => {
+		(window as Win).a.redo();
+		(window as Win).a.redo();
+	});
+	await expect.poll(() => markdown(page)).toBe(result);
+});
+
 test("pasting into a table cell", async ({ page }) => {
 	const table = "| a | b |\n| --- | --- |\n| 1 | 2 |";
 	const last = '.fo-blocks [data-cell="1:1"] [data-rich]';
@@ -344,6 +385,34 @@ test("pasting into a table cell", async ({ page }) => {
 	await start(page, table, last);
 	await dispatch(page, last, { picture: true });
 	await expect.poll(() => markdown(page)).toContain("| 1 | 2 |\n\n![image](data:image/png");
+});
+
+test("a guess from the words alone", async ({ page }) => {
+	const text = "项目 现状 缺什么\n测试 只有 120 名同事 外部用户\n颜色 团队自定 来源说明";
+	// In a cell it stays text: a guess must not write over the cells beside it.
+	await start(page, "| a | b |\n| --- | --- |\n| 1 | 2 |", "td [data-rich]");
+	await dispatch(page, "td [data-rich]", { text });
+	await expect
+		.poll(() => markdown(page))
+		.toBe(
+			"| a | b |\n| --- | --- |\n| 1项目 现状 缺什么<br>测试 只有 120 名同事 外部用户<br>颜色 团队自定 来源说明 | 2 |",
+		);
+	// In a list, after text and with text behind: the same after undo and redo.
+	await start(page, "- 前后");
+	await page.keyboard.press("ArrowLeft");
+	await dispatch(page, rich, { text: `一、甲\n\n说明\n\n${text}` });
+	await expect.poll(() => markdown(page)).toContain("| 项目 | 现状 | 缺什么 |");
+	const guessed = await markdown(page);
+	expect(guessed).toContain("后");
+	await page.evaluate(() => (window as Win).a.undo());
+	await expect.poll(() => markdown(page)).toContain("项目 现状 缺什么\n");
+	await page.evaluate(() => (window as Win).a.undo());
+	await expect.poll(() => markdown(page)).toBe("- 前后");
+	await page.evaluate(() => {
+		(window as Win).a.redo();
+		(window as Win).a.redo();
+	});
+	await expect.poll(() => markdown(page)).toBe(guessed);
 });
 
 test("broken data in the editor's own format is ignored", async ({ page }) => {

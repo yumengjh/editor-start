@@ -409,7 +409,16 @@ export interface PastedData {
 }
 
 /** What to paste: blocks, or text that goes into the line. */
-export type Pasted = { blocks: Block[] } | { text: string };
+export type Pasted =
+	| {
+			blocks: Block[];
+			/**
+			 * The same without what was only guessed. It goes in first, as an undo
+			 * step of its own: undo brings it back, and undo again takes it out.
+			 */
+			plain?: Block[];
+	  }
+	| { text: string };
 
 /** What a plugin needs to make blocks, with the types that this editor has. */
 export interface PasteTools {

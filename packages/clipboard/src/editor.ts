@@ -26,7 +26,9 @@ export interface PastedData {
 	files: readonly File[];
 	getData(type: string): string;
 }
-export type Pasted = { blocks: Block[] } | { text: string };
+export type Pasted =
+	/** Editors before `plain` leave it out: one undo then takes back all. */
+	{ blocks: Block[]; plain?: Block[] } | { text: string };
 export interface PasteTools {
 	createBlock(
 		type: string,
