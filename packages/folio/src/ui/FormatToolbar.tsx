@@ -568,6 +568,8 @@ function TypeSelect({
 	onPick(item: SlashItem): void;
 }) {
 	const { t } = useRuntime();
+	const Icon = current?.icon ?? Icons.Heading;
+	const now = t("menu.turnInto") + (current ? `  ${t(current.label)}` : "");
 	return (
 		<Dropdown
 			className="fo-type-menu"
@@ -580,10 +582,15 @@ function TypeSelect({
 					disabled={disabled}
 					aria-haspopup="listbox"
 					aria-expanded={open}
-					title={t("menu.turnInto")}
+					title={now}
+					aria-label={now}
 					onMouseDown={keepFocus}
 					onClick={toggle}
 				>
+					{/* For a skin that shows it in place of the words. */}
+					<span key={current?.id} className="fo-type-icon" aria-hidden="true">
+						<Icon size={20} />
+					</span>
 					{/* Every label sits in the same grid cell, hidden but the current
 					    one, so the button is as wide as the longest label: no
 					    ellipsis and no jump when the type changes. The chevron
@@ -615,7 +622,7 @@ function TypeSelect({
 						<MenuItem
 							key={item.id}
 							icon={<ItemIcon size={16} />}
-							label={t(item.label)}
+							label={<span data-look={item.id}>{t(item.label)}</span>}
 							on={on}
 							hint={
 								on ? (

@@ -159,7 +159,8 @@ const glass = liquidGlass(() => app.pictureOfThePage());
 
 | 变量 | 作用 | 浅色 / 深色 |
 | --- | --- | --- |
-| `--ui-clear` | 只有按钮的岛和工具栏的底色，模糊 9px | 银灰 72%，扫光才看得见 / 深灰 50% |
+| `--ui-clear-level` | 多透，页面在 `<html>` 上设，默认 1；0.5 接近毛玻璃，2 几乎全透。按钮、工具栏、菜单和 `liquidGlass()` 画的菜单一起变 | |
+| `--ui-clear`、`--ui-clear-blur` | 只有按钮的岛和工具栏的底色和模糊（4px） | 银灰 56%，扫光才看得见 / 深灰 50% |
 | `--ui-clear-menu` | 有字要读的菜单和面板的底色，模糊 13px | 白 56% / 深灰 58% |
 | `--ui-lit` | 发亮的边、下沿的暗部和阴影，整条 `box-shadow` | |
 | `--ui-shine-edge`、`--ui-shine-width` | 那条边的颜色和粗细 | 白 98%、1.5px / 白 12%、1px |
@@ -231,6 +232,8 @@ stop?.();
 ```
 
 `.ui-card` 里的列表行（`button.ui-row`）写上 `aria-current="true"`，就是 `SwipeRow` 的 `current`：表示它的内容正开在旁边。
+
+**电脑上工具栏的类型和字号**是图标和数字，不写字：T、H1、H2、H3……，字号只写“26”。插件的 `sizes` 给字号起了名字的，显示名字，菜单也仍是一列。规定见 `docs/design/float-glass-ui.md` 第 17 节。
 
 ## 图标
 

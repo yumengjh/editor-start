@@ -662,6 +662,10 @@
 	opacity: 0.4;
 	cursor: default;
 }
+/* Only with a skin that wants icons instead of words. */
+.fo-type-icon {
+	display: none;
+}
 .fo-type-label {
 	display: grid;
 	flex: 1;
@@ -3570,6 +3574,8 @@ fo-piece {
 }
 
 .fo-inline-toolbar {
+	/* Under a menu that was opened: that would be covered where they meet. */
+	z-index: 99;
 	display: flex;
 	align-items: center;
 	gap: 1px;

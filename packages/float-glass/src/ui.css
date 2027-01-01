@@ -36,7 +36,7 @@
 /* Only buttons on it, nothing to read. */
 [data-liquid="on"]:not([data-glass="off"]) .ui-layer .ui-glass {
 	--ui-glass: var(--ui-clear);
-	--ui-blur: blur(9px) saturate(2);
+	--ui-blur: var(--ui-clear-blur);
 }
 /* As weak as one class, so that each part's own rules below win. */
 :is(

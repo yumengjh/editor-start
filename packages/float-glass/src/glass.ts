@@ -50,8 +50,8 @@ const FRAGMENT = `#version 300 es
 precision highp float;
 in vec2 p; out vec4 o;
 uniform sampler2D uPage; uniform vec4 uRect; uniform vec2 uPageSize; uniform vec3 uTint;
-uniform float uRound, uTexel, uPx, uDark;
-const float FROST = 10., MILK = .7, BEZEL = 24., THICK = 15.;
+uniform float uRound, uTexel, uPx, uDark, uMilk;
+const float FROST = 10., BEZEL = 24., THICK = 15.;
 const int TAPS = 40;
 float shape(vec2 q) { q = abs(q - uRect.xy) - uRect.zw + uRound; return min(max(q.x, q.y), 0.) + length(max(q, 0.)) - uRound; }
 vec3 behind(vec2 q, vec2 bend, float edge) {
@@ -84,7 +84,7 @@ void main() {
 	float edge = smoothstep(.75, 0., t);
 	vec3 c = behind(p, bend, edge);
 	c = mix(vec3(dot(c, vec3(.3, .59, .11))), c, 1.55);
-	c = mix(c, uTint, MILK * mix(1., .62, edge));
+	c = mix(c, uTint, uMilk * mix(1., .62, edge));
 	/* Light from the upper left, and what of it leaves on the other side. */
 	float lit = dot(n, normalize(vec2(-.62, -.78)));
 	float side = pow(abs(lit), 2.4) * (lit > 0. ? 1. : .72);
@@ -104,7 +104,16 @@ const UNIFORMS = [
 	"uTexel",
 	"uPx",
 	"uDark",
+	"uMilk",
 ] as const;
+
+/** What is left of the milk in it: .7 was agreed on, a page may want it clearer (tokens.css). */
+function milk() {
+	const level = getComputedStyle(document.documentElement).getPropertyValue(
+		"--ui-clear-level",
+	);
+	return 0.9 - 0.2 * (Number.parseFloat(level) || 1);
+}
 
 function createPainter() {
 	const canvas = document.createElement("canvas");
@@ -172,6 +181,7 @@ function createPainter() {
 			gl.uniform1f(at.uTexel, page.width / window.innerWidth);
 			gl.uniform1f(at.uPx, 1 / dpr);
 			gl.uniform1f(at.uDark, place.dark ? 1 : 0);
+			gl.uniform1f(at.uMilk, milk());
 			gl.clearColor(0, 0, 0, 0);
 			gl.clear(gl.COLOR_BUFFER_BIT);
 			gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);

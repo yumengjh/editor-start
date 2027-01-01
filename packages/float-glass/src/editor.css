@@ -586,11 +586,42 @@
 .folio[data-skin="float-glass"] .fo-insert-btn:disabled {
 	opacity: 0.3;
 }
+/* The type and the size are as heavy and as wide as the icons around them: the
+   type is an icon, the size only its number. Names of sizes stay words. */
 .folio[data-skin="float-glass"] .fo-type-select {
+	justify-content: center;
+	min-width: 40px;
 	height: 40px;
-	padding: 0 10px 0 12px;
+	padding: 0;
 	border-radius: 20px;
-	font-size: 15px;
+}
+.folio[data-skin="float-glass"] .fo-type-icon {
+	display: grid;
+	animation: fg-type-in 0.32s var(--ui-spring);
+}
+@keyframes fg-type-in {
+	from {
+		transform: translateY(7px) scale(0.8);
+		opacity: 0;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.folio[data-skin="float-glass"] .fo-type-icon {
+		animation: none;
+	}
+}
+.folio[data-skin="float-glass"] .fo-type-icon svg {
+	width: 22px;
+	height: 22px;
+}
+.folio[data-skin="float-glass"]
+	:is(
+		.fo-type-select:not(.fo-size-select) .fo-type-label,
+		.fo-size-select[data-empty] .fo-type-label,
+		.fo-size-select:not([data-empty]) .fo-type-icon,
+		.fo-size-select :is(.fo-type-sizer, .fo-size-unit, .fo-type-current > svg)
+	) {
+	display: none;
 }
 .folio[data-skin="float-glass"] .fo-type-select:disabled {
 	opacity: 0.3;
@@ -599,7 +630,12 @@
 	background: var(--ui-fill);
 	color: var(--ui-accent);
 }
-.folio[data-skin="float-glass"] .fo-size-select {
+.folio[data-skin="float-glass"] .fo-size-select:not([data-empty]) {
+	padding: 0 8px;
+	font:
+		600 15px / 1 ui-rounded,
+		"SF Pro Rounded",
+		var(--ui-font);
 	font-variant-numeric: tabular-nums;
 }
 .folio[data-skin="float-glass"] .fo-format-toolbar .fo-icon-select {
@@ -652,7 +688,7 @@
 @media (pointer: coarse) {
 	.folio[data-skin="float-glass"]
 		.fo-format-toolbar
-		:is(.fo-icon-btn, .fo-insert-btn) {
+		:is(.fo-icon-btn, .fo-insert-btn, .fo-type-select) {
 		min-width: 46px;
 	}
 	.folio[data-skin="float-glass"]
@@ -1160,6 +1196,70 @@
 :is(.folio, .folio-layer)[data-skin="float-glass"] .fo-size-menu {
 	min-width: 116px;
 	font-variant-numeric: tabular-nums;
+}
+/* Each type as it looks in the text. */
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-type-menu {
+	min-width: 236px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	:is([data-look="h1"], [data-look="h2"], [data-look="h3"]) {
+	font-size: 24px;
+	font-weight: 650;
+	line-height: 1.25;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] [data-look="h2"] {
+	font-size: 20px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] [data-look="h3"] {
+	font-size: 17px;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"] [data-look="code"] {
+	font-family: var(--fo-font-mono, ui-monospace, Menlo, monospace);
+}
+/* Only numbers: side by side. With names they stay a list. */
+:is(.folio, .folio-layer)[data-skin="float-glass"] .fo-size-menu:not(.named) {
+	display: grid;
+	grid-template-columns: repeat(4, 46px);
+	gap: 2px;
+	min-width: 0;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-size-menu:not(.named)
+	.fo-menu-item {
+	justify-content: center;
+	height: 40px;
+	min-height: 0;
+	padding: 0;
+	border-radius: 20px;
+	font-weight: 600;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-size-menu:not(.named)
+	.fo-menu-item:first-child {
+	grid-column: 1 / -1;
+	font-weight: 400;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-size-menu:not(.named)
+	.fo-menu-label {
+	flex: none;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-size-menu:not(.named)
+	.fo-menu-hint {
+	display: none;
+}
+/* Not seen, but still read out. */
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-size-menu:not(.named)
+	.fo-size-unit {
+	font-size: 0;
+}
+:is(.folio, .folio-layer)[data-skin="float-glass"]
+	.fo-size-menu:not(.named)
+	.fo-menu-item.on.on {
+	background: var(--ui-accent);
+	color: var(--ui-on-accent);
 }
 :is(.folio, .folio-layer)[data-skin="float-glass"] .fo-insert-menu {
 	min-width: 232px;
@@ -2424,7 +2524,7 @@
 		.fo-inline-toolbar
 	) {
 	--ui-glass: var(--ui-clear);
-	--ui-blur: blur(9px) saturate(2);
+	--ui-blur: var(--ui-clear-blur);
 }
 /* A pressed tool is a small piece of glass that swells. */
 [data-liquid="on"]:not([data-glass="off"])

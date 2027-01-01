@@ -391,10 +391,20 @@ export function FontSizeSelect({
 }) {
 	const { t } = useRuntime();
 	const { sizes, nameOf } = useSizes();
-	const label = (size: number) => nameOf(size) ?? `${Math.round(size)}px`;
+	/** The unit by itself: a skin may leave it out. */
+	const label = (size: number) =>
+		nameOf(size) ?? (
+			<>
+				{Math.round(size)}
+				<span className="fo-size-unit">px</span>
+			</>
+		);
+	const now =
+		t("toolbar.fontSize") +
+		(current ? `  ${nameOf(current) ?? `${Math.round(current)}px`}` : "");
 	return (
 		<Dropdown
-			className="fo-size-menu"
+			className={`fo-size-menu${sizes.some(nameOf) ? " named" : ""}`}
 			trigger={({ ref, open, toggle }) => (
 				<button
 					ref={ref}
@@ -403,10 +413,15 @@ export function FontSizeSelect({
 					disabled={disabled}
 					aria-haspopup="menu"
 					aria-expanded={open}
-					title={t("toolbar.fontSize")}
+					title={now}
+					aria-label={now}
+					data-empty={current ? undefined : ""}
 					onMouseDown={keepFocus}
 					onClick={toggle}
 				>
+					<span className="fo-type-icon" aria-hidden="true">
+						<Icons.TextStyle size={20} />
+					</span>
 					{/* As wide as the longest label, like the block type select. */}
 					<span className="fo-type-label">
 						<span className="fo-type-sizer" aria-hidden="true">

@@ -336,6 +336,65 @@ test.describe("liquid glass", () => {
 		await expect(panel).not.toHaveCSS("backdrop-filter", "none");
 	});
 
+	test("the page says how clear it is: buttons, menus, and the picture bent in them", async ({
+		page,
+	}) => {
+		// Black behind it: what comes through makes the milk darker.
+		await page.exposeFunction("shot", () =>
+			page.evaluate(() => {
+				const black = document.createElement("canvas");
+				[black.width, black.height] = [innerWidth, innerHeight];
+				black.getContext("2d")?.fillRect(0, 0, innerWidth, innerHeight);
+				return black.toDataURL().split(",")[1];
+			}),
+		);
+		await openPage(page, "liquid");
+		const look = async (level: string) => {
+			await page.evaluate((to) => {
+				const { dataset, style } = document.documentElement;
+				dataset.liquid = "on";
+				if (to) style.setProperty("--ui-clear-level", to);
+			}, level);
+			const glass = (selector: string) =>
+				page.locator(selector).evaluate((el) => {
+					const { backgroundColor, backdropFilter } = getComputedStyle(el);
+					return {
+						milk: Number(/([\d.]+)\)$/.exec(backgroundColor)?.[1]),
+						blur: Number.parseFloat(backdropFilter.slice(5)),
+					};
+				});
+			const island = await glass(".ui-top-right");
+			await page.getByRole("button", { name: "More" }).tap();
+			await expect(menu(page)).toHaveAttribute("data-lens");
+			const own = await glass(".ui-popover-menu");
+			const drawn = await menu(page)
+				.locator("canvas")
+				.evaluate((canvas: HTMLCanvasElement) => {
+					const pen = canvas.getContext("2d");
+					const [x, y] = [canvas.width / 2, canvas.height / 2];
+					return (pen?.getImageData(x, y, 1, 1).data[0] ?? 0) / 255;
+				});
+			await page.touchscreen.tap(30, 640);
+			await expect(menu(page)).toHaveCount(0);
+			return { island, own, drawn };
+		};
+		const agreed = await look("");
+		expect(agreed.island.milk).toBeCloseTo(0.56);
+		expect(agreed.island.blur).toBe(4);
+		expect(agreed.own.milk).toBeCloseTo(0.56);
+		expect(agreed.own.blur).toBe(13);
+		expect(agreed.drawn).toBeCloseTo(0.7, 1);
+		const most = await look("2");
+		expect(most.island.milk).toBeCloseTo(0.12);
+		// A tool over words can still be read.
+		expect(most.island.blur).toBe(3);
+		expect(most.own.milk).toBeCloseTo(0.36);
+		expect(most.drawn).toBeCloseTo(0.5, 1);
+		const least = await look("0.5");
+		expect(least.island.milk).toBeCloseTo(0.78);
+		expect(least.drawn).toBeCloseTo(0.8, 1);
+	});
+
 	test("is frosted glass without a picture, and also after the page moved on", async ({
 		page,
 	}) => {

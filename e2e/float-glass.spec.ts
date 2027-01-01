@@ -644,8 +644,8 @@ test.describe("on a desktop", () => {
 		const frosted = await look();
 		await set("liquid", "on");
 		const liquid = await look();
-		expect(liquid[0]).toBe("rgba(228, 230, 238, 0.72)");
-		expect(liquid[1]).toContain("blur(9px)");
+		expect(liquid[0]).toBe("rgba(220, 223, 233, 0.56)");
+		expect(liquid[1]).toContain("blur(4px)");
 		expect(liquid[2]).not.toBe(frosted[2]);
 		await set("glass", "off");
 		await expect(island).toHaveCSS("backdrop-filter", "none");
@@ -833,4 +833,43 @@ test.describe("on a phone", () => {
 			await page.evaluate(() => document.documentElement.scrollWidth),
 		).toBe(size.width);
 	});
+});
+
+test("the type and the size in the toolbar are as quiet as the icons", async ({
+	page,
+}) => {
+	const type = page.locator(".fo-type-select:not(.fo-size-select)");
+	const size = page.locator(".fo-size-select");
+	await open(page);
+	await paragraph(page).first().click();
+	// No words, and as wide as an icon; what it is can still be read out.
+	expect((await box(type)).width).toBe(40);
+	expect((await box(size)).width).toBeLessThan(44);
+	await expect(type.locator(".fo-type-icon svg")).toBeVisible();
+	await expect(type.locator(".fo-type-label")).toBeHidden();
+	await expect(type).toHaveAccessibleName("转换为  正文");
+	expect(await size.innerText()).toMatch(/^\d+$/);
+
+	await type.click();
+	const heights = await page
+		.locator(".fo-type-menu:not([data-leaving])")
+		.locator('[data-look="h1"], [data-look="h2"], [data-look="h3"]')
+		.evaluateAll((all) =>
+			all.map((el) => Number.parseFloat(getComputedStyle(el).fontSize)),
+		);
+	expect(heights).toEqual([24, 20, 17]);
+	await page.getByRole("menuitem", { name: "二级标题" }).click();
+	await expect(type).toHaveAccessibleName("转换为  二级标题");
+
+	await size.click();
+	const sizes = page.locator(".fo-size-menu:not([data-leaving])");
+	await settled(sizes);
+	const [first, second] = [
+		await settled(sizes.getByRole("menuitem", { name: "12px" })),
+		await settled(sizes.getByRole("menuitem", { name: "13px" })),
+	];
+	expect(second.y).toBe(first.y);
+	await sizes.getByRole("menuitem", { name: "40px" }).click();
+	await expect(size).toHaveAccessibleName("字号  40px");
+	expect(await size.innerText()).toBe("40");
 });

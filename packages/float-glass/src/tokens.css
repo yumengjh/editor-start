@@ -88,9 +88,18 @@
 	--ui-shine-width: 1.5px;
 	/* Glass one sees more through, with data-liquid="on": islands with buttons,
 	   and what has more to read. */
+	/* A page makes them clearer with --ui-clear-level on <html>: 1 as agreed on, 0
+	   nothing of it. Menus go less far, as there is text on them. */
 	/* A little silver, always: on pure white, the light would not be seen. */
-	--ui-clear: rgb(228 230 238 / 0.72);
-	--ui-clear-menu: rgb(255 255 255 / 0.56);
+	--ui-clear: rgb(220 223 233 / calc(1 - 0.44 * var(--ui-clear-level, 1)));
+	--ui-clear-menu: rgb(
+		255 255 255 /
+		calc(0.76 - 0.2 * var(--ui-clear-level, 1))
+	);
+	/* Never less than 3px: a tool on top of words could not be read. What lies
+	   behind is a little brighter, as the silver dulls it; white stays white. */
+	--ui-clear-blur: blur(calc(5px - 1px * var(--ui-clear-level, 1)))
+		saturate(1.8) brightness(1.15);
 	/* On white paper a white edge is not seen: a thin grey one around it. */
 	--ui-clear-edge: rgb(30 35 60 / 0.16);
 	--ui-clear-shade: rgb(40 40 70 / 0.26);
@@ -139,8 +148,10 @@
 	/* As thin and quiet as in Apple Notes: nothing shines inside of it. */
 	--ui-shine-edge: rgb(255 255 255 / 0.12);
 	--ui-shine-width: 1px;
-	--ui-clear: rgb(44 44 50 / 0.5);
-	--ui-clear-menu: rgb(44 44 50 / 0.58);
+	--ui-clear: rgb(44 44 50 / calc(0.94 - 0.44 * var(--ui-clear-level, 1)));
+	--ui-clear-menu: rgb(44 44 50 / calc(0.76 - 0.18 * var(--ui-clear-level, 1)));
+	--ui-clear-blur: blur(calc(5px - 1px * var(--ui-clear-level, 1)))
+		saturate(1.8);
 	--ui-clear-edge: transparent;
 	--ui-clear-shade: transparent;
 	--ui-raised: #6a6a70;
@@ -179,8 +190,13 @@
 		/* As thin and quiet as in Apple Notes: nothing shines inside of it. */
 		--ui-shine-edge: rgb(255 255 255 / 0.12);
 		--ui-shine-width: 1px;
-		--ui-clear: rgb(44 44 50 / 0.5);
-		--ui-clear-menu: rgb(44 44 50 / 0.58);
+		--ui-clear: rgb(44 44 50 / calc(0.94 - 0.44 * var(--ui-clear-level, 1)));
+		--ui-clear-menu: rgb(
+			44 44 50 /
+			calc(0.76 - 0.18 * var(--ui-clear-level, 1))
+		);
+		--ui-clear-blur: blur(calc(5px - 1px * var(--ui-clear-level, 1)))
+			saturate(1.8);
 		--ui-clear-edge: transparent;
 		--ui-clear-shade: transparent;
 		--ui-raised: #6a6a70;
@@ -196,7 +212,7 @@
 [data-liquid="on"] [data-skin="float-glass"],
 [data-skin="float-glass"][data-liquid="on"] {
 	--ui-glass: var(--ui-clear-menu);
-	--ui-blur: blur(13px) saturate(2);
+	--ui-blur: blur(calc(17px - 4px * var(--ui-clear-level, 1))) saturate(2);
 	--ui-lit:
 		inset var(--ui-shine-width) var(--ui-shine-width) calc(
 			var(--ui-shine-width) -
