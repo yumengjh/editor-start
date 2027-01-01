@@ -339,6 +339,15 @@ export const Icons = {
 	ArrowUp: make(<path d="M12 19V5M6 11l6-6 6 6" />, "ArrowUp"),
 	ArrowDown: make(<path d="M12 5v14M6 13l6 6 6-6" />, "ArrowDown"),
 	Heading: make(<path d="M6.5 5v14M17.5 5v14M6.5 12h11" />, "Heading"),
+	/** Three strokes, each heavier. */
+	Weight: make(
+		<>
+			<path d="M5 5v14" strokeWidth={1.3} />
+			<path d="M11 5v14" strokeWidth={2.6} />
+			<path d="M18.2 5v14" strokeWidth={4.6} />
+		</>,
+		"Weight",
+	),
 	TextStyle: make(
 		<path d="M3 18 8 6l5 12M4.7 14h6.6M20.5 12.2V18M20.5 15.1a2.7 2.7 0 1 1-5.4 0 2.7 2.7 0 0 1 5.4 0z" />,
 		"TextStyle",
@@ -625,6 +634,32 @@ export const Icons = {
 	CellFill: make(
 		<path d="m18.5 11-7.8-7.8L2.6 11.3a1.6 1.6 0 0 0 0 2.3l5.2 5.2a1.6 1.6 0 0 0 2.3 0L18.5 11ZM5.4 2.6l3.4 3.4M2.4 12.8h14.3M21.8 19.6a1.8 1.8 0 1 1-3.6 0c0-1.5 1.5-2.2 1.8-3.7.3 1.5 1.8 2.2 1.8 3.7Z" />,
 		"CellFill",
+	),
+	BordersAll: make(
+		<path d="M4 4.5h16v15H4zM4 12h16M12 4.5v15" strokeLinejoin="miter" />,
+		"BordersAll",
+	),
+	BordersInner: make(
+		<>
+			<path d="M4 12h16M12 4.5v15" />
+			<path d="M4 4.5h16v15H4z" strokeDasharray="0.1 3.1" opacity={0.6} />
+		</>,
+		"BordersInner",
+	),
+	BordersOuter: make(
+		<>
+			<path d="M4 4.5h16v15H4z" strokeLinejoin="miter" />
+			<path d="M7.2 12h9.8M12 7.6v9" strokeDasharray="0.1 3.1" opacity={0.6} />
+		</>,
+		"BordersOuter",
+	),
+	BordersNone: make(
+		<path
+			d="M4 4.5h16v15H4zM7.2 12h9.8M12 7.6v9"
+			strokeDasharray="0.1 3.1"
+			opacity={0.6}
+		/>,
+		"BordersNone",
 	),
 	TableOptions: make(
 		<>

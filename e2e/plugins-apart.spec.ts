@@ -16,6 +16,7 @@ const plugins = {
 	timetable: "timetablePlugin()",
 	images: "imageHosting({ providers: [] })",
 	paper: "paperPlugin()",
+	place: "placePlugin()",
 	board: "pageInk()",
 };
 type Name = keyof typeof plugins;

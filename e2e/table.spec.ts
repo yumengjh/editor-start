@@ -162,6 +162,80 @@ for (const glass of [false, true]) {
 			await expect(text(page, "1:1")).toBeFocused();
 		});
 
+		test("lines between the cells and around them, or none", async ({
+			page,
+		}) => {
+			await open(page, { glass });
+			const table = page.locator(".fo-table-block table");
+			/** Of a cell in the middle, of the table's own frame, and to find one's way. */
+			const lines = () =>
+				table.evaluate((el) => {
+					const inside = el.querySelector('[data-cell="1:1"]') ?? el;
+					return [
+						getComputedStyle(inside).borderLeftStyle,
+						getComputedStyle(el).borderLeftStyle,
+						getComputedStyle(inside, "::before").borderRightWidth,
+					];
+				});
+			const box = await cell(page, "1:1").boundingBox();
+			const pick = async (name: string) => {
+				await text(page, "0:0").click();
+				await tool(page, "表格选项").click();
+				const options = page.locator(".fo-table-options:not([data-leaving])");
+				await options.getByRole("button", { name, exact: true }).click();
+				await expect(
+					options.getByRole("button", { name, exact: true }),
+				).toHaveAttribute("aria-pressed", "true");
+				await page.keyboard.press("Escape");
+			};
+			await pick("无边框");
+			expect(await markdown(page)).toContain(
+				"<!-- table: no-end-borders; no-side-borders; no-inner-borders -->",
+			);
+			// While one is at it the cells can be seen.
+			await expect.poll(lines).toEqual(["none", "hidden", "1px"]);
+			await page.mouse.move(2, 2);
+			await page.getByText("after").click();
+			await page.mouse.move(2, 2);
+			await expect.poll(lines).toEqual(["none", "hidden", "0px"]);
+			// The lines took room: a cell moves by those above it, and no more.
+			const after = await cell(page, "1:1").boundingBox();
+			expect(Math.abs((after?.y ?? 0) - (box?.y ?? 0))).toBeLessThanOrEqual(2);
+			expect(Math.abs((after?.x ?? 0) - (box?.x ?? 0))).toBeLessThanOrEqual(2);
+
+			await pick("仅外边框");
+			await page.getByText("after").click();
+			await page.mouse.move(2, 2);
+			await expect.poll(lines).toEqual(["none", "solid", "0px"]);
+			await pick("仅内边框");
+			await page.getByText("after").click();
+			await expect.poll(lines).toEqual(["solid", "hidden", "0px"]);
+			await pick("全部边框");
+			expect(await markdown(page)).not.toContain("<!--");
+		});
+
+		test("a new table has the lines of the settings, others keep theirs", async ({
+			page,
+		}) => {
+			await open(page, {
+				glass,
+				options: '{ settings: { tableBorders: "none" } }',
+			});
+			await page.getByText("after").click();
+			await page.keyboard.press("End");
+			await page.keyboard.press("Enter");
+			await page.keyboard.type("/biaoge");
+			await page.keyboard.press("Enter");
+			await expect(page.locator(".fo-table-block table")).toHaveCount(2);
+			await expect(page.locator(".fo-table-block table").nth(0)).not.toHaveAttribute(
+				"data-open",
+			);
+			await expect(page.locator(".fo-table-block table").nth(1)).toHaveAttribute(
+				"data-open",
+				"ends sides inner",
+			);
+		});
+
 		test("one cell or several get a background by the right button", async ({
 			page,
 		}) => {
@@ -357,6 +431,16 @@ for (const glass of [false, true]) {
 			await press("拆分单元格").tap();
 			await expect(cell(page, "1:0")).toHaveAttribute("colspan", "1");
 			await expect(press("拆分单元格")).toBeDisabled();
+			// All the lines at once, and one kind of them.
+			await press("无边框").tap();
+			await expect(press("无边框")).toHaveAttribute("aria-pressed", "true");
+			await expect
+				.poll(() => markdown(page))
+				.toContain("no-end-borders; no-side-borders; no-inner-borders");
+			await press("内边框").tap();
+			await expect(press("仅内边框")).toHaveAttribute("aria-pressed", "true");
+			await press("全部边框").tap();
+			await expect.poll(() => markdown(page)).not.toContain("borders");
 			// The next merge starts from one cell again.
 			await press("合并右侧").tap();
 			await expect.poll(() => markdown(page)).toContain("merge A2:B2");
@@ -369,6 +453,11 @@ for (const glass of [false, true]) {
 			await bar.getByRole("button", { name: "文字样式" }).tap();
 			const styles = page.locator(".fo-dock-format:not(.fo-dock-table)");
 			await expect(styles.getByRole("button", { name: "粗体" })).toBeVisible();
+			await styles.getByRole("button", { name: "字重 细" }).tap();
+			await page.keyboard.type("x");
+			await expect
+				.poll(() => markdown(page))
+				.toContain('<span style="font-weight: 300">x</span>');
 			await expect(
 				styles.getByRole("button", { name: "一级标题" }),
 			).toHaveCount(0);

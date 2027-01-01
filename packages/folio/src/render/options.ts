@@ -80,6 +80,8 @@ export interface RenderSettings {
 	 * `BUILT_IN_FONTS`. For another, set `font-family` on `className`.
 	 */
 	font?: string;
+	/** How heavy headings are, as the editor's `settings.headingWeight`: 300, 400, 500 or 700 (default). */
+	headingWeight?: number;
 	/** A font for emoji, by its CSS name, as the editor's `emojiFont`. Default: the device's own. */
 	emojiFont?: string;
 	/**

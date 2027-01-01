@@ -70,6 +70,8 @@ pub enum Skin {
 pub enum Font {
     #[default]
     Sans,
+    /// One font for Chinese and Latin letters.
+    Pingfang,
     Serif,
     Fangsong,
     Kai,
@@ -94,6 +96,8 @@ pub struct Look {
     pub skin: Skin,
     pub font: Font,
     pub paragraph_indent: Indent,
+    /// Of headings: 300, 400, 500 or 700. Another is as the last.
+    pub heading_weight: u16,
     /// A small gap between Chinese and Latin letters.
     pub spacing: bool,
     /// Of the text, in px: 12 to 32.
@@ -112,6 +116,7 @@ impl Default for Look {
             skin: Skin::FloatGlass,
             font: Font::Sans,
             paragraph_indent: Indent::First,
+            heading_weight: 700,
             spacing: true,
             text_size: 17.0,
             code_size: 13.5,
@@ -210,6 +215,7 @@ impl Renderer {
             theme: Theme,
             font: Font,
             paragraph_indent: Indent,
+            heading_weight: u16,
             typography: bool,
             code_block: Code,
         }
@@ -218,6 +224,7 @@ impl Renderer {
             theme: look.theme,
             font: look.font,
             paragraph_indent: look.paragraph_indent,
+            heading_weight: look.heading_weight,
             typography: look.spacing,
             code_block: Code { wrap: look.code_wrap, line_numbers: look.code_line_numbers },
         };

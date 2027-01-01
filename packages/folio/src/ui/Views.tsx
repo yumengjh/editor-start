@@ -30,6 +30,7 @@ export function WysiwygView() {
 	useKeptPlace(
 		() => readBlocks(store, scroller.current),
 		(place) => showBlocks(store, scroller.current, place),
+		{ scroller: () => scroller.current },
 	);
 	return (
 		<div ref={scroller} className={className} data-scroller="">
@@ -108,6 +109,7 @@ function FullPreview() {
 	useKeptPlace(
 		() => readPreview(store, scroller.current, ref.current),
 		(place) => showPreview(store, scroller.current, ref.current, place),
+		{ scroller: () => scroller.current },
 	);
 	return (
 		<div ref={scroller} className={className} data-scroller="">

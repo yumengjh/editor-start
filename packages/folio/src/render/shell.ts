@@ -44,6 +44,7 @@ export interface ShellOptions extends FragmentOptions {
 	scroller?: "self" | "window" | "element";
 	typography?: Typography;
 	font?: string;
+	headingWeight?: number;
 	emojiFont?: string;
 	page?: boolean;
 }

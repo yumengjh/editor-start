@@ -8,6 +8,7 @@ import {
 } from "react";
 import { offeredSlashItems, type SlashItem } from "../blocks/registry";
 import {
+	chosenProps,
 	convertibleIds,
 	deleteBlocks,
 	deleteSelectedBlocks,
@@ -246,7 +247,14 @@ export function BlockMenu({ id, rect, at, onClose }: Props) {
 					anchor={adding}
 					onEnter={() => window.clearTimeout(timer.current)}
 					onPick={(item) =>
-						run(() => insertBelow(store, id, item.type, item.props))
+						run(() =>
+							insertBelow(
+								store,
+								id,
+								item.type,
+								chosenProps(store, item.type, item.props),
+							),
+						)
 					}
 				/>
 			) : null}

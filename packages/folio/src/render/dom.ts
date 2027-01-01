@@ -7,6 +7,7 @@ import { emojiFontStyle } from "../emojiFont";
 import { escapeHtml } from "../model/inline";
 import { pageClassOf } from "../model/schema";
 import type { Block } from "../model/types";
+import { headingWeightOf } from "../model/weight";
 import { type Typography, typographyAttributes } from "../typography";
 import { type CodeToolLabels, enhanceCode, type Highlighter } from "./code";
 import { linkAttributes, safeLinkHref } from "./enhance";
@@ -133,6 +134,7 @@ export function shellMarkup(
 		scroller?: "self" | "window" | "element";
 		typography?: Typography;
 		font?: string;
+		headingWeight?: number;
 		emojiFont?: string;
 		locale?: string;
 		page?: boolean;
@@ -145,7 +147,8 @@ export function shellMarkup(
 	const typography = Object.entries(typographyAttributes(options.typography))
 		.map(([name, value]) => (value ? ` ${name}="${value}"` : ""))
 		.join("");
-	return `<div class="${escapeHtml(rootClassName(options.className, blocks))}" data-theme="${escapeHtml(options.theme ?? "auto")}" data-scroller="${escapeHtml(scroller)}"${options.font ? ` data-font="${escapeHtml(options.font)}"` : ""}${typography}${emoji ? ' data-emoji-font=""' : ""}${options.locale ? ` lang="${escapeHtml(options.locale)}"` : ""}${options.page ? ' data-page=""' : ""} data-folio-ssr=""${
+	const weight = headingWeightOf(options.headingWeight);
+	return `<div class="${escapeHtml(rootClassName(options.className, blocks))}" data-theme="${escapeHtml(options.theme ?? "auto")}" data-scroller="${escapeHtml(scroller)}"${options.font ? ` data-font="${escapeHtml(options.font)}"` : ""}${weight ? ` data-heading-weight="${weight}"` : ""}${typography}${emoji ? ' data-emoji-font=""' : ""}${options.locale ? ` lang="${escapeHtml(options.locale)}"` : ""}${options.page ? ' data-page=""' : ""} data-folio-ssr=""${
 		style ? ` style="${escapeHtml(style)}"` : ""
 	}><article class="fo-preview${options.virtual ? " fo-preview-virtual" : ""}">${inner}</article></div>`;
 }

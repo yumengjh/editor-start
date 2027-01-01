@@ -49,7 +49,8 @@ cargo run --release --example page -- "标题" '{"font":"kai"}' < blocks.json > 
 | --- | --- | --- |
 | `theme` | `Auto` 跟随读的人的系统，或 `Light`、`Dark` | `Auto` |
 | `skin` | `FloatGlass` 浮岛，或 `Plain` 编辑器自己的样子 | `FloatGlass` |
-| `font` | `Sans`、`Serif`、`Fangsong`、`Kai`、`Mono` | `Sans` |
+| `font` | `Sans`、`Pingfang`（中文、英文和数字都用苹方，和语雀一样）、`Serif`、`Fangsong`、`Kai`、`Mono` | `Sans` |
+| `heading_weight` | 标题多粗，100–900，编辑器给出的是 300、400、500、700 | `700` |
 | `paragraph_indent` | 缩进只管首行（`First`）还是整段（`All`） | `First` |
 | `spacing` | 中文和英文、数字之间留一点空 | `true` |
 | `text_size` | 正文，12–32 px | `17` |

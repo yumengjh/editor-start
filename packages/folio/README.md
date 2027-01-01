@@ -270,7 +270,7 @@ export const FolioEditor = defineComponent({
 | `modes` | 模式切换中提供哪些模式 | 全部四种 |
 | `theme` / `defaultTheme` / `onThemeChange` | `light` `dark` `auto`。`theme` 是受控值，要同时传 `onThemeChange`，否则顶栏的主题按钮点了不变；只给初始值用 `defaultTheme`（见“主题与语言”） | `auto` |
 | `skin` | 换一整套外观（见“换一套外观”），例如 `@yumg/float-glass` 的 `floatGlass`；运行中可以切换。深浅色仍由 `theme` 决定 | 内置外观 |
-| `settings` | 初始显示设置：`width` `font` `outline` `focusMode` `typewriter` `syncScroll` `toolbar` `inlineToolbar` `emoji`（`font` / `system`）`spacing` `paragraphIndent`（`first` / `all`，见[段落缩进](#段落缩进)） | — |
+| `settings` | 初始显示设置：`width` `font` `outline` `focusMode` `typewriter` `syncScroll` `toolbar` `inlineToolbar` `emoji`（`font` / `system`）`headingWeight`（`300` / `400` / `500` / `700`，见[字重](#字重)）`tableBorders`（`all` / `inner` / `outer` / `none`，见[表格](#表格)）`spacing` `paragraphIndent`（`first` / `all`，见[段落缩进](#段落缩进)） | — |
 | `locale` | `zh`、`en` 或用 `registerLocale` 注册的语言 | `en` |
 | `messages` | 覆盖任意文案（部分对象即可） | — |
 | `translate(key, vars)` | 接入外部 i18n，返回 `undefined` 表示使用内置文案 | — |
@@ -294,7 +294,7 @@ export const FolioEditor = defineComponent({
 | `touchZoom` | 编辑器里触摸缩放页面：`"pinch"` 只允许双指缩放，点按钮、点输入框都不放大 / `false` 完全禁止 / `true` 按浏览器自己的方式 | `"pinch"` |
 | `typography` | 中英文混排（见“中英文混排”）：`true` / `false` / `{ autospace, punctuation }` | `true` |
 | `emojiFont` | 正文和界面里 emoji 用的字体名（见“emoji 的样式”），例如 `"Folio Emoji"` | 设备自带的 |
-| `fonts` | “显示设置”里可选的正文字体（见[正文字体](#正文字体)）：内置的写名字，自己的写 `{ id, label, family }` | 内置的五种 |
+| `fonts` | “显示设置”里可选的正文字体（见[正文字体](#正文字体)）：内置的写名字，自己的写 `{ id, label, family }` | 内置的六种 |
 | `loadFont(id)` | 第一次用到“系统”以外的字体时调用，用来下载字体文件 | — |
 | `codeBlock` | 没有单独设置过的代码块怎么显示（见“代码块”）：`{ wrap, lineNumbers }` | `{ wrap: false, lineNumbers: false }` |
 | `blockHandles` | 块左侧的拖动手柄和 `+` | `true` |
@@ -546,7 +546,10 @@ createEditor("#editor", { plugins: [clipboardPlugin()] });
 - **选单元格**：按住拖过去，或按住 Shift 再点、再按方向键。选区不会超出这个表格；碰到合并的单元格时，把它整个选进来。
 - **背景色**：选中一个或几个单元格，用右键菜单或工具条上的油漆桶设置，有浅、深两行共 18 种；再点一次同样的颜色，或点“无背景色”就去掉。
 - **合并、拆分**：选中几个单元格后点“合并单元格”，各格的文字按行接在一起，背景色用左上角那格的。拆分后文字留在左上角。在合并的单元格中间插入或删除行、列，它跟着变大变小，文字不会丢。
-- **表格选项**：“表头行背景色”“首列背景色”默认关，整个表格都是页面的底色；“上下外边框”“左右外边框”默认开，可以分别去掉。
+- **表格选项**：“表头行背景色”“首列背景色”默认关，整个表格都是页面的底色。
+- **边框**：“表格选项”最上面一排四个图标，一下换成全部边框、仅内边框、仅外边框、无边框；下面的“上下外边框”“左右外边框”“内边框”可以分别开关，例如只留上下两条线。四种都不是时，四个图标都不亮。手机的表格面板里是同样的两组。
+- **没有内边框的表格**，鼠标移上去或光标在里面时，格子之间有淡淡的虚线，知道自己在哪一格；移开就没有。虚线不占位置，只读、预览和导出里没有。
+- **新表格的边框**：“显示设置 → 新表格的边框”（`settings.tableBorders`）选全部、仅内、仅外、无，默认全部。只管以后从工具栏、`/` 菜单、“+”菜单、手机面板和源码模式的按钮插入的；已有的、粘贴来的、Markdown 里写的、用接口加的都不变，所以改设置不会改动文档。
 - **手机选单元格**：点一个单元格，它的右下角出现圆点，拖圆点就选中多个；选中后左上角也有一个，两头都能调整。拖到表格左右边缘或页面上下边缘时会自动滚动；在单元格上滑动仍是滚动表格和页面。选中后键盘不收起，按退格清空这些单元格，打字则取消选择、接着在光标处输入。
 - **手机设置**：点工具栏的“表格”打开面板，里面有背景色、合并与拆分、插入和删除行列、表格选项。选中了几个单元格时，对它们一起生效，并多出“复制”“清空内容”；只有一个时可以“合并右侧”“合并下方”。
 
@@ -564,12 +567,13 @@ createEditor("#editor", { plugins: [clipboardPlugin()] });
 | --- | --- |
 | `header-row`、`header-column` | 表头行、首列有背景色 |
 | `no-end-borders`、`no-side-borders` | 不要上下、左右外边框 |
+| `no-inner-borders` | 不要格子之间的边框。和上面两个一起写就是无边框表格 |
 | `merge A1:B2 C3:C4` | 合并的单元格，被盖住的格留空 |
 | `fill #rrggbbaa A1 B2:C3` | 单元格的背景色，也可以是 `#rrggbb`；每种颜色写一项 |
 
-块的属性是 `headerRow`、`headerColumn`、`endBorders`、`sideBorders`（布尔值），以及 `merges: [{ row, col, rows, cols }]` 和 `fills: [{ row, col, rows, cols, color }]`，行列从 0 数起。`rows` 始终是完整的网格，被合并盖住的格子留在里面、是空的；这些字段的类型是 `@yumg/yueditor/core` 导出的 `TableProps`。超出表格的、互相重叠的合并和不是十六进制的颜色会被忽略。预览、只读渲染器、导出的 HTML 和版本对比都按同样的设置显示。
+块的属性是 `headerRow`、`headerColumn`、`endBorders`、`sideBorders`、`innerBorders`（布尔值，边框不写就是有），以及 `merges: [{ row, col, rows, cols }]` 和 `fills: [{ row, col, rows, cols, color }]`，行列从 0 数起。`rows` 始终是完整的网格，被合并盖住的格子留在里面、是空的；这些字段的类型是 `@yumg/yueditor/core` 导出的 `TableProps`。超出表格的、互相重叠的合并和不是十六进制的颜色会被忽略。预览、只读渲染器、导出的 HTML 和版本对比都按同样的设置显示。
 
-自己写样式时：有底色的表头单元格带 `data-shaded`；去掉外边框的 `<table>` 有 `data-open`，值是 `ends`（上下）、`sides`（左右）或两个都写。编辑和只读页面相同。
+自己写样式时：有底色的表头单元格带 `data-shaded`；去掉边框的 `<table>` 有 `data-open`，值是 `ends`（上下）、`sides`（左右）、`inner`（格子之间）中的几个，用空格隔开。编辑和只读页面相同。
 
 为什么这样做，见[设计记录](../../docs/design/2026-12-24-table.md)。
 
@@ -700,9 +704,10 @@ createEditor("#editor", { plugins: [clipboardPlugin()] });
 
 ### 正文字体
 
-“显示设置 → 正文字体”有五种：系统、宋体、仿宋、楷体、等宽，每个名字就用那种字体写。标题跟着正文，代码始终等宽。
+“显示设置 → 正文字体”有六种：系统、苹方、宋体、仿宋、楷体、等宽，每个名字就用那种字体写。标题跟着正文，代码始终等宽。
 
 - 设备有的先用设备的。宋体、仿宋、楷体里的西文和数字用衬线体（Charter、Georgia），这几种中文字体自带的西文不好看。
+- **苹方**（`pingfang`）和语雀一样：中文、英文和数字都用苹方，英文圆一点、松一点，标题的字距是正常的。Windows 上没有苹方，英文是 Segoe UI，中文是微软雅黑；安卓用自带的字体。“系统”的中文在苹果设备上也是苹方，区别在英文和数字（San Francisco）和收紧的标题字距（−0.02em）。默认仍是“系统”。怎么看出来的见[设计记录](../../docs/design/2027-01-01-weight.md)。
 - **手机上大多没有仿宋和楷体**，会用相近的代替。装上 [`@yumg/yuedoc-fonts`](../fonts/README.md)，用到时再下载：
 
 ```ts
@@ -711,7 +716,7 @@ createEditor(el, {
 });
 ```
 
-`loadFont` 在第一次用到“系统”以外的字体时调用，每种只调一次；失败了，下次选它再试。下载期间先用设备的字体显示，不会空着。样式表 240 KB，字体按用到的字一小份一小份地下，所以不要一开始就引入。
+`loadFont` 在第一次用到“系统”“苹方”以外的字体时调用，每种只调一次；失败了，下次选它再试。下载期间先用设备的字体显示，不会空着。样式表 240 KB，字体按用到的字一小份一小份地下，所以不要一开始就引入。
 
 **加自己的，或只留几种**：
 
@@ -724,6 +729,17 @@ createEditor(el, {
 `id` 存在设置里（字母、数字、`-`、`_`）；`family` 是 CSS 的写法，里面没有的字用系统字体。存下来的字体这里没有时按“系统”显示，设置不丢，换回有它的地方又出现。内置的名字是 `BUILT_IN_FONTS`。
 
 **一篇一种字体**：编辑器不知道文档从哪里来，由宿主决定：换文档时 `setSettings({ font })`。给选中的几个字单独换字体，用 [`@yumg/yuedoc`](../document/README.md)。只读渲染器有同名的 `font`。
+
+### 字重
+
+四种：细 300、常规 400、中等 500、粗 700。没有 600、800：苹方里它们和粗体是同一份字，选了看不出区别。
+
+- **所有标题**：“显示设置 → 标题字重”，或 `setSettings({ headingWeight: 400 })`，默认 700。这是显示的习惯，不写进文档，也没有撤销记录；导出的网页带着它；Markdown、`getHTML()` 和复制出去的内容里没有。要一篇一种，和字体一样由宿主在换文档时设。只读渲染器有同名的 `headingWeight`。
+- **几个字或一个标题**：工具栏的“字重”（`fontWeight`，在字号右边；选中文字的浮动工具栏里没有，那里已经有粗体）。选中了字就改这些字；**光标在标题里、没有选字时改整个标题**，因为要改的多半是它；在别的文字里，对接着打的字生效。“默认字重”去掉单独的设置。手机在“文字样式”面板里。
+- 菜单里每一行用那种粗细写；按钮停留时写着现在的，例如“字重  粗”。
+- 单独设的字重优先于“标题字重”。和粗体是一回事的两种说法，只留后选的：设了字重，粗体就去掉；按了粗体，字重就去掉。
+- **安卓自带的中文字体常常只有常规和粗**：细、中等可能和常规一样。文档里存的不变，换到别的设备又看得出来。宋体、仿宋、楷体大多也只有一种粗细，粗体是系统加粗的。
+- Word 只有粗和不粗：导出时 600 以上写成粗体。
 
 ### 手机与 app
 
@@ -859,12 +875,12 @@ ESM 构建（`@yumg/yueditor`、`@yumg/yueditor/react`）把较重的部分拆�
 | 分段预览 | 默认超过 300 块空闲时提前下载。悬停或聚焦预览按钮也可提前下载 | `virtualPreview: false`，或始终未达到下载条件 |
 | 插件的侧面板 | 第一次调用 `editor.openSide()`；有插件把按钮放在 `corner` 时，趁空闲提前下载 | 不用就不下载 |
 | 查找面板 | 第一次按 `Ctrl/⌘ + F` 或调用 `openFind()` 时 | 不打开就不下载 |
-| 表情面板与表情数据 | 第一次打开表情面板时 | `emojis: false` |
+| 表情面板与表情数据 | 第一次点、移动鼠标或聚焦到编辑器里之后，趁空闲下载；用了 `emojiFont` 时连同面板第一屏的字体 | `emojis: false`；只看不动也不下载。浏览器开了省流量时不提前下载字体 |
 | 制作贴纸的页面 | 第一次往贴纸里添加图片，或调用 `prepareStickers()` 时 | 没有 `stickers`，或 `edit: false` |
 | 裁剪图片的页面 | 第一次点“裁剪和旋转”时 | 不打开就不下载 |
 | 键盘工具栏 | 触屏设备上挂载后开始 | 不是触屏设备，或 `keyboardToolbar: false` |
 
-长文档打开时先完整显示，虚拟滚动准备好后再换过去。两种显示方式里块与块的间距相同，换的时候内容不会移动。
+长文档打开时等虚拟滚动的代码到了再显示正文，超过 0.3 秒显示加载提示；下载失败且不超过 1,000 块时完整显示。写着写着才变长的文档先保持原样，准备好后再换过去，正在看的那一行不动。300 块以内每次都完整显示，手机上两三百块会慢，可以用 `virtualize: { after: 60 }` 提前启用。
 
 三个虚拟化选项都接受 `true`（始终启用）、`false`（关闭）、`"auto"`（按默认阈值启用）或配置对象。对象的字段可分别省略。
 
@@ -1179,7 +1195,8 @@ Vue 里写 `<FolioView :markdown="body" scroller="window" @ready="onReady" />`�
 | `links` | 链接属性，默认 `{ target: "_blank", rel: "noreferrer noopener" }`；`false` 保留原样 |
 | `typography` | 中英文混排，取值与编辑器相同，默认 `true` |
 | `paragraphIndent` | 缩进的段落：`"first"` 只缩第一行，`"all"` 整段，默认 `"first"` |
-| `font` | 正文字体，内置五种之一的名字，与编辑器的 `settings.font` 相同；别的字体用 `className` 设 `font-family` |
+| `font` | 正文字体，内置六种之一的名字，与编辑器的 `settings.font` 相同；别的字体用 `className` 设 `font-family` |
+| `headingWeight` | 标题多粗，`300` `400` `500` `700`，与编辑器的 `settings.headingWeight` 相同，默认 `700`。标题里单独设过字重的字不受影响 |
 | `emojiFont` | emoji 用的字体名，与编辑器相同，默认用设备自带的 |
 | `locale` | 块自己写的字和日期用什么语言，`"zh"` 或 `"en"`，也写在根元素的 `lang` 上。默认看外面的 `lang`；服务端看不到，默认 `"en"`，所以两边都写上 |
 | `page` | `true`：宽度和四周的留白与编辑器的一页相同，给整页就是这篇文档的地方用。默认 `false`，和所在的容器一样宽 |
@@ -1240,7 +1257,7 @@ const { html } = renderToHtml({ markdown }, { shell: true, scroller: "window" })
 
 **内容**
 
-- 下划线、颜色、字号在 Markdown 里保存为 `<u>`、`<span style>`。在别处渲染这份 Markdown 时，渲染器要允许内联 HTML，清洗白名单要放行 `u` 和 `span` 的 `style`，否则文字还在，格式会丢。图片的宽度和对齐写成 `<img width>` 和 `<p align>`，附件写成 `<a download>`；`getHTML()` 里图片的宽度和对齐在 `figure`、`img` 的 `style` 上。用 data URL 存图片时，还要放行 `data:image/`。
+- 下划线、颜色、字号、字重在 Markdown 里保存为 `<u>`、`<span style>`。在别处渲染这份 Markdown 时，渲染器要允许内联 HTML，清洗白名单要放行 `u` 和 `span` 的 `style`，否则文字还在，格式会丢。图片的宽度和对齐写成 `<img width>` 和 `<p align>`，附件写成 `<a download>`；`getHTML()` 里图片的宽度和对齐在 `figure`、`img` 的 `style` 上。用 data URL 存图片时，还要放行 `data:image/`。
 - 粘贴的内容会转换成编辑器自己的块，原网页的样式和脚本不会进入文档；图片仍指向原网站的地址，对方删除或禁止外链后就显示不出来，需要长期保存时重新上传。
 - `getHTML()` 会转义文字、把 `javascript:` 这类链接换成 `#`，但它在浏览器里生成，用户可以绕过。存到服务端或展示给其他人之前，仍要在服务端按自己的白名单清洗。
 
@@ -1290,6 +1307,8 @@ React 中通过 `ref` 获取，原生用法由 `createEditor` 返回（另有 `u
 | `getBlock(id)`、`getTargets()` | 按 id 取一个块；选中的块，没有选中时是光标所在（或刚离开）的块 |
 | `updateBlocks(ids, change)` | 修改几个块，算一个撤销步骤，光标和键盘不动。`change` 是 `{ type?, props?, content? }`，props 是合并，`undefined` 去掉一项；也可以是函数，收到每个块，返回它的改动或 `null` |
 | `scrollToBlock(id, align?)` | 滚动到一个块，隐藏着的先显示出来。`"center"`（默认）停在中间，`"start"` 停在最上面 |
+| `getPlace()` | 读到哪里：`{ block, part }`，最上面是哪一块、它的几分之几已经过去；一块算到下一块的顶部为止，中间的空白归上一块。在最开头时是 `null`。四种视图都有。可以存起来，换了宽度的屏幕上还是同一处 |
+| `goToPlace(place)` | 去那里，不动光标，不弹出键盘。插件在 `setup` 里调用，文档一打开就在那里，不会先看到开头。之后 5 秒内，晚到的图片改变了版面，会重新对准；有人按键、点按、滚动，或调用 `scrollToBlock`，就不再管。那一块不在了返回 `false`。要记住进度，用现成的[续读插件](../place/README.md) |
 | `subscribeOutline(listener)` | 自己画目录用。`listener({ headings, current })`：所有标题（`id`、`level`、`text`）和正在看的是哪一个；订阅时先调用一次，之后标题改变、滚动到另一节时再调用；返回取消函数。跳过去用 `scrollToBlock(id, "start")` |
 | `openPanel(name, { anchor?, blockIds?, data? })`、`closePanel()` | 打开 / 关闭插件的面板（见“插件”） |
 | `openMenu({ anchor, label, items, onClose? })` | 在一个按钮旁打开菜单，样子和编辑器自己的一样，返回关闭它的函数，见[菜单](#菜单) |
@@ -1612,7 +1631,7 @@ createEditor(el, { emojiFont: "Folio Emoji" });
 ```
 
 - 正文、标题、代码、菜单、表情面板和只读渲染器都会跟着变，运行中可以切换。只影响显示，存下来的仍是普通字符。
-- 用到哪些才下载哪些：没有 emoji 就一份不下，常用的下载一份（约 0.3–1 MB），带性别的人物、职业和家庭要多几份。表情面板里没滚到的分组不下载。
+- 用到哪些才下载哪些：没有 emoji 就一份不下，常用的下载一份（约 0.3–1 MB），带性别的人物、职业和家庭要多几份。表情面板第一屏用的（约 2.4 MB）在第一次碰到编辑器后趁空闲下载，没滚到的分组不下载。
 - 设了 `emojiFont`，“显示设置”里就多一行“表情样式”，读者可以换回系统自带的，选择和其他显示设置一起保存。用别的字体时，按钮上显示字体名，可以用 `messages.settings.emoji_font` 改。顶栏不显示时，用 `editor.setSettings({ emoji: "system" })`。
 - `emojiFont` 接受任何 CSS 字体名，也可以换成自己的 emoji 字体。
 - 字体下载好之前先显示系统的表情。Mac 上的标题里，系统的表情先放大到一样宽，换的时候字不会跳；iPhone 和 Windows 上，标题里的表情换上时会变宽或变窄一点。
@@ -1652,7 +1671,7 @@ createEditor(el, {
 
 内置顶栏项：`logo` `title` `mode` `undo` `redo` `toolbar` `outline` `focus` `file` `history` `settings` `help` `theme`。
 
-内置工具栏项：`insert` `undo` `redo` `painter` `clearFormat` `blockType` `fontSize` `bold` `italic` `underline` `strike` `code` `color` `highlight` `align` `bulleted` `numbered` `indent` `outdent` `lineHeight` `todo` `link` `quote` `callout` `codeBlock` `table` `image` `attachment` `emoji` `divider`，`"|"` 为分隔线。
+内置工具栏项：`insert` `undo` `redo` `painter` `clearFormat` `blockType` `fontSize` `fontWeight` `bold` `italic` `underline` `strike` `code` `color` `highlight` `align` `bulleted` `numbered` `indent` `outdent` `lineHeight` `todo` `link` `quote` `callout` `codeBlock` `table` `image` `attachment` `emoji` `divider`，`"|"` 为分隔线。
 
 自定义按钮还可以有 `visible(editor)`（返回 `false` 时不出现）和 `panel`（打开插件的面板）。插件的按钮用它的 `key` 写进列表，就放在那个位置（见“插件”的“按钮”）。
 
@@ -1662,7 +1681,7 @@ createEditor(el, {
 
 #### 插件加文字样式
 
-编辑器自己只有颜色、背景色和字号。插件用 `textStyles` 可以再加，每种对应一个 CSS 属性，和颜色写在同一个 `<span style>` 里。编辑器不知道它是什么，只负责保存、撤销、复制、合并和画出菜单。例子见 `packages/document/src/fonts.ts`。
+编辑器自己只有颜色、背景色、字号和字重。插件用 `textStyles` 可以再加，每种对应一个 CSS 属性，和颜色写在同一个 `<span style>` 里。编辑器不知道它是什么，只负责保存、撤销、复制、合并和画出菜单。例子见 `packages/document/src/fonts.ts`。
 
 - `key` 以 `x-` 开头，就是它在 `run.marks` 里的名字，也可以写进宿主的工具栏清单。
 - `read(value, computed)`：从 CSS 读出要保存的值，不认识就返回 `undefined`。`computed` 为真时，值来自浏览器算出的样式，可能只是页面本来的样子。
@@ -1674,14 +1693,15 @@ createEditor(el, {
 - `draw` 也可以返回几个 CSS 属性，和保存的那个一起写；这时 `css` 可以是自己起的名字，例如 `--hand`。图片只能是写在里面的 `url(data:image/svg+xml,…)`。
 - 登记以后整个页面都认得，和块的类型一样。**没有装这个插件时**，编辑器和原来一样：读到不认识的样式会忽略，再保存就没有了，所以同一篇文档要一直带着插件打开。
 
-Markdown 没有下划线、颜色、字号、对齐的语法，Folio 用在其他渲染器里也安全的写法保存，可无损往返：
+Markdown 没有下划线、颜色、字号、字重、对齐的语法，Folio 用在其他渲染器里也安全的写法保存，可无损往返：
 
 - 下划线：`<u>文字</u>`（快捷键 `Ctrl/⌘ + U`）
 - 文字颜色 / 背景色 / 字号：`<span style="color: #245bdb; background-color: #ffd00059; font-size: 19px">文字</span>`
+- 字重：`<span style="font-weight: 300">文字</span>`，100 到 900；粗体仍是 `**文字**`
   待办的勾选框和文字一样大：跟着正文字号，开头的文字单独选了字号就跟那个字号
   列表和待办里按回车，新的一条沿用光标处的字号，还没打字时光标和勾选框就已经是那么大；空的一条没有文字可以带字号，所以不会保存，重新打开后是正文字号
 - 图片宽度 / 对齐：`<img src="a.png" alt="说明" width="50%">`，靠左或靠右时外面加 `<p align="right">`；没有调整过的图片仍是 `![说明](a.png)`，单独设置的图片说明写在标题里：`![替代文字](a.png "说明")`
-- 表格的合并、单元格背景色、表头底色和外边框：写在表格下面的一行 `<!-- table: … -->` 注释里（见“表格”）。
+- 表格的合并、单元格背景色、表头底色和边框：写在表格下面的一行 `<!-- table: … -->` 注释里（见“表格”）。
 - 代码块的换行、行号、折叠和行高亮：写在 ```` ``` ```` 的语言后面，` ```ts showLineNumbers wrap collapsed {1,3-5} `，不认识的渲染器会忽略
 - 贴纸：`<img src="…" alt="名字" width="40%" data-sticker="free x=0.5 y=0.2 rotate=12">`，其他渲染器当普通图片显示，位置和角度能读回来
 - 附件：`<a href="…" download="报告.pdf" data-size="20480">报告.pdf</a>`

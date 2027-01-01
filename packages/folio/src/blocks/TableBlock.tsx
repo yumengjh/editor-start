@@ -25,9 +25,11 @@ import {
 	pasteCells,
 	removeColumns,
 	splitCells,
+	type TableBorders,
 	type TableOption,
 	tableLayout,
 	toggleTableOption,
+	withBorders,
 	removeRows as withoutRows,
 } from "../model/table";
 import type { Run } from "../model/types";
@@ -107,6 +109,7 @@ export interface TableCommands {
 	split?(): void;
 	look: TableProps;
 	toggle(option: TableOption): void;
+	setBorders(borders: TableBorders): void;
 }
 /** By the table's element. */
 export const tableCommands = new WeakMap<Element, () => TableCommands>();
@@ -385,6 +388,9 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 		store.updateProps(id, fillCells(props(), b, color));
 	const toggleOption = (name: TableOption) =>
 		store.updateProps(id, toggleTableOption(props(), name));
+
+	const setBorders = (borders: TableBorders) =>
+		store.updateProps(id, withBorders(borders));
 
 	const clearCells = (b = targetBox()) => {
 		if (!b) return;
@@ -757,6 +763,7 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 					: undefined,
 				look: p,
 				toggle: toggleOption,
+				setBorders,
 			};
 		});
 		return () => {
@@ -771,6 +778,7 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 		// biome-ignore lint/a11y/useKeyWithMouseEvents: drag-selecting cells; Shift+Arrow is the keyboard path
 		<div
 			ref={wrap}
+			data-guides={readOnly ? undefined : ""}
 			className={`fo-table-block${range && !single(range) ? " ranging" : ""}`}
 			tabIndex={-1}
 			data-interactive=""
@@ -845,7 +853,11 @@ function TableImpl({ block, readOnly }: BlockViewProps<TableProps>) {
 							<Icons.MergeCells size={16} />
 						</ToolBtn>
 					)}
-					<TableOptionsMenu look={block.props} onToggle={toggleOption} />
+					<TableOptionsMenu
+						look={block.props}
+						onToggle={toggleOption}
+						onBorders={setBorders}
+					/>
 					<span className="fo-sep" />
 					<ToolBtn
 						label={

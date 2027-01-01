@@ -13,6 +13,7 @@ const PLUGINS = [
 	"math",
 	"mermaid",
 	"paper",
+	"place",
 	"timetable",
 	"todo",
 ];

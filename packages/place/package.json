@@ -1,0 +1,44 @@
+{
+  "name": "@yumg/yueplace",
+  "version": "0.1.0",
+  "description": "Goes on where one stopped reading, for @yumg/yueditor: a document opens where it was left, and says where another device got to.",
+  "license": "MIT",
+  "type": "module",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./style.css": "./dist/style.css",
+    "./package.json": "./package.json"
+  },
+  "sideEffects": [
+    "*.css"
+  ],
+  "scripts": {
+    "build": "vite build && tsc -p tsconfig.build.json"
+  },
+  "keywords": [
+    "reading position",
+    "scroll position",
+    "sync",
+    "editor plugin"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yumengjh/editor-start.git",
+    "directory": "packages/place"
+  },
+  "homepage": "https://yueditor.yumg.cn",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}

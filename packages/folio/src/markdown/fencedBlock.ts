@@ -28,6 +28,7 @@ function isRun(value: unknown): value is Run {
 			mark === "color" ||
 			mark === "bg" ||
 			mark === "size" ||
+			mark === "weight" ||
 			(mark as string).startsWith("x-")
 		) {
 			if (typeof setting !== "string") return false;

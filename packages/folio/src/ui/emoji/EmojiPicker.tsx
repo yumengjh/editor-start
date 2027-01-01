@@ -1,8 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	type RefObject,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { getOffsets, type Offsets, setOffsets } from "../../dom/selection";
 import type { EmojiGroup, StickerItem, StickerOptions } from "../../options";
 import { focusEnd } from "../../store/commands";
+import { whenIdle } from "../../store/schedule";
 import { insertAtCaret } from "../CodeArea";
 import { type EmojiTarget, type OpenEmoji, useRuntime } from "../context";
 import type { Anchor } from "../floating";
@@ -12,7 +20,8 @@ import { richControllers } from "../RichText";
 import { getSourceEditor } from "../source/registry";
 import { insertSticker } from "../stickers";
 
-// The panel and its emoji list download when it first opens.
+// The panel and its emoji list download when the editor is used for the first
+// time, or when the panel opens.
 const importPanel = retryableImport(() => import("./EmojiPanel"));
 export const EmojiPanel = lazyPart<{
 	anchor: Anchor | null;
@@ -23,6 +32,55 @@ export const EmojiPanel = lazyPart<{
 	onSticker(sticker: StickerItem): void;
 	onClose(): void;
 }>(() => importPanel().then((module) => module.default));
+
+/** Someone is here to write, and does not only look at the page. */
+const SIGNS = ["pointerdown", "pointermove", "focusin"] as const;
+
+/**
+ * So that the panel need not wait for its code and font when it opens. Not with
+ * the page: whoever only reads does without them.
+ */
+export function useWarmPanel(
+	root: RefObject<HTMLElement | null>,
+	layer: HTMLElement,
+	groups?: EmojiGroup[],
+	offered = true,
+) {
+	const latest = useRef(groups);
+	latest.current = groups;
+	useEffect(() => {
+		const el = root.current;
+		if (!el || !offered) return;
+		let stop = () => {};
+		const ignore = () => {
+			for (const sign of SIGNS) el.removeEventListener(sign, begin);
+		};
+		const begin = () => {
+			ignore();
+			stop = whenIdle(() => {
+				EmojiPanel.preload();
+				const { connection } = navigator as Navigator & {
+					connection?: { saveData?: boolean };
+				};
+				const family = getComputedStyle(el)
+					.getPropertyValue("--fo-emoji-font")
+					.trim();
+				if (!family || connection?.saveData) return;
+				importPanel().then(
+					({ bringFont }) => bringFont(layer, latest.current),
+					// It is tried again when the panel opens.
+					() => {},
+				);
+			}, 2000);
+		};
+		for (const sign of SIGNS)
+			el.addEventListener(sign, begin, { passive: true });
+		return () => {
+			ignore();
+			stop();
+		};
+	}, [root, layer, offered]);
+}
 
 interface Opened {
 	anchor: Anchor;
@@ -44,6 +102,7 @@ export function EmojiPicker({
 	const runtime = useRuntime();
 	const { store, root, layer, emoji: opener } = runtime;
 	const [opened, setOpened] = useState<Opened | null>(null);
+	useWarmPanel(root, layer, groups);
 
 	// A click elsewhere has already moved the focus; otherwise give it back.
 	const dismiss = useCallback(() => {

@@ -28,6 +28,7 @@ import type { SuggestAPI } from "./suggest";
 import type { SyncProvider, SyncSession, SyncStatus } from "./sync/http";
 import type { Typography } from "./typography";
 import type { ImageCompression } from "./ui/fileData";
+import type { DocumentPlace } from "./ui/place";
 import type { ShortcutGroup } from "./ui/shortcuts";
 import type { VersionChanges } from "./versions/integration/controller";
 import type { KVStore } from "./versions/store/kv";
@@ -97,6 +98,7 @@ export type {
 export type { Typography, TypographyOptions } from "./typography";
 export type { ImageCompression } from "./ui/fileData";
 export type { IconName } from "./ui/icons";
+export type { DocumentPlace } from "./ui/place";
 export type { ShortcutGroup } from "./ui/shortcuts";
 export type {
 	VersionChanges,
@@ -167,6 +169,7 @@ export type ToolbarItemName =
 	| "outdent"
 	| "blockType"
 	| "fontSize"
+	| "fontWeight"
 	| "color"
 	| "highlight"
 	| "align"
@@ -222,6 +225,7 @@ export const DEFAULT_TOOLBAR: ToolbarItem[] = [
 	"|",
 	"blockType",
 	"fontSize",
+	"fontWeight",
 	"|",
 	"bold",
 	"italic",
@@ -1114,6 +1118,19 @@ export interface FolioAPI extends AnnotateAPI, CoverAPI, SideAPI, SuggestAPI {
 	): void;
 	/** Bring a block into view, and out of hiding: to the middle, or the top. */
 	scrollToBlock(id: string, align?: "center" | "start"): void;
+	/**
+	 * Where one is reading, in any of the views: the block at the top and how much
+	 * of it is above. Null at the very beginning. It can be kept: on a screen of
+	 * another width it is the same place in the text.
+	 */
+	getPlace(): DocumentPlace | null;
+	/**
+	 * Go there without touching the caret, so no keyboard comes up. In a plugin's
+	 * `setup` it is where the document opens: nothing of the beginning is seen.
+	 * For some seconds it stays there while pictures load, until somebody scrolls.
+	 * False: the block is not there any more.
+	 */
+	goToPlace(place: DocumentPlace): boolean;
 	/**
 	 * For an outline of your own: the headings and which one is in view, now and
 	 * whenever that changes; returns an unsubscribe function. Go to one with

@@ -110,6 +110,63 @@ test("text, headings, code, menus and the emoji panel all use it", async ({ page
 	expect(await font(page, ".fo-emoji-list > .fo-emoji-grid .fo-emoji")).toMatch(/^"?Folio Emoji/);
 });
 
+test("the panel is ready before it opens, and who only looks downloads nothing", async ({ page }) => {
+	const code: string[] = [];
+	page.on("request", (request) => {
+		if (/\.js$/.test(request.url())) code.push(request.url());
+	});
+	const files = await open(page, '{ defaultValue: "买菜", emojiFont: "Folio Emoji", stickers: { packs: [] } }');
+	await page.waitForTimeout(1500);
+	expect(files).toEqual([]);
+	const only = code.length;
+	// The first touch: somebody is going to write.
+	await page.locator(".fo-blocks [data-rich]").last().click();
+	await expect.poll(() => files.length).toBeGreaterThan(0);
+	await page.waitForTimeout(700);
+	const before = [files.length, code.length];
+	expect(code.length).toBeGreaterThanOrEqual(only);
+	await expect(page.locator(".fo-emoji-ahead")).toHaveCount(0);
+	await page.getByRole("button", { name: "表情", exact: true }).click();
+	const panel = page.locator(".fo-emoji-panel");
+	await expect(panel.locator(".fo-emoji").first()).toBeVisible();
+	await page.waitForTimeout(300);
+	expect([files.length, code.length]).toEqual(before);
+	// Only the first of them at once: the rest comes by itself.
+	await expect.poll(() => panel.locator(".fo-emoji").count()).toBeGreaterThan(400);
+	await expect(panel.locator("section")).toHaveCount(await panel.locator(".fo-emoji-tab").count());
+});
+
+test("the end of the panel is there at once for who goes to it at once", async ({ page }) => {
+	await open(page, '{ defaultValue: "买菜" }');
+	await page.locator(".fo-blocks [data-rich]").last().click();
+	await page.getByRole("button", { name: "表情", exact: true }).click();
+	const panel = page.locator(".fo-emoji-panel");
+	await panel.locator(".fo-emoji-tab").last().click();
+	await expect(panel.locator("section h3").last()).toBeInViewport();
+});
+
+test("emoji or stickers are chosen with the same control as anything else", async ({ page }) => {
+	await open(page, '{ defaultValue: "买菜", stickers: { packs: [{ id: "fish", label: "小鱼", stickers: [] }] } }');
+	const look = (selector: string) =>
+		page.locator(selector).first().evaluate((row) => {
+			const of = (e: Element) => {
+				const { backgroundColor, borderRadius, boxShadow, color, fontSize } = getComputedStyle(e);
+				return { backgroundColor, borderRadius, boxShadow, color, fontSize };
+			};
+			// The frame has no text of its own.
+			const { fontSize: _, color: __, ...frame } = of(row);
+			return [frame, ...[".on", "button:not(.on)"].map((name) => of(row.querySelector(name) as Element))];
+		});
+	await page.getByRole("button", { name: "显示设置" }).click();
+	await page.waitForTimeout(500);
+	const other = await look(".fo-settings .fo-choice");
+	await page.keyboard.press("Escape");
+	await page.locator(".fo-blocks [data-rich]").last().click();
+	await page.getByRole("button", { name: "表情", exact: true }).click();
+	await page.waitForTimeout(500);
+	expect(await look(".fo-emoji-parts")).toEqual(other);
+});
+
 test("it can be set and taken away while the editor is open, in the renderer too", async ({ page }) => {
 	await open(page, '{ markdown: "买菜🛒", emojiFont: "Folio Emoji" }', true);
 	const root = page.locator(".folio-view");

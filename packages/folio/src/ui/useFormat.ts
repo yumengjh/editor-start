@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getSlashItems, type SlashItem } from "../blocks/registry";
-import { emptyTable } from "../blocks/schemas";
 import { serializeMarkdown } from "../markdown";
 import { createBlock } from "../model/schema";
+import { type TableProps, writeLook } from "../model/table";
 import { markOf, textStyle, textStyles } from "../model/textStyles";
 import type {
 	Block,
@@ -14,6 +14,7 @@ import type {
 } from "../model/types";
 import { STYLE_MARKS } from "../model/types";
 import {
+	chosenProps,
 	indent,
 	insertBlock,
 	setBlockStyle,
@@ -37,6 +38,7 @@ const emptyFormat = {
 	marks: {} as Partial<Record<MarkKey, boolean>>,
 	style: {} as Partial<Record<StyleMark, string>>,
 	computedSize: null as number | null,
+	computedWeight: null as number | null,
 	/** What plugins read from the look of the block, for text with no style of its own. */
 	computed: {} as Partial<Record<StyleMark, string>>,
 	focused: false,
@@ -131,7 +133,7 @@ export function useFormat() {
 	);
 	const [richState, setRichState] = useState(emptyFormat);
 	const richRef = useRef(richState);
-	const { marks, style, computedSize, computed } = richState;
+	const { marks, style, computedSize, computedWeight, computed } = richState;
 	const [lineType, setLineType] = useState<{ type: string; level?: number }>({
 		type: "paragraph",
 	});
@@ -179,6 +181,7 @@ export function useFormat() {
 			const computedSize = look
 				? Math.round(Number.parseFloat(look.fontSize) * exact) / exact
 				: null;
+			const computedWeight = look ? Number(look.fontWeight) : null;
 			const computed: Partial<Record<StyleMark, string>> = {};
 			if (look)
 				for (const each of textStyles())
@@ -188,12 +191,13 @@ export function useFormat() {
 					);
 			const previous = richRef.current;
 			const next = state
-				? { ...state, computedSize, computed, focused: true }
+				? { ...state, computedSize, computedWeight, computed, focused: true }
 				: emptyFormat;
 			if (
 				previous.focused !== next.focused ||
 				previous.collapsed !== next.collapsed ||
 				!Object.is(previous.computedSize, next.computedSize) ||
+				!Object.is(previous.computedWeight, next.computedWeight) ||
 				styleKeys.some(
 					(key) => previous.computed[key] !== next.computed[key],
 				) ||
@@ -434,12 +438,15 @@ export function useFormat() {
 			if (!ed || !sourceCommands) return;
 			const { insertSnippet, tableSnippet } = sourceCommands;
 			if (type === "table") {
-				const p = (props ?? emptyTable()) as ReturnType<typeof emptyTable>;
+				const p = chosenProps(store, type, props) as TableProps;
 				const col = t("toolbar.column");
-				insertSnippet(ed, tableSnippet(p.rows.length, p.align.length, col), [
-					2,
-					2 + col.length + 2,
-				]);
+				const look = writeLook(p);
+				insertSnippet(
+					ed,
+					tableSnippet(p.rows.length, p.align.length, col) +
+						(look && `\n${look}`),
+					[2, 2 + col.length + 2],
+				);
 			} else if (type === "image")
 				insertSnippet(ed, SOURCE_SNIPPETS.image, [4, 12]);
 			else if (type === "attachment")
@@ -455,7 +462,7 @@ export function useFormat() {
 				);
 			return;
 		}
-		insertBlock(store, type, type === "table" && !props ? emptyTable() : props);
+		insertBlock(store, type, chosenProps(store, type, props));
 	};
 
 	/** Text color / background / size: a mark in the editor, a `<span>` in source. */
@@ -468,7 +475,9 @@ export function useFormat() {
 					? "color"
 					: key === "bg"
 						? "background-color"
-						: (textStyle(key)?.css ?? "font-size");
+						: key === "weight"
+							? "font-weight"
+							: (textStyle(key)?.css ?? "font-size");
 			sourceCommands?.wrapStyleSpan(ed, `${prop}: ${value}`, t("toolbar.text"));
 		} else controller()?.setStyle(key, value);
 		after();
@@ -525,6 +534,7 @@ export function useFormat() {
 		marks,
 		style,
 		computedSize,
+		computedWeight,
 		computed,
 		focused: richState.focused,
 		collapsed: richState.collapsed,

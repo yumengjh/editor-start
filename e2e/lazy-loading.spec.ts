@@ -118,6 +118,21 @@ test("long document: a failed windowing download shows a retry instead of an emp
 	expect(await page.locator(".fo-blocks-virtual .fo-blk").count()).toBeLessThan(400);
 });
 
+test("a document past the threshold is not drawn whole first, unless the code never comes", async ({
+	page,
+}) => {
+	await slow(page, "**/virtualRuntime-*.js*", 1200);
+	await page.goto("/?bench=600");
+	await expect(page.locator(".fo-blocks[data-loading] .fo-load-card")).toBeVisible();
+	expect(await page.locator(".fo-blocks .fo-blk").count()).toBe(0);
+	await expect(page.locator(".fo-blocks-virtual .fo-blk").first()).toBeVisible();
+
+	await page.unrouteAll({ behavior: "ignoreErrors" });
+	await broken(page, "**/virtualRuntime-*.js*");
+	await page.reload();
+	await expect(page.locator(".fo-blocks > .fo-blk")).toHaveCount(600);
+});
+
 test("a quick download shows no notice at all", async ({ page }) => {
 	await page.goto("/");
 	await page.locator(".fo-blocks .fo-blk [data-rich]").first().click();

@@ -269,6 +269,7 @@ window.start = async (plugins = [loadingPlugin()]) => {
 	window.editor = createEditor("#editor", { defaultValue: "# Hello", plugins });
 };
 window.giveUp = () => begun.destroy();
+window.part = () => { window.other = beginLoading("#editor", { top: 60 }); };
 </script></body></html>`,
 			});
 		return route.fulfill({
@@ -295,6 +296,19 @@ window.giveUp = () => begun.destroy();
 	await expect(layer(page)).toHaveCount(0);
 	await page.evaluate("start([])");
 	await expect(blocks(page).first()).toBeVisible();
+
+	// Some of it left uncovered; and no editor comes, but something else.
+	await page.reload();
+	await page.evaluate("giveUp(); part()");
+	await expect(layer(page)).toBeVisible();
+	const [over, place] = [
+		await layer(page).boundingBox(),
+		await page.locator("#editor").boundingBox(),
+	];
+	expect(over?.y).toBe((place?.y ?? 0) + 60);
+	expect(over?.height).toBe((place?.height ?? 0) - 60);
+	await page.evaluate("other.ready(document.getElementById('editor'))");
+	await expect(layer(page)).toHaveCount(0, { timeout: 2_000 });
 	expect(errors).toEqual([]);
 });
 

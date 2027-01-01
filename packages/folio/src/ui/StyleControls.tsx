@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useState, useSyncExternalStore } from "react";
 import { BG_COLORS, TEXT_COLORS } from "../model/colors";
 import { drawnStyle } from "../model/textStyles";
+import { isWeight, TEXT_WEIGHTS } from "../model/weight";
 import type { PluginTextStyle } from "../plugin";
 import type { EditorStore } from "../store/store";
 import { IconSlot } from "./CustomButton";
@@ -470,6 +471,7 @@ export function FontSizeSelect({
 /** Generic "icon ▾" dropdown used by alignment and line height. */
 function IconSelect<V extends string | number>({
 	label,
+	className = "",
 	icon,
 	disabled,
 	options,
@@ -477,9 +479,10 @@ function IconSelect<V extends string | number>({
 	onPick,
 }: {
 	label: string;
+	className?: string;
 	icon: React.ReactNode;
 	disabled: boolean;
-	options: Array<{ value: V; label: string; icon?: React.ReactNode }>;
+	options: Array<{ value: V; label: React.ReactNode; icon?: React.ReactNode }>;
 	current: V;
 	onPick(value: V): void;
 }) {
@@ -489,7 +492,7 @@ function IconSelect<V extends string | number>({
 				<button
 					ref={ref}
 					type="button"
-					className={`fo-icon-btn fo-icon-select${open ? " on" : ""}`}
+					className={`fo-icon-btn fo-icon-select ${className}${open ? " on" : ""}`}
 					title={label}
 					aria-label={label}
 					aria-haspopup="menu"
@@ -548,6 +551,46 @@ export function AlignSelect({
 					icon: <I size={16} />,
 				};
 			})}
+		/>
+	);
+}
+
+/** Names, each as heavy as it says. */
+export function useWeights() {
+	const { t } = useRuntime();
+	return (weight: number) => (
+		<span style={{ fontWeight: weight }}>{t(`toolbar.weight_${weight}`)}</span>
+	);
+}
+
+/** How heavy text is: of what is selected, or of the whole heading with the caret. */
+export function WeightSelect({
+	current,
+	disabled,
+	onPick,
+}: {
+	current: number | null;
+	disabled: boolean;
+	onPick(weight: number | undefined): void;
+}) {
+	const { t } = useRuntime();
+	const show = useWeights();
+	const known = isWeight(current);
+	return (
+		<IconSelect
+			label={
+				t("toolbar.fontWeight") +
+				(known ? `  ${t(`toolbar.weight_${current}`)}` : "")
+			}
+			className="fo-weight-select"
+			icon={<Icons.Weight size={20} />}
+			disabled={disabled}
+			current={known ? current : -1}
+			onPick={(weight) => onPick(weight || undefined)}
+			options={[
+				{ value: 0, label: t("toolbar.defaultWeight") },
+				...TEXT_WEIGHTS.map((value) => ({ value, label: show(value) })),
+			]}
 		/>
 	);
 }

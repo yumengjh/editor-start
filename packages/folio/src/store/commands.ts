@@ -17,6 +17,7 @@ import {
 	newId,
 	splitExtended,
 } from "../model/schema";
+import { withBorders } from "../model/table";
 import type { Block, BlockProps, FocusPosition, Run } from "../model/types";
 import type { BlockChange } from "../options";
 import type { CommitOptions, EditorStore } from "./store";
@@ -141,6 +142,20 @@ export function setBlocksType(
 				? undefined
 				: { blockId: ids[0], position: "end" },
 	});
+}
+
+/** The props of a block that someone puts in: a table has the lines that the settings say. */
+export function chosenProps(
+	store: EditorStore,
+	type: string,
+	props?: BlockProps,
+): BlockProps | undefined {
+	if (type !== "table") return props;
+	const lines = Object.entries(withBorders(store.state.settings.tableBorders));
+	return {
+		...(props ?? getSchema(type)?.defaults()),
+		...Object.fromEntries(lines.filter(([, value]) => value !== undefined)),
+	};
 }
 
 /** Toolbar insert action: put a new block after the block being edited. Returns its id. */

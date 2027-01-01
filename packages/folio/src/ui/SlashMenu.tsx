@@ -4,6 +4,7 @@ import { clone } from "../model/clone";
 import { deleteRange, lengthOf } from "../model/inline";
 import { createBlock, getSchema } from "../model/schema";
 import type { Block } from "../model/types";
+import { chosenProps } from "../store/commands";
 import type { EditorStore, SlashState } from "../store/store";
 import { useEditor, useRuntime } from "./context";
 import { floatingPortal, useDismiss, useFloating } from "./floating";
@@ -25,7 +26,7 @@ export function applySlashItem(
 	const empty = lengthOf(runs) === 0;
 	const schema = getSchema(item.type);
 	if (!schema) return;
-	const props = clone(item.props ?? {});
+	const props = clone(chosenProps(store, item.type, item.props) ?? {});
 
 	if (schema.content) {
 		store.update(

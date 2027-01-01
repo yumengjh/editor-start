@@ -32,6 +32,7 @@ import { startBlockDrag } from "./blockDrag";
 import { useEditor, useRuntime } from "./context";
 import { followPointer, stopFollowing } from "./handle";
 import { LoadNotice } from "./LazyPart";
+import { useListPlace } from "./place";
 import { transformPasted } from "./plugins/extras";
 import { useReview } from "./review";
 import type { Held, RowPlace } from "./review/layer";
@@ -56,8 +57,9 @@ import { useBlockPins } from "./virtual/useBlockPins";
 import type { VirtualListHandle } from "./virtual/VirtualList";
 
 /**
- * Until the windowing code arrives, a document just past the threshold
- * renders in full; a longer one renders nothing rather than every block.
+ * Until the windowing code arrives, nothing is drawn, rather than every block.
+ * Only a document that is on the page and has grown past the threshold stays as
+ * it is, and one whose code does not come is drawn whole: up to so many blocks.
  */
 const PLAIN_WHILE_LOADING_UP_TO = 1000;
 const findEditorScroller = (element: HTMLElement) =>
@@ -97,6 +99,17 @@ export function BlockList(props: Props) {
 	const loadingVirtual = wantVirtual && runtime === null;
 	const root = useRef<HTMLDivElement>(null);
 	const virtualList = useRef<VirtualListHandle>(null);
+	// To draw all of it only to put the list in its place took longer than the
+	// code takes to come: 1 s with 700 blocks. But where most of it is there
+	// already, and somebody writes in it, it stays there.
+	const drawn = useRef(0);
+	const waits =
+		loadingVirtual &&
+		(blocks.length > PLAIN_WHILE_LOADING_UP_TO ||
+			(drawn.current * 2 < blocks.length && !virtualFailed));
+	useLayoutEffect(() => {
+		drawn.current = virtual || waits ? 0 : blocks.length;
+	});
 	const onMeasure = useBlockHeights(
 		store,
 		root,
@@ -104,6 +117,12 @@ export function BlockList(props: Props) {
 		runtime,
 		virtual,
 		font,
+	);
+	useListPlace(
+		store,
+		root,
+		virtualList,
+		virtual ? "virtual" : waits ? "none" : "plain",
 	);
 	const { focused, composing, composingId, endpoints } = useBlockPins(
 		root,
@@ -1111,7 +1130,7 @@ export function BlockList(props: Props) {
 					onMeasure={onMeasure}
 					scrollTarget={findEditorScroller}
 				/>
-			) : loadingVirtual && blocks.length > PLAIN_WHILE_LOADING_UP_TO ? (
+			) : waits ? (
 				<div className="fo-blocks" data-loading="">
 					<LoadNotice
 						part="longDoc"

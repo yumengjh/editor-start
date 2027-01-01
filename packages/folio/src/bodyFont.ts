@@ -3,15 +3,22 @@
  * chosen one in `data-font`; render.css says what draws it.
  */
 
-/** "sans" is the device's own. The others are drawn by what the device has nearest. */
+/**
+ * "sans" is the device's own. "pingfang" has the Latin letters of the Chinese
+ * font as well, instead of the system's: as 语雀 shows a text. The others are drawn by what the device has nearest.
+ */
 export const BUILT_IN_FONTS = [
 	"sans",
+	"pingfang",
 	"serif",
 	"fangsong",
 	"kai",
 	"mono",
 ] as const;
 export type BuiltInFont = (typeof BUILT_IN_FONTS)[number];
+
+/** Those no device needs files for. */
+export const needsFiles = (id: string) => id !== "sans" && id !== "pingfang";
 
 /** One of the host's own. */
 export interface BodyFont {

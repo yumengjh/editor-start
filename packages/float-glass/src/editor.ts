@@ -32,6 +32,7 @@ export const floatGlass = {
 			"insert" as const,
 			"blockType" as const,
 			"fontSize" as const,
+			"fontWeight" as const,
 			"|" as const,
 			"bold" as const,
 			"italic" as const,

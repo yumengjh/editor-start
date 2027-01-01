@@ -2,6 +2,7 @@ import { applyBodyFont } from "../bodyFont";
 import { applyEmojiFont } from "../emojiFont";
 import { drawWaiting, serializeHtml, withParagraphIndent } from "../markdown";
 import type { Block } from "../model/types";
+import { applyHeadingWeight } from "../model/weight";
 import { applyTypography } from "../typography";
 import { Follower } from "../ui/follow";
 import { markImages, onOpenImage } from "../ui/images/rendered";
@@ -262,6 +263,7 @@ class DocumentView implements RenderHandle {
 		applyTypography(root, this.settings.typography);
 		applyEmojiFont(root, this.settings.emojiFont);
 		applyBodyFont(root, this.settings.font);
+		applyHeadingWeight(root, this.settings.headingWeight);
 		const style = rootStyle(kind);
 		if (style) {
 			root.style.height = "100%";

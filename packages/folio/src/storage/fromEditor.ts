@@ -1,4 +1,6 @@
 import { isFontId } from "../bodyFont";
+import { TABLE_BORDERS } from "../model/table";
+import { TEXT_WEIGHTS } from "../model/weight";
 import type { FolioAPI } from "../options";
 import { defaultSettings, type Settings } from "../store/store";
 import { versionDatabaseName } from "../versions/integration/kv";
@@ -33,6 +35,9 @@ export function documentsOf(editor: FolioAPI): DocumentSource {
 const CHOICES: Partial<Record<keyof Settings, readonly unknown[]>> = {
 	width: ["narrow", "wide"],
 	emoji: ["font", "system"],
+	paragraphIndent: ["first", "all"],
+	headingWeight: TEXT_WEIGHTS,
+	tableBorders: TABLE_BORDERS,
 };
 
 /** How the editor is set: width, font, theme and so on. */

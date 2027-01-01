@@ -79,6 +79,7 @@ function serverMarkup(props: FolioViewProps): string {
 		scroller: scrollerKind(props.scroller),
 		typography: props.typography,
 		font: props.font,
+		headingWeight: props.headingWeight,
 		emojiFont: props.emojiFont,
 		locale: props.locale,
 		page: props.page,

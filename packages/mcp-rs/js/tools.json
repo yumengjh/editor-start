@@ -399,6 +399,12 @@
 							"maximum": 200,
 							"description": "Of words, in pixels. Usual is 0: about 16."
 						},
+						"weight": {
+							"type": "integer",
+							"minimum": 0,
+							"maximum": 700,
+							"description": "Of words, also those of a heading: 300 is light, 400, 500, 700. Usual is 0. For bold take `bold`."
+						},
 						"align": {
 							"type": "string",
 							"enum": [
@@ -450,6 +456,10 @@
 						},
 						"side_borders": {
 							"type": "boolean"
+						},
+						"inner_borders": {
+							"type": "boolean",
+							"description": "The lines between the cells."
 						},
 						"lines": {
 							"type": "string",

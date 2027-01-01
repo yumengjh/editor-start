@@ -74,7 +74,9 @@ export {
 	type SchemaExtension,
 	type SerializeContext,
 } from "./model/schema";
+export { TABLE_BORDERS, type TableBorders } from "./model/table";
 export * from "./model/types";
+export { TEXT_WEIGHTS } from "./model/weight";
 export {
 	type BlockDefinition,
 	type BlockExtension,

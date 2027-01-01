@@ -1,5 +1,7 @@
 import {
 	type KeyboardEvent,
+	memo,
+	startTransition,
 	useCallback,
 	useDeferredValue,
 	useEffect,
@@ -7,8 +9,10 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { flushSync } from "react-dom";
 import type { EmojiGroup, StickerItem, StickerOptions } from "../../options";
 import { device } from "../../storage/device";
+import { whenIdle } from "../../store/schedule";
 import { useRuntime } from "../context";
 import { keepFocus } from "../Dropdown";
 import { type Anchor, Leaving, useDismiss, useFloating } from "../floating";
@@ -19,6 +23,9 @@ const RECENT_KEY = "folio:emoji-recent";
 const RECENT_MAX = 18;
 const COLUMNS = 9;
 const STICKER_COLUMNS = 4;
+/** As many as fill the panel on a phone. The others come when it stands still. */
+const AT_ONCE = 72;
+const STANDS_MS = 400;
 /** A drawn emoji, flags and keycaps included. */
 const PICTURE = /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u;
 
@@ -34,6 +41,30 @@ function saveRecent(emoji: string) {
 	device.set(RECENT_KEY, next.slice(0, RECENT_MAX));
 }
 
+/**
+ * Fetch the files of the font that the first screen needs, before it opens: by
+ * setting its text where nobody sees it. `document.fonts.load()` takes every
+ * file with any of the characters, 2.4 MB more than what is drawn needs.
+ */
+export function bringFont(layer: HTMLElement, groups?: EmojiGroup[]) {
+	const all = groups ?? defaultEmojis();
+	const text = document.createElement("div");
+	text.className = "fo-emoji-ahead";
+	text.ariaHidden = "true";
+	text.textContent = [
+		...readRecent(),
+		...all.map(({ emojis: [first] }) => first),
+		...(all[0]?.emojis ?? []),
+	]
+		.map((item) => (typeof item === "string" ? item : (item?.emoji ?? "")))
+		.join(" ");
+	layer.append(text);
+	// They are asked for as it is laid out, and are ready some time after that.
+	requestAnimationFrame(() =>
+		requestAnimationFrame(() => document.fonts.ready.then(() => text.remove())),
+	);
+}
+
 /** The part used last, for the next time the panel opens. */
 let lastPart: "emoji" | "stickers" = "emoji";
 
@@ -47,6 +78,55 @@ interface Section {
 	label: string;
 	entries: Entry[];
 }
+
+/** The sections as far as the first `count` emoji of them go. */
+function upTo(sections: Section[], count: number): Section[] {
+	let left = count;
+	return sections.flatMap((section) => {
+		const { entries } = section;
+		const room = left;
+		left -= entries.length;
+		if (room <= 0) return [];
+		return room >= entries.length
+			? [section]
+			: [{ ...section, entries: entries.slice(0, room) }];
+	});
+}
+
+/** Kept as they are while others come after them. */
+const Grid = memo(function Grid({
+	entries,
+	docked,
+	onPick,
+}: {
+	entries: Entry[];
+	docked: boolean;
+	/** The same one each time. */
+	onPick(emoji: string): void;
+}) {
+	return (
+		// Text faces such as (^_^) are wider than a grid cell.
+		<div
+			className="fo-emoji-grid"
+			data-text={entries.some((e) => !PICTURE.test(e.emoji)) ? "" : undefined}
+		>
+			{entries.map(({ emoji, keywords }) => (
+				<button
+					key={emoji}
+					type="button"
+					data-emoji=""
+					className="fo-emoji"
+					title={keywords.split(" ")[0] || undefined}
+					aria-label={keywords ? `${emoji} ${keywords.split(" ")[0]}` : emoji}
+					onMouseDown={docked ? keepFocus : undefined}
+					onClick={() => onPick(emoji)}
+				>
+					{emoji}
+				</button>
+			))}
+		</div>
+	);
+});
 
 export default function EmojiPanel({
 	anchor,
@@ -127,6 +207,35 @@ export default function EmojiPanel({
 			);
 	}, [sections, search]);
 
+	const [count, setCount] = useState(AT_ONCE);
+	const total = useMemo(
+		() => sections.reduce((sum, { entries }) => sum + entries.length, 0),
+		[sections],
+	);
+	const shown = useMemo(() => upTo(sections, count), [sections, count]);
+	const waiting = count < total && !part && !found;
+	// Some after others, so that neither opening nor scrolling waits for them.
+	useEffect(() => {
+		if (!waiting) return;
+		let stop = () => {};
+		const timer = setTimeout(
+			() => {
+				stop = whenIdle(
+					() => startTransition(() => setCount((now) => now + AT_ONCE)),
+					200,
+				);
+			},
+			count > AT_ONCE ? 0 : STANDS_MS,
+		);
+		return () => {
+			clearTimeout(timer);
+			stop();
+		};
+	}, [waiting, count]);
+	const showAll = () => {
+		if (waiting) flushSync(() => setCount(total));
+	};
+
 	// With `emojiFont` a group takes that font once it is seen: a font comes in
 	// many files, and only those of the emoji on screen are worth a download.
 	const grouped = found === null;
@@ -146,12 +255,14 @@ export default function EmojiPanel({
 		);
 		for (const group of list.querySelectorAll("section")) seen.observe(group);
 		return () => seen.disconnect();
-	}, [grouped, sections, part]);
+	}, [grouped, sections, part, count]);
 
-	const pick = (emoji: string) => {
+	const picked = useRef(onPick);
+	picked.current = onPick;
+	const pick = useCallback((emoji: string) => {
 		saveRecent(emoji);
-		onPick(emoji);
-	};
+		picked.current(emoji);
+	}, []);
 
 	const buttons = () =>
 		Array.from(
@@ -191,29 +302,6 @@ export default function EmojiPanel({
 		else list[Math.min(at + step, list.length - 1)]?.focus();
 	};
 
-	const grid = (entries: Entry[]) => (
-		// Text faces such as (^_^) are wider than a grid cell.
-		<div
-			className="fo-emoji-grid"
-			data-text={entries.some((e) => !PICTURE.test(e.emoji)) ? "" : undefined}
-		>
-			{entries.map(({ emoji, keywords }) => (
-				<button
-					key={emoji}
-					type="button"
-					data-emoji=""
-					className="fo-emoji"
-					title={keywords.split(" ")[0] || undefined}
-					aria-label={keywords ? `${emoji} ${keywords.split(" ")[0]}` : emoji}
-					onMouseDown={docked ? keepFocus : undefined}
-					onClick={() => pick(emoji)}
-				>
-					{emoji}
-				</button>
-			))}
-		</div>
-	);
-
 	const content = (
 		<div
 			ref={panel}
@@ -224,11 +312,14 @@ export default function EmojiPanel({
 			onKeyDown={onKeyDown}
 		>
 			{stickers && !onlyStickers ? (
-				<div className="fo-emoji-parts">
+				<div className="fo-choice fo-emoji-parts">
 					{(["emoji", "stickers"] as const).map((name) => (
 						<button
 							key={name}
 							type="button"
+							className={
+								(name === "stickers") === Boolean(part) ? "on" : undefined
+							}
 							aria-pressed={(name === "stickers") === Boolean(part)}
 							onMouseDown={docked ? keepFocus : undefined}
 							onClick={() => {
@@ -271,6 +362,7 @@ export default function EmojiPanel({
 							aria-label={s.label}
 							onMouseDown={docked ? keepFocus : undefined}
 							onClick={() => {
+								showAll();
 								const list = scroller.current;
 								const target = list?.querySelector<HTMLElement>(
 									`[data-section="${s.id}"]`,
@@ -283,18 +375,27 @@ export default function EmojiPanel({
 					))}
 				</div>
 			)}
-			<div ref={scroller} className="fo-emoji-list" hidden={Boolean(part)}>
+			<div
+				ref={scroller}
+				className="fo-emoji-list"
+				hidden={Boolean(part)}
+				onScroll={(e) => {
+					const { scrollTop, clientHeight, scrollHeight } = e.currentTarget;
+					// Faster than they come.
+					if (waiting && scrollTop + 2 * clientHeight > scrollHeight) showAll();
+				}}
+			>
 				{part ? null : found ? (
 					found.length ? (
-						grid(found)
+						<Grid entries={found} docked={docked} onPick={pick} />
 					) : (
 						<p className="fo-emoji-empty">{t("emoji.none")}</p>
 					)
 				) : (
-					sections.map((s) => (
+					shown.map((s) => (
 						<section key={s.id} data-section={s.id}>
 							<h3>{s.label}</h3>
-							{grid(s.entries)}
+							<Grid entries={s.entries} docked={docked} onPick={pick} />
 						</section>
 					))
 				)}

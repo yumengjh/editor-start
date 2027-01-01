@@ -587,8 +587,8 @@ async fn how_things_look() {
     let ask = |edits: Value| json!({ "id": "n1", "rev": rev, "why": "好看", "edits": edits });
     let edits = json!([
         { "blocks": ["pic"], "width": 62.5, "align": "right" },
-        { "blocks": ["h"], "text": "旅行", "color": "blue", "size": 32, "why": "醒目" },
-        { "blocks": ["t"], "cells": "A1", "background": "yellow", "header_row": true },
+        { "blocks": ["h"], "text": "旅行", "color": "blue", "size": 32, "weight": 300, "why": "醒目" },
+        { "blocks": ["t"], "cells": "A1", "background": "yellow", "header_row": true, "inner_borders": false },
     ]);
     let said = server.ok("format_blocks", ask(edits)).await;
     assert_eq!((said["status"].as_str(), list(&said["changes"]).len()), (Some("pending"), 3), "{said}");
@@ -598,8 +598,8 @@ async fn how_things_look() {
         text(&block["markdown"]).to_owned()
     };
     assert_eq!(of("pic"), r#"<p align="right"><img src="yueditor:file/pic" alt="照片" width="62.5%"></p>"#);
-    assert!(of("h").contains(r#"<span style="color: #245bdb; font-size: 32px">旅行</span>"#), "{}", of("h"));
-    assert!(of("t").ends_with("<!-- table: header-row; fill #ffd00059 A1 -->"), "{}", of("t"));
+    assert!(of("h").contains(r#"<span style="color: #245bdb; font-size: 32px; font-weight: 300">旅行</span>"#), "{}", of("h"));
+    assert!(of("t").ends_with("<!-- table: header-row; no-inner-borders; fill #ffd00059 A1 -->"), "{}", of("t"));
 
     let not = server.error("format_blocks", ask(json!([{ "blocks": ["h"], "width": 5 }]))).await;
     assert!(not.contains("`width` is nothing that h"), "{not}");

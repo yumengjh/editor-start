@@ -28,6 +28,7 @@ import "../../packages/images/src/style.css";
 import "../../packages/math/src/style.css";
 import "../../packages/mermaid/src/style.css";
 import "../../packages/paper/src/style.css";
+import "../../packages/place/src/style.css";
 import "../../packages/timetable/src/style.css";
 import "../../packages/todo/src/style.css";
 import {
@@ -46,6 +47,7 @@ import { loadingPlugin } from "../../packages/loading/src/index";
 import { mathPlugin } from "../../packages/math/src/index";
 import { mermaidPlugin } from "../../packages/mermaid/src/index";
 import { paperPlugin } from "../../packages/paper/src/index";
+import { placePlugin } from "../../packages/place/src/index";
 import { timetablePlugin } from "../../packages/timetable/src/index";
 import { todoPlugin } from "../../packages/todo/src/index";
 import { localizePath } from "../i18n/routing";
@@ -83,6 +85,7 @@ const MATH = mathPlugin();
 const MERMAID = mermaidPlugin();
 // 显示设置 → 页面背景: dots, a grid or lines behind the text.
 const PAPER = paperPlugin();
+const PLACE = placePlugin();
 const PAGE_INK = pageInk();
 // A caret that writes, until the editor is there; begun by the script below.
 const LOADING = loadingPlugin();
@@ -271,6 +274,7 @@ export function EditorPage() {
 		MATH,
 		MERMAID,
 		PAPER,
+		PLACE,
 		// The pen in the toolbar: draw over the text.
 		PAGE_INK,
 		LOADING,

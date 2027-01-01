@@ -203,6 +203,8 @@ const field = (code: string, shown: string, look = "") =>
 const line = (side: string, shade = "auto", size = 4, space = 1) =>
 	`<w:${side} w:val="single" w:sz="${size}" w:space="${space}" w:color="${shade}"/>`;
 
+const noLine = (side: string) => `<w:${side} w:val="nil"/>`;
+
 const MONO = "Consolas";
 
 /* -------------------------------- the styles ------------------------------- */
@@ -380,7 +382,8 @@ export function toDocx(input: DocxInput): DocxOutput {
 			...base,
 			...(m.code ? { latin: MONO, shade: "F2F2F4" } : {}),
 			...(names.length ? { latin: latin ?? zh, zh } : {}),
-			...(m.bold ? { bold: true } : {}),
+			// Word only knows bold or not.
+			...(m.bold || Number(m.weight) >= 600 ? { bold: true } : {}),
 			...(m.italic ? { italic: true } : {}),
 			...(m.strike ? { strike: true } : {}),
 			...(m.underline ? { underline: true } : {}),
@@ -604,7 +607,24 @@ export function toDocx(input: DocxInput): DocxOutput {
 			}
 			return `<w:tr><w:trPr><w:cantSplit/>${r === 0 ? "<w:tblHeader/>" : ""}</w:trPr>${cells.join("")}</w:tr>`;
 		});
-		return `<w:tbl><w:tblPr><w:tblW w:w="${each * columns}" w:type="dxa"/><w:jc w:val="center"/><w:tblBorders>${["top", "left", "bottom", "right", "insideH", "insideV"].map((side) => line(side, "404040", 4, 0)).join("")}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="100" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${`<w:gridCol w:w="${each}"/>`.repeat(columns)}</w:tblGrid>${body.join("")}</w:tbl>`;
+		return `<w:tbl><w:tblPr><w:tblW w:w="${each * columns}" w:type="dxa"/><w:jc w:val="center"/><w:tblBorders>${(
+			[
+				["top", "endBorders"],
+				["left", "sideBorders"],
+				["bottom", "endBorders"],
+				["right", "sideBorders"],
+				["insideH", "innerBorders"],
+				["insideV", "innerBorders"],
+			] as const
+		)
+			.map(([side, option]) =>
+				block.props[option] === false
+					? noLine(side)
+					: line(side, "404040", 4, 0),
+			)
+			.join(
+				"",
+			)}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="100" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${`<w:gridCol w:w="${each}"/>`.repeat(columns)}</w:tblGrid>${body.join("")}</w:tbl>`;
 	};
 
 	/** Each numbered list that begins anew has its own, from its own number. */

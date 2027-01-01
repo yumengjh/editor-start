@@ -26,7 +26,7 @@ for (const plugin of [timetableReader, todoReader, boardReader(), pageInkReader,
 export { extendSchema, installPlugin };
 
 /** As the renderer has them; whatever else is given is not for it. */
-const LOOKS = ["theme", "typography", "font", "emojiFont", "paragraphIndent", "codeBlock"];
+const LOOKS = ["theme", "typography", "font", "headingWeight", "emojiFont", "paragraphIndent", "codeBlock"];
 
 export function page({ blocks, language, look = {} }) {
 	const options = Object.fromEntries(

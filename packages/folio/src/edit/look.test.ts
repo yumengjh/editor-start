@@ -67,6 +67,21 @@ describe("how blocks look", () => {
 		).toBe("红");
 	});
 
+	it("sets how heavy words are, apart from bold", () => {
+		const { look, run } = open("# 标题\n\n一段**要紧**的话。");
+		const light = '# <span style="font-weight: 300">标题</span>';
+		expect(look({ weight: 300 })).toContain(light);
+		expect(look({ text: "**要紧**", weight: 500 }, "b")).toContain(
+			'一段<span style="font-weight: 500">要紧</span>的话。',
+		);
+		const set = (as: Look): Edit => ({ do: "look", look: ["a"], as });
+		expect(run(set({ weight: 300 }), set({ weight: 0 }))).toContain("# 标题");
+		expect(run(set({ weight: 300 }), set({ bold: true }))).not.toContain(
+			"font-weight",
+		);
+		expect(look({ weight: 600 })).toContain("300, 400, 500, 700, or 0");
+	});
+
 	it("says what is wrong, and does nothing", () => {
 		const { look } = open("话和话。\n\n---");
 		expect(look({ text: "话", bold: true })).toContain("2 times");
@@ -117,6 +132,17 @@ describe("how blocks look", () => {
 				as: { merge: false, header_row: false, side_borders: true },
 			}),
 		).not.toContain("<!--");
+		const none = look({
+			end_borders: false,
+			side_borders: false,
+			inner_borders: false,
+		});
+		expect(none).toContain(
+			"<!-- table: no-end-borders; no-side-borders; no-inner-borders -->",
+		);
+		expect(open(none).look({ inner_borders: true })).toContain(
+			"<!-- table: no-end-borders; no-side-borders -->",
+		);
 		expect(look({ cells: "C1", bold: true })).toContain("this table has A1:B3");
 		expect(look({ merge: true })).toContain("which `cells`");
 		expect(look({ cells: "A1", merge: true })).toContain("One cell alone");

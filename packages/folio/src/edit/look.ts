@@ -35,6 +35,7 @@ import {
 	type TableProps,
 } from "../model/table";
 import { styleTools } from "../model/textStyles";
+import { isWeight, TEXT_WEIGHTS } from "../model/weight";
 
 type Props = Block["props"];
 
@@ -55,6 +56,8 @@ export interface Look {
 	background?: string;
 	/** Pixels; 0 is the usual size. */
 	size?: number;
+	/** 300, 400, 500 or 700; 0 is the usual one. */
+	weight?: number;
 	align?: string;
 	/** 0 is the usual one. */
 	line_height?: number;
@@ -74,6 +77,7 @@ export interface Look {
 	header_column?: boolean;
 	end_borders?: boolean;
 	side_borders?: boolean;
+	inner_borders?: boolean;
 	/** `1,3-5`. */
 	lines?: string;
 	language?: string;
@@ -113,12 +117,14 @@ const WORDS = [
 	"link",
 	"color",
 	"size",
+	"weight",
 ] as const satisfies readonly Name[];
 const OPTIONS = {
 	header_row: "headerRow",
 	header_column: "headerColumn",
 	end_borders: "endBorders",
 	side_borders: "sideBorders",
+	inner_borders: "innerBorders",
 } as const satisfies Partial<Record<Name, TableOption>>;
 
 const TEXT: readonly Name[] = ["text", "all", ...WORDS, "background", "align"];
@@ -178,6 +184,11 @@ function marksOf(look: Look): [MarkKey, string | true | undefined][] {
 		out.push(["color", colorOf(look.color, TEXT_NAMES)]);
 	if (look.size !== undefined)
 		out.push(["size", look.size ? `${look.size}px` : undefined]);
+	if (look.weight !== undefined) {
+		if (look.weight && !isWeight(look.weight))
+			wrong(`\`weight\` is one of ${TEXT_WEIGHTS.join(", ")}, or 0.`);
+		out.push(["weight", look.weight ? String(look.weight) : undefined]);
+	}
 	for (const { key, name, read } of styleTools()) {
 		const said = (look as Record<string, unknown>)[name];
 		if (said === undefined) continue;

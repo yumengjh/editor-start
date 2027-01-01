@@ -189,14 +189,14 @@
 }
 /* A choice of a few: the chosen one is raised from the gray. */
 :is(.folio, .folio-layer)[data-skin="float-glass"]
-	:is(.fo-segmented, .fo-choice, .fo-floating > .fo-emoji-parts) {
+	:is(.fo-segmented, .fo-choice) {
 	gap: 0;
 	padding: 2px;
 	border-radius: 11px;
 	background: var(--ui-fill);
 }
 :is(.folio, .folio-layer)[data-skin="float-glass"]
-	:is(.fo-segmented, .fo-choice, .fo-floating > .fo-emoji-parts)
+	:is(.fo-segmented, .fo-choice)
 	button {
 	justify-content: center;
 	height: 32px;
@@ -210,18 +210,14 @@
 }
 :is(.folio, .folio-layer)[data-skin="float-glass"]
 	:is(.fo-segmented, .fo-choice)
-	button.on,
-:is(.folio, .folio-layer)[data-skin="float-glass"]
-	.fo-floating
-	> .fo-emoji-parts
-	button[aria-pressed="true"] {
+	button.on {
 	background: var(--ui-raised);
 	box-shadow: var(--ui-raised-shadow, 0 2px 7px rgb(0 0 0 / 0.13));
 	color: var(--ui-ink);
 }
 @media (pointer: coarse) {
 	:is(.folio, .folio-layer)[data-skin="float-glass"]
-		:is(.fo-segmented, .fo-choice, .fo-floating > .fo-emoji-parts)
+		:is(.fo-segmented, .fo-choice)
 		button {
 		height: 36px;
 		font-size: 14px;
@@ -640,6 +636,13 @@
 }
 .folio[data-skin="float-glass"] .fo-format-toolbar .fo-icon-select {
 	padding: 0 7px 0 9px;
+}
+/* As the type and the size beside it: without an arrow. */
+.folio[data-skin="float-glass"] .fo-format-toolbar .fo-weight-select {
+	padding: 0;
+}
+.folio[data-skin="float-glass"] .fo-weight-select .fo-caret {
+	display: none;
 }
 /* A tool with a menu beside it: one shape in two parts. */
 .folio[data-skin="float-glass"] .fo-split-btn {
@@ -1831,12 +1834,6 @@
 	gap: 8px;
 	width: 348px;
 	padding: 12px;
-}
-:is(.folio, .folio-layer)[data-skin="float-glass"]
-	.fo-floating
-	.fo-emoji-parts
-	button {
-	color: var(--ui-ink);
 }
 :is(.folio, .folio-layer)[data-skin="float-glass"]
 	.fo-floating

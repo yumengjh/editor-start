@@ -284,7 +284,12 @@ function SplitView() {
 		else showSource(store, left.current, geometry.current, placeOf(store));
 		geometry.current?.measure?.();
 	};
-	useKeptPlace(() => readBlocks(store, right.current), place);
+	useKeptPlace(() => readBlocks(store, right.current), place, {
+		go() {
+			driver.current = null;
+			place();
+		},
+	});
 
 	// It opens with heights that are partly estimated. Each side becomes higher
 	// or lower as it is measured: line them up again, until one does something.

@@ -1,12 +1,14 @@
 import { pieceFrom, pieceNamed, pieceOf, withoutPiece } from "./pieces";
 import { drawnStyle, markOf, textStyle, textStyles } from "./textStyles";
 import type { MarkKey, Marks, Run, StyleMark, ToggleMark } from "./types";
+import { SAFE_WEIGHT } from "./weight";
 
 /** Canonical render/serialize order of marks, outermost first. */
 export const MARK_ORDER: MarkKey[] = [
 	"color",
 	"bg",
 	"size",
+	"weight",
 	"link",
 	"bold",
 	"italic",
@@ -209,6 +211,9 @@ export function setMark(
 		const marks: Marks = { ...run.marks };
 		if (value) (marks as Record<string, unknown>)[key] = value;
 		else delete marks[key];
+		// Each says how heavy it is: the later one holds.
+		if (key === "bold" && value) delete marks.weight;
+		if (key === "weight" && value) delete marks.bold;
 		// Inline code holds raw text only.
 		if (key === "code" && value) {
 			delete marks.bold;
@@ -306,7 +311,7 @@ const UNSAFE_CSS = /[;:"'<>{}\\@]|url\(|\/\*/i;
 const PICTURE = /url\(data:image\/svg\+xml,[\w%.~*!-]*\)/g;
 
 /**
- * `color: …; background-color: …; font-size: …` for the style marks, or "".
+ * `color: …; background-color: …; font-size: …; font-weight: …` for the style marks, or "".
  * `kept`: to be stored, not drawn; for those of plugins that can differ.
  */
 export function styleCss(
@@ -333,6 +338,8 @@ export function styleCss(
 	if (m.bg && SAFE_CSS_VALUE.test(m.bg))
 		parts.push(`background-color: ${m.bg}`);
 	if (m.size && SAFE_CSS_VALUE.test(m.size)) parts.push(`font-size: ${m.size}`);
+	if (m.weight && SAFE_WEIGHT.test(m.weight))
+		parts.push(`font-weight: ${m.weight}`);
 	return parts.join("; ");
 }
 
@@ -369,6 +376,8 @@ export function parseStyleCss(css: string): Pick<Marks, StyleMark> {
 		else if (prop === "background-color" || prop === "background")
 			out.bg = value;
 		else if (prop === "font-size") out.size = value;
+		else if (prop === "font-weight" && SAFE_WEIGHT.test(value))
+			out.weight = value;
 	}
 	return out;
 }
@@ -533,6 +542,7 @@ export function domToRuns(root: Node): Run[] {
 			delete next.color;
 			delete next.bg;
 			delete next.size;
+			delete next.weight;
 			Object.assign(next, parseStyleCss(el.getAttribute("style") ?? ""));
 		}
 		if (tag === "SPAN" && el.hasAttribute("data-fo-joined")) {
@@ -543,7 +553,8 @@ export function domToRuns(root: Node): Run[] {
 		}
 		const style = el.style;
 		if (style) {
-			const weight = style.fontWeight;
+			// In a span of ours it is the mark that was just read.
+			const weight = el.hasAttribute("data-fo") ? "" : style.fontWeight;
 			if (weight === "bold" || Number(weight) >= 600) next.bold = true;
 			if (weight === "normal" || (weight && Number(weight) < 600)) {
 				delete next.bold;

@@ -23,15 +23,17 @@ export interface Marks {
 	bg?: string;
 	/** Font size (CSS length, e.g. "18px"). */
 	size?: string;
+	/** How heavy, as in CSS: "300" to "900". Never beside `bold`. */
+	weight?: string;
 }
 
 /** Marks stored as one inline `style` (a `<span style>` in Markdown). */
-export type StyleMark = "color" | "bg" | "size";
+export type StyleMark = "color" | "bg" | "size" | "weight";
 /**
  * Those of plugins are added when they are installed, by keys that the types do
  * not know: what others have written for `Marks` must still fit.
  */
-export const STYLE_MARKS: StyleMark[] = ["color", "bg", "size"];
+export const STYLE_MARKS: StyleMark[] = ["color", "bg", "size", "weight"];
 
 export type MarkKey = keyof Marks;
 /** Marks that are simply on or off. */

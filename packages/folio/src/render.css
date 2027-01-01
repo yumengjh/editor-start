@@ -16,6 +16,11 @@
 	--fo-kai:
 		"Iowan Old Style", "Charter", Georgia, KaiTi, "Kaiti SC", STKaiti,
 		"Yue Kai", "LXGW WenKai", "Songti SC", "Noto Serif CJK SC", serif;
+	/* One font for Chinese and Latin, and the quotes of Chinese. */
+	--fo-pingfang:
+		"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC",
+		"Helvetica Neue", Helvetica, Arial, sans-serif;
+	--fo-font-pingfang: var(--fo-pingfang);
 	--fo-font-fangsong: var(--fo-fangsong);
 	--fo-font-kai: var(--fo-kai);
 	--fo-font-mono:
@@ -197,6 +202,7 @@
 	--fo-font-serif:
 		var(--fo-emoji-font), "Iowan Old Style", "Charter", Georgia, "Songti SC",
 		"Noto Serif SC", "Source Han Serif SC", "Yue Song", serif;
+	--fo-font-pingfang: var(--fo-emoji-font), var(--fo-pingfang);
 	--fo-font-fangsong: var(--fo-emoji-font), var(--fo-fangsong);
 	--fo-font-kai: var(--fo-emoji-font), var(--fo-kai);
 	--fo-font-mono:
@@ -206,6 +212,11 @@
 
 /* The chosen font of the text (bodyFont.ts). One that is not known here has no */
 /* `--fo-font-body`, and the text stays as it is.                              */
+[data-font="pingfang"] {
+	--fo-font-body: var(--fo-font-pingfang);
+	/* Its letters are made to stand apart, also large ones. */
+	--fo-heading-spacing: normal;
+}
 [data-font="serif"] {
 	--fo-font-body: var(--fo-font-serif);
 }
@@ -223,6 +234,17 @@
 }
 [data-own-font][data-emoji-font] {
 	--fo-font-body: var(--fo-emoji-font), var(--fo-font-own), var(--fo-font-sans);
+}
+
+/* How heavy headings are (model/weight.ts); nothing is said for the usual. */
+[data-heading-weight="300"] {
+	--fo-heading-weight: 300;
+}
+[data-heading-weight="400"] {
+	--fo-heading-weight: 400;
+}
+[data-heading-weight="500"] {
+	--fo-heading-weight: 500;
 }
 
 /* Until a file of the font is there the device's emoji are seen, and in large  */
@@ -437,6 +459,16 @@
 .fo-preview [data-shaded] {
 	background-color: rgb(120 120 128 / 0.12);
 }
+/* No lines between the cells, and no room for them: what is behind two cells
+   beside each other is one. */
+.fo-table-block table[data-open~="inner"],
+.fo-preview table[data-open~="inner"] {
+	border: 1px solid var(--fo-border-strong);
+}
+.fo-table-block table[data-open~="inner"] :is(td, th),
+.fo-preview table[data-open~="inner"] :is(td, th) {
+	border-style: none;
+}
 /* Of borders that meet, `hidden` wins: the cells' own go too, merged or not. */
 .fo-table-block table[data-open~="ends"],
 .fo-preview table[data-open~="ends"] {
@@ -461,11 +493,11 @@
 .fo-preview h3,
 .fo-preview h4 {
 	margin: 1.4em 0 0.4em;
-	letter-spacing: -0.02em;
+	letter-spacing: var(--fo-heading-spacing, -0.02em);
 	line-height: 1.3;
 }
 .fo-preview :is(h1, h2, h3, h4, h5, h6) {
-	font-weight: 700;
+	font-weight: var(--fo-heading-weight, 700);
 }
 .fo-preview h1 {
 	font-size: 1.95em;

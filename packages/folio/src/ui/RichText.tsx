@@ -578,6 +578,19 @@ function RichTextImpl(props: RichTextProps) {
 			const sel = getOffsets(el);
 			if (!sel) return;
 			const runs = lastRuns.current ?? [];
+			// A heading is as heavy as one wants it, all of it: no need to select it.
+			const block = el.closest<HTMLElement>("[data-block-id]")?.dataset.blockId;
+			if (
+				key === "weight" &&
+				sel.start === sel.end &&
+				lengthOf(runs) &&
+				block &&
+				runtime.store.get(block)?.type === "heading"
+			) {
+				const next = setStyleMark(runs, 0, lengthOf(runs), key, value);
+				api().apply(next, sel.start, sel.end);
+				return;
+			}
 			if (sel.start === sel.end) {
 				const base = {
 					...(pendingMarks.current ?? marksToType(runs, sel.start) ?? {}),
@@ -586,6 +599,7 @@ function RichTextImpl(props: RichTextProps) {
 					value && (textStyle(key)?.merge?.(base[key], value) ?? value);
 				if (chosen) base[key] = chosen;
 				else delete base[key];
+				if (key === "weight" && chosen) delete base.bold;
 				pendingMarks.current = base;
 				return;
 			}

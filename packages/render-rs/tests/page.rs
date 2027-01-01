@@ -145,7 +145,7 @@ fn the_page_is_as_the_document_says() {
 #[test]
 fn looks_as_it_is_told() {
     let look: Look = serde_json::from_value(json!({
-        "theme": "dark", "skin": "plain", "font": "kai", "textSize": 20, "spacing": false,
+        "theme": "dark", "skin": "plain", "font": "kai", "headingWeight": 400, "textSize": 20, "spacing": false,
     }))
     .unwrap();
     assert_eq!((look.theme, look.skin, look.font), (Theme::Dark, Skin::Plain, Font::Kai));
@@ -156,6 +156,7 @@ fn looks_as_it_is_told() {
     });
     assert!(html.contains("<html lang=\"en\">") && html.contains("<body data-theme=\"dark\""));
     assert!(html.contains("--page-text:20px"));
+    assert!(html.contains("data-heading-weight=\"400\""));
     assert!(html.contains("data-font=\"kai\"") && html.contains("data-autospace=\"off\""));
     assert!(serde_json::from_value::<Look>(json!({ "font": "url(x)" })).is_err());
     // Whatever is there of numbers.

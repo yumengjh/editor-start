@@ -10,6 +10,11 @@ export interface LoadingOptions {
 	 * it only fades. Default: the first text that is seen, which is the title.
 	 */
 	lands?(editor: HTMLElement): Element | null;
+	/**
+	 * So much at the top is left uncovered, in px: for buttons that lie over the
+	 * editor and are there before it. Default: 0.
+	 */
+	top?: number;
 }
 
 /** Quicker than that, nothing is shown at all. */
@@ -22,6 +27,8 @@ const TIRED_MS = 60_000;
 const SETTLE_MS = 400;
 /** Fonts of the text are waited for, but not for ever. */
 const FONTS_MS = 1000;
+/** A long document is still without its text: the code that draws it is on its way. */
+const TEXT_MS = 5000;
 /** The paper goes when the lines are gone: over a text they would strike it out. */
 const CLEAR = { delay: 310, duration: 260 };
 const FADE_MS = 250;
@@ -73,10 +80,10 @@ function paperOf(element: Element, probe: HTMLElement) {
 }
 
 /** What of an element is in the window. */
-function seen(element: Element): Rect {
+function seen(element: Element, free = 0): Rect {
 	const { left, top, right, bottom } = element.getBoundingClientRect();
 	const x = Math.max(0, left);
-	const y = Math.max(0, top);
+	const y = Math.max(0, top + free);
 	const width = Math.min(document.documentElement.clientWidth, right) - x;
 	const height = Math.min(window.innerHeight, bottom) - y;
 	return {
@@ -118,11 +125,16 @@ function textOf(element: Element): Text {
 
 /** The first two texts that are in the window. */
 function textsIn(editor: HTMLElement): Element[] {
-	const { top, height } = seen(editor);
+	const box = seen(editor);
+	// Where controls lie over the text there is nothing to read.
+	const scroller = editor.querySelector("[data-scroller]");
+	const over = scroller ? getComputedStyle(scroller).scrollPaddingTop : "";
+	const top = box.top + (Number.parseFloat(over) || 0);
+	const end = box.top + box.height;
 	const found: Element[] = [];
 	for (const element of editor.querySelectorAll("[data-rich]")) {
 		const box = element.getBoundingClientRect();
-		if (box.top > top + height) break;
+		if (box.top > end) break;
 		if (box.width && box.top >= top && found.push(element) === 2) break;
 	}
 	return found;
@@ -177,7 +189,7 @@ export class Wait {
 		if (this.layer) return true;
 		const element = this.find();
 		if (!element) return false;
-		const box = seen(element);
+		const box = seen(element, this.options.top);
 		if (box.height < LEAST.height || box.width < LEAST.width) return false;
 		const make = (css: string) => {
 			const made = document.createElement("div");
@@ -267,7 +279,7 @@ export class Wait {
 		if (!element) return this.destroy();
 		const gap = now - this.last;
 		this.last = now;
-		const { left, top, width, height } = seen(element);
+		const { left, top, width, height } = seen(element, this.options.top);
 		Object.assign(layer.style, {
 			left: `${left}px`,
 			top: `${top}px`,
@@ -282,11 +294,15 @@ export class Wait {
 		} else if (this.editor) {
 			this.quick = gap < 40 ? this.quick + 1 : 0;
 			// A font that comes later makes the text jump: better while it is covered.
+			const isEmpty =
+				waited < TEXT_MS &&
+				this.editor.querySelector(".fo-blocks[data-loading]") !== null;
+			if (isEmpty) this.quick = 0;
 			const isDrawn =
 				document.fonts.status === "loaded" ||
 				waited > FONTS_MS ||
 				this.editor.contains(document.activeElement);
-			if (isDrawn && (this.quick > 2 || waited > SETTLE_MS))
+			if (!isEmpty && isDrawn && (this.quick > 2 || waited > SETTLE_MS))
 				this.begin(this.editor, now);
 		} else {
 			words.textContent = this.label;

@@ -3,7 +3,7 @@ import type { Run } from "./types";
 
 /**
  * What a table has besides its text: merged cells, backgrounds, a shaded first
- * row or column, and which outer borders it draws. Cells are counted from 0.
+ * row or column, and which borders it draws. Cells are counted from 0.
  * `rows` stays a full grid: the cells a merged one covers are in it, empty.
  */
 export interface CellArea {
@@ -27,6 +27,8 @@ export interface TableLook {
 	/** Draw the outer borders at the top and bottom, left and right. Default true. */
 	endBorders?: boolean;
 	sideBorders?: boolean;
+	/** Draw the lines between the cells. Default true. */
+	innerBorders?: boolean;
 }
 export interface TableProps extends TableLook {
 	[key: string]: unknown;
@@ -47,6 +49,7 @@ export const TABLE_OPTIONS = {
 	headerColumn: false,
 	endBorders: true,
 	sideBorders: true,
+	innerBorders: true,
 } as const;
 export type TableOption = keyof typeof TABLE_OPTIONS;
 export const TABLE_OPTION_NAMES = Object.keys(TABLE_OPTIONS) as TableOption[];
@@ -59,6 +62,28 @@ export const toggleTableOption = (props: TableLook, name: TableOption) => {
 	const value = !tableOption(props, name);
 	return { [name]: value === TABLE_OPTIONS[name] ? undefined : value };
 };
+
+/** Which lines there are, in one word: all, only between the cells, only around them, none. */
+export const TABLE_BORDERS = ["all", "inner", "outer", "none"] as const;
+export type TableBorders = (typeof TABLE_BORDERS)[number];
+/** Undefined when only some of the outer ones are there. */
+export function bordersOf(props: TableLook): TableBorders | undefined {
+	const ends = tableOption(props, "endBorders");
+	if (ends !== tableOption(props, "sideBorders")) return undefined;
+	return tableOption(props, "innerBorders")
+		? ends
+			? "all"
+			: "inner"
+		: ends
+			? "outer"
+			: "none";
+}
+/** The change of props that gives a table those lines. */
+export function withBorders(borders: TableBorders) {
+	const outer = borders === "all" || borders === "outer" ? undefined : false;
+	const inner = borders === "all" || borders === "inner" ? undefined : false;
+	return { endBorders: outer, sideBorders: outer, innerBorders: inner };
+}
 
 const COLOR = /^#(?:[\da-f]{6}|[\da-f]{8})$/i;
 export const boxOf = (a: CellArea): CellBox => ({
@@ -522,6 +547,7 @@ const WORDS: Record<TableOption, string> = {
 	headerColumn: "header-column",
 	endBorders: "no-end-borders",
 	sideBorders: "no-side-borders",
+	innerBorders: "no-inner-borders",
 };
 const LOOK = /^ {0,3}<!--\s*table:\s*(.*?)\s*-->\s*$/;
 

@@ -3,6 +3,16 @@ import { type LoadingOptions, Wait, waitFor } from "./wait";
 
 export type { LoadingOptions } from "./wait";
 
+export interface Begun {
+	/**
+	 * Something is there, and no editor will come: it goes as it would for one.
+	 * For an editor with the plugin this is not needed.
+	 */
+	ready(element: HTMLElement): void;
+	/** It is gone at once. */
+	destroy(): void;
+}
+
 /**
  * Begins before the editor's own code is there. `target`: what the editor is
  * put in, or its own element while it loads; a selector is looked for again
@@ -11,8 +21,8 @@ export type { LoadingOptions } from "./wait";
 export function beginLoading(
 	target: Element | string,
 	options: LoadingOptions = {},
-): { destroy(): void } {
-	if (typeof window === "undefined") return { destroy() {} };
+): Begun {
+	if (typeof window === "undefined") return { ready() {}, destroy() {} };
 	const wait = new Wait(target, options);
 	wait.soon();
 	return wait;

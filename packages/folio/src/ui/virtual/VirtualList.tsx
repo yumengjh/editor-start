@@ -21,6 +21,14 @@ import type {
 } from "./types";
 import { buildSegments, computeRange, sameRange } from "./windowing";
 
+type HoldArgs = [
+	index: number,
+	part: number,
+	onLeave: () => void,
+	/** How far down in its row that line is, in px of the screen; else `part` of the row. */
+	depthIn?: (row: HTMLElement) => number | null,
+];
+
 export interface VirtualListHandle {
 	/** Bring an item into view, then call `afterAlign` once the window is measured. */
 	scrollToIndex(
@@ -28,6 +36,12 @@ export interface VirtualListHandle {
 		align?: ScrollAlign,
 		afterAlign?: () => void,
 	): void;
+	/**
+	 * Keep the line that is `part` (0 to 1) into an item at the top of what can
+	 * be read, whatever turns out higher or lower than it was thought to be.
+	 * Until the returned function is called, or somebody scrolls: `onLeave`.
+	 */
+	hold(...args: HoldArgs): () => void;
 	/** Discard cached row measurements after a layout or font change. */
 	remeasure(): void;
 }
@@ -127,6 +141,7 @@ interface ViewportConnection {
 		align: ScrollAlign,
 		afterAlign?: () => void,
 	): void;
+	hold(...args: HoldArgs): () => void;
 	disconnect(): void;
 }
 
@@ -157,6 +172,21 @@ function connectViewport(
 	let alignment:
 		| { key: ItemKey; align: ScrollAlign; afterAlign?: () => void }
 		| undefined;
+
+	let held:
+		| {
+				key: ItemKey;
+				part: number;
+				onLeave: () => void;
+				depthIn?: (row: HTMLElement) => number | null;
+		  }
+		| undefined;
+	let lastHigh = 0;
+	const leave = () => {
+		const was = held;
+		held = undefined;
+		was?.onLeave();
+	};
 
 	// Everything here is in the list's own pixels, also where the page is drawn
 	// larger than it is: only `portTop` is in those of the screen.
@@ -213,6 +243,13 @@ function connectViewport(
 	): void {
 		const moved =
 			lastScrollTop !== undefined && Math.abs(top - lastScrollTop) >= 0.5;
+		if (held) {
+			const high = (container ?? list).scrollHeight;
+			// The page got shorter, and the browser moved what was beyond its end.
+			const pushed = high < lastHigh && top >= high / zoomOf(list) - height - 1;
+			if (!moved || pushed) return;
+			leave();
+		}
 		if (moved && container) {
 			const max = container.scrollHeight / zoomOf(list) - height;
 			followEnd = max > 0 && top >= max - 1;
@@ -259,7 +296,33 @@ function connectViewport(
 		}
 		let actual = top;
 		const viewTop = top - listTop;
-		if (followEnd && container && !tracker.scrolling && !alignment) {
+		const heldAt = held ? (model.indexOfKey?.(held.key) ?? -1) : -1;
+		if (held && heldAt < 0) leave();
+		if (held) {
+			const { heights } = model;
+			const room = scrollRoom(container ?? view.document.documentElement);
+			const row = rows.get(held.key);
+			const depth = row && held.depthIn?.(row);
+			const target =
+				listTop +
+				heights.offsetOf(heldAt) +
+				(typeof depth === "number"
+					? depth / zoomOf(list)
+					: held.part * heights.heightOf(heldAt)) -
+				room.top / zoomOf(list);
+			if (Math.abs(target - top) >= 0.5) {
+				scroller.scrollTo({
+					top: target * zoomOf(list),
+					left: container?.scrollLeft ?? view.scrollX,
+					behavior: "instant",
+				});
+				actual = scrollTop();
+			}
+			lastHigh = (container ?? list).scrollHeight;
+			// From here it goes on as after any scroll, once it is let go.
+			tracker.reset();
+			tracker.observe(actual, listTop, model);
+		} else if (followEnd && container && !tracker.scrolling && !alignment) {
 			const end = container.scrollHeight / zoomOf(list) - height;
 			if (Math.abs(end - top) >= 1) container.scrollTop = end * zoomOf(list);
 			actual = scrollTop();
@@ -319,21 +382,8 @@ function connectViewport(
 		lastScrollTop = actual;
 	}
 
-	function flush(): void {
-		frame = undefined;
-		const wasKept = kept;
-		kept = false;
-		if (!measurements.size) {
-			sync();
-			return;
-		}
-		const layout = readLayout();
-		if (didScroll && !wasKept) {
-			const { top, listTop, height } = viewport();
-			readUserScroll(top, listTop, height, modelFor(layout));
-			lastScrollTop = top;
-			didScroll = false;
-		}
+	/** Hand over the heights that were read. Whether there were any. */
+	function takeMeasurements(layout: Layout): boolean {
 		const batch: Measurement[] = [];
 		for (const [element, height] of measurements) {
 			const key = rowKeys.get(element);
@@ -350,11 +400,47 @@ function connectViewport(
 			batch.push({ key, index, height });
 		}
 		measurements.clear();
-		if (batch.length && layout.onMeasure) {
-			layout.onMeasure(batch);
-			// Correct after React has committed the new spacer heights.
-			layoutChanged();
-		} else sync();
+		if (!batch.length || !layout.onMeasure) return false;
+		layout.onMeasure(batch);
+		return true;
+	}
+
+	/**
+	 * The rows are in the page, and it is not painted yet. While a line is held
+	 * they are measured right away: with heights only guessed it would be seen
+	 * elsewhere first.
+	 */
+	function committed(): void {
+		if (held && !kept) {
+			for (const row of rows.values())
+				if (!measured.has(row))
+					measurements.set(
+						row,
+						row.getBoundingClientRect().height / zoomOf(list),
+					);
+			if (measurements.size && takeMeasurements(readLayout())) layoutChanged();
+		}
+		sync();
+	}
+
+	function flush(): void {
+		frame = undefined;
+		const wasKept = kept;
+		kept = false;
+		if (!measurements.size) {
+			sync();
+			return;
+		}
+		const layout = readLayout();
+		if (didScroll && !wasKept) {
+			const { top, listTop, height } = viewport();
+			readUserScroll(top, listTop, height, modelFor(layout));
+			lastScrollTop = top;
+			didScroll = false;
+		}
+		// Correct after React has committed the new spacer heights.
+		if (takeMeasurements(layout)) layoutChanged();
+		else sync();
 	}
 
 	function schedule(): void {
@@ -398,7 +484,7 @@ function connectViewport(
 	outer?.addEventListener(KEPT, onKept);
 
 	return {
-		sync,
+		sync: committed,
 		observe(element, key) {
 			rowKeys.set(element, key);
 			observer.observe(element, { box: "border-box" });
@@ -415,12 +501,27 @@ function connectViewport(
 			if (!Number.isInteger(index) || index < 0 || index >= heightIndex.size)
 				return;
 			const key = getKey(index);
+			leave();
 			alignment = { key, align, afterAlign };
 			setScrollPin(key);
 			// A scroll already queued before an explicit request belongs to the old view.
 			followEnd = false;
 			didScroll = false;
 			sync();
+		},
+		hold(index, part, onLeave, depthIn) {
+			const { getKey, heightIndex } = readLayout();
+			if (index < 0 || index >= heightIndex.size) return () => {};
+			const mine = { key: getKey(index), part, onLeave, depthIn };
+			held = mine;
+			if (alignment) setScrollPin(null);
+			alignment = undefined;
+			followEnd = false;
+			didScroll = false;
+			committed();
+			return () => {
+				if (held === mine) held = undefined;
+			};
 		},
 		disconnect() {
 			if (frame !== undefined) view.cancelAnimationFrame(frame);
@@ -508,6 +609,7 @@ export function VirtualList(props: VirtualListProps) {
 			scrollToIndex(index, align = "auto", afterAlign) {
 				connection.current?.scrollToIndex(index, align, afterAlign);
 			},
+			hold: (...args) => connection.current?.hold(...args) ?? (() => {}),
 			remeasure() {
 				connection.current?.remeasure();
 			},

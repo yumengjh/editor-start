@@ -32,7 +32,7 @@ const family = (page: Page, selector: string) =>
 const TEXT = ".fo-blk-paragraph .fo-rich";
 const asked = (page: Page) => page.evaluate("window.asked");
 
-test("is one of five, and asks for its files when it is used", async ({
+test("is one of six, and asks for its files when it is used", async ({
 	page,
 }) => {
 	await open(page);
@@ -42,11 +42,16 @@ test("is one of five, and asks for its files when it is used", async ({
 	const fonts = page.getByRole("group", { name: "正文字体" });
 	await expect(fonts.getByRole("button")).toHaveText([
 		"系统",
+		"苹方",
 		"宋体",
 		"仿宋",
 		"楷体",
 		"等宽",
 	]);
+	// On every device already, as the usual one.
+	await fonts.getByRole("button", { name: "苹方" }).click();
+	expect(await family(page, TEXT)).toMatch(/^"?PingFang SC/);
+	expect(await asked(page)).toEqual([]);
 	const kai = fonts.getByRole("button", { name: "楷体" });
 	await kai.click();
 	await expect(kai).toHaveAttribute("aria-pressed", "true");

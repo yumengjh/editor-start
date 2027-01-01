@@ -49,7 +49,12 @@ export function useVirtualRuntime(
 	failed: boolean;
 	retry(): void;
 } {
-	const [runtime, setRuntime] = useState(loaded);
+	const [runtime, setRuntime] = useState(() => {
+		// Not only once the rest is drawn: nothing of the text is seen before.
+		if (needed && !loaded && typeof window !== "undefined")
+			loadRuntime().catch(() => {});
+		return loaded;
+	});
 	const [failed, setFailed] = useState(false);
 	const [attempt, setAttempt] = useState(0);
 	useEffect(() => {

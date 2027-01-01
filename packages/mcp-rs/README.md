@@ -197,7 +197,7 @@ axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()
 | `edit_document` | 把一段原文换成别的，可以几处。原文必须只出现一次，否则告诉它有几处；`all` 是全部换掉 | `blocks.edit` |
 | `replace_words` | 全文按规则换词，多长都行，不用先读：`words` 是几组 `from → to`，同时换。`preview` 只看有几处和例子，不改。可以只换整个词、不分大小写、只换一节，写出在哪些词句、哪些块里不换；代码默认不动。[细节](https://github.com/yumengjh/editor-start/blob/main/docs/design/2026-12-26-agent.md#按规则换词) | `blocks.edit` |
 | `update_blocks` | 按编号改（`set`）、插入、移动、删除。要带读到的 `rev` | `blocks.edit` |
-| `format_blocks` | 改样子，不动文字：字的颜色、背景、字号、粗斜体、链接、手绘的圈和线；段落的对齐、行距、缩进；图片和贴纸的大小、位置；表格的底色、合并、列对齐、表头、边线；代码的语言、换行、行号、行底色。要带 `rev`。[全部对照](https://github.com/yumengjh/editor-start/blob/main/docs/design/2026-12-26-agent.md#人能改的样子工具能不能改) | `blocks.edit` |
+| `format_blocks` | 改样子，不动文字：字的颜色、背景、字号、字重、粗斜体、链接、手绘的圈和线；段落的对齐、行距、缩进；图片和贴纸的大小、位置；表格的底色、合并、列对齐、表头、边线（外边的和格子之间的）；代码的语言、换行、行号、行底色。要带 `rev`。[全部对照](https://github.com/yumengjh/editor-start/blob/main/docs/design/2026-12-26-agent.md#人能改的样子工具能不能改) | `blocks.edit` |
 | `offer_versions` | 给一块提 2～6 个版本，各有名字，人在正文里看着选一个或都不要。**总是由人选**，权限是直接的也一样 | `blocks.edit` |
 | `append_to_document` | 加在末尾，或某个标题下面的末尾 | `blocks.append` |
 | `replace_document` | 整篇重写，要带 `rev`。内容一样的块还是原来的 | `blocks.replaceAll` |

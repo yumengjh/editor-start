@@ -13,7 +13,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { applyBodyFont } from "./bodyFont";
+import { applyBodyFont, needsFiles } from "./bodyFont";
 import { blocksToText } from "./dom/blockText";
 import { copyData, copyText } from "./dom/copyText";
 import { isMarkdownFile } from "./dom/paste";
@@ -28,6 +28,7 @@ import {
 import { formatBytes } from "./model/media";
 import { createBlock, floats, hasContent, picturesOf } from "./model/schema";
 import type { Block, ViewMode } from "./model/types";
+import { applyHeadingWeight, headingWeightOf } from "./model/weight";
 import {
 	ALL_MODES,
 	DEFAULT_HEADER,
@@ -100,6 +101,7 @@ import { cropImage } from "./ui/images";
 import { useKeyboardToolbar } from "./ui/keyboard/useKeyboardToolbar";
 import { LazyBoundary } from "./ui/LazyPart";
 import { retryableImport } from "./ui/lazyImport";
+import { goToDocumentPlace, leavePlace, readDocumentPlace } from "./ui/place";
 import { gather, readPasted } from "./ui/plugins/extras";
 import { LoadingHost } from "./ui/plugins/loading";
 import { MenuController } from "./ui/plugins/menus";
@@ -184,7 +186,10 @@ function exportTypography(option: FolioOptions["typography"]) {
 /** GitHub's light colors, as in render.css. */
 const EXPORT_CODE_CSS = `pre{background:#f6f8fa;padding:.85rem 1rem;border-radius:10px;overflow:auto;line-height:1.6;tab-size:2}pre[data-wrap]{white-space:pre-wrap;overflow-wrap:anywhere}pre:not([data-language-name=""])::before{content:attr(data-language-name);display:block;position:sticky;left:0;margin-bottom:.4rem;color:#59636e;font:.75rem/1.6 sans-serif}.fo-code-lines{display:block;width:max-content;min-width:100%}[data-wrap] .fo-code-lines{width:auto}.fo-code-line{display:block;position:relative;min-height:1.6em}[data-line-color=yellow]{--c:#fff8c5}[data-line-color=green]{--c:#dafbe1}[data-line-color=red]{--c:#ffebe9}[data-line-color=blue]{--c:#ddf4ff}[data-line-color=purple]{--c:#fbefff}[data-line-color]{background:var(--c);box-shadow:-1rem 0 var(--c),1rem 0 var(--c)}[data-line-numbers] .fo-code-line{padding-left:calc(var(--fo-digits)*1ch + 1.5em)}[data-line-numbers] .fo-code-line::before{content:attr(data-n);position:absolute;left:0;width:calc(var(--fo-digits)*1ch);color:#818b98;text-align:right;user-select:none}.fo-tk-keyword{color:#cf222e}.fo-tk-string{color:#0a3069}:is(.fo-tk-number,.fo-tk-constant,.fo-tk-prop,.fo-tk-attr,.fo-tk-tag){color:#0550ae}.fo-tk-comment{color:#59636e}:is(.fo-tk-fn,.fo-tk-meta){color:#6639ba}:is(.fo-tk-type,.fo-tk-variable){color:#953800}.fo-tk-regexp{color:#116329}.fo-tk-inserted{color:#116329;background:#dafbe1}.fo-tk-deleted{color:#82071e;background:#ffebe9}`;
 
-const EXPORT_CSS = `body{max-width:46rem;margin:3rem auto;padding:0 1.25rem;font:16px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;color:#1d1d1f}h1,h2,h3{line-height:1.25;letter-spacing:-.02em}${EXPORT_CODE_CSS}code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em}:not(pre)>code{background:#f2f2f4;padding:.1em .35em;border-radius:5px}blockquote{margin:0;padding-left:1rem;border-left:3px solid #d2d2d7;color:#6e6e73}table{border-collapse:collapse}th,td{border:1px solid #e3e3e8;padding:.4rem .7rem}[data-shaded]{background:#f6f6f7}table[data-open~=ends]{border-top-style:hidden;border-bottom-style:hidden}table[data-open~=sides]{border-left-style:hidden;border-right-style:hidden}img{max-width:100%;border-radius:8px}figure{margin:1.5rem 0;text-align:center}figcaption{color:#6e6e73;font-size:.875rem;text-align:center}.callout{padding:.75rem 1rem;border-radius:10px;background:#f2f6ff}.callout-tip{background:#effaf3}.callout-warning{background:#fff8e6}.callout-danger{background:#fff0f0}.callout p{margin:0}.task-list{list-style:none;padding-left:1.2rem}hr{border:0;border-top:1px solid #e3e3e8;margin:2rem 0}`;
+const EXPORT_CSS = `body{max-width:46rem;margin:3rem auto;padding:0 1.25rem;font:16px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;color:#1d1d1f}h1,h2,h3{line-height:1.25;letter-spacing:-.02em}${EXPORT_CODE_CSS}code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em}:not(pre)>code{background:#f2f2f4;padding:.1em .35em;border-radius:5px}blockquote{margin:0;padding-left:1rem;border-left:3px solid #d2d2d7;color:#6e6e73}table{border-collapse:collapse}th,td{border:1px solid #e3e3e8;padding:.4rem .7rem}[data-shaded]{background:#f6f6f7}table[data-open~=inner]{border:1px solid #e3e3e8}table[data-open~=inner] :is(th,td){border-style:none}table[data-open~=ends]{border-top-style:hidden;border-bottom-style:hidden}table[data-open~=sides]{border-left-style:hidden;border-right-style:hidden}img{max-width:100%;border-radius:8px}figure{margin:1.5rem 0;text-align:center}figcaption{color:#6e6e73;font-size:.875rem;text-align:center}.callout{padding:.75rem 1rem;border-radius:10px;background:#f2f6ff}.callout-tip{background:#effaf3}.callout-warning{background:#fff8e6}.callout-danger{background:#fff0f0}.callout p{margin:0}.task-list{list-style:none;padding-left:1.2rem}hr{border:0;border-top:1px solid #e3e3e8;margin:2rem 0}`;
+
+const exportHeadings = (weight: number) =>
+	headingWeightOf(weight) ? `h1,h2,h3,h4,h5,h6{font-weight:${weight}}` : "";
 
 const MAX_EMBEDDED_FILE = 10 * 1024 * 1024;
 
@@ -735,9 +740,12 @@ function EditorRoot({
 			updateBlocks: (ids, change, options) =>
 				updateBlocks(store, ids, change, options),
 			scrollToBlock: (id, align = "center") => {
+				leavePlace(store);
 				store.reveal(id);
 				store.scrollToBlock(id, align);
 			},
+			getPlace: () => readDocumentPlace(store),
+			goToPlace: (place) => goToDocumentPlace(store, place),
 			subscribeOutline: (listener) =>
 				watchOutline(store, rootRef.current, listener),
 			getStats: () => readStats(store, rootRef.current),
@@ -801,7 +809,7 @@ function EditorRoot({
 				const name = title().replace(/</g, "&lt;");
 				const lang =
 					rootRef.current?.closest("[lang]")?.getAttribute("lang") ?? "en";
-				const html = `<!DOCTYPE html>\n<html lang="${lang}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${name}</title>\n<style>${EXPORT_CSS}${exportTypography(withSpacing(typography, store.state.settings.spacing))}</style>\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
+				const html = `<!DOCTYPE html>\n<html lang="${lang}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${name}</title>\n<style>${EXPORT_CSS}${exportHeadings(store.state.settings.headingWeight)}${exportTypography(withSpacing(typography, store.state.settings.spacing))}</style>\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
 				return new File([html], fileName("html"), {
 					type: "text/html;charset=utf-8",
 				});
@@ -1312,11 +1320,16 @@ function Frame({
 		applyBodyFont(layer, font, options.fonts);
 		if (rootRef.current) applyBodyFont(rootRef.current, font, options.fonts);
 	}, [layer, rootRef, font, options.fonts]);
+	const { headingWeight } = settings;
+	useLayoutEffect(() => {
+		applyHeadingWeight(layer, headingWeight);
+		if (rootRef.current) applyHeadingWeight(rootRef.current, headingWeight);
+	}, [layer, rootRef, headingWeight]);
 	const broughtFonts = useRef(new Set<string>());
 	const bringFont = useRef(loadFont);
 	bringFont.current = loadFont;
 	useEffect(() => {
-		if (font === "sans" || broughtFonts.current.has(font)) return;
+		if (!needsFiles(font) || broughtFonts.current.has(font)) return;
 		broughtFonts.current.add(font);
 		// Without it the text stays in what the device has; the next time asks again.
 		Promise.resolve()

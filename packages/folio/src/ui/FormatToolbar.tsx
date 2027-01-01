@@ -20,6 +20,7 @@ import {
 	FontSizeSelect,
 	LineHeightSelect,
 	PaletteControl,
+	WeightSelect,
 } from "./StyleControls";
 import { TableSizePicker } from "./TableSizePicker";
 import { DEFAULT_LINE_HEIGHT, type InlineMark, useFormat } from "./useFormat";
@@ -68,6 +69,7 @@ export function FormatToolbar({ items: listed }: { items: ToolbarItem[] }) {
 		marks,
 		style,
 		computedSize,
+		computedWeight,
 		computed,
 		focused,
 		painter,
@@ -208,6 +210,14 @@ export function FormatToolbar({ items: listed }: { items: ToolbarItem[] }) {
 						current={style.size ? Number.parseFloat(style.size) : computedSize}
 						disabled={!marksEnabled}
 						onPick={(s) => applyStyle("size", s ? `${s}px` : undefined)}
+					/>
+				);
+			case "fontWeight":
+				return (
+					<WeightSelect
+						current={style.weight ? Number(style.weight) : computedWeight}
+						disabled={!marksEnabled}
+						onPick={(w) => applyStyle("weight", w ? String(w) : undefined)}
 					/>
 				);
 			case "color":

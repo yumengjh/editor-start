@@ -310,6 +310,11 @@ export const DOCUMENT_TOOLS = {
 						...whole(0, 200),
 						description: "Of words, in pixels. Usual is 0: about 16.",
 					},
+					weight: {
+						...whole(0, 700),
+						description:
+							"Of words, also those of a heading: 300 is light, 400, 500, 700. Usual is 0. For bold take `bold`.",
+					},
 					align: {
 						type: "string",
 						enum: ["left", "center", "right", "justify"],
@@ -350,6 +355,10 @@ export const DOCUMENT_TOOLS = {
 						description: "The lines at the top and bottom of a table.",
 					},
 					side_borders: { type: "boolean" },
+					inner_borders: {
+						type: "boolean",
+						description: "The lines between the cells.",
+					},
 					lines: text(200, "Of code, for `background`: `3` or `1,3-5`.", 1),
 					language: text(50, "Of code."),
 					wrap: { type: "boolean", description: "Long lines of code." },

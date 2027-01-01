@@ -115,6 +115,11 @@ export function useFloating(
 				if (vh - 8 - start >= 160) fit(vh - 8 - start);
 			}
 		}
+		// A panel does not go over its own button: it scrolls.
+		if (under && el.classList.contains("fo-panel")) {
+			const room = vh - 8 - start - gap;
+			if (room >= 160) fit(room);
+		}
 		const h = el.offsetHeight;
 		left = Math.max(8, Math.min(left, vw - w - 8));
 		let top: number;

@@ -10,12 +10,14 @@ import {
 	parseWithMap,
 } from "../markdown";
 import { createBlock, getSchema } from "../model/schema";
+import type { TableBorders } from "../model/table";
 import type {
 	Block,
 	FocusPosition,
 	FocusTarget,
 	ViewMode,
 } from "../model/types";
+import { HEADING_WEIGHT } from "../model/weight";
 import type { CopiedData, Pasted, PastedData } from "../plugin";
 import {
 	applyIndexedSourceEdit,
@@ -68,6 +70,10 @@ export interface Settings {
 	spacing: boolean;
 	/** What an indented paragraph moves in: its first line, or all of it. */
 	paragraphIndent: ParagraphIndent;
+	/** Of headings where the text says nothing: one of `TEXT_WEIGHTS`. */
+	headingWeight: number;
+	/** Which lines a table has that someone puts in. Those there are stay as they are. */
+	tableBorders: TableBorders;
 }
 
 export const defaultSettings: Settings = {
@@ -82,6 +88,8 @@ export const defaultSettings: Settings = {
 	emoji: "font",
 	spacing: true,
 	paragraphIndent: "first",
+	headingWeight: HEADING_WEIGHT,
+	tableBorders: "all",
 };
 
 /**

@@ -10,7 +10,9 @@ import {
 import { BUILT_IN_FONTS, sampleFamily } from "../bodyFont";
 import { ANDROID_EMOJI, emojiFontName } from "../emojiFont";
 import { getSchema } from "../model/schema";
+import { TABLE_BORDERS } from "../model/table";
 import type { ViewMode } from "../model/types";
+import { TEXT_WEIGHTS } from "../model/weight";
 import type { Theme } from "../options";
 import {
 	type DocumentOutline,
@@ -33,6 +35,7 @@ import {
 	useFloating,
 } from "./floating";
 import { type IconComponent, Icons } from "./icons";
+import { useWeights } from "./StyleControls";
 import type { ShortcutGroup } from "./shortcuts";
 import { preloadSourceViews } from "./sourceViewLoader";
 import { preloadVirtualPreview } from "./Views";
@@ -224,7 +227,10 @@ export function SettingsPanel({
 	const t = useT();
 	const set = (patch: Partial<Settings>) => store.setSettings(patch);
 	const font = emojiFontName(emojiFont);
-	const choice = <K extends "width" | "emoji" | "paragraphIndent">(
+	const showWeight = useWeights();
+	const choice = <
+		K extends "width" | "emoji" | "paragraphIndent" | "tableBorders",
+	>(
 		k: K,
 		options: Settings[K][],
 	) => (
@@ -304,6 +310,31 @@ export function SettingsPanel({
 			<div className="fo-setting">
 				<span>{t("settings.paragraphIndent")}</span>
 				{choice("paragraphIndent", ["first", "all"])}
+			</div>
+			<div className="fo-setting fo-setting-many">
+				<span>{t("settings.headingWeight")}</span>
+				{/* biome-ignore lint/a11y/useSemanticElements: a fieldset cannot be laid out as this row is */}
+				<div
+					className="fo-choice"
+					role="group"
+					aria-label={t("settings.headingWeight")}
+				>
+					{TEXT_WEIGHTS.map((weight) => (
+						<button
+							key={weight}
+							type="button"
+							className={settings.headingWeight === weight ? "on" : ""}
+							aria-pressed={settings.headingWeight === weight}
+							onClick={() => set({ headingWeight: weight })}
+						>
+							{showWeight(weight)}
+						</button>
+					))}
+				</div>
+			</div>
+			<div className="fo-setting fo-setting-many">
+				<span>{t("settings.tableBorders")}</span>
+				{choice("tableBorders", [...TABLE_BORDERS])}
 			</div>
 			{typographyAttributes(typography)["data-autospace"] || !canSpace()
 				? null

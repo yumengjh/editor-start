@@ -20,8 +20,14 @@ import {
 } from "../../blocks/TableBlock";
 import { caretRect, getAnchorFocus, setAnchorFocus } from "../../dom/selection";
 import { hasContent } from "../../model/schema";
-import { TABLE_OPTION_NAMES, tableOption } from "../../model/table";
+import {
+	bordersOf,
+	TABLE_BORDERS,
+	TABLE_OPTION_NAMES,
+	tableOption,
+} from "../../model/table";
 import { markOf } from "../../model/textStyles";
+import { TEXT_WEIGHTS } from "../../model/weight";
 import {
 	DEFAULT_KEYBOARD_TOOLBAR,
 	type KeyboardPanelHooks,
@@ -46,7 +52,7 @@ import { indentCode, insertAtCaret } from "../CodeArea";
 import { CustomButton } from "../CustomButton";
 import { useEditor, useRuntime } from "../context";
 import { keepFocus } from "../Dropdown";
-import { EmojiPanel } from "../emoji/EmojiPicker";
+import { EmojiPanel, useWarmPanel } from "../emoji/EmojiPicker";
 import { BLOCK_BUTTONS, MARKS } from "../FormatToolbar";
 import { setDockTop } from "../floating";
 import { type IconComponent, Icons } from "../icons";
@@ -70,6 +76,7 @@ import {
 	TEXT_COLORS,
 	useChoices,
 	useSizes,
+	useWeights,
 } from "../StyleControls";
 import { isSheet } from "../side/isSheet";
 import { getSourceEditor } from "../source/registry";
@@ -272,6 +279,8 @@ export default function KeyboardToolbar({
 	useEffect(() => {
 		if (!resting && !wantedRef.current && floatsRef.current) setPanel(null);
 	}, [resting]);
+
+	useWarmPanel(root, layer, emojis, options.emojis && emojis?.length !== 0);
 
 	/* ------------------------------ focus ------------------------------ */
 
@@ -1787,6 +1796,7 @@ function FormatPanel({
 }) {
 	const { t, extras } = useRuntime();
 	const { sizes, nameOf } = useSizes();
+	const showWeight = useWeights();
 	const colors = (kind: "color" | "bg", values: string[]) => (
 		<div className="fo-dock-colors">
 			<span className="fo-dock-label">
@@ -1904,6 +1914,16 @@ function FormatPanel({
 				reset={() => format.applyStyle("size", undefined)}
 				onPick={(v) => format.applyStyle("size", `${v}px`)}
 			/>
+			<Chips
+				label={t("toolbar.fontWeight")}
+				values={TEXT_WEIGHTS}
+				say={showWeight}
+				read={(v) => t(`toolbar.weight_${v}`)}
+				current={[Number(format.style.weight) || format.computedWeight]}
+				disabled={!format.marksEnabled}
+				reset={() => format.applyStyle("weight", undefined)}
+				onPick={(v) => format.applyStyle("weight", String(v))}
+			/>
 			{table ? null : (
 				<Chips
 					label={t("toolbar.lineHeight")}
@@ -2014,6 +2034,14 @@ function TablePanel({ read }: { read(): TableCommands | undefined }) {
 				],
 			])}
 			{row(
+				4,
+				TABLE_BORDERS.map((borders) => [
+					t(`table.borders_${borders}`),
+					() => table.setBorders(borders),
+					{ on: bordersOf(table.look) === borders },
+				]),
+			)}
+			{row(
 				2,
 				TABLE_OPTION_NAMES.map((name) => [
 					t(`table.${name}`),
@@ -2056,6 +2084,7 @@ function Chips<V extends string | number>({
 	label,
 	values,
 	say = String,
+	read = String,
 	current,
 	disabled,
 	reset,
@@ -2065,6 +2094,8 @@ function Chips<V extends string | number>({
 	values: readonly V[];
 	/** What stands on one, where that is not its value. */
 	say?(value: V): ReactNode;
+	/** The same in plain words, to be read out. */
+	read?(value: V): string;
 	current: readonly (V | null | undefined)[];
 	disabled: boolean;
 	/** Offers "default", for a value that can be unset. */
@@ -2098,7 +2129,7 @@ function Chips<V extends string | number>({
 						key={value}
 						type="button"
 						className={current.includes(value) ? "on" : undefined}
-						aria-label={`${label} ${value}`}
+						aria-label={`${label} ${read(value)}`}
 						aria-pressed={current.includes(value)}
 						disabled={disabled}
 						onMouseDown={keepFocus}

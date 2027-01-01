@@ -69,6 +69,7 @@ export function VirtualPreview({
 			const block = place && store.state.blocks[place.index];
 			if (block) view.current?.scrollToBlock(block.id);
 		},
+		{ scroller: () => scroller.current },
 	);
 
 	const { before, after } = overscan;

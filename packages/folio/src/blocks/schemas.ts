@@ -740,11 +740,12 @@ registerSchema<TableProps>({
 	},
 });
 
-/** The outer borders a table does not draw, for the stylesheet. */
+/** The borders a table does not draw, for the stylesheet. */
 export const openBorders = (props: TableProps): string | undefined =>
 	[
 		!tableOption(props, "endBorders") && "ends",
 		!tableOption(props, "sideBorders") && "sides",
+		!tableOption(props, "innerBorders") && "inner",
 	]
 		.filter(Boolean)
 		.join(" ") || undefined;
