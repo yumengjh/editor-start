@@ -1,6 +1,6 @@
 # 给在这个仓库里工作的 AI
 
-仓库分工见 [README.md](README.md)。这里只写代码里看不出来、又容易做错的事。**本仓库公开**：地址、设备名、账号、私有链接都不要写进来。
+仓库分工见 [docs/development.md](docs/development.md)。这里只写代码里看不出来、又容易做错的事。**本仓库公开**：地址、设备名、账号、私有链接都不要写进来。
 
 ## 做事的方式
 
@@ -10,7 +10,7 @@
 - **插件互不依赖**：不引用别的插件，不判断它装没装，只通过核心的接口来往；少装任何一个，别的都要照常能用。新插件加进 `packages/folio/src/plugins-apart.test.ts` 和 `e2e/plugins-apart.spec.ts` 的名单。规则见 `docs/design/2026-12-24-plugins.md` 的“插件之间怎么联动”。
 - 换外观用 `skin` 选项：样式挂在 `[data-skin="…"]` 下，图标和默认摆法放在 `skin` 对象里。整套的外观是独立的包（`packages/float-glass`），只换一小块的是外部文件（`public/skins/`）。都不为某一种外观改编辑器源码；缺少挂钩时，加一个所有外观都能用的。
 - `packages/float-glass` 的 `ui-*` 类和组件由鱼忘和演示站共用：改数值前先想到两边，只有一边需要的写在那一边。
-- 做完一个功能，同一轮更新文档：对着 diff 逐条核对 `packages/folio/README.md`、`docs/design/`、根 README、示例文档和快捷键帮助。只记值得记的细节：为什么这样做、试过什么不行。
+- 做完一个功能，同一轮更新文档：对着 diff 逐条核对 `packages/folio/README.md`、`docs/design/`、根 README（只放给第一次来的人看的，保持简短）、`docs/features.md`（全部功能和限制）、`docs/development.md`（仓库结构、命令、设计文档的目录）、示例文档和快捷键帮助。只记值得记的细节：为什么这样做、试过什么不行。
 - 提交、推送、发布 npm 都要先得到同意。推到 `main` 会自动更新线上演示站。
 
 ## 新的块（自定义块、功能块）
